@@ -93,9 +93,10 @@ function hasUploadableDiff(remote: Partial<LedgerSnapshot>, localCloud: LedgerSn
   return JSON.stringify(canonicalSnapshot(remoteCloud)) !== JSON.stringify(canonicalSnapshot(mergedOnRemote))
 }
 
-function parseRevisionEtag(etag: string | null): number | null {
+/** 兼容弱 ETag（W/"3"）：中间的代理压缩响应时可能把强 ETag 改成弱的。发 If-Match 时仍用强格式。 */
+export function parseRevisionEtag(etag: string | null): number | null {
   if (!etag) return null
-  const match = /^"([1-9]\d*)"$/.exec(etag.trim())
+  const match = /^(?:W\/)?"([1-9]\d*)"$/.exec(etag.trim())
   return match ? Number(match[1]) : null
 }
 

@@ -72,7 +72,8 @@ function formatSyncTime(timestamp: number): string {
   const date = new Date(timestamp)
   const hh = String(date.getHours()).padStart(2, '0')
   const mm = String(date.getMinutes()).padStart(2, '0')
-  return `${dayLabel(toISO(date))} ${hh}:${mm}`
+  const ss = String(date.getSeconds()).padStart(2, '0')
+  return `${dayLabel(toISO(date))} ${hh}:${mm}:${ss}`
 }
 
 export function CloudSyncCard() {
@@ -85,6 +86,14 @@ export function CloudSyncCard() {
   const [scanOpen, setScanOpen] = useState(false)
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState('')
+  const [manualSync, setManualSync] = useState(false)
+  const [syncNotice, setSyncNotice] = useState('')
+  const syncing = manualSync || syncState.phase === 'syncing'
+
+  // 「离线/连不上」的提示只针对刚才那次点击，状态一变就收起
+  useEffect(() => {
+    if (syncState.phase !== 'offline') setSyncNotice('')
+  }, [syncState.phase])
 
   useEffect(() => {
     if (!syncState.enabled) {
@@ -124,14 +133,18 @@ export function CloudSyncCard() {
   }
 
   const syncNow = async () => {
-    setBusy(true)
+    setManualSync(true)
     setMessage('')
+    setSyncNotice('')
     try {
       const next = await cloudSync.syncNow()
       await refresh()
       if (next.phase === 'idle') toast('已同步')
+      else if (next.phase === 'offline') setSyncNotice(navigator.onLine === false ? '当前离线，账已记在本机，联网后会自动同步。' : '连不上服务器，账已记在本机，请稍后再试。')
+    } catch (error) {
+      setMessage(reason(error, '同步失败，请稍后再试'))
     } finally {
-      setBusy(false)
+      setManualSync(false)
     }
   }
 
@@ -197,10 +210,12 @@ export function CloudSyncCard() {
       <div className="row"><span className="lb2">同步码</span><button type="button" className="btn small" onClick={() => setReveal((value) => !value)}>{reveal ? '隐藏同步码' : '显示同步码'}</button><button type="button" className="btn small" onClick={() => void copySyncCode()}>复制同步码</button><button type="button" className="btn small" onClick={() => void toggleQr()}>{qrUrl ? '收起二维码' : '显示二维码'}</button></div>
       {reveal && syncState.syncCode && <p className="msg" style={{ fontFamily: 'monospace', overflowWrap: 'anywhere' }}>{syncState.syncCode}</p>}
       {qrUrl && <div className="qr"><img src={qrUrl} alt="云同步码二维码" width="220" height="220" /><span className="mu sm">在第二台设备点「接入已有同步码」扫码或粘贴。</span></div>}
-      <div className="row"><span className="lb2">操作</span><button type="button" className="btn pri" disabled={busy} onClick={() => void syncNow()}>立即同步</button><button type="button" className="btn" disabled={busy} onClick={() => void disconnect()}>断开同步</button><button type="button" className="btn ghost" disabled={busy} onClick={() => void deleteCloud()}>删除云端数据</button></div>
+      <div className="row"><span className="lb2">操作</span><button type="button" className="btn pri" disabled={busy || syncing} aria-busy={syncing} onClick={() => void syncNow()}>{syncing ? '同步中…' : '立即同步'}</button><button type="button" className="btn" disabled={busy || manualSync} onClick={() => void disconnect()}>断开同步</button><button type="button" className="btn ghost" disabled={busy || manualSync} onClick={() => void deleteCloud()}>删除云端数据</button></div>
       {syncState.clockSkewWarning && <p className="msg" role="alert">{syncState.clockSkewWarning}</p>}
     </>}
-    {syncState.error ? <p className="msg" role="alert">{syncState.error}</p> : message && <p className="msg" role="status">{message}</p>}
+    {syncState.error && <p className="msg" role="alert">{syncState.error}</p>}
+    {syncNotice && <p className="msg" role="status">{syncNotice}</p>}
+    {message && <p className="msg" role="status">{message}</p>}
     {scanOpen && <Camera onClose={() => setScanOpen(false)} onFail={(text) => { setMessage(text); setScanOpen(false) }} onFound={(value) => { setJoinCode(value.trim()); setMessage('已读取同步码，点「连接并同步」继续。'); setScanOpen(false) }} />}
   </div>
 }

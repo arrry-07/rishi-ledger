@@ -340,7 +340,7 @@ test.describe('数据', () => {
 test.describe('云同步界面', () => {
   async function mockCloudLedger(page: import('@playwright/test').Page, setupCode = 'demo-setup') {
     const store = new Map<string, { revision: number; body: Buffer }>()
-    const state = { offline: false, skewMs: 0, revisions: [] as number[] }
+    const state = { offline: false, skewMs: 0, revisions: [] as number[], reads: 0, hold: null as Promise<void> | null }
     await page.route('**/api/ledger', async (route) => {
       if (state.offline) return route.abort('failed')
       const req = route.request()
@@ -348,6 +348,8 @@ test.describe('云同步界面', () => {
       const headers = { 'Cache-Control': 'no-store', 'X-Server-Time': String(Date.now() + state.skewMs) }
       if (!auth.startsWith('Bearer ')) return route.fulfill({ status: 401, headers, contentType: 'application/json', body: JSON.stringify({ error: 'unauthorized' }) })
       if (req.method() === 'GET') {
+        state.reads += 1
+        await state.hold
         const entry = store.get(auth)
         if (!entry) return route.fulfill({ status: 404, headers, contentType: 'application/json', body: JSON.stringify({ error: 'not_found' }) })
         return route.fulfill({ status: 200, headers: { ...headers, ETag: `"${entry.revision}"` }, contentType: 'application/octet-stream', body: entry.body })
@@ -459,6 +461,121 @@ test.describe('云同步界面', () => {
     await card.getByRole('button', { name: '立即同步' }).click()
     await expect(card).toContainText('已同步')
     expect(cloud.state.revisions.at(-1)).toBe(2)
+  })
+
+  async function enableSync(page: import('@playwright/test').Page) {
+    await go(page, 'settings')
+    const card = page.locator('#set-cloud')
+    await card.getByLabel('初始化口令').fill('demo-setup')
+    await card.getByRole('button', { name: '生成同步码并开启' }).click()
+    await expect(card).toContainText(/已开启云同步|已同步/)
+    return card
+  }
+
+  test('立即同步：进行中按钮禁用，完成后提示「已同步」并显示到秒', async ({ app }) => {
+    const cloud = await mockCloudLedger(app)
+    const card = await enableSync(app)
+    const button = card.getByRole('button', { name: /立即同步|同步中/ })
+
+    let release = () => {}
+    cloud.state.hold = new Promise<void>((resolve) => { release = resolve })
+    const reads = cloud.state.reads
+    await button.click()
+    await expect(button).toHaveText('同步中…')
+    await expect(button).toBeDisabled()
+    await expect(button).toHaveAttribute('aria-busy', 'true')
+    await button.click({ force: true })
+    release()
+
+    await expect(button).toHaveText('立即同步')
+    await expect(button).toBeEnabled()
+    await expect(button).toHaveAttribute('aria-busy', 'false')
+    await expect(app.locator('.toast')).toContainText('已同步')
+    await expect(card).toContainText(/上次同步 .*\d{2}:\d{2}:\d{2}/)
+    expect(cloud.state.reads).toBe(reads + 1)
+  })
+
+  test('自动同步进行中时，按钮同样显示「同步中」', async ({ app }) => {
+    const cloud = await mockCloudLedger(app)
+    const card = await enableSync(app)
+    let release = () => {}
+    cloud.state.hold = new Promise<void>((resolve) => { release = resolve })
+    await app.evaluate(() => window.dispatchEvent(new Event('online')))
+    await expect(card.getByRole('button', { name: '同步中…' })).toBeDisabled()
+    release()
+    await expect(card.getByRole('button', { name: '立即同步' })).toBeEnabled()
+  })
+
+  test('离线或连不上时手动同步，说明原因；恢复后提示收起', async ({ app }) => {
+    const cloud = await mockCloudLedger(app)
+    const card = await enableSync(app)
+    const button = card.getByRole('button', { name: '立即同步' })
+
+    await app.context().setOffline(true)
+    await button.click()
+    await expect(card.getByRole('status')).toHaveText('当前离线，账已记在本机，联网后会自动同步。')
+    await app.context().setOffline(false)
+    await expect(card).toContainText('已同步')
+    await expect(card.getByRole('status')).toHaveCount(0)
+
+    cloud.state.offline = true
+    await button.click()
+    await expect(card.getByRole('status')).toHaveText('连不上服务器，账已记在本机，请稍后再试。')
+    cloud.state.offline = false
+    await button.click()
+    await expect(card).toContainText('已同步')
+    await expect(card.getByRole('status')).toHaveCount(0)
+  })
+
+  test('没有原生识别时，两处扫码都能读出应用自己生成的二维码', async ({ app }) => {
+    await mockCloudLedger(app)
+    const card = await enableSync(app)
+    await card.getByRole('button', { name: '显示同步码' }).click()
+    const syncCode = (await card.locator('p.msg').first().innerText()).trim()
+    await card.getByRole('button', { name: '显示二维码' }).click()
+    const codeImage = (await card.locator('.qr img').getAttribute('src'))!
+    await card.getByRole('button', { name: '断开同步' }).click()
+
+    // 用画布当相机：画面里是上面那张二维码；同时去掉原生识别，走解码库
+    const fakeCamera = (source: string) => app.evaluate(async (url) => {
+      Reflect.deleteProperty(window, 'BarcodeDetector')
+      const image = new Image()
+      image.src = url
+      await image.decode()
+      const canvas = Object.assign(document.createElement('canvas'), { width: 1280, height: 720 })
+      const pen = canvas.getContext('2d')!
+      const paint = () => {
+        pen.fillStyle = '#555'
+        pen.fillRect(0, 0, 1280, 720)
+        pen.imageSmoothingEnabled = false
+        pen.drawImage(image, 340, 60, 600, 600)
+      }
+      const tracks: MediaStreamTrack[] = []
+      Object.assign(window, { fakeCameraTracks: tracks })
+      navigator.mediaDevices.getUserMedia = async () => {
+        paint()
+        window.setInterval(paint, 100)
+        const stream = canvas.captureStream(10)
+        tracks.push(...stream.getTracks())
+        return stream
+      }
+    }, source)
+    const released = () => app.evaluate(() => (window as unknown as { fakeCameraTracks: MediaStreamTrack[] }).fakeCameraTracks.map((track) => track.readyState))
+
+    await fakeCamera(codeImage)
+    await card.getByRole('button', { name: '接入已有同步码' }).click()
+    await card.getByRole('button', { name: '相机扫码' }).click()
+    await expect(card.getByLabel('同步码')).toHaveValue(syncCode)
+    await expect(app.locator('.cam')).toHaveCount(0)
+    expect(await released()).toEqual(['ended'])
+
+    const backup = app.locator('#set-backup')
+    await backup.getByRole('button', { name: '生成二维码' }).click()
+    const chunkImage = (await backup.locator('.qr img').getAttribute('src'))!
+    await fakeCamera(chunkImage)
+    await backup.getByRole('button', { name: '相机扫码' }).click()
+    await expect(backup.locator('#qr-paste')).toHaveValue(/^FOLIO2\.1\./)
+    expect(await released()).toEqual(['ended'])
   })
 })
 

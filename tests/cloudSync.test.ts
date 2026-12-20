@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { LedgerRepository, UndoStack } from '../src/db/repository'
 import { FolioDB } from '../src/db/schema'
 import { decryptLedgerSnapshot, deriveSyncCredentials, generateSyncCode, MAX_CLOUD_PAYLOAD_BYTES } from '../src/domain/sync/cloudCrypto'
-import { CLOCK_SKEW_WARN_MS, CloudSyncClient } from '../src/domain/sync/cloudSync'
+import { CLOCK_SKEW_WARN_MS, CloudSyncClient, parseRevisionEtag } from '../src/domain/sync/cloudSync'
 import type { LedgerSnapshot, MediaAsset, SavingsGoal, Transaction } from '../src/domain/types'
 import { buildIndex } from '../src/lib/ledger'
 import { handleRequest, type Env } from '../worker/index'
@@ -419,6 +419,39 @@ describe('CloudSyncClient', () => {
     await b.sync.connectExisting(enabled.syncCode!)
     expect(await b.repo.getMeta('demoMode')).toBe('cleared')
     expect(liveTxIds(await b.repo.snapshot())).toEqual(['real-1'])
+  })
+
+  it('版本号兼容弱 ETag，其他写法一律不认', () => {
+    expect(parseRevisionEtag('"3"')).toBe(3)
+    expect(parseRevisionEtag('W/"3"')).toBe(3)
+    expect(parseRevisionEtag(' W/"12" ')).toBe(12)
+    for (const bad of [null, '', '3', 'W/3', 'w/"3"', 'W/"0"', 'W/"-1"', 'W/"03"', 'W/"1.5"', 'W/"abc"', 'W/W/"3"', '"3", "4"']) {
+      expect(parseRevisionEtag(bad)).toBeNull()
+    }
+  })
+
+  it('服务器回弱 ETag 时照常同步，If-Match 仍发强格式', async () => {
+    const server = createServer()
+    const sentIfMatch: string[] = []
+    const weakFetch: typeof globalThis.fetch = async (input, init) => {
+      const req = input instanceof Request ? input : new Request(String(input), init)
+      const ifMatch = req.headers.get('If-Match')
+      if (ifMatch !== null) sentIfMatch.push(ifMatch)
+      const res = await server.fetch(req)
+      const headers = new Headers(res.headers)
+      const etag = headers.get('ETag')
+      if (etag) headers.set('ETag', `W/${etag}`)
+      return new Response(res.body, { status: res.status, headers })
+    }
+    const a = createDevice(weakFetch)
+    await a.sync.enableNew(SETUP_CODE)
+    await a.repo.putTransaction(makeTx('tx-weak-1', '第一笔', Date.now()))
+    expect((await a.sync.syncNow()).revision).toBe(2)
+    await a.repo.putTransaction(makeTx('tx-weak-2', '第二笔', Date.now() + 50))
+    const state = await a.sync.syncNow()
+    expect(state.phase).toBe('idle')
+    expect(state.revision).toBe(3)
+    expect(sentIfMatch).toEqual(['"1"', '"2"'])
   })
 
   it('本机时钟与服务器偏差超过 5 分钟时给出提醒，4 分钟内不提醒', async () => {
