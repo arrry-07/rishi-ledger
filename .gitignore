@@ -21,3 +21,7 @@ Thumbs.db
 # 只留在本机的设计参考和交接资料
 docs/claude-preview.txt
 docs/*交接文档*.md
+
+# Playwright 报告
+test-results/
+playwright-report/
