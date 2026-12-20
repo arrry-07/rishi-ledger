@@ -2,14 +2,16 @@ import { findAccounts } from './accounts'
 
 /** 钱是往外走的，即使句子里有「红包」「工资」「报销」。 */
 const CLEARLY_OUT = /垫付|年费|封皮|手续费|发.{0,3}红包|给(?!我|了我).{1,8}(?:红包|转|发)|借给(?!了?我)|还给(?!了?我)|转(?:账|钱)?给(?!了?我)/
-const CLEARLY_IN = /给了?我(?!买|带|点|做|送|们)|(?:转|还|发)(?:账|钱)?(?:给|到)?了?我|到账|进账|退(?:款|了|回|还|押金|钱|费)|中了\s*\d|卖了|卖掉|卖出|赚/
+const CLEARLY_IN = /给了?我(?!买|带|点|做|送|们)|(?:转|还|发)(?:账|钱)?(?:给|到)?了?我|到账|进账|退(?:款|了|回|还|押金|钱|费)|中了\s*\d|卖了|卖掉|卖出|赚|打(?:钱|款)?(?:过)?来(?!了?(?:电话|视频|语音))/
+/** 自己卖东西收了钱。「外卖」「卖家」「卖菜的阿姨」收钱是别人收我的，不算。 */
+const SOLD = /(?<!外)卖(?!家|方|场|[^，。]{0,6}的(?:人|阿姨|大妈|大爷|大叔|老板|收了))[^，。]{0,12}收了(?!我)/
 const SPENDING = /花了|花费|付了|支付(?!宝)|买|交了|交(?:学费|房租)|支出|消费|充值|请客/
 const USUALLY_IN = /收入|收到|工资|奖学金|奖金|报销|红包|稿费|兼职|家教|生活费|收益|利息|压岁钱|补贴|中奖/
 
 export function inferFlow(text: string): 'income' | 'expense' {
   if (CLEARLY_OUT.test(text)) return 'expense'
   if (/花了|付了/.test(text)) return 'expense'
-  if (CLEARLY_IN.test(text)) return 'income'
+  if (CLEARLY_IN.test(text) || SOLD.test(text)) return 'income'
   if (SPENDING.test(text)) return 'expense'
   return USUALLY_IN.test(text) ? 'income' : 'expense'
 }
