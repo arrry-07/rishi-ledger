@@ -7,6 +7,7 @@ import { deduplicateTransactions, type ImportedTransaction } from '../../domain/
 import { parseWechatCsv } from '../../domain/csv/wechatParser'
 import { DEEPSEEK_EFFORTS, EMPTY_CONFIG, localPoint, MAGPIE, modeOf, OFFLINE, OFFLINE_EFFORTS, testAIConnection, type AIConfig, type Endpoint, type LocalPreset, type ParseMode } from '../../domain/nlp/aiAdapter'
 import { hashPin } from '../../domain/security/pinLock'
+import { cloudSync } from '../../domain/sync/cloudSync'
 import { bindDirectoryAndSync, supportsDirectorySync } from '../../domain/sync/fileSystemSync'
 import { startQrCamera } from '../../domain/sync/qrCamera'
 import { decodeQrChunksWithPassword, encodeQrChunksWithPassword, parseQrPayloads, qrDataUrl, type QrChunk } from '../../domain/sync/qrTransfer'
@@ -65,6 +66,143 @@ function Camera({ onFound, onClose, onFail }: { onFound: (value: string) => void
   handlers.current = { onFound, onFail }
   useEffect(() => video.current ? startQrCamera(video.current, (value) => handlers.current.onFound(value), (message) => handlers.current.onFail(message)) : undefined, [])
   return <Drawer title="扫描二维码" onClose={onClose}><div className="cam"><video ref={video} muted playsInline /><p className="mu" style={{ margin: '12px 0' }}>把二维码放进画面，认出后会自动填进口令框。一片一片地扫。</p><button type="button" className="btn" onClick={onClose}>结束扫描</button></div></Drawer>
+}
+
+function formatSyncTime(timestamp: number): string {
+  const date = new Date(timestamp)
+  const hh = String(date.getHours()).padStart(2, '0')
+  const mm = String(date.getMinutes()).padStart(2, '0')
+  return `${dayLabel(toISO(date))} ${hh}:${mm}`
+}
+
+export function CloudSyncCard() {
+  const { syncState, refresh, toast } = useApp()
+  const [tab, setTab] = useState<'new' | 'join'>('new')
+  const [setupCode, setSetupCode] = useState('')
+  const [joinCode, setJoinCode] = useState('')
+  const [reveal, setReveal] = useState(false)
+  const [qrUrl, setQrUrl] = useState('')
+  const [scanOpen, setScanOpen] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [message, setMessage] = useState('')
+
+  useEffect(() => {
+    if (!syncState.enabled) {
+      setReveal(false)
+      setQrUrl('')
+    }
+  }, [syncState.enabled])
+
+  const enableNew = async () => {
+    setBusy(true)
+    setMessage('')
+    try {
+      const next = await cloudSync.enableNew(setupCode)
+      if (next.enabled) {
+        setSetupCode('')
+        await refresh()
+        toast('云同步已开启，请妥善保存同步码')
+      }
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const connectExisting = async () => {
+    setBusy(true)
+    setMessage('')
+    try {
+      const next = await cloudSync.connectExisting(joinCode)
+      if (next.enabled) {
+        setJoinCode('')
+        await refresh()
+        toast('已接入云端账本并完成同步')
+      }
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const syncNow = async () => {
+    setBusy(true)
+    setMessage('')
+    try {
+      const next = await cloudSync.syncNow()
+      await refresh()
+      if (next.phase === 'idle') toast('已同步')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const disconnect = async () => {
+    setBusy(true)
+    setMessage('')
+    try {
+      await cloudSync.disconnect()
+      toast('已断开同步，本地和云端数据都保留')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const deleteCloud = async () => {
+    if (!window.confirm('会删除云端加密账本并断开这台设备的同步，本地数据会保留，继续吗？')) return
+    setBusy(true)
+    setMessage('')
+    try {
+      const next = await cloudSync.deleteCloudAndDisconnect()
+      if (!next.enabled) toast('云端账本已删除，已断开同步')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const copySyncCode = async () => {
+    if (!syncState.syncCode) return
+    try {
+      await navigator.clipboard.writeText(syncState.syncCode)
+      toast('同步码已复制')
+    } catch {
+      setReveal(true)
+      setMessage('浏览器不让复制，已为你显示同步码，请手动复制。')
+    }
+  }
+
+  const toggleQr = async () => {
+    if (qrUrl) {
+      setQrUrl('')
+      return
+    }
+    if (!syncState.syncCode) return
+    try {
+      setQrUrl(await qrDataUrl({ index: 0, total: 1, payload: syncState.syncCode }))
+    } catch {
+      setMessage('二维码没有生成出来，请改用复制同步码。')
+    }
+  }
+
+  return <div className="card" id="set-cloud"><h2>云同步</h2><p className="mu">账目在浏览器里加密后再传到云端，服务器看不到内容，不同步照片。同步码丢了云端那份就解不开，只能从还有数据的设备重新建立。</p>
+    {!syncState.enabled ? <>
+      <div className="row"><span className="lb2">开启方式</span><Seg label="开启方式" value={tab} options={[['new', '首次开启'], ['join', '接入已有同步码']]} onChange={(value) => { setTab(value); setMessage('') }} /></div>
+      {tab === 'new' ? <>
+        <div className="row"><label className="lb2" htmlFor="cloud-setup">初始化口令</label><input id="cloud-setup" type="password" autoComplete="off" placeholder="部署时填写的 SETUP_CODE" value={setupCode} onChange={(event) => setSetupCode(event.target.value)} /></div>
+        <div className="row"><span className="lb2" /><button type="button" className="btn pri" disabled={busy || !setupCode.trim()} onClick={() => void enableNew()}>生成同步码并开启</button><span className="mu sm">若当前是演示账本，开启前会自动清掉演示数据，不会上传。</span></div>
+      </> : <>
+        <div className="row"><label className="lb2" htmlFor="cloud-code-in">同步码</label><input id="cloud-code-in" type="password" autoComplete="off" placeholder="粘贴另一台设备的同步码" value={joinCode} onChange={(event) => setJoinCode(event.target.value)} /></div>
+        <div className="row"><span className="lb2" /><button type="button" className="btn pri" disabled={busy || !joinCode.trim()} onClick={() => void connectExisting()}>连接并同步</button><button type="button" className="btn" onClick={() => setScanOpen(true)}>相机扫码</button></div>
+      </>}
+    </> : <>
+      <div className="row"><span className="lb2">同步状态</span><span style={{ flex: '1 1 180px' }}>{syncState.statusText}{syncState.revision ? `（版本 #${syncState.revision}）` : ''}{syncState.lastSyncedAt ? ` · 上次同步 ${formatSyncTime(syncState.lastSyncedAt)}` : ''}</span></div>
+      <div className="row"><span className="lb2">同步码</span><button type="button" className="btn small" onClick={() => setReveal((value) => !value)}>{reveal ? '隐藏同步码' : '显示同步码'}</button><button type="button" className="btn small" onClick={() => void copySyncCode()}>复制同步码</button><button type="button" className="btn small" onClick={() => void toggleQr()}>{qrUrl ? '收起二维码' : '显示二维码'}</button></div>
+      {reveal && syncState.syncCode && <p className="msg" style={{ fontFamily: 'monospace', overflowWrap: 'anywhere' }}>{syncState.syncCode}</p>}
+      {qrUrl && <div className="qr"><img src={qrUrl} alt="云同步码二维码" width="220" height="220" /><span className="mu sm">在第二台设备点「接入已有同步码」扫码或粘贴。</span></div>}
+      <div className="row"><span className="lb2">操作</span><button type="button" className="btn pri" disabled={busy} onClick={() => void syncNow()}>立即同步</button><button type="button" className="btn" disabled={busy} onClick={() => void disconnect()}>断开同步</button><button type="button" className="btn ghost" disabled={busy} onClick={() => void deleteCloud()}>删除云端数据</button></div>
+      {syncState.clockSkewWarning && <p className="msg" role="alert">{syncState.clockSkewWarning}</p>}
+    </>}
+    {syncState.error ? <p className="msg" role="alert">{syncState.error}</p> : message && <p className="msg" role="status">{message}</p>}
+    {scanOpen && <Camera onClose={() => setScanOpen(false)} onFail={(text) => { setMessage(text); setScanOpen(false) }} onFound={(value) => { setJoinCode(value.trim()); setMessage('已读取同步码，点「连接并同步」继续。'); setScanOpen(false) }} />}
+  </div>
 }
 
 export function BackupCard() {
@@ -161,16 +299,53 @@ export function PinCard() {
 }
 
 export function DataCard() {
-  const { ix, refresh, toast } = useApp()
+  const { ix, refresh, toast, syncState } = useApp()
+  const [clearOpen, setClearOpen] = useState(false)
+  const [clearing, setClearing] = useState(false)
   const demo = async () => {
-    if (!window.confirm('载入演示账本会替换这个浏览器里的全部记录，继续吗？')) return
+    const prompt = syncState.enabled
+      ? '载入演示账本会先断开云同步并替换本机记录，不会影响云端数据，继续吗？'
+      : '载入演示账本会替换这个浏览器里的全部记录，继续吗？'
+    if (!window.confirm(prompt)) return
+    if (syncState.enabled) await cloudSync.disconnect()
     const before = await repository.snapshot()
     await repository.clearLedger(); await repository.seedDemo(true); await repository.ensureBasics()
     repository.rememberUndo('演示账本已载入', before)
     await refresh(); toast('演示账本已载入', true)
   }
-  const clear = async () => { if (!window.confirm('会清空这个浏览器里的全部记录和图片，继续吗？')) return; await repository.clearLedger(); await refresh(); toast('已经清空', true) }
+  const clear = async () => {
+    if (syncState.enabled) { setClearOpen(true); return }
+    if (!window.confirm('会清空这个浏览器里的全部记录和图片，继续吗？')) return
+    await repository.clearLedger(); await refresh(); toast('已经清空', true)
+  }
+  const clearLocalOnly = async () => {
+    setClearing(true)
+    try {
+      await cloudSync.clearLocalAndDisconnect()
+      await refresh()
+      setClearOpen(false)
+      toast('已清空这台设备并断开同步', true)
+    } finally {
+      setClearing(false)
+    }
+  }
+  const clearBoth = async () => {
+    setClearing(true)
+    try {
+      const next = await cloudSync.clearLocalAndCloud()
+      await refresh()
+      setClearOpen(false)
+      toast(next.phase === 'idle' ? '本地和云端都已清空' : '本地已清空，联网后会自动同步到云端', true)
+    } finally {
+      setClearing(false)
+    }
+  }
   return <div className="card" id="set-data"><h2>数据</h2><p className="mu">现在有 {ix.tx.length} 笔账、{ix.journals.length} 条记事、{ix.assets.length} 张图片。</p>
     <div className="row"><button type="button" className="btn" onClick={() => void demo()}>载入 30 天演示账本</button><button type="button" className="btn ghost" onClick={() => void clear()}>清空全部</button></div>
+    {clearOpen && <Drawer title="清空全部数据" sub="当前已开启云同步，请选择清空方式" onClose={() => setClearOpen(false)}>
+      <div className="li"><div>只清这台并断开同步<small>只清空这个浏览器里的记录并断开同步，云端和其他设备的数据不受影响。</small></div><button type="button" className="btn" disabled={clearing} onClick={() => void clearLocalOnly()}>只清这台并断开同步</button></div>
+      <div className="li"><div>本地和云端一起清空<small>清空本机并同步清空云端，其他设备同步后也会一起清空，旧数据不会复活。</small></div><button type="button" className="btn pri" disabled={clearing} onClick={() => void clearBoth()}>本地和云端一起清空</button></div>
+      <div className="rva"><span className="sp" /><button type="button" className="btn ghost" disabled={clearing} onClick={() => setClearOpen(false)}>取消</button></div>
+    </Drawer>}
   </div>
 }

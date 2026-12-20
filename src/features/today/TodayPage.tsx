@@ -14,16 +14,20 @@ import { flow, net } from '../../lib/ledger'
 import { TodaySavings } from '../savings/SavingsPage'
 
 function Notices() {
-  const { snapshot, refresh, toast, go } = useApp()
+  const { snapshot, refresh, toast, go, syncState } = useApp()
   const today = todayISO()
   const due = useMemo(() => dueRecurringRules(snapshot.recurringRules, today).filter((rule) => !rule.autoPost), [snapshot.recurringRules, today])
   const lastBackup = snapshot.meta.find((item) => item.key === 'lastBackupAt')?.value
   const days = typeof lastBackup === 'number' ? Math.floor((Date.now() - lastBackup) / 86_400_000) : null
   const stale = days === null || days > 7
+  const syncNotice = syncState.enabled && (syncState.phase === 'offline' || syncState.phase === 'error' || Boolean(syncState.clockSkewWarning))
+    ? syncState.phase === 'offline' ? '当前离线，新记的账还没同步，联网后会自动上传。' : (syncState.error ?? syncState.clockSkewWarning)
+    : null
   const post = async (rule: RecurringRule) => { await repository.postRecurringRule(rule, recurringToTransaction(rule, today), today); await refresh(); toast(`${rule.title}已入账`, true) }
   const skip = async (rule: RecurringRule) => { await repository.skipRecurringRule(rule, today); await refresh(); toast(`这次先跳过${rule.title}`, true) }
-  if (!due.length && !stale) return null
+  if (!due.length && !stale && !syncNotice) return null
   return <div className="notices">
+    {syncNotice && <div className="notice"><Icon name="save" /><span>{syncNotice}</span><button type="button" className="btn small" onClick={() => { go('settings'); window.setTimeout(() => document.getElementById('set-cloud')?.scrollIntoView(), 60) }}>去设置</button></div>}
     {due.map((rule) => <div className="notice" key={rule.id}><Icon name="repeat" /><span><b>{rule.title}</b>，{yuan(rule.amountCents)}，今天要记入吗？</span><button type="button" className="btn small ghost" onClick={() => void skip(rule)}>跳过</button><button type="button" className="btn small" onClick={() => void post(rule)}>入账</button></div>)}
     {stale && <div className="notice"><Icon name="save" /><span>{days === null ? '还没有备份过，数据只在这个浏览器里。' : `上次备份是 ${days} 天前。`}</span><button type="button" className="btn small" onClick={() => { go('settings'); window.setTimeout(() => document.getElementById('set-backup')?.scrollIntoView(), 60) }}>去备份</button></div>}
   </div>
