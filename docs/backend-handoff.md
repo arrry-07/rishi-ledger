@@ -1,6 +1,6 @@
 # 云同步后端交接文档
 
-给接手的 AI 或开发者。状态：**已完成并上线（PR #3–#7 已合并至 `master` `1b75963`，电脑端读写已实测升级至版本 `#2`，用户反馈点同步后能看到那笔 1 元支出；仅剩体验优化）**。前置条件：攒钱功能已合并，网站已按 [deploy.md](deploy.md) 上线。
+给接手的 AI 或开发者。状态：**已完成并上线（PR #3–#11 已合并至 `master` `d86c54d`，电脑端读写已实测升级至版本 `#2`，用户反馈点同步后能看到那笔 1 元支出；剩余未实测项见下文）**。前置条件：攒钱功能已合并，网站已按 [deploy.md](deploy.md) 上线。
 
 ## 目标
 
@@ -95,18 +95,13 @@ D1 单行上限 2,000,000 字节（2026-12-20 查证）。先压缩再加密，�
 4. **[已完成 · PR #7]** 设置页界面：开启、输入同步码、状态、立即同步、断开、删除云端数据。
 5. **[已完成]** 线上双设备实测：电脑端读写（`#1` → `#2`）、D1 只读查库、用户反馈同步后能看到测试账。
 
-## 已知待优化项与下一阶段任务（交接给 Claude）
+## 后续任务进展（2026-12-21）
 
-1. **跨浏览器相机扫码兜底**（`src/domain/sync/qrCamera.ts`）：目前仅调用浏览器原生 `BarcodeDetector`，iOS Safari、部分手机浏览器和桌面/内嵌浏览器不支持，会直接报不可用。需补纯 JS 二维码解码兜底（如 `jsqr` 或 `html5-qrcode`）并给出清晰权限提示。
-2. **「立即同步」反馈与健壮性**（`src/features/settings/vault-cards.tsx`、`src/domain/sync/cloudSync.ts`）：
-   - 点击「立即同步」期间按钮缺少“同步中…”文案，同分钟内重复点或无差异拉取时用户体感像“没反应”；
-   - 离线/网络异常时在卡片或 toast 中给出更明确提示；
-   - `parseRevisionEtag` 可顺手兼容弱 ETag（`W/"..."`）。
-3. **下一阶段新功能：图片 / 订单 / 支付信息 AI 读取与核对**（已拍板约束）：
-   - 复用现有浏览器端 `aiConfig`（API Key 只存本机、不上传云端）；
-   - 使用通用 OpenAI 兼容多模态 `image_url` 格式；
-   - 解析结果仍经可编辑确认卡片再入账，不悄悄自动入账。
-4. **运维与协作红线**：
+1. **[已完成 · PR #10] 跨浏览器相机扫码**（`src/domain/sync/qrCamera.ts`）：优先用浏览器原生识别，不支持时按需加载 `qr` 库用 JS 解码；没有权限、没有相机、被占用、非 HTTPS 分别提示。
+2. **[已完成 · PR #10] 「立即同步」反馈与弱 ETag**：同步中按钮禁用并显示「同步中…」，离线或连不上有明确提示，上次同步时间精确到秒；`parseRevisionEtag` 兼容 `W/"..."`，`If-Match` 仍发强格式。没有「已是最新」提示，因为 `syncNow` 分不出没有变化和刚拉到新账。
+3. **[已完成 · PR #11] 图片 / 订单 / 支付截图 AI 读取与核对**：复用 `aiConfig`，只在用户点「读取图片」时发送，结果进确认卡片。细节见 [llm-local-api.md](llm-local-api.md)。
+4. **未实测**：iOS Safari 和真实摄像头扫码；用真实多模态模型读图的准确率和耗时。
+5. **运维与协作红线**：
    - **严禁新建 D1、修改 `DB` 绑定或 `SETUP_CODE`**（Cloudflare 后台已收口，非生产分支 Preview builds 已关闭）；
    - 需要登录态的 Cloudflare 后台检查/查询，不要折腾未登录的内置浏览器，直接给清晰提示词（不含密钥、不查 `body`/`id`）由用户转交 `muse` 或 `dot` 执行；
    - **并行开发提醒**：从最新 `origin/master` 的独立工作树开新任务，不要在主仓目录里切分支或覆盖别人的改动。
@@ -131,11 +126,9 @@ D1 单行上限 2,000,000 字节（2026-12-20 查证）。先压缩再加密，�
 你来接手「日拾」记账网站的后续优化与新功能。GitHub 私有仓库 arrry-07/rishi-ledger，线上地址 https://rishi-ledger.hjbc59897.workers.dev。
 
 先跑 `python -B "$HOME/.config/magpie/agent-infra/bin/agent_state.py" recover rishi-cloud-sync --brief` 恢复 MA-1213 状态并核对当前分支、工作树与验收项，再读 docs/backend-handoff.md、README.md 和相关源码；以实测代码为准。
-云同步 PR #3-#7 已合并到 master (1b75963) 并上线，用户反馈同步后能看到测试账。请从最新 origin/master 的独立工作树开新分支，勿碰主仓 D:\codex\每日记录网站\my-account-app 里的改动。
+云同步、扫码兼容和图片读取（PR #3-#11）已合并到 master (d86c54d) 并上线，用户反馈同步后能看到测试账。请从最新 origin/master 的独立工作树开新分支，勿碰主仓 D:\codex\每日记录网站\my-account-app 里的改动。
 
-按我选的方向推进（一次一个 PR）：
-- A：修复跨浏览器相机扫码兜底（src/domain/sync/qrCamera.ts 补纯 JS 二维码解码）与「立即同步」反馈/弱 ETag 兼容（vault-cards.tsx、cloudSync.ts）。
-- B：实现图片/订单/支付信息 AI 读取与核对（复用现有浏览器端 aiConfig + OpenAI 兼容多模态 image_url 格式，仍走确认卡片入账）。
+先看「后续任务进展」里的未实测项，再按我说的方向推进，一次一个 PR。
 
 红线：严禁新建 D1、修改 DB 绑定或 SETUP_CODE，不读取或输出任何密钥/同步码，不开通付费服务；需要登录态的 Cloudflare 后台操作只给提示词让我转交 muse。完成后跑 npm run typecheck、npm test、npm run build、npm run test:e2e，推送并开 PR 等我确认合并。
 ```
