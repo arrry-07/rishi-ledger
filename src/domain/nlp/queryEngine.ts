@@ -47,10 +47,11 @@ export function queryTransactions(transactions: Transaction[], dsl: QueryDSL, ca
   const totalCents = aggregate(matches, dsl.flow)
   let compareTotalCents: number | undefined
   if (dsl.compareRange) compareTotalCents = aggregate(runFilter(transactions, { ...dsl, dateRange: dsl.compareRange, aggregation: 'sum' }, categories, accounts), dsl.flow)
+  const divisor = dsl.perDay && dsl.dateRange ? Math.round((Date.parse(dsl.dateRange.to) - Date.parse(dsl.dateRange.from)) / 86_400_000) + 1 : matches.length
   return {
     totalCents,
     count: matches.length,
-    averageCents: matches.length ? Math.round(totalCents / matches.length) : 0,
+    averageCents: divisor ? Math.round(totalCents / divisor) : 0,
     matches,
     compareTotalCents,
     deltaCents: compareTotalCents === undefined ? undefined : totalCents - compareTotalCents

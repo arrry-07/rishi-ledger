@@ -1,0 +1,39 @@
+import { createContext, useContext } from 'react'
+import type { JournalEntry, LedgerSnapshot, Transaction } from './domain/types'
+import type { LedgerIndex } from './lib/ledger'
+import type { Look } from './lib/look'
+
+export const ROUTES = ['today', 'calendar', 'insights', 'review', 'settings'] as const
+export type Route = (typeof ROUTES)[number]
+export const ROUTE_NAMES: Record<Route, string> = { today: '今日', calendar: '月历', insights: '洞察', review: '回顾', settings: '设置' }
+
+export type Layer =
+  | { kind: 'day'; date: string }
+  | { kind: 'compose'; date: string; files?: File[] }
+  | { kind: 'tx'; record: Transaction }
+  | { kind: 'journal'; record: JournalEntry }
+  | { kind: 'photos'; ids: string[]; index: number }
+
+export interface AppContextValue {
+  snapshot: LedgerSnapshot
+  ix: LedgerIndex
+  look: Look
+  setLook: (patch: Partial<Look>) => void
+  refresh: () => Promise<void>
+  toast: (message: string, undoable?: boolean) => void
+  go: (route: Route) => void
+  /** 在今日页打开某一天 */
+  openDay: (date: string) => void
+  /** 打开一层抽屉或大图，叠在已有的上面 */
+  open: (layer: Layer) => void
+  lock: () => void
+  hasPin: boolean
+}
+
+export const AppContext = createContext<AppContextValue | null>(null)
+
+export function useApp(): AppContextValue {
+  const value = useContext(AppContext)
+  if (!value) throw new Error('useApp 只能在 App 里使用')
+  return value
+}

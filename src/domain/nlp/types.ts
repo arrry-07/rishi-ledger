@@ -23,6 +23,8 @@ export interface TransactionDraft {
   worthy: boolean
   source: ParseSource
   linkedJournalIndex?: number
+  /** 需要用户核对的原因，只在确认卡上提示，不入库 */
+  check?: string
 }
 
 export interface JournalDraft {
@@ -44,6 +46,8 @@ export interface QueryDSL {
   accountNames?: string[]
   worthyOnly?: boolean
   aggregation: 'sum' | 'avg' | 'count' | 'compare'
+  /** 平均按天算，不填则按笔算 */
+  perDay?: boolean
   compareRange?: { from: string; to: string }
 }
 
@@ -55,4 +59,6 @@ export interface ParseResult {
   journals: JournalDraft[]
   query?: QueryDSL
   hint?: string
+  /** 需要告诉用户的事：没认出的查询条件、多出来的日期 */
+  notices?: string[]
 }

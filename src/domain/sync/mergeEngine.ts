@@ -1,4 +1,4 @@
-import type { LedgerCollection, LedgerSnapshot, MediaAsset, SyncFields } from '../types'
+import type { AppMetaRecord, LedgerCollection, LedgerSnapshot, MediaAsset, SyncFields } from '../types'
 
 export interface MergeStats {
   inserted: number
@@ -59,6 +59,17 @@ function mergeAssets(local: MediaAsset[], remote: MediaAsset[]): { records: Medi
   return { records: [...byHash.values()], stats }
 }
 
+/** 只合并每日心情和月预算；备份时间、AI 设置、PIN 属于本机，不跟着走。 */
+function mergeMeta(local: AppMetaRecord[], remote: AppMetaRecord[]): AppMetaRecord[] {
+  const byKey = new Map(local.map((item) => [item.key, item]))
+  for (const incoming of remote) {
+    if (!incoming.key.startsWith('day:') && incoming.key !== 'monthlyBudgetCents') continue
+    const current = byKey.get(incoming.key)
+    if (!current || incoming.updatedAt > current.updatedAt) byKey.set(incoming.key, incoming)
+  }
+  return [...byKey.values()]
+}
+
 export function mergeLedgers(local: LedgerSnapshot, remote: LedgerSnapshot): MergeResult {
   const output = { ...local } as LedgerSnapshot
   const stats = {} as Record<LedgerCollection, MergeStats>
@@ -70,6 +81,7 @@ export function mergeLedgers(local: LedgerSnapshot, remote: LedgerSnapshot): Mer
   const assets = mergeAssets(local.assets, remote.assets)
   output.assets = assets.records
   stats.assets = assets.stats
+  output.meta = mergeMeta(local.meta, remote.meta ?? [])
   return { snapshot: output, stats }
 }
 

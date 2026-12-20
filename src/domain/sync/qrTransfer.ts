@@ -55,7 +55,7 @@ export async function encodeQrChunksWithPassword(snapshot: Partial<LedgerSnapsho
 export function parseQrPayloads(input: string): QrChunk[] {
   return input.split(/\s+/).map((payload) => payload.trim()).filter(Boolean).map((payload) => {
     const parts = payload.split('.')
-    if (parts[0] !== 'FOLIO2') throw new Error('无法识别的拾日二维码口令')
+    if (parts[0] !== 'FOLIO2') throw new Error('无法识别的日拾二维码口令')
     const index = Number(parts[1]) - 1
     const total = Number(parts[2])
     if (!Number.isInteger(index) || !Number.isInteger(total) || index < 0 || total < 1) throw new Error('二维码分片编号无效')

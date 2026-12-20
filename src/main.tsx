@@ -1,6 +1,9 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import App from './App'
-import './styles/globals.css'
+import { applySavedLook } from './lib/look'
+import './styles/base.css'
+import './styles/pages.css'
 
+applySavedLook()
 createRoot(document.getElementById('root')!).render(<StrictMode><App /></StrictMode>)

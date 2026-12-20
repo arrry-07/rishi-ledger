@@ -1,12 +1,46 @@
-import type { NLPContext, ParseResult } from './types'
-import { parseNaturalLanguage } from './localParser'
+import { toCents } from '../money'
+import { defaultAccount } from './accounts'
+import { findAmounts, normalizeText } from './amount'
+import { CATEGORY_NAMES } from './categories'
+import { localDate, parseNaturalLanguage } from './localParser'
+import { readQuery } from './queryParser'
+import type { JournalDraft, NLPContext, ParseResult, QueryDSL, TransactionDraft } from './types'
 
-export interface AIConfig {
+/** rules 只用本地规则；local 走本机接口；custom 用自己填的接口和 Key。 */
+export type ParseMode = 'rules' | 'local' | 'custom'
+/** 本机 API 的两个预设：Magpie 转接的云端 DeepSeek，或者真正在这台电脑上跑的模型。 */
+export type LocalPreset = 'magpie' | 'model'
+export interface Endpoint {
   baseUrl: string
   model: string
   apiKey: string
-  enabled: boolean
+  /** 思考强度，原样放进 reasoning_effort；空着就不传，由接口自己决定 */
+  effort?: string
 }
+
+/** 存在 meta 表的 aiConfig 里，导出和同步都会去掉整条记录。顶层三项是「自带 Key」的接口，旧数据就是这个形状。 */
+export interface AIConfig extends Endpoint {
+  enabled: boolean
+  mode?: ParseMode
+  preset?: LocalPreset
+  /** 两个预设各存各的，来回切换不丢 */
+  local?: Endpoint
+  offline?: Endpoint
+}
+
+/** Magpie 在本机的网关，兼容 OpenAI 的 chat/completions，默认不用 Key。 */
+export const MAGPIE: Endpoint = { baseUrl: 'http://127.0.0.1:3425/v1', model: 'workbuddy-ai/deepseek-v4.1-flash', apiKey: '', effort: 'high' }
+/** DeepSeek 只有这四档，没有 medium：传了不报错，但和乱写一个值的效果一样。所以「中」用 high。 */
+export const DEEPSEEK_EFFORTS = [['none', '关'], ['low', '低'], ['high', '中'], ['max', '高']] as const
+/** Ollama、LM Studio、llama.cpp 等，地址和模型名由用户填。 */
+export const OFFLINE: Endpoint = { baseUrl: '', model: '', apiKey: '', effort: '' }
+export const OFFLINE_EFFORTS = [['', '不指定'], ['none', '关'], ['low', '低'], ['medium', '中'], ['high', '高']] as const
+export const EMPTY_CONFIG: AIConfig = { baseUrl: '', model: '', apiKey: '', enabled: false, mode: 'rules', preset: 'magpie', local: MAGPIE, offline: OFFLINE }
+
+export function modeOf(config: AIConfig | undefined): ParseMode { return config?.mode ?? (config?.enabled ? 'custom' : 'rules') }
+
+/** 当前预设的接口，缺的项用默认值补齐。 */
+export function localPoint(config: AIConfig | undefined): Endpoint { return config?.preset === 'model' ? { ...OFFLINE, ...config.offline } : { ...MAGPIE, ...config?.local } }
 
 export interface AIResponse {
   result: ParseResult
@@ -14,100 +48,181 @@ export interface AIResponse {
   error?: string
 }
 
-const SYSTEM_PROMPT = `你是个人账本的结构化解析器。只返回 JSON，不做金额计算。字段为 kind(entry|query)、transactions、journals、query。金额用元的数字，前端会转成整数分。`
+interface Route { url: string; headers: Record<string, string>; model: string; timeoutMs: number; effort?: string; plain?: boolean }
 
-function endpoint(baseUrl: string): string {
-  const normalized = baseUrl.replace(/\/$/, '')
-  return normalized.endsWith('/v1') ? `${normalized}/chat/completions` : `${normalized}/v1/chat/completions`
+function routeFor(config: AIConfig | undefined, mode = modeOf(config)): Route | undefined {
+  const point = mode === 'local' ? localPoint(config) : config
+  if (mode === 'rules' || !point?.baseUrl || !point.model || mode === 'custom' && !point.apiKey) return undefined
+  const trimmed = point.baseUrl.trim().replace(/\/+$/, '')
+  const base = /\/v\d+$/.test(trimmed) ? trimmed : `${trimmed}/v1`
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' }
+  if (point.apiKey) headers.Authorization = `Bearer ${point.apiKey}`
+  // 本机接口没有 CORS 头，交给 vite.local-api.ts 转发。本地模型第一次要先载入，多等一会儿
+  if (mode === 'local') return { url: '/local-api/chat/completions', headers: { ...headers, 'X-Local-Api-Base': base }, model: point.model.trim(), timeoutMs: config?.preset === 'model' ? 90_000 : 30_000, effort: point.effort || undefined, plain: config?.preset === 'model' }
+  return { url: `${base}/chat/completions`, headers, model: point.model.trim(), timeoutMs: 20_000 }
 }
 
-export async function testAIConnection(config: AIConfig, timeoutMs = 8000): Promise<{ ok: boolean; message: string }> {
-  if (!config.baseUrl || !config.model || !config.apiKey) return { ok: false, message: '请先填写 Base URL、模型和 API Key' }
+async function chat(route: Route, body: Record<string, unknown>, timeoutMs = route.timeoutMs): Promise<string> {
   const controller = new AbortController()
-  const timer = window.setTimeout(() => controller.abort(), timeoutMs)
+  const timer = setTimeout(() => controller.abort(), timeoutMs)
   try {
-    const response = await fetch(endpoint(config.baseUrl), {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${config.apiKey}` },
-      body: JSON.stringify({ model: config.model, messages: [{ role: 'user', content: '只回复 ok' }], max_tokens: 4 }),
-      signal: controller.signal
-    })
-    if (!response.ok) return { ok: false, message: `接口返回 ${response.status}，请检查地址或密钥` }
-    return { ok: true, message: '连接正常，解析增强已就绪' }
-  } catch (error) {
-    return { ok: false, message: error instanceof DOMException && error.name === 'AbortError' ? '连接超时，已保留本地解析' : '网络或 CORS 不可用，已保留本地解析' }
-  } finally {
-    window.clearTimeout(timer)
-  }
-}
-
-function normalizeAIResult(value: unknown, rawText: string): ParseResult | null {
-  if (!value || typeof value !== 'object') return null
-  const candidate = value as Partial<ParseResult>
-  if (candidate.kind !== 'entry' && candidate.kind !== 'query') return null
-  return {
-    kind: candidate.kind,
-    source: 'ai',
-    rawText,
-    transactions: Array.isArray(candidate.transactions) ? candidate.transactions as ParseResult['transactions'] : [],
-    journals: Array.isArray(candidate.journals) ? candidate.journals as ParseResult['journals'] : [],
-    query: candidate.query,
-    hint: 'AI 增强解析，仍需你确认后写入'
-  }
-}
-
-export async function parseWithAIFallback(input: string, config: AIConfig | undefined, context: NLPContext = {}, timeoutMs = 8000): Promise<AIResponse> {
-  const local = parseNaturalLanguage(input, context)
-  if (!config?.enabled || !config.baseUrl || !config.model || !config.apiKey) return { result: local, usedFallback: true }
-  const controller = new AbortController()
-  const timer = window.setTimeout(() => controller.abort(), timeoutMs)
-  try {
-    const response = await fetch(endpoint(config.baseUrl), {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${config.apiKey}` },
-      body: JSON.stringify({
-        model: config.model,
-        temperature: 0,
-        response_format: { type: 'json_object' },
-        messages: [{ role: 'system', content: SYSTEM_PROMPT }, { role: 'user', content: input }]
-      }),
-      signal: controller.signal
-    })
-    if (!response.ok) throw new Error(`接口返回 ${response.status}`)
+    const send = (payload: Record<string, unknown>) => fetch(route.url, { method: 'POST', headers: route.headers, body: JSON.stringify({ model: route.model, ...payload }), signal: controller.signal })
+    let response = await send({ reasoning_effort: route.effort, ...body })
+    // 有的本地服务不认 response_format 或 reasoning_effort，去掉再试一次；返回内容反正要逐项校验
+    if (route.plain && response.status === 400) response = await send({ ...body, response_format: undefined })
+    const isJson = response.headers.get('content-type')?.includes('json')
+    if (!response.ok) {
+      const detail = isJson ? (await response.json().catch(() => null) as { error?: { message?: string } } | null)?.error?.message : undefined
+      if (response.status === 404 && route.url.startsWith('/') && !isJson) throw new Error('这个页面没有本机转发，请用 npm run dev 或 npm run preview 打开')
+      throw new Error(detail ? `接口返回 ${response.status}，${detail.slice(0, 80)}` : `接口返回 ${response.status}`)
+    }
+    if (!isJson) throw new Error(route.url.startsWith('/') ? '这个页面没有本机转发，请用 npm run dev 或 npm run preview 打开' : '接口返回的不是 JSON')
     const payload = await response.json() as { choices?: Array<{ message?: { content?: string } }> }
-    const content = payload.choices?.[0]?.message?.content
-    const parsed = content ? normalizeAIResult(JSON.parse(content), input) : null
+    const content = payload.choices?.[0]?.message?.content?.trim()
+    if (!content) throw new Error('接口没有返回内容')
+    return content
+  } catch (error) {
+    if (error instanceof DOMException && error.name === 'AbortError') throw new Error(`等了 ${Math.round(timeoutMs / 1000)} 秒没有回应`)
+    if (error instanceof TypeError) throw new Error('连不上接口，或被浏览器的跨域限制拦住')
+    throw error
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+export async function testAIConnection(config: AIConfig, mode = modeOf(config)): Promise<{ ok: boolean; message: string }> {
+  if (mode === 'rules') return { ok: true, message: '本地规则不用联网，随时可用。' }
+  const route = routeFor(config, mode)
+  if (!route) return { ok: false, message: mode === 'local' ? '请先填写地址和模型名' : '请先填写接口地址、模型和 API Key' }
+  const started = Date.now()
+  try {
+    await chat(route, { messages: [{ role: 'user', content: '只回复 ok' }] })
+    return { ok: true, message: `连接正常，用时 ${((Date.now() - started) / 1000).toFixed(1)} 秒。` }
+  } catch (error) {
+    return { ok: false, message: `没有连上：${error instanceof Error ? error.message : '原因不明'}。识别会继续用本地规则。` }
+  }
+}
+
+const WEEK = '日一二三四五六'
+
+export function systemPrompt(context: NLPContext): string {
+  const date = context.date ?? localDate()
+  return `你是个人账本的解析器。把用户的一段话拆成账目和记事，只返回一个 JSON 对象，不要解释。
+
+这段话写在 ${date}（星期${WEEK[new Date(`${date}T12:00:00`).getDay()]}），「昨天」「上周五」都按这一天推算。一周从星期一开始。
+可用分类：${(context.categories ?? CATEGORY_NAMES).filter((name) => name !== '内部转账').join('、')}
+可用账户：${(context.accounts ?? ['微信', '支付宝', '银行卡', '现金']).join('、')}
+
+返回格式：
+{"kind":"entry","date":"YYYY-MM-DD","transactions":[{"type":"expense|income|transfer","amount":26,"category":"餐饮","account":"微信","targetAccount":null,"note":"午餐","worthy":false}],"journals":[{"title":"考完试","body":"考完试很开心","mood":"开心","highlight":true}]}
+如果用户是在问自己的账（例如「本月餐饮花了多少」），返回：
+{"kind":"query","query":{"dateRange":{"from":"YYYY-MM-DD","to":"YYYY-MM-DD"},"flow":"expense|income|transfer|net","categoryNames":[],"accountNames":[],"aggregation":"sum|avg|count|compare"}}
+
+规则：
+1. amount 是用户自己实际付出或收到的元数，要先算好：AA 120 出一半是 60，两件各 30 是 60，原价 99 折后 59 是 59。提到了价钱但没说实付多少，就写 null。完全没提钱的事（看了场电影、买书）只写成记事，不要记账。
+2. 想买但没买的不是账，写成记事。距离、时长、分数、编号、日期都不是金额。
+3. transfer 只用于钱在自己的两个账户之间移动（提现、还信用卡），必须写 targetAccount。充值、转给别人是 expense，别人转给我是 income。借给别人先算 expense。
+4. 只写了「生活费」没说收付，算 income。没说用什么付就把 account 写成 null。花呗算支付宝，刷卡算银行卡。
+5. note 用原话里的短语，不带金额和付款方式。记事用原话，不要编造、不要评价。只有花费、没有别的事时 journals 是空数组，不要把同一件事既记账又记事。
+6. 将来的安排（下周二交作业）不改变 date。`
+}
+
+const record = (value: unknown): Record<string, unknown> | undefined => value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : undefined
+const words = (value: unknown): string[] => Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : []
+const phrase = (value: unknown): string => typeof value === 'string' ? value.trim() : ''
+const day = (value: unknown): string | undefined => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(value)) ? value : undefined
+const oneOf = <T extends string>(value: unknown, options: readonly T[]): T | undefined => options.find((item) => item === value)
+
+function readModelQuery(value: unknown, text: string, context: NLPContext): ParseResult {
+  const raw = record(value) ?? {}
+  // 模型漏给的条件用本地规则补上，不让界面拿到半张查询
+  const { query: local } = readQuery(text, new Date(), context)
+  const range = record(raw.dateRange)
+  const from = day(range?.from)
+  const to = day(range?.to)
+  const categories = words(raw.categoryNames).filter((name) => (context.categories ?? CATEGORY_NAMES).includes(name))
+  const accounts = words(raw.accountNames).filter((name) => context.accounts?.includes(name))
+  const query: QueryDSL = {
+    ...local,
+    dateRange: from && to && from <= to ? { from, to } : local.dateRange,
+    flow: oneOf(raw.flow, ['income', 'expense', 'transfer', 'net']) ?? local.flow,
+    categoryNames: categories.length ? categories : local.categoryNames,
+    accountNames: accounts.length ? accounts : local.accountNames
+  }
+  return { kind: 'query', source: 'ai', rawText: text, transactions: [], journals: [], query }
+}
+
+/** 模型返回的内容一律当成不可信输入：逐项校验，金额换成整数分，认不出的字段丢掉。 */
+export function normalizeAIResult(value: unknown, text: string, context: NLPContext): ParseResult | null {
+  const raw = record(value)
+  if (!raw) return null
+  if (raw.kind === 'query') return readModelQuery(raw.query, text, context)
+  if (raw.kind !== 'entry') return null
+  const accounts = context.accounts ?? ['微信', '支付宝', '银行卡', '现金']
+  const categories = context.categories ?? CATEGORY_NAMES
+  const latest = [context.date ?? '', localDate()].sort().at(-1) ?? ''
+  const pick = (value: unknown) => { const found = day(value); return found && found <= latest ? found : undefined }
+  const date = pick(raw.date) ?? context.date ?? latest
+  const said = new Set(findAmounts(normalizeText(text)).map((hit) => hit.cents))
+  const transactions = (Array.isArray(raw.transactions) ? raw.transactions : []).flatMap((entry): TransactionDraft[] => {
+    const item = record(entry)
+    if (!item) return []
+    const amount = typeof item.amount === 'number' || typeof item.amount === 'string' ? Number(item.amount) : NaN
+    const amountCents = Number.isFinite(amount) && amount > 0 ? toCents(amount) : 0
+    const note = phrase(item.note)
+    if (!amountCents && !note) return []
+    const account = accounts.find((name) => name === item.account) ?? defaultAccount(accounts)
+    const target = accounts.find((name) => name === item.targetAccount && name !== account)
+    const type = item.type === 'transfer' && target ? 'transfer' : item.type === 'income' ? 'income' : 'expense'
+    return [{
+      id: `tx-ai-${crypto.randomUUID()}`, date: pick(item.date) ?? date, time: context.time ?? new Date().toTimeString().slice(0, 5), type, amountCents,
+      category: type === 'transfer' ? '内部转账' : categories.find((name) => name === item.category) ?? (type === 'income' ? '其他收入' : '其他'),
+      account, targetAccount: type === 'transfer' ? target : undefined, note, tags: [], worthy: item.worthy === true, source: 'ai',
+      check: !amountCents ? '没看到实付金额，请补上' : !said.has(amountCents) ? '原话里没有这个数，是模型算出来的' : item.type === 'transfer' && !target ? '没说清转到哪个账户，先记成支出' : undefined
+    }]
+  })
+  const journals = (Array.isArray(raw.journals) ? raw.journals : []).flatMap((entry): JournalDraft[] => {
+    const item = record(entry)
+    const body = phrase(item?.body) || phrase(item?.title)
+    if (!item || !body) return []
+    return [{ id: `journal-ai-${crypto.randomUUID()}`, date: pick(item.date) ?? date, title: phrase(item.title) || body.slice(0, 18), body, mood: phrase(item.mood) || undefined, tags: [], highlight: item.highlight === true, linkedTransactionIndexes: [], source: 'ai' }]
+  })
+  if (!transactions.length && !journals.length) return null
+  return { kind: 'entry', source: 'ai', rawText: text, transactions, journals, hint: '大模型识别，确认后才会写入账本' }
+}
+
+function readJson(content: string): unknown {
+  const start = content.indexOf('{')
+  const end = content.lastIndexOf('}')
+  if (start < 0 || end < start) throw new Error('接口返回的不是 JSON')
+  try { return JSON.parse(content.slice(start, end + 1)) } catch { throw new Error('接口返回的 JSON 不完整') }
+}
+
+/** 先备好本地结果，模型出任何问题都退回它。 */
+export async function parseWithAIFallback(input: string, config: AIConfig | undefined, context: NLPContext = {}, timeoutMs?: number): Promise<AIResponse> {
+  const local = parseNaturalLanguage(input, context)
+  const route = routeFor(config)
+  if (!route) return { result: local, usedFallback: true }
+  try {
+    const content = await chat(route, { temperature: 0, response_format: { type: 'json_object' }, messages: [{ role: 'system', content: systemPrompt(context) }, { role: 'user', content: input }] }, timeoutMs)
+    const parsed = normalizeAIResult(readJson(content), input, context)
     if (!parsed) throw new Error('接口返回格式无法识别')
     return { result: parsed, usedFallback: false }
   } catch (error) {
-    return { result: local, usedFallback: true, error: error instanceof Error ? error.message : 'AI 解析失败' }
-  } finally {
-    window.clearTimeout(timer)
+    return { result: local, usedFallback: true, error: error instanceof Error ? error.message : '大模型识别失败' }
   }
 }
 
-export async function polishReportClosing(summary: { periodLabel: string; incomeCents: number; expenseCents: number; netCents: number; highlights: string[] }, config: AIConfig | undefined, timeoutMs = 8000): Promise<{ text: string; usedFallback: boolean }> {
+export async function polishReportClosing(summary: { periodLabel: string; incomeCents: number; expenseCents: number; netCents: number; highlights: string[] }, config: AIConfig | undefined, timeoutMs?: number): Promise<{ text: string; usedFallback: boolean }> {
   const local = summary.netCents >= 0
     ? `${summary.periodLabel}里，收入覆盖了支出，也替下一段日子留下了一点余地。`
     : `${summary.periodLabel}里，花费比收入多了一些，给下一段日子留一小块缓冲。`
-  if (!config?.enabled || !config.baseUrl || !config.model || !config.apiKey) return { text: local, usedFallback: true }
-  const controller = new AbortController()
-  const timer = window.setTimeout(() => controller.abort(), timeoutMs)
+  const route = routeFor(config)
+  if (!route) return { text: local, usedFallback: true }
   try {
-    const response = await fetch(endpoint(config.baseUrl), {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${config.apiKey}` },
-      body: JSON.stringify({ model: config.model, temperature: 0.4, messages: [{ role: 'system', content: '你是一个克制的中文编辑，只写一句温暖、具体、不夸张的周报结语，不出现任何 API、AI、模型或营销话术。' }, { role: 'user', content: JSON.stringify(summary) }] }),
-      signal: controller.signal
-    })
-    if (!response.ok) throw new Error(`接口返回 ${response.status}`)
-    const payload = await response.json() as { choices?: Array<{ message?: { content?: string } }> }
-    const text = payload.choices?.[0]?.message?.content?.trim()
-    if (!text) throw new Error('接口没有返回结语')
+    const text = await chat(route, { temperature: 0.4, messages: [{ role: 'system', content: '你是一个克制的中文编辑，只写一句温暖、具体、不夸张的周报结语，不出现任何 API、AI、模型或营销话术。' }, { role: 'user', content: JSON.stringify(summary) }] }, timeoutMs)
     return { text, usedFallback: false }
   } catch {
     return { text: local, usedFallback: true }
-  } finally {
-    window.clearTimeout(timer)
   }
 }
