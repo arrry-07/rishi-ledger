@@ -37,6 +37,12 @@ export function PhotoStrip({ ids, gallery, large, className = '' }: { ids: strin
   return <div className={`ph ${large && assets.length === 1 ? 'one' : ''} ${className}`}>{assets.map((asset) => <Thumb key={asset.id} asset={asset} onOpen={() => open({ kind: 'photos', ids: all, index: all.indexOf(asset.id) })} />)}</div>
 }
 
+/** 原尺寸的待保存图片，核对读图结果时看得清金额。 */
+export function Shot({ asset }: { asset: MediaAsset }) {
+  const url = useBlobUrl(asset.blob)
+  return url ? <img src={url} alt="附上的原图" /> : null
+}
+
 /** 还没入库的照片。 */
 export function PendingPhotos({ assets, onRemove }: { assets: MediaAsset[]; onRemove: (id: string) => void }) {
   return assets.length ? <div className="ph">{assets.map((asset) => <Thumb key={asset.id} asset={asset} onRemove={() => onRemove(asset.id)} />)}</div> : null

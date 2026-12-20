@@ -1,7 +1,7 @@
-import { useMemo, useState, type KeyboardEvent } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { useApp } from '../app-context'
 import { repository } from '../db/repository'
-import { parseWithAIFallback, type AIConfig } from '../domain/nlp/aiAdapter'
+import { modeOf, parseWithAIFallback, readImages, type AIConfig, type ParseMode } from '../domain/nlp/aiAdapter'
 import { parseNaturalLanguage } from '../domain/nlp/localParser'
 import { queryTransactions, type QueryResult } from '../domain/nlp/queryEngine'
 import type { QueryDSL } from '../domain/nlp/types'
@@ -13,7 +13,7 @@ import { uid, yuan } from '../lib/format'
 import { accountFor, categoryFor, pickable } from '../lib/ledger'
 import { filesToAssets } from '../lib/photos'
 import { Icon } from './icons'
-import { PendingPhotos, PhotoInput } from './photos'
+import { PendingPhotos, PhotoInput, Shot } from './photos'
 import { TxRow } from './records'
 import { cssVars, Field, Seg, Star } from './ui'
 
@@ -29,6 +29,10 @@ function takeTags(input: string): { text: string; tags: string[] } {
 
 export interface Saved { date: string; ids: string[] }
 
+/** 读图要等很久，记下点按钮那一刻页面上的内容；返回时有一样变了，结果就作废。 */
+interface Shown { input: string; photos: MediaAsset[]; date: string; mode: 'natural' | 'manual'; draft: Draft | null }
+const unchanged = (a: Shown, b: Shown) => a.input === b.input && a.photos === b.photos && a.date === b.date && a.mode === b.mode && a.draft === b.draft
+
 /** 记一笔的全部状态：今日页和「补一条」抽屉共用。 */
 export function useComposer(date: string, onSaved: (saved: Saved) => void) {
   const { snapshot, ix, refresh, toast } = useApp()
@@ -40,6 +44,21 @@ export function useComposer(date: string, onSaved: (saved: Saved) => void) {
   const [answer, setAnswer] = useState<{ query: QueryDSL; result: QueryResult; notices?: string[] } | null>(null)
   const [photos, setPhotos] = useState<MediaAsset[]>([])
   const [manual, setManual] = useState({ type: 'expense' as 'expense' | 'income', amount: '', category: '', account: '', note: '', worthy: false })
+
+  const [parseMode, setParseMode] = useState<ParseMode>()
+  const [imageRead, setImageRead] = useState<{ of: Shown; error?: string } | null>(null)
+  const asked = useRef<Shown | null>(null)
+  const shown = useRef<Shown | null>(null)
+  const now: Shown = { input, photos, date, mode, draft }
+  // 离开页面或关掉抽屉后 shown 是 null，晚到的结果没有地方可写
+  useLayoutEffect(() => { shown.current = now; return () => { shown.current = null } })
+  const hasPhotos = photos.length > 0
+  useEffect(() => {
+    if (!hasPhotos) return
+    let alive = true
+    void repository.getMeta<AIConfig>('aiConfig').then((config) => { if (alive) setParseMode(modeOf(config)) })
+    return () => { alive = false }
+  }, [hasPhotos])
 
   const context = useMemo(() => ({ date, accounts: ix.accounts.map((item) => item.name), categories: ix.categories.map((item) => item.name) }), [date, ix])
   const live = useMemo(() => { const { text } = takeTags(input); return text ? parseNaturalLanguage(text, context) : null }, [input, context])
@@ -57,6 +76,8 @@ export function useComposer(date: string, onSaved: (saved: Saved) => void) {
   const recognize = async () => {
     const { text, tags } = takeTags(input)
     if (busy) return
+    asked.current = null
+    setImageRead(null)
     if (!text) {
       if (!photos.length) return
       setAnswer(null)
@@ -70,6 +91,28 @@ export function useComposer(date: string, onSaved: (saved: Saved) => void) {
       if (result.kind === 'query' && result.query) { setDraft(null); setAnswer({ query: result.query, result: queryTransactions(ix.tx, result.query, snapshot.categories, snapshot.accounts), notices: result.notices }) }
       else { setAnswer(null); setDraft(toDraft(result, snapshot, date, tags)) }
     } finally { setBusy(false) }
+  }
+
+  /** 只有点「读取图片」才会走到这里：附图和文字识别都不发图片。 */
+  const readPhotos = async () => {
+    if (busy || asked.current && unchanged(asked.current, now)) return
+    const of = now
+    asked.current = of
+    setImageRead({ of })
+    const current = () => asked.current === of && shown.current !== null && unchanged(of, shown.current)
+    const { text, tags } = takeTags(of.input)
+    try {
+      const config = await repository.getMeta<AIConfig>('aiConfig')
+      if (!current()) return
+      const result = await readImages(of.photos.map((item) => item.blob), text, config, context)
+      if (!current()) return
+      setAnswer(null)
+      setDraft({ ...toDraft(result, snapshot, date, tags), fromImage: true })
+    } catch (error) {
+      if (current()) setImageRead({ of, error: error instanceof Error ? error.message : '原因不明' })
+    } finally {
+      if (asked.current === of) { asked.current = null; setImageRead((value) => value?.error ? value : null) }
+    }
   }
 
   const freshPhotos = () => photos.filter((item) => !ix.asset(item.id))
@@ -114,7 +157,12 @@ export function useComposer(date: string, onSaved: (saved: Saved) => void) {
     recognition.start()
   }
 
-  return { date, mode, setMode, input, setInput, busy, listening, listen, live, draft, setDraft, answer, setAnswer, photos, setPhotos, addFiles, recognize, commit, manual, setManual, saveManual }
+  const sameAsRead = Boolean(imageRead && unchanged(imageRead.of, now))
+  const reading = sameAsRead && !imageRead?.error
+  const imageError = sameAsRead ? imageRead?.error : undefined
+  const imageDropped = Boolean(imageRead && !imageRead.error && !sameAsRead)
+
+  return { date, mode, setMode, input, setInput, busy, listening, listen, live, draft, setDraft, answer, setAnswer, photos, setPhotos, addFiles, recognize, commit, manual, setManual, saveManual, parseMode, readPhotos, reading, imageError, imageDropped }
 }
 
 export type Composer = ReturnType<typeof useComposer>
@@ -148,6 +196,14 @@ export function ComposerCard({ c, bare, title }: { c: Composer; bare?: boolean; 
         <label className="check"><input type="checkbox" checked={c.manual.worthy} onChange={(event) => set({ worthy: event.target.checked })} />值得的花费</label>
       </div></div>}
     <PendingPhotos assets={c.photos} onRemove={(id) => c.setPhotos((current) => current.filter((item) => item.id !== id))} />
+    {c.mode === 'natural' && c.photos.length > 0 && c.parseMode && (c.parseMode === 'rules'
+      ? <p className="imread">想从图片里读账目，先到「设置 → 解析方式」选本机 API 或自带 Key。</p>
+      : <div className="imread">
+        <button type="button" className="btn small" disabled={c.reading || c.busy} onClick={() => void c.readPhotos()}>{c.reading ? '读取中' : '读取图片'}</button>
+        <span>点了才会把图片和输入框里的文字发给你配置的接口，需要支持图片的模型。</span>
+      </div>)}
+    {c.imageDropped && c.photos.length > 0 && <p className="imread" role="status">内容改过了，刚才那次读取的结果不会使用。</p>}
+    {c.imageError && c.photos.length > 0 && <p className="notice-line" role="alert">没读出来：{c.imageError}。图片和文字都还在。</p>}
     <div className="crow">
       <div className="det" aria-live="polite">{c.mode === 'natural' ? <Detected c={c} /> : <span>记到 {dayLabel(c.date)}</span>}</div>
       <PhotoInput className="ib" onFiles={(files) => void c.addFiles(files)}><Icon name="photo" /></PhotoInput>
@@ -175,6 +231,7 @@ export function DraftReview({ c, bare }: { c: Composer; bare?: boolean }) {
     <div className="rvh"><h2>认出 {draft.tx.length} 笔账、{draft.journals.length} 条记事</h2>{(!bare || draft.date !== c.date) && <label>记到<input type="date" value={draft.date} onChange={(event) => { if (event.target.value) c.setDraft({ ...draft, date: event.target.value }) }} /></label>}</div>
     <p className="rnote">{draft.source === 'ai' ? '这次用大模型识别，' : ''}检查一下，都可以直接改。确认后才会入账。</p>
     {draft.notices?.map((text) => <p className="notice-line" key={text} role="status">{text}</p>)}
+    {draft.fromImage && c.photos.length > 0 && <details className="shots"><summary>看原图，对照金额</summary><div>{c.photos.map((item) => <Shot key={item.id} asset={item} />)}</div></details>}
     {draft.tx.map((item) => <div className={`rr ${item.check ? 'chk' : ''}`} key={item.id}>
       <button type="button" className={`tt ${item.type}`} disabled={item.type === 'transfer'} title="切换收入 / 支出" onClick={() => flip(item)}>{item.type === 'income' ? '收入' : item.type === 'transfer' ? '转账' : '支出'}</button>
       <input type="text" className="num" inputMode="decimal" aria-label="金额" aria-describedby={item.check ? `chk-${item.id}` : undefined} value={item.amount} onChange={(event) => setTx(item.id, { amount: event.target.value, check: undefined })} />
