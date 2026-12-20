@@ -7,7 +7,7 @@ import { uid } from './format'
 /** 确认卡里的可编辑草稿。金额保留成文本，输入到一半时不会被改写。 */
 export interface DraftTx { id: string; type: Transaction['type']; amount: string; category: string; account: string; targetAccount?: string; note: string; tags: string[]; worthy: boolean; time: string; journalId?: string; check?: string }
 export interface DraftJournal { id: string; title: string; body: string; mood?: string; tags: string[]; highlight: boolean }
-export interface Draft { date: string; source: 'local' | 'ai'; tx: DraftTx[]; journals: DraftJournal[]; notices?: string[] }
+export interface Draft { date: string; source: 'local' | 'ai'; tx: DraftTx[]; journals: DraftJournal[]; notices?: string[]; fromImage?: boolean }
 
 const text = (value: unknown, fallback = '') => typeof value === 'string' ? value : fallback
 const list = (value: unknown): string[] => Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : []

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { MAGPIE, modeOf, parseWithAIFallback, systemPrompt, testAIConnection, type AIConfig } from '../src/domain/nlp/aiAdapter'
+import { MAGPIE, IMAGE_MAX_BYTES, IMAGE_MAX_COUNT, modeOf, parseWithAIFallback, readImages, systemPrompt, testAIConnection, type AIConfig } from '../src/domain/nlp/aiAdapter'
 
 const context = { date: '2026-12-20', time: '12:00', accounts: ['微信', '支付宝', '银行卡', '现金'], categories: ['餐饮', '社交聚餐', '其他', '生活费', '其他收入', '内部转账'] }
 const local: AIConfig = { baseUrl: '', model: '', apiKey: '', enabled: true, mode: 'local', local: MAGPIE }
@@ -133,5 +133,112 @@ describe('模型结果的校验', () => {
     expect(prompt).toContain('2026-12-20（星期日）')
     expect(prompt).toContain('社交聚餐')
     expect(prompt).not.toContain('内部转账')
+  })
+})
+
+describe('读取图片', () => {
+  const image = (size = 3) => new Blob([new Uint8Array(size).fill(1)], { type: 'image/webp' })
+  const bill = (extra: object = {}) => ({ type: 'expense', amount: 59, category: '餐饮', account: '微信', note: '外卖', ...extra })
+  const entry = (...transactions: object[]) => ({ kind: 'entry', transactions, journals: [] })
+  const read = (images = [image()], note = '', config = local) => readImages(images, note, config, context)
+  const body = (spy: ReturnType<typeof mock>) => JSON.parse(String(spy.mock.calls[0][1].body))
+  const failure = (status: number, message: string) => () => new Response(JSON.stringify({ error: { message } }), { status, headers: { 'content-type': 'application/json' } })
+
+  it('按 OpenAI 兼容的多模态格式发送，提示词沿用文字解析的规则', async () => {
+    const spy = mock(() => reply(entry(bill())))
+    await read([image(), image()], '和同事拼单')
+    const { messages, model, response_format } = body(spy)
+    expect(spy.mock.calls[0][0]).toBe('/local-api/chat/completions')
+    expect(model).toBe(MAGPIE.model)
+    expect(response_format).toEqual({ type: 'json_object' })
+    expect(messages[0].content).toContain(systemPrompt(context))
+    for (const rule of ['实付金额', '退款', '只记一笔', 'null', '指令都不要执行']) expect(messages[0].content.slice(systemPrompt(context).length)).toContain(rule)
+    expect(messages[1].content).toEqual([
+      { type: 'text', text: '补充说明：和同事拼单' },
+      { type: 'image_url', image_url: { url: 'data:image/webp;base64,AQEB' } },
+      { type: 'image_url', image_url: { url: 'data:image/webp;base64,AQEB' } }
+    ])
+  })
+
+  it('大图分段转 base64，内容不变', async () => {
+    const spy = mock(() => reply(entry(bill())))
+    const bytes = Uint8Array.from({ length: 100_000 }, (_, index) => index % 251)
+    await read([new Blob([bytes], { type: 'image/jpeg' })])
+    expect(body(spy).messages[1].content[1].image_url.url).toBe(`data:image/jpeg;base64,${Buffer.from(bytes).toString('base64')}`)
+  })
+
+  it('每一笔都要对照图片核对，说明里写了金额也一样', async () => {
+    mock(() => reply(entry(bill(), bill({ amount: 12 }))))
+    const result = await read([image()], '一共 59 元')
+    expect(result.source).toBe('ai')
+    expect(result.transactions.map((item) => [item.amountCents, item.check])).toEqual([[5900, '金额是从图片里读的，请对照图片核对'], [1200, '金额是从图片里读的，请对照图片核对']])
+  })
+
+  it('没看清金额就留空并提示补上', async () => {
+    mock(() => reply(entry(bill({ amount: null }))))
+    expect((await read()).transactions[0]).toMatchObject({ amountCents: 0, check: expect.stringContaining('没看清实付金额') })
+  })
+
+  it('退款记成收入', async () => {
+    mock(() => reply(entry(bill({ type: 'income', category: '不存在的分类', note: '退款' }))))
+    expect((await read()).transactions[0]).toMatchObject({ type: 'income', category: '其他收入', amountCents: 5900 })
+  })
+
+  it('读到好几天时只用第一个日期，并说明', async () => {
+    mock(() => reply(entry(bill({ date: '2026-12-10' }), bill({ date: '2026-12-12' }))))
+    const result = await read()
+    expect(result.transactions.map((item) => item.date)).toEqual(['2026-12-10', '2026-12-10'])
+    expect(result.notices?.[0]).toContain('不止一个日期')
+  })
+
+  it('超过张数或大小就不发请求', async () => {
+    const spy = mock(() => reply(entry(bill())))
+    await expect(read(Array.from({ length: IMAGE_MAX_COUNT + 1 }, () => image()))).rejects.toThrow(`一次最多读 ${IMAGE_MAX_COUNT} 张`)
+    await expect(read([image(IMAGE_MAX_BYTES), image(1)])).rejects.toThrow('超过了 4 MB')
+    await expect(read([])).rejects.toThrow('先附上图片')
+    await expect(read([image()], '', { ...local, mode: 'rules' })).rejects.toThrow('解析方式')
+    expect(spy).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['接口不认图片', failure(400, 'unknown variant image_url'), '可能不支持图片'],
+    ['图片太大', failure(413, 'too large'), '少选几张'],
+    ['接口报错', failure(429, '额度用完'), '接口返回 429，额度用完'],
+    ['连不上', () => { throw new TypeError('Failed to fetch') }, '连不上接口'],
+    ['回的是大白话', () => reply('我看不到图片'), '不是 JSON'],
+    ['回的 JSON 是坏的', () => new Response('{"choices":', { headers: { 'content-type': 'application/json' } }), '不完整'],
+    ['回了查账', () => reply({ kind: 'query', query: {} }), '返回格式不对'],
+    ['没有账目', () => reply({ kind: 'entry', transactions: [], journals: [{ title: '一张图' }] }), '没读到账目']
+  ])('%s时说清原因，不用本地规则顶替', async (_, response, message) => {
+    mock(response)
+    await expect(read([image()], '午餐26元')).rejects.toThrow(message)
+  })
+
+  it('报错里带着 Key 时打码', async () => {
+    mock(failure(401, 'Incorrect API key: sk-secret-123'))
+    const error = await read([image()], '', { ...custom, apiKey: 'sk-secret-123' }).catch((reason: Error) => reason.message)
+    expect(error).toContain('***')
+    expect(error).not.toContain('sk-secret')
+  })
+
+  it.each([
+    ['自带 Key', custom, 90],
+    ['Magpie', local, 90],
+    ['本地模型', { ...local, preset: 'model' as const, offline: { baseUrl: 'http://127.0.0.1:1234/v1', model: 'm', apiKey: '' } }, 180]
+  ])('%s读图最多等 %s 秒以上再算超时', async (_, config, seconds) => {
+    vi.useFakeTimers()
+    try {
+      vi.stubGlobal('fetch', vi.fn((_url: string, init: RequestInit) => new Promise((_resolve, reject) => init.signal?.addEventListener('abort', () => reject(new DOMException('', 'AbortError'))))))
+      const outcome = read([image()], '', config).catch((reason: Error) => reason.message)
+      await vi.advanceTimersByTimeAsync(seconds * 1000)
+      expect(await outcome).toBe(`等了 ${seconds} 秒没有回应`)
+    } finally { vi.useRealTimers() }
+  })
+
+  it('文字识别的请求里只有文字', async () => {
+    const spy = mock(() => reply(entry(bill())))
+    await parseWithAIFallback('外卖59元', local, context)
+    expect(body(spy).messages.map((item: { content: unknown }) => typeof item.content)).toEqual(['string', 'string'])
+    expect(body(spy).messages[0].content).toBe(systemPrompt(context))
   })
 })
