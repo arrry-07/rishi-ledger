@@ -24,3 +24,5 @@ npm run build
 - `src/features/`：今日、月历、洞察、回顾、设置五个页面
 - `src/domain/`、`src/db/`：解析、导入、同步和数据层
 - `docs/ui-revamp-plan.md`：改版计划与数据兼容说明
+
+想用大模型识别，在设置 → 解析方式里选「本机 API」（默认接 Magpie 的 DeepSeek）或「自带 Key」，说明见 [docs/llm-local-api.md](docs/llm-local-api.md)。

@@ -5,7 +5,7 @@ import { repository } from '../../db/repository'
 import { parseAlipayCsv } from '../../domain/csv/alipayParser'
 import { deduplicateTransactions, type ImportedTransaction } from '../../domain/csv/deduplicator'
 import { parseWechatCsv } from '../../domain/csv/wechatParser'
-import { testAIConnection, type AIConfig } from '../../domain/nlp/aiAdapter'
+import { EMPTY_CONFIG, MAGPIE, modeOf, testAIConnection, type AIConfig, type Endpoint, type ParseMode } from '../../domain/nlp/aiAdapter'
 import { hashPin } from '../../domain/security/pinLock'
 import { bindDirectoryAndSync, supportsDirectorySync } from '../../domain/sync/fileSystemSync'
 import { startQrCamera } from '../../domain/sync/qrCamera'
@@ -107,19 +107,30 @@ export function BackupCard() {
   </div>
 }
 
+const MODE_NOTE: Record<ParseMode, string> = {
+  rules: '不联网，写完立刻出结果。绕一点的说法（AA 了 120 我出一半）会请你核对。',
+  local: '默认是这台电脑上 Magpie 里的 DeepSeek，不用填 Key。页面只连本机，但 DeepSeek 在云端运行，识别时那段话会由 Magpie 发出去。要用 npm run dev 或 npm run preview 打开页面才能转发。',
+  custom: '填任意兼容 OpenAI 格式、允许浏览器直连的接口。识别时那段话会发给你填的接口。'
+}
+
 export function AiCard() {
-  const [config, setConfig] = useState<AIConfig>({ baseUrl: '', model: '', apiKey: '', enabled: false })
+  const [config, setConfig] = useState<AIConfig>(EMPTY_CONFIG)
   const [message, setMessage] = useState('')
-  useEffect(() => { void repository.getMeta<AIConfig>('aiConfig').then((value) => { if (value) setConfig(value) }) }, [])
-  const set = (patch: Partial<AIConfig>) => setConfig((current) => ({ ...current, ...patch }))
-  const save = async () => { await repository.setMeta('aiConfig', config); setMessage(config.enabled ? '已保存。之后识别时，那段话会发给你填的接口。' : '已保存，目前只用本地规则。') }
-  const test = async () => { setMessage('正在测试'); setMessage((await testAIConnection(config)).message) }
-  return <div className="card" id="set-ai"><h2>大模型识别</h2><p className="mu">默认只用本地规则，不联网。填上兼容 OpenAI 格式的接口后识别更准；接口失败会自动退回本地规则。Key 只存在这台设备，也不会进备份。</p>
-    <div className="row"><label className="lb2" htmlFor="ai-on">启用</label><input id="ai-on" type="checkbox" checked={config.enabled} onChange={(event) => set({ enabled: event.target.checked })} /></div>
-    <div className="row"><label className="lb2" htmlFor="ai-url">接口地址</label><input id="ai-url" type="url" placeholder="https://api.example.com" value={config.baseUrl} onChange={(event) => set({ baseUrl: event.target.value })} /></div>
-    <div className="row"><label className="lb2" htmlFor="ai-model">模型</label><input id="ai-model" type="text" placeholder="模型名称" value={config.model} onChange={(event) => set({ model: event.target.value })} /></div>
-    <div className="row"><label className="lb2" htmlFor="ai-key">API Key</label><input id="ai-key" type="password" autoComplete="off" value={config.apiKey} onChange={(event) => set({ apiKey: event.target.value })} /></div>
-    <div className="row"><span className="lb2" /><button type="button" className="btn pri" onClick={() => void save()}>保存</button><button type="button" className="btn" onClick={() => void test()}>测试连接</button></div>
+  useEffect(() => { void repository.getMeta<AIConfig>('aiConfig').then((value) => { if (value) setConfig({ ...EMPTY_CONFIG, ...value, mode: modeOf(value), local: { ...MAGPIE, ...value.local } }) }) }, [])
+  const mode = modeOf(config)
+  const point = mode === 'local' ? config.local ?? MAGPIE : config
+  const set = (patch: Partial<Endpoint>) => setConfig((current) => mode === 'local' ? { ...current, local: { ...MAGPIE, ...current.local, ...patch } } : { ...current, ...patch })
+  const save = async () => { await repository.setMeta('aiConfig', { ...config, mode, enabled: mode !== 'rules' }); setMessage({ rules: '已保存，只用本地规则。', local: '已保存。之后先问本机接口，没回应就用本地规则。', custom: '已保存。之后先问你填的接口，没回应就用本地规则。' }[mode]) }
+  const test = async () => { setMessage('正在测试'); setMessage((await testAIConnection(config, mode)).message) }
+  return <div className="card" id="set-ai"><h2>解析方式</h2><p className="mu">一段话怎么变成账目。不管选哪种，接口出问题都会自动退回本地规则；结果都要你确认才入账。Key 只存在这个浏览器里，不进备份和同步。</p>
+    <div className="row"><span className="lb2">用什么识别</span><Seg label="解析方式" value={mode} options={[['rules', '本地规则'], ['local', '本机 API'], ['custom', '自带 Key']]} onChange={(value) => { setConfig((current) => ({ ...current, mode: value })); setMessage('') }} /></div>
+    <p className="mu sm" style={{ paddingBottom: 12 }}>{MODE_NOTE[mode]}</p>
+    {mode !== 'rules' && <>
+      <div className="row"><label className="lb2" htmlFor="ai-url">接口地址</label><input id="ai-url" type="url" placeholder={mode === 'local' ? MAGPIE.baseUrl : 'https://api.example.com'} value={point.baseUrl} onChange={(event) => set({ baseUrl: event.target.value })} /></div>
+      <div className="row"><label className="lb2" htmlFor="ai-model">模型</label><input id="ai-model" type="text" placeholder={mode === 'local' ? MAGPIE.model : '模型名称'} value={point.model} onChange={(event) => set({ model: event.target.value })} /></div>
+      <div className="row"><label className="lb2" htmlFor="ai-key">API Key</label><input id="ai-key" type="password" autoComplete="off" placeholder={mode === 'local' ? '可以不填' : ''} value={point.apiKey} onChange={(event) => set({ apiKey: event.target.value })} /></div>
+    </>}
+    <div className="row"><span className="lb2" /><button type="button" className="btn pri" onClick={() => void save()}>保存</button>{mode !== 'rules' && <button type="button" className="btn" onClick={() => void test()}>测试连接</button>}{mode === 'local' && <button type="button" className="btn ghost" onClick={() => setConfig((current) => ({ ...current, local: MAGPIE }))}>恢复默认</button>}</div>
     {message && <p className="msg" role="status">{message}</p>}
   </div>
 }

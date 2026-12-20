@@ -4,7 +4,7 @@ import { ACCENTS, resolveSkin, SKINS } from '../../lib/look'
 import { AccountsCard, BudgetCard, GoalsCard, RecurringCard } from './ledger-cards'
 import { AiCard, BackupCard, DataCard, ImportCard, PinCard } from './vault-cards'
 
-const SECTIONS = [['look', '外观'], ['budget', '预算'], ['accounts', '账户'], ['goals', '存钱目标'], ['recurring', '固定收支'], ['import', '账单导入'], ['backup', '备份与同步'], ['ai', '大模型'], ['pin', '隐私锁'], ['data', '数据'], ['keys', '快捷键']]
+const SECTIONS = [['look', '外观'], ['budget', '预算'], ['accounts', '账户'], ['goals', '存钱目标'], ['recurring', '固定收支'], ['import', '账单导入'], ['backup', '备份与同步'], ['ai', '解析方式'], ['pin', '隐私锁'], ['data', '数据'], ['keys', '快捷键']]
 const KEYS = [['N', '写一段话记账'], ['Ctrl ↵', '识别 / 确认入账'], ['Ctrl K 或 /', '搜索和命令'], ['1 到 5', '切换页面'], ['← →', '前后一天或一个月'], ['T', '回到今天'], ['S', '切换下一套风格'], ['?', '打开这张表'], ['Esc', '关闭弹层']]
 
 function LookCard() {

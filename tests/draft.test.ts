@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { createDemoLedger } from '../src/db/demoSeed'
 import type { ParseResult } from '../src/domain/nlp/types'
 import { parseNaturalLanguage } from '../src/domain/nlp/localParser'
-import { withoutSecrets } from '../src/domain/sync/archiveZip'
+import { serializeLedger, withoutSecrets } from '../src/domain/sync/archiveZip'
 import { mergeLedgers } from '../src/domain/sync/mergeEngine'
 import type { LedgerSnapshot } from '../src/domain/types'
 import { toDraft, toRecords } from '../src/lib/draft'
@@ -55,7 +55,8 @@ describe('day notes', () => {
   })
 
   it('leaves the API key and PIN out of exports', () => {
-    const book = { ...snapshot(), meta: [{ key: 'aiConfig', value: { apiKey: 'x' }, updatedAt: 1 }, { key: 'pinAuth', value: {}, updatedAt: 1 }, { key: 'lastBackupAt', value: 1, updatedAt: 1 }] }
+    const book = { ...snapshot(), meta: [{ key: 'aiConfig', value: { apiKey: 'secret-a', mode: 'local', local: { apiKey: 'secret-b' } }, updatedAt: 1 }, { key: 'pinAuth', value: {}, updatedAt: 1 }, { key: 'lastBackupAt', value: 1, updatedAt: 1 }] }
     expect(withoutSecrets(book).meta.map((item) => item.key)).toEqual(['lastBackupAt'])
+    expect(serializeLedger(book)).not.toMatch(/secret-|aiConfig/)
   })
 })

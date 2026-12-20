@@ -1,0 +1,59 @@
+import { createServer, request, type Server } from 'node:http'
+import type { AddressInfo } from 'node:net'
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { forward } from '../vite.local-api'
+
+const listen = (server: Server) => new Promise<number>((resolve) => { server.listen(0, '127.0.0.1', () => resolve((server.address() as AddressInfo).port)) })
+let upstream: Server
+let proxy: Server
+let apiPort = 0
+let proxyPort = 0
+let seen: { url?: string; authorization?: string; body: string } | undefined
+
+beforeAll(async () => {
+  upstream = createServer((incoming, response) => {
+    let body = ''
+    incoming.on('data', (chunk) => { body += chunk })
+    incoming.on('end', () => { seen = { url: incoming.url, authorization: incoming.headers.authorization, body }; response.writeHead(200, { 'Content-Type': 'application/json' }); response.end('{"ok":true}') })
+  })
+  proxy = createServer(forward)
+  apiPort = await listen(upstream)
+  proxyPort = await listen(proxy)
+})
+afterAll(() => { upstream.close(); proxy.close() })
+
+function send(headers: Record<string, string>): Promise<{ status?: number; body: string }> {
+  seen = undefined
+  return new Promise((resolve, reject) => {
+    const outgoing = request({ host: '127.0.0.1', port: proxyPort, method: 'POST', headers }, (response) => { let body = ''; response.on('data', (chunk) => { body += chunk }); response.on('end', () => resolve({ status: response.statusCode, body })) })
+    outgoing.on('error', reject)
+    outgoing.end('{"model":"m"}')
+  })
+}
+const own = () => ({ Origin: `http://127.0.0.1:${proxyPort}`, 'X-Local-Api-Base': `http://127.0.0.1:${apiPort}/v1` })
+
+describe('本机接口转发', () => {
+  it('原样转给本机接口，Key 只在填了的时候带上', async () => {
+    expect(await send(own())).toEqual({ status: 200, body: '{"ok":true}' })
+    expect(seen).toEqual({ url: '/v1/chat/completions', authorization: undefined, body: '{"model":"m"}' })
+    await send({ ...own(), Authorization: 'Bearer k' })
+    expect(seen?.authorization).toBe('Bearer k')
+  })
+
+  it.each([
+    ['别的网站发来的', () => ({ ...own(), Origin: 'https://evil.example' })],
+    ['没有 Origin 的', () => ({ 'X-Local-Api-Base': own()['X-Local-Api-Base'] })],
+    ['域名重绑定的', () => ({ ...own(), Host: 'evil.example', Origin: 'http://evil.example' })],
+    ['要转去外网的', () => ({ ...own(), 'X-Local-Api-Base': 'http://example.com/v1' })],
+    ['用账号写法伪装成本机的', () => ({ ...own(), 'X-Local-Api-Base': 'http://127.0.0.1@example.com/v1' })]
+  ])('拒绝%s请求', async (_, headers) => {
+    expect((await send(headers())).status).toBe(403)
+    expect(seen).toBeUndefined()
+  })
+
+  it('接口没开时说明原因', async () => {
+    const result = await send({ ...own(), 'X-Local-Api-Base': 'http://127.0.0.1:9/v1' })
+    expect(result.status).toBe(502)
+    expect(result.body).toContain('Magpie')
+  })
+})

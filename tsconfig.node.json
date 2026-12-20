@@ -12,5 +12,5 @@
     "strict": true,
     "noEmit": true
   },
-  "include": ["vite.config.ts", "vitest.config.ts"]
+  "include": ["vite.config.ts", "vite.local-api.ts", "vitest.config.ts"]
 }
