@@ -1,0 +1,135 @@
+export type FlowType = 'income' | 'expense' | 'transfer'
+export type AccountKind = 'wechat' | 'alipay' | 'bank' | 'cash' | 'other'
+export type RecordSource = 'manual' | 'nlp_local' | 'nlp_ai' | 'csv_wechat' | 'csv_alipay' | 'recurring'
+
+export interface SyncFields {
+  id: string
+  updatedAt: number
+  deletedAt: number | null
+}
+
+export interface Account extends SyncFields {
+  name: string
+  kind: AccountKind
+  initialBalanceCents: number
+  includeInNetWorth: boolean
+  sortOrder: number
+}
+
+export interface Category extends SyncFields {
+  name: string
+  flow: 'expense' | 'income'
+  icon: string
+  colorToken: string
+  monthlyBudgetCents: number | null
+  sortOrder: number
+}
+
+export interface Transaction extends SyncFields {
+  date: string
+  time: string
+  type: FlowType
+  amountCents: number
+  categoryId: string
+  accountId: string
+  targetAccountId?: string
+  note: string
+  tags: string[]
+  worthy: boolean
+  linkedJournalId?: string
+  source: RecordSource
+  fingerprint?: string
+  importBatchId?: string
+}
+
+export interface JournalEntry extends SyncFields {
+  date: string
+  title: string
+  body: string
+  mood?: string
+  tags: string[]
+  assetIds: string[]
+  linkedTxIds: string[]
+  highlight: boolean
+}
+
+export interface MediaAsset extends SyncFields {
+  sha256: string
+  mimeType: 'image/webp'
+  blob: Blob
+  thumbBlob: Blob
+  width: number
+  height: number
+  sizeBytes: number
+  createdAt: number
+}
+
+export interface RecurringRule extends SyncFields {
+  title: string
+  type: 'income' | 'expense'
+  amountCents: number
+  categoryId: string
+  accountId: string
+  cadence: 'daily' | 'weekly' | 'monthly'
+  dayOfPeriod: number
+  autoPost: boolean
+  enabled: boolean
+  lastTriggeredDate: string | null
+}
+
+export interface SavingsDeposit {
+  id: string
+  date: string
+  amountCents: number
+  note?: string
+}
+
+export interface SavingsGoal extends SyncFields {
+  name: string
+  targetCents: number
+  currentCents: number
+  deadline: string
+  linkedAccountId?: string
+  deposits: SavingsDeposit[]
+}
+
+export interface AppMetaRecord {
+  key: string
+  value: unknown
+  updatedAt: number
+}
+
+export interface LedgerSnapshot {
+  accounts: Account[]
+  categories: Category[]
+  transactions: Transaction[]
+  journalEntries: JournalEntry[]
+  assets: MediaAsset[]
+  recurringRules: RecurringRule[]
+  savingsGoals: SavingsGoal[]
+  meta: AppMetaRecord[]
+}
+
+export type LedgerCollection = keyof Omit<LedgerSnapshot, 'meta'>
+
+export const ledgerCollections: LedgerCollection[] = [
+  'accounts',
+  'categories',
+  'transactions',
+  'journalEntries',
+  'assets',
+  'recurringRules',
+  'savingsGoals'
+]
+
+export interface AccountBalance {
+  accountId: string
+  balanceCents: number
+  inflowCents: number
+  outflowCents: number
+}
+
+export interface DateRange {
+  from: string
+  to: string
+}
