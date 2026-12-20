@@ -45,30 +45,6 @@ export function AccountsCard() {
   </div>
 }
 
-export function GoalsCard() {
-  const { snapshot, refresh, toast } = useApp()
-  const goals = snapshot.savingsGoals.filter((item) => !item.deletedAt)
-  const [form, setForm] = useState({ name: '', target: '', deadline: '' })
-  const [deposit, setDeposit] = useState({ id: '', amount: '' })
-  const add = async () => {
-    if (!form.name.trim() || toCents(form.target) <= 0 || !form.deadline) { toast('名称、金额和日期都要填'); return }
-    await repository.putSavingsGoal({ id: uid('goal'), name: form.name.trim(), targetCents: toCents(form.target), currentCents: 0, deadline: form.deadline, deposits: [], updatedAt: Date.now(), deletedAt: null })
-    setForm({ name: '', target: '', deadline: '' }); await refresh(); toast('存钱目标已添加', true)
-  }
-  const put = async () => {
-    const goal = goals.find((item) => item.id === deposit.id) ?? goals[0]
-    const amountCents = toCents(deposit.amount)
-    if (!goal || amountCents <= 0) { toast('填一个要划入的金额'); return }
-    await repository.putSavingsGoal({ ...goal, currentCents: goal.currentCents + amountCents, deposits: [...goal.deposits, { id: uid('deposit'), date: todayISO(), amountCents }], updatedAt: Date.now() })
-    setDeposit({ ...deposit, amount: '' }); await refresh(); toast(`向「${goal.name}」划入 ${yuan(amountCents)}`, true)
-  }
-  return <div className="card" id="set-goals"><h2>存钱目标</h2><p className="mu">进度会显示在洞察页。</p>
-    {goals.map((item) => <div className="li" key={item.id}><div>{item.name}<small>{item.deadline.slice(0, 4)}年{dayLabel(item.deadline)}前</small></div><span className="num">{yuan(item.currentCents)} <span className="mu">/ {yuan(item.targetCents)}</span></span></div>)}
-    {goals.length > 0 && <form className="addf" onSubmit={submit(put)}><select aria-label="划入哪个目标" value={deposit.id || goals[0].id} onChange={(event) => setDeposit({ ...deposit, id: event.target.value })}>{goals.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select><input type="text" className="num" inputMode="decimal" aria-label="划入金额" placeholder="划入金额" value={deposit.amount} onChange={(event) => setDeposit({ ...deposit, amount: event.target.value })} /><button type="submit" className="btn">记录划入</button></form>}
-    <form className="addf" onSubmit={submit(add)}><input type="text" aria-label="目标名称" placeholder="例如去海边看日落" value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} /><input type="text" className="num" inputMode="decimal" aria-label="目标金额" placeholder="目标金额" value={form.target} onChange={(event) => setForm({ ...form, target: event.target.value })} /><input type="date" aria-label="截止日期" value={form.deadline} onChange={(event) => setForm({ ...form, deadline: event.target.value })} /><button type="submit" className="btn">添加目标</button></form>
-  </div>
-}
-
 const CADENCE = { daily: '每天', weekly: '每周', monthly: '每月' }
 function when(rule: RecurringRule): string { return rule.cadence === 'daily' ? '每天' : rule.cadence === 'weekly' ? `每周${'一二三四五六日'[rule.dayOfPeriod - 1] ?? ''}` : `每月 ${rule.dayOfPeriod} 日` }
 

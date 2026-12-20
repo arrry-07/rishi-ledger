@@ -3,9 +3,9 @@ import type { JournalEntry, LedgerSnapshot, Transaction } from './domain/types'
 import type { LedgerIndex } from './lib/ledger'
 import type { Look } from './lib/look'
 
-export const ROUTES = ['today', 'calendar', 'insights', 'review', 'settings'] as const
+export const ROUTES = ['today', 'calendar', 'insights', 'review', 'savings', 'settings'] as const
 export type Route = (typeof ROUTES)[number]
-export const ROUTE_NAMES: Record<Route, string> = { today: '今日', calendar: '月历', insights: '洞察', review: '回顾', settings: '设置' }
+export const ROUTE_NAMES: Record<Route, string> = { today: '今日', calendar: '月历', insights: '洞察', review: '回顾', savings: '攒钱', settings: '设置' }
 
 export type Layer =
   | { kind: 'day'; date: string }

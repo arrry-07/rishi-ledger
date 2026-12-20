@@ -1,4 +1,4 @@
-import type { AppMetaRecord, LedgerCollection, LedgerSnapshot, MediaAsset, SyncFields } from '../types'
+import type { AppMetaRecord, LedgerCollection, LedgerSnapshot, MediaAsset, SavingsGoal, SyncFields } from '../types'
 
 export interface MergeStats {
   inserted: number
@@ -70,6 +70,15 @@ function mergeMeta(local: AppMetaRecord[], remote: AppMetaRecord[]): AppMetaReco
   return [...byKey.values()]
 }
 
+/** 两边各存过一笔时都要留下：明细按 id 合并，金额跟着重算，其余字段已由较新的一份决定。 */
+function mergeDeposits(goals: SavingsGoal[], sources: SavingsGoal[][]): SavingsGoal[] {
+  return goals.map((goal) => {
+    const known = new Set(goal.deposits.map((item) => item.id))
+    const missing = sources.flat().filter((item) => item.id === goal.id).flatMap((item) => item.deposits).filter((item) => !known.has(item.id) && Boolean(known.add(item.id)))
+    return missing.length ? { ...goal, deposits: [...goal.deposits, ...missing], currentCents: goal.currentCents + missing.reduce((sum, item) => sum + item.amountCents, 0) } : goal
+  })
+}
+
 export function mergeLedgers(local: LedgerSnapshot, remote: LedgerSnapshot): MergeResult {
   const output = { ...local } as LedgerSnapshot
   const stats = {} as Record<LedgerCollection, MergeStats>
@@ -78,6 +87,7 @@ export function mergeLedgers(local: LedgerSnapshot, remote: LedgerSnapshot): Mer
     output[collection] = merged.records as never
     stats[collection] = merged.stats
   }
+  output.savingsGoals = mergeDeposits(output.savingsGoals, [local.savingsGoals, remote.savingsGoals])
   const assets = mergeAssets(local.assets, remote.assets)
   output.assets = assets.records
   stats.assets = assets.stats

@@ -1,11 +1,11 @@
 import { useApp } from '../../app-context'
 import { cssVars, PageHead, Seg } from '../../components/ui'
 import { ACCENTS, resolveSkin, SKINS } from '../../lib/look'
-import { AccountsCard, BudgetCard, GoalsCard, RecurringCard } from './ledger-cards'
+import { AccountsCard, BudgetCard, RecurringCard } from './ledger-cards'
 import { AiCard, BackupCard, DataCard, ImportCard, PinCard } from './vault-cards'
 
-const SECTIONS = [['look', '外观'], ['budget', '预算'], ['accounts', '账户'], ['goals', '存钱目标'], ['recurring', '固定收支'], ['import', '账单导入'], ['backup', '备份与同步'], ['ai', '解析方式'], ['pin', '隐私锁'], ['data', '数据'], ['keys', '快捷键']]
-const KEYS = [['N', '写一段话记账'], ['Ctrl ↵', '识别 / 确认入账'], ['Ctrl K 或 /', '搜索和命令'], ['1 到 5', '切换页面'], ['← →', '前后一天或一个月'], ['T', '回到今天'], ['S', '切换下一套风格'], ['?', '打开这张表'], ['Esc', '关闭弹层']]
+const SECTIONS = [['look', '外观'], ['budget', '预算'], ['accounts', '账户'], ['recurring', '固定收支'], ['import', '账单导入'], ['backup', '备份与同步'], ['ai', '解析方式'], ['pin', '隐私锁'], ['data', '数据'], ['keys', '快捷键']]
+const KEYS = [['N', '写一段话记账'], ['Ctrl ↵', '识别 / 确认入账'], ['Ctrl K 或 /', '搜索和命令'], ['1 到 6', '切换页面'], ['← →', '前后一天或一个月'], ['T', '回到今天'], ['S', '切换下一套风格'], ['?', '打开这张表'], ['Esc', '关闭弹层']]
 
 function LookCard() {
   const { look, setLook } = useApp()
@@ -24,7 +24,7 @@ export function SettingsPage() {
     <PageHead sub="外观、预算、账户和数据都在这里" title="设置" />
     <div className="jump" aria-label="跳到">{SECTIONS.map(([id, name]) => <button key={id} type="button" onClick={() => document.getElementById(`set-${id}`)?.scrollIntoView({ behavior: 'smooth' })}>{name}</button>)}</div>
     <div className="set">
-      <div className="stack"><LookCard /><BudgetCard /><AccountsCard /><GoalsCard /><RecurringCard /></div>
+      <div className="stack"><LookCard /><BudgetCard /><AccountsCard /><RecurringCard /></div>
       <div className="stack"><ImportCard /><BackupCard /><AiCard /><PinCard /><DataCard />
       <div className="card" id="set-keys"><h2>快捷键</h2><p className="mu">按问号随时打开这张表。打字时单键不会触发。</p><div className="krow">{KEYS.map(([key, text]) => <div key={key}><span>{text}</span><kbd>{key}</kbd></div>)}</div></div></div>
     </div>

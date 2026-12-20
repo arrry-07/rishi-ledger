@@ -145,6 +145,14 @@ export class LedgerRepository {
     undoStack.push({ label: '存钱目标已保存', undo: async () => { if (previous) await db.savingsGoals.put(previous); else await db.savingsGoals.delete(goal.id) } })
   }
 
+  /** 买到了：记一笔支出，同时把目标收起来，撤销时一起还原。 */
+  async buyGoal(goal: SavingsGoal, transaction: Transaction): Promise<void> {
+    await this.ready()
+    const tables = [db.transactions, db.savingsGoals]
+    await db.transaction('rw', tables, async () => { await db.transactions.put(transaction); await db.savingsGoals.put({ ...goal, boughtAt: transaction.date, updatedAt: Date.now() }) })
+    undoStack.push({ label: `${goal.name}已买到`, undo: async () => { await db.transaction('rw', tables, async () => { await db.transactions.delete(transaction.id); await db.savingsGoals.put(goal) }) } })
+  }
+
   async putRecurringRule(rule: RecurringRule): Promise<void> {
     await this.ready()
     const previous = await db.recurringRules.get(rule.id)

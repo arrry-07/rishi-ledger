@@ -6,8 +6,9 @@ import { calculateAccountBalances, netWorthCents } from '../../domain/money'
 import { polishReportClosing, type AIConfig } from '../../domain/nlp/aiAdapter'
 import { aggregateReport, markdownReport } from '../../domain/report/aggregator'
 import { renderReportPoster } from '../../domain/report/posterRenderer'
+import { openGoals, savingsPlan } from '../../domain/savings/plan'
 import type { Transaction } from '../../domain/types'
-import { addDays, dayLabel, daysBetween, daysInMonth, monthLabel, shiftMonth, todayISO, weekday } from '../../lib/date'
+import { addDays, dayLabel, daysInMonth, monthLabel, shiftMonth, todayISO, weekday } from '../../lib/date'
 import { downloadBlob, percent, yuan, yuanRound } from '../../lib/format'
 import { flow, net } from '../../lib/ledger'
 import { DailyChart, MonthsChart, type DayPoint } from './charts'
@@ -120,7 +121,7 @@ export function InsightsPage({ month, setMonth }: { month: string; setMonth: (mo
   const weekMax = Math.max(1, ...weekAverage)
   const largest = items.filter((item) => item.type === 'expense').sort((a, b) => b.amountCents - a.amountCents).slice(0, 5)
   const budgets = ix.categories.filter((item) => item.flow === 'expense' && item.monthlyBudgetCents)
-  const goals = snapshot.savingsGoals.filter((item) => !item.deletedAt)
+  const goals = openGoals(snapshot.savingsGoals)
 
   return <div className="view">
     <PageHead sub={`${monthLabel(month)}${isCurrent ? '，截至今天' : ''}`} long title={title}><Stepper unit="月" label="本月" showReset={!isCurrent} onStep={(amount) => setMonth(shiftMonth(month, amount))} onReset={() => setMonth(today.slice(0, 7))} /></PageHead>
@@ -137,7 +138,7 @@ export function InsightsPage({ month, setMonth }: { month: string; setMonth: (mo
       <section className="card"><h3>一周里哪天花得多（日均）</h3>{weekAverage.map((value, index) => <div className="hb" key={index}><span>周{'一二三四五六日'[index]}</span><span className="t"><i style={{ width: `${value / weekMax * 100}%`, ...cssVars({ '--c': value === weekMax ? 'var(--out)' : 'color-mix(in oklab, var(--out) 50%, var(--sf2))' }) }} /></span><span className="v num">{yuanRound(value)}</span></div>)}</section>
       <section className="card"><h3>这个月最大的五笔</h3>{largest.length ? <ol className="top5">{largest.map((item) => <li key={item.id}><div>{item.note}<span>{ix.category(item.categoryId)?.name ?? '其他'}，{ix.account(item.accountId)?.name}，{dayLabel(item.date)}</span></div><b className="num out">{yuan(item.amountCents)}</b></li>)}</ol> : <p className="mu">这个月还没有支出</p>}</section>
       <section className="card"><h3>分类预算</h3>{budgets.length ? budgets.map((item) => { const used = flow(items.filter((entry) => entry.categoryId === item.id), 'expense'); const budget = item.monthlyBudgetCents ?? 1; return <div className="hb" key={item.id}><span>{item.name}</span><span className="t"><i style={{ width: `${Math.min(100, used / budget * 100)}%`, ...cssVars({ '--c': used > budget ? 'var(--out)' : ix.color(item.id) }) }} /></span><span className="v num">{yuanRound(used)}<small>/ {yuanRound(budget)}</small></span></div> }) : <p className="mu">还没有给分类定预算。<button type="button" className="link" onClick={() => go('settings')}>去设置</button></p>}</section>
-      <section className="card"><h3>存钱目标</h3>{goals.length ? goals.map((goal) => { const left = daysBetween(today, goal.deadline); return <div className="goal" key={goal.id}><div className="sh"><h2 style={{ fontSize: '1.2rem' }}>{goal.name}</h2><span>{left >= 0 ? `还有 ${left} 天` : '已到期'}</span></div><div className="meter"><i style={{ width: `${Math.min(100, goal.currentCents / Math.max(1, goal.targetCents) * 100)}%` }} /></div><p className="num">{yuan(goal.currentCents)} <span className="mu">/ {yuan(goal.targetCents)}，{percent(goal.currentCents, goal.targetCents)}%</span></p></div> }) : <p className="mu">还没有存钱目标。<button type="button" className="link" onClick={() => go('settings')}>去定一个</button></p>}</section>
+      <section className="card"><div className="ch"><h3>攒钱</h3><button type="button" className="link sm" onClick={() => go('savings')}>{goals.length ? '去存一笔' : '去定一个目标'}</button></div>{goals.length ? goals.map((goal) => { const plan = savingsPlan(goal, today); return <div className="goal" key={goal.id}><div className="sh"><h2 style={{ fontSize: '1.2rem' }}>{goal.name}</h2><span>{plan.status === 'done' ? '攒够了' : plan.daysLeft ? `还有 ${plan.daysLeft} 天` : '已到期'}</span></div><div className="meter"><i style={{ width: `${Math.min(100, goal.currentCents / Math.max(1, goal.targetCents) * 100)}%` }} /></div><p className="num">{yuan(goal.currentCents)} <span className="mu">/ {yuan(goal.targetCents)}，{percent(goal.currentCents, goal.targetCents)}%</span></p></div> }) : <p className="mu">还没有想攒的东西。</p>}</section>
       <Report month={month} />
     </div>
   </div>

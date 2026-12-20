@@ -196,6 +196,68 @@ test.describe('回看', () => {
   })
 })
 
+test.describe('攒钱', () => {
+  test('定目标、今日页一键存、再取出', async ({ app }) => {
+    await go(app, 'savings')
+    await app.getByRole('button', { name: '新目标' }).click()
+    await app.getByLabel('名称').fill('降噪耳机')
+    await app.getByLabel('要多少钱（元）').fill('1000')
+    await app.getByLabel('哪天前攒够').fill('2026-12-29')
+    await expect(app.locator('.drw').getByRole('status')).toContainText('每天存 ¥100，一共 10 天')
+    await app.getByRole('button', { name: '开始攒' }).click()
+    const pot = app.getByRole('article', { name: '降噪耳机' })
+    await expect(pot).toContainText('¥1,000')
+
+    await go(app, 'today')
+    const balance = await app.locator('.fig.lead b').innerText()
+    const row = app.locator('#today-savings .li', { hasText: '降噪耳机' })
+    await row.getByRole('button', { name: '存 ¥100' }).click()
+    await expect(row).toContainText('今天已存够')
+    await expect(app.locator('.fig.lead b')).toHaveText(balance)
+
+    await go(app, 'savings')
+    await expect(pot).toContainText('¥900')
+    await expect(pot).toContainText('比计划晚')
+    await pot.getByLabel('降噪耳机的金额').fill('200')
+    await pot.getByRole('button', { name: '取出' }).click()
+    await expect(app.locator('.toast')).toContainText('只有 ¥100')
+    await pot.getByLabel('降噪耳机的金额').fill('40')
+    await pot.getByRole('button', { name: '取出' }).click()
+    await expect(pot).toContainText('¥940')
+    await undo(app)
+    await expect(pot).toContainText('¥900')
+  })
+
+  test('按每天存多少推算日期，买到后记一笔支出，可以撤销', async ({ app }) => {
+    await go(app, 'savings')
+    await app.getByRole('button', { name: '新目标' }).click()
+    await app.getByLabel('名称').fill('键盘')
+    await app.getByLabel('要多少钱（元）').fill('300')
+    await app.getByRole('button', { name: '定好每天存多少' }).click()
+    await app.getByLabel('每天存（元）').fill('50')
+    await expect(app.locator('.drw').getByRole('status')).toContainText('12月25日前攒够')
+    await app.getByRole('button', { name: '开始攒' }).click()
+    const pot = app.getByRole('article', { name: '键盘' })
+    await pot.getByLabel('键盘的金额').fill('300')
+    await pot.getByRole('button', { name: '存入' }).click()
+    await expect(pot).toContainText('已经攒够了')
+    await pot.getByRole('button', { name: '买到了' }).click()
+    await app.getByLabel('实际花了（元）').fill('279.5')
+    await app.getByRole('button', { name: '记下来' }).click()
+    await expect(pot).toHaveCount(0)
+    await expect(app.getByText('已经买到', { exact: true })).toBeVisible()
+    await undo(app)
+    await expect(pot).toBeVisible()
+    await go(app, 'today')
+    await expect(app.locator('.day .tx', { hasText: '键盘' })).toHaveCount(0)
+    await go(app, 'savings')
+    await pot.getByRole('button', { name: '买到了' }).click()
+    await app.getByRole('button', { name: '记下来' }).click()
+    await go(app, 'today')
+    await expect(app.locator('.day .tx', { hasText: '键盘' })).toContainText('300')
+  })
+})
+
 test.describe('数据', () => {
   test('导出、清空、再恢复，账目、心情和图片都回来', async ({ app }, info) => {
     await app.locator('.composer input[type=file]').setInputFiles(await picture(app, 'teal'))
@@ -286,12 +348,12 @@ function overflowing() {
 
 test.describe('布局', () => {
   for (const skin of ['paper', 'swiss', 'night']) for (const [width, height] of [[1440, 900], [390, 844]] as const) {
-    test(`${skin} ${width} 宽，五个页面都不横向溢出`, async ({ app }) => {
+    test(`${skin} ${width} 宽，每个页面都不横向溢出`, async ({ app }) => {
       await app.setViewportSize({ width, height })
       await app.evaluate((value) => localStorage.setItem('rishi-look', JSON.stringify({ ...JSON.parse(localStorage.getItem('rishi-look') ?? '{}'), skin: value })), skin)
       await app.reload()
       await expect(app.locator('html')).toHaveAttribute('data-look', skin)
-      for (const route of ['today', 'calendar', 'insights', 'review', 'settings'] as const) {
+      for (const route of ['today', 'calendar', 'insights', 'review', 'savings', 'settings'] as const) {
         await go(app, route)
         await expect.poll(() => app.evaluate(overflowing), { message: `${route} 页横向溢出` }).toEqual([])
       }

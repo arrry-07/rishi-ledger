@@ -26,7 +26,7 @@ export const test = base.extend<{ app: Page }>({
 })
 export { expect }
 
-const READY = { today: '#cin', calendar: '.cal', insights: '.rpt', review: '.tl', settings: '.set' }
+const READY = { today: '#cin', calendar: '.cal', insights: '.rpt', review: '.tl', savings: '.pots', settings: '.set' }
 export async function go(page: Page, route: keyof typeof READY) {
   await page.evaluate((hash) => { location.hash = hash }, route)
   await expect(page.locator(READY[route])).toBeVisible()

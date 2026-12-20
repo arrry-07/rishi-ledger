@@ -73,7 +73,7 @@ async function chat(route: Route, body: Record<string, unknown>, timeoutMs = rou
     const isJson = response.headers.get('content-type')?.includes('json')
     if (!response.ok) {
       const detail = isJson ? (await response.json().catch(() => null) as { error?: { message?: string } } | null)?.error?.message : undefined
-      if (response.status === 404 && route.url.startsWith('/') && !isJson) throw new Error('这个页面没有本机转发，请用 npm run dev 或 npm run preview 打开')
+      if ([404, 405].includes(response.status) && route.url.startsWith('/') && !isJson) throw new Error('这个页面没有本机转发，请用 npm run dev 或 npm run preview 打开')
       throw new Error(detail ? `接口返回 ${response.status}，${detail.slice(0, 80)}` : `接口返回 ${response.status}`)
     }
     if (!isJson) throw new Error(route.url.startsWith('/') ? '这个页面没有本机转发，请用 npm run dev 或 npm run preview 打开' : '接口返回的不是 JSON')

@@ -1,0 +1,6 @@
+{
+  // 部署到 Cloudflare Workers 的静态网站，没有后端代码。步骤见 docs/deploy.md
+  "name": "rishi-ledger",
+  "compatibility_date": "2026-12-20",
+  "assets": { "directory": "./dist" }
+}
