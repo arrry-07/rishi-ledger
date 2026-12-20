@@ -9,18 +9,22 @@ export default defineConfig({
     tailwindcss(),
     VitePWA({
       registerType: 'autoUpdate',
-      includeAssets: ['favicon.svg'],
+      includeAssets: ['icons/rishi.svg'],
       manifest: {
-        name: '拾日 · Folio',
-        short_name: '拾日',
+        name: '日拾',
+        short_name: '日拾',
         description: '把日子记下来，也把花费想明白。',
-        theme_color: '#FAF9F5',
-        background_color: '#FAF9F5',
+        theme_color: '#F3EFE6',
+        background_color: '#F3EFE6',
         display: 'standalone',
         lang: 'zh-CN',
         icons: [
-          { src: '/icons/folio.svg', sizes: 'any', type: 'image/svg+xml', purpose: 'any maskable' }
+          { src: '/icons/rishi.svg', sizes: 'any', type: 'image/svg+xml', purpose: 'any maskable' }
         ]
+      },
+      workbox: {
+        // 中文字体按字切成很多小片，用到哪片缓存哪片，不整包预载
+        runtimeCaching: [{ urlPattern: /\.woff2$/, handler: 'CacheFirst', options: { cacheName: 'fonts', expiration: { maxEntries: 400 } } }]
       }
     })
   ],

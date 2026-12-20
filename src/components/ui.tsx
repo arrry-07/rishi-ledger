@@ -1,0 +1,109 @@
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import { MOODS } from '../lib/ledger'
+import { yuan } from '../lib/format'
+import { Icon, Moon } from './icons'
+
+export const cssVars = (vars: Record<string, string | number>) => vars as CSSProperties
+
+export function Seg<T extends string>({ value, options, onChange, label }: { value: T; options: Array<[T, string]>; onChange: (value: T) => void; label: string }) {
+  return <div className="seg" role="group" aria-label={label}>{options.map(([id, text]) => <button key={id} type="button" aria-pressed={value === id} onClick={() => onChange(id)}>{text}</button>)}</div>
+}
+
+const still = () => matchMedia('(prefers-reduced-motion: reduce)').matches
+
+/** 金额变化时从旧值滚到新值。 */
+export function Rolling({ cents, className = '' }: { cents: number; className?: string }) {
+  const [shown, setShown] = useState(cents)
+  const current = useRef(cents)
+  useEffect(() => {
+    const from = current.current
+    if (from === cents || still()) { current.current = cents; setShown(cents); return }
+    const start = performance.now()
+    let frame = 0
+    const step = (time: number) => {
+      const progress = Math.min(1, Math.max(0, (time - start) / 700))
+      current.current = progress === 1 ? cents : from + (cents - from) * (1 - (1 - progress) ** 3)
+      setShown(current.current)
+      if (progress < 1) frame = requestAnimationFrame(step)
+    }
+    frame = requestAnimationFrame(step)
+    return () => cancelAnimationFrame(frame)
+  }, [cents])
+  return <b className={`num ${className}`}>{yuan(Math.round(shown))}</b>
+}
+
+export function MoodPicker({ value, onChange }: { value: number; onChange: (value: number) => void }) {
+  return <div className="moods" role="group" aria-label="这一天的心情">{[1, 2, 3, 4, 5].map((level) => <button key={level} type="button" title={MOODS[level]} aria-label={MOODS[level]} aria-pressed={value === level} onClick={() => onChange(value === level ? 0 : level)}><Moon level={level} />{value === level && MOODS[level]}</button>)}</div>
+}
+
+export function Star({ on, onClick, label, className = '' }: { on: boolean; onClick: () => void; label: string; className?: string }) {
+  return <button type="button" className={`star ${on ? 'on' : ''} ${className}`} aria-pressed={on} aria-label={label} title={label} onClick={onClick}><Icon name="star" /></button>
+}
+
+/** 弹层栈：Esc 只关最上面一层；有弹层时全局单键快捷键停用。 */
+const layers: symbol[] = []
+export function hasLayer(): boolean { return layers.length > 0 }
+
+export function useLayer(onClose: () => void, onKey?: (event: KeyboardEvent) => void) {
+  const ref = useRef<HTMLDivElement>(null)
+  const handlers = useRef({ onClose, onKey })
+  handlers.current = { onClose, onKey }
+  useEffect(() => {
+    const id = Symbol('layer')
+    layers.push(id)
+    const opener = document.activeElement as HTMLElement | null
+    const overflow = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+    const node = ref.current
+    if (node && !node.contains(document.activeElement)) (node.querySelector<HTMLElement>('[data-autofocus]') ?? node).focus({ preventScroll: true })
+    const listener = (event: KeyboardEvent) => {
+      if (layers.at(-1) !== id) return
+      if (event.key === 'Escape') { event.preventDefault(); event.stopImmediatePropagation(); handlers.current.onClose(); return }
+      if (event.key === 'Tab' && node) {
+        const items = [...node.querySelectorAll<HTMLElement>('button:not(:disabled), input:not([hidden]), select, textarea, a[href]')].filter((item) => item.offsetParent !== null)
+        const edge = event.shiftKey ? items[0] : items.at(-1)
+        if (!items.length || document.activeElement === edge || !node.contains(document.activeElement)) { event.preventDefault(); (event.shiftKey ? items.at(-1) : items[0])?.focus() }
+        return
+      }
+      handlers.current.onKey?.(event)
+    }
+    window.addEventListener('keydown', listener, true)
+    return () => {
+      window.removeEventListener('keydown', listener, true)
+      layers.splice(layers.indexOf(id), 1)
+      document.body.style.overflow = overflow
+      opener?.focus?.({ preventScroll: true })
+    }
+  }, [])
+  return ref
+}
+
+export function Drawer({ title, sub, wide, onClose, children }: { title: string; sub?: ReactNode; wide?: boolean; onClose: () => void; children: ReactNode }) {
+  const ref = useLayer(onClose)
+  return <div className="scrim" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose() }}>
+    <div ref={ref} className={`drw ${wide ? 'wide' : ''}`} role="dialog" aria-modal="true" aria-label={title} tabIndex={-1}>
+      <div className="dh"><div>{sub && <p className="mu">{sub}</p>}<h2>{title}</h2></div><button type="button" className="ib" aria-label="关闭" onClick={onClose}><Icon name="close" /></button></div>
+      {children}
+    </div>
+  </div>
+}
+
+export function Field({ label, full, children }: { label: string; full?: boolean; children: ReactNode }) {
+  return <label className={`f ${full ? 'full' : ''}`}><span>{label}</span>{children}</label>
+}
+
+export function Empty({ title, children }: { title: string; children?: ReactNode }) {
+  return <div className="empty"><b>{title}</b>{children}</div>
+}
+
+export function PageHead({ sub, title, long, children }: { sub: ReactNode; title: string; long?: boolean; children?: ReactNode }) {
+  return <header className={`vh ${long ? 'long' : ''}`}><div><p className="sub">{sub}</p><h1>{title}</h1></div>{children && <div className="acts">{children}</div>}</header>
+}
+
+export function Stepper({ unit, label, showReset, onStep, onReset }: { unit: string; label: string; showReset: boolean; onStep: (amount: number) => void; onReset: () => void }) {
+  return <>
+    <button type="button" className="ib" aria-label={`前一${unit}`} onClick={() => onStep(-1)}><Icon name="left" /></button>
+    {showReset && <button type="button" className="pill" onClick={onReset}>{label}</button>}
+    <button type="button" className="ib" aria-label={`后一${unit}`} onClick={() => onStep(1)}><Icon name="right" /></button>
+  </>
+}
