@@ -24,8 +24,9 @@ export function SettingsPage() {
     <PageHead sub="外观、预算、账户和数据都在这里" title="设置" />
     <div className="jump" aria-label="跳到">{SECTIONS.map(([id, name]) => <button key={id} type="button" onClick={() => document.getElementById(`set-${id}`)?.scrollIntoView({ behavior: 'smooth' })}>{name}</button>)}</div>
     <div className="set">
-      <LookCard /><BudgetCard /><AccountsCard /><GoalsCard /><RecurringCard /><ImportCard /><BackupCard /><AiCard /><PinCard /><DataCard />
-      <div className="card" id="set-keys"><h2>快捷键</h2><p className="mu">按问号随时打开这张表。打字时单键不会触发。</p><div className="krow">{KEYS.map(([key, text]) => <div key={key}><span>{text}</span><kbd>{key}</kbd></div>)}</div></div>
+      <div className="stack"><LookCard /><BudgetCard /><AccountsCard /><GoalsCard /><RecurringCard /></div>
+      <div className="stack"><ImportCard /><BackupCard /><AiCard /><PinCard /><DataCard />
+      <div className="card" id="set-keys"><h2>快捷键</h2><p className="mu">按问号随时打开这张表。打字时单键不会触发。</p><div className="krow">{KEYS.map(([key, text]) => <div key={key}><span>{text}</span><kbd>{key}</kbd></div>)}</div></div></div>
     </div>
   </div>
 }

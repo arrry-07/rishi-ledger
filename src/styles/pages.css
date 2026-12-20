@@ -14,7 +14,7 @@
 .notice { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 8px 2px; border-top: 1px solid var(--ln); font-size: .94rem; }
 .notice > span { flex: 1 1 200px; }
 .notice > .icon { color: var(--mu); }
-.tg { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: calc(20px * var(--gap)) calc(24px * var(--gap)); grid-template-areas: 'comp figs' 'day side'; }
+.tg { display: grid; grid-template-columns: minmax(0, 1fr) clamp(300px, 25.7vw, 370px); gap: calc(20px * var(--gap)) calc(24px * var(--gap)); grid-template-areas: 'comp figs' 'day side'; }
 .tg.drafting { grid-template-areas: 'comp figs' 'draft side' 'day side'; grid-template-rows: auto auto 1fr; }
 .tg > .composer { grid-area: comp; }
 .tg > .figs { grid-area: figs; }
@@ -139,7 +139,7 @@ button.echo:hover { background: color-mix(in oklab, var(--sf2) 55%, transparent)
 .cal { padding: calc(14px * var(--gap)); }
 .cwd, .cg { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; }
 .cwd div { font-size: .875rem; color: var(--mu); padding: 4px 8px 8px; }
-.cc { aspect-ratio: 1 / .8; border-radius: calc(var(--rad) * var(--rs) * .6); padding: 9px 10px; display: flex; flex-direction: column; justify-content: space-between; position: relative; transition: transform .15s, box-shadow .2s; border: 1px solid transparent; background: color-mix(in oklab, var(--tone, var(--sf)) calc(1% * var(--p, 0) * var(--heat)), var(--sf)); }
+.cc { width: 100%; aspect-ratio: 1 / .8; max-height: 124px; border-radius: calc(var(--rad) * var(--rs) * .6); padding: 9px 10px; display: flex; flex-direction: column; justify-content: space-between; position: relative; transition: transform .15s, box-shadow .2s; border: 1px solid transparent; background: color-mix(in oklab, var(--tone, var(--sf)) calc(1% * var(--p, 0) * var(--heat)), var(--sf)); }
 .cc:hover { transform: translateY(-2px); box-shadow: var(--sh); border-color: var(--ln); }
 .cc.off { opacity: .42; }
 .cc.tdy { border-color: var(--ink); }
@@ -214,10 +214,11 @@ button.echo:hover { background: color-mix(in oklab, var(--sf2) 55%, transparent)
 .wall { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 
 /* 设置 */
-.jump { display: flex; gap: 6px; flex-wrap: wrap; margin: -8px 0 20px; max-width: 880px; }
+.jump { display: flex; gap: 6px; flex-wrap: wrap; margin: -8px 0 20px; }
 .jump button { min-height: 34px; padding: 0 12px; border: 1px solid var(--ln); border-radius: calc(var(--rad) * var(--rs) * .6); font-size: .875rem; }
 .jump button:hover { background: var(--sf2); }
-.set { display: grid; gap: calc(20px * var(--gap)); max-width: 880px; }
+.set, .set > .stack { display: grid; gap: calc(20px * var(--gap)); align-content: start; }
+.set { max-width: 880px; }
 .set .card { scroll-margin-top: 24px; }
 .set .card > h2 { margin-bottom: 2px; }
 .set .card > p.mu { margin-bottom: 14px; font-size: .9rem; }
@@ -252,6 +253,9 @@ button.echo:hover { background: color-mix(in oklab, var(--sf2) 55%, transparent)
 .krow { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 2px 24px; }
 .krow div { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 8px 0; font-size: .94rem; border-bottom: 1px solid var(--ln); }
 
+@media (min-width: 1360px) {
+  .set { grid-template-columns: repeat(2, minmax(0, 1fr)); max-width: none; }
+}
 @media (max-width: 1080px) {
   .tg { grid-template-columns: minmax(0, 1fr); grid-template-areas: 'comp' 'figs' 'day' 'side'; }
   .tg.drafting { grid-template-rows: none; grid-template-areas: 'comp' 'draft' 'figs' 'day' 'side'; }
