@@ -5,7 +5,7 @@ import { repository } from '../../db/repository'
 import { parseAlipayCsv } from '../../domain/csv/alipayParser'
 import { deduplicateTransactions, type ImportedTransaction } from '../../domain/csv/deduplicator'
 import { parseWechatCsv } from '../../domain/csv/wechatParser'
-import { EMPTY_CONFIG, MAGPIE, modeOf, testAIConnection, type AIConfig, type Endpoint, type ParseMode } from '../../domain/nlp/aiAdapter'
+import { DEEPSEEK_EFFORTS, EMPTY_CONFIG, MAGPIE, modeOf, testAIConnection, type AIConfig, type Endpoint, type ParseMode } from '../../domain/nlp/aiAdapter'
 import { hashPin } from '../../domain/security/pinLock'
 import { bindDirectoryAndSync, supportsDirectorySync } from '../../domain/sync/fileSystemSync'
 import { startQrCamera } from '../../domain/sync/qrCamera'
@@ -129,6 +129,7 @@ export function AiCard() {
       <div className="row"><label className="lb2" htmlFor="ai-url">接口地址</label><input id="ai-url" type="url" placeholder={mode === 'local' ? MAGPIE.baseUrl : 'https://api.example.com'} value={point.baseUrl} onChange={(event) => set({ baseUrl: event.target.value })} /></div>
       <div className="row"><label className="lb2" htmlFor="ai-model">模型</label><input id="ai-model" type="text" placeholder={mode === 'local' ? MAGPIE.model : '模型名称'} value={point.model} onChange={(event) => set({ model: event.target.value })} /></div>
       <div className="row"><label className="lb2" htmlFor="ai-key">API Key</label><input id="ai-key" type="password" autoComplete="off" placeholder={mode === 'local' ? '可以不填' : ''} value={point.apiKey} onChange={(event) => set({ apiKey: event.target.value })} /></div>
+      {mode === 'local' && <div className="row"><span className="lb2">思考强度</span><Seg label="思考强度" value={point.effort ?? 'high'} options={DEEPSEEK_EFFORTS} onChange={(effort) => set({ effort })} /><span className="mu sm">越高越慢，默认「中」。</span></div>}
     </>}
     <div className="row"><span className="lb2" /><button type="button" className="btn pri" onClick={() => void save()}>保存</button>{mode !== 'rules' && <button type="button" className="btn" onClick={() => void test()}>测试连接</button>}{mode === 'local' && <button type="button" className="btn ghost" onClick={() => setConfig((current) => ({ ...current, local: MAGPIE }))}>恢复默认</button>}</div>
     {message && <p className="msg" role="status">{message}</p>}

@@ -8,7 +8,13 @@ import type { JournalDraft, NLPContext, ParseResult, QueryDSL, TransactionDraft 
 
 /** rules 只用本地规则；local 走本机接口；custom 用自己填的接口和 Key。 */
 export type ParseMode = 'rules' | 'local' | 'custom'
-export interface Endpoint { baseUrl: string; model: string; apiKey: string }
+export interface Endpoint {
+  baseUrl: string
+  model: string
+  apiKey: string
+  /** 思考强度，原样放进 reasoning_effort；空着就不传，由接口自己决定 */
+  effort?: string
+}
 
 /** 存在 meta 表的 aiConfig 里，导出和同步都会去掉整条记录。顶层三项是「自带 Key」的接口，旧数据就是这个形状。 */
 export interface AIConfig extends Endpoint {
@@ -18,7 +24,9 @@ export interface AIConfig extends Endpoint {
 }
 
 /** Magpie 在本机的网关，兼容 OpenAI 的 chat/completions，默认不用 Key。 */
-export const MAGPIE: Endpoint = { baseUrl: 'http://127.0.0.1:3425/v1', model: 'workbuddy-ai/deepseek-v4.1-flash', apiKey: '' }
+export const MAGPIE: Endpoint = { baseUrl: 'http://127.0.0.1:3425/v1', model: 'workbuddy-ai/deepseek-v4.1-flash', apiKey: '', effort: 'high' }
+/** DeepSeek 只有这四档，没有 medium：传了不报错，但和乱写一个值的效果一样。所以「中」用 high。 */
+export const DEEPSEEK_EFFORTS = [['none', '关'], ['low', '低'], ['high', '中'], ['max', '高']] as const
 export const EMPTY_CONFIG: AIConfig = { baseUrl: '', model: '', apiKey: '', enabled: false, mode: 'rules', local: MAGPIE }
 
 export function modeOf(config: AIConfig | undefined): ParseMode { return config?.mode ?? (config?.enabled ? 'custom' : 'rules') }
@@ -29,17 +37,17 @@ export interface AIResponse {
   error?: string
 }
 
-interface Route { url: string; headers: Record<string, string>; model: string; timeoutMs: number }
+interface Route { url: string; headers: Record<string, string>; model: string; timeoutMs: number; effort?: string }
 
 function routeFor(config: AIConfig | undefined, mode = modeOf(config)): Route | undefined {
-  const point = mode === 'local' ? config?.local ?? MAGPIE : config
+  const point = mode === 'local' ? { ...MAGPIE, ...config?.local } : config
   if (mode === 'rules' || !point?.baseUrl || !point.model || mode === 'custom' && !point.apiKey) return undefined
   const trimmed = point.baseUrl.trim().replace(/\/+$/, '')
   const base = /\/v\d+$/.test(trimmed) ? trimmed : `${trimmed}/v1`
   const headers: Record<string, string> = { 'Content-Type': 'application/json' }
   if (point.apiKey) headers.Authorization = `Bearer ${point.apiKey}`
   // 本机接口没有 CORS 头，交给 vite.local-api.ts 转发；本机模型常会先思考，多等一会儿
-  if (mode === 'local') return { url: '/local-api/chat/completions', headers: { ...headers, 'X-Local-Api-Base': base }, model: point.model.trim(), timeoutMs: 30_000 }
+  if (mode === 'local') return { url: '/local-api/chat/completions', headers: { ...headers, 'X-Local-Api-Base': base }, model: point.model.trim(), timeoutMs: 30_000, effort: point.effort || undefined }
   return { url: `${base}/chat/completions`, headers, model: point.model.trim(), timeoutMs: 20_000 }
 }
 
@@ -47,7 +55,7 @@ async function chat(route: Route, body: Record<string, unknown>, timeoutMs = rou
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), timeoutMs)
   try {
-    const response = await fetch(route.url, { method: 'POST', headers: route.headers, body: JSON.stringify({ model: route.model, ...body }), signal: controller.signal })
+    const response = await fetch(route.url, { method: 'POST', headers: route.headers, body: JSON.stringify({ model: route.model, reasoning_effort: route.effort, ...body }), signal: controller.signal })
     const isJson = response.headers.get('content-type')?.includes('json')
     if (!response.ok) {
       const detail = isJson ? (await response.json().catch(() => null) as { error?: { message?: string } } | null)?.error?.message : undefined
@@ -97,7 +105,7 @@ export function systemPrompt(context: NLPContext): string {
 {"kind":"query","query":{"dateRange":{"from":"YYYY-MM-DD","to":"YYYY-MM-DD"},"flow":"expense|income|transfer|net","categoryNames":[],"accountNames":[],"aggregation":"sum|avg|count|compare"}}
 
 规则：
-1. amount 是用户自己实际付出或收到的元数，要先算好：AA 120 出一半是 60，两件各 30 是 60，原价 99 折后 59 是 59。没有说实付多少就写 null。
+1. amount 是用户自己实际付出或收到的元数，要先算好：AA 120 出一半是 60，两件各 30 是 60，原价 99 折后 59 是 59。提到了价钱但没说实付多少，就写 null。完全没提钱的事（看了场电影、买书）只写成记事，不要记账。
 2. 想买但没买的不是账，写成记事。距离、时长、分数、编号、日期都不是金额。
 3. transfer 只用于钱在自己的两个账户之间移动（提现、还信用卡），必须写 targetAccount。充值、转给别人是 expense，别人转给我是 income。借给别人先算 expense。
 4. 只写了「生活费」没说收付，算 income。没说用什么付就把 account 写成 null。花呗算支付宝，刷卡算银行卡。

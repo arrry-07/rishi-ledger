@@ -28,7 +28,16 @@ describe('解析方式', () => {
     expect(result.transactions[0]).toMatchObject({ amountCents: 2600, category: '餐饮', account: '支付宝', check: undefined })
     const [url, init] = spy.mock.calls[0]
     expect(url).toBe('/local-api/chat/completions')
+    expect(JSON.parse(String(init.body))).toMatchObject({ model: MAGPIE.model, reasoning_effort: 'high' })
     expect(init.headers).toEqual({ 'Content-Type': 'application/json', 'X-Local-Api-Base': MAGPIE.baseUrl })
+  })
+
+  it('思考强度按设置传；旧配置没有这一项时用中档', async () => {
+    const spy = mock(() => reply({ kind: 'entry', journals: [{ title: '散步' }] }))
+    await parseWithAIFallback('散步', { ...local, local: { ...MAGPIE, effort: 'none' } }, context)
+    await parseWithAIFallback('散步', { ...local, local: { baseUrl: MAGPIE.baseUrl, model: MAGPIE.model, apiKey: '' } }, context)
+    await parseWithAIFallback('散步', custom, context)
+    expect(spy.mock.calls.map(([, init]) => JSON.parse(String(init.body)).reasoning_effort)).toEqual(['none', 'high', undefined])
   })
 
   it('自带 Key 直连填的地址', async () => {
