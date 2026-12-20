@@ -40,6 +40,10 @@ function problems(item: ParserCase): string[] {
 }
 
 describe('解析器语料', () => {
+  // 语料里的日期都按 TODAY 写；查账用的是当前时间，不固定的话一跨周就会失败
+  beforeAll(() => { vi.useFakeTimers({ now: new Date(`${TODAY}T12:00:00`) }) })
+  afterAll(() => { vi.useRealTimers() })
+
   it.each([...CASES, ...DOC_CASES].filter((item) => !item.p12).map((item) => [item.s, item] as const))('%s', (_, item) => {
     expect(problems(item)).toEqual([])
   })

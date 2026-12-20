@@ -191,6 +191,15 @@ describe('读取图片', () => {
     expect(result.notices?.[0]).toContain('不止一个日期')
   })
 
+  it('JSON 被放进 reasoning_content 时照样能读', async () => {
+    const misplaced = (reasoning: string) => new Response(JSON.stringify({ choices: [{ message: { content: null, reasoning_content: reasoning } }] }), { headers: { 'Content-Type': 'application/json' } })
+    mock(() => misplaced(JSON.stringify(entry(bill()))))
+    expect((await read()).transactions[0]).toMatchObject({ amountCents: 5900 })
+    // 只有思考过程、没有答案，仍算失败
+    mock(() => misplaced('先看实付金额，{"kind":"entry"} 应该这样写'))
+    await expect(read()).rejects.toThrow('接口没有返回内容')
+  })
+
   it('超过张数或大小就不发请求', async () => {
     const spy = mock(() => reply(entry(bill())))
     await expect(read(Array.from({ length: IMAGE_MAX_COUNT + 1 }, () => image()))).rejects.toThrow(`一次最多读 ${IMAGE_MAX_COUNT} 张`)
