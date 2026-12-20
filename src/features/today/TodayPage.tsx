@@ -11,6 +11,7 @@ import type { RecurringRule } from '../../domain/types'
 import { addDays, dayLabel, daysInMonth, longWeekday, todayISO, WEEKDAYS, weekday } from '../../lib/date'
 import { yuan, yuanRound } from '../../lib/format'
 import { flow, net } from '../../lib/ledger'
+import { TodaySavings } from '../savings/SavingsPage'
 
 function Notices() {
   const { snapshot, refresh, toast, go } = useApp()
@@ -115,7 +116,7 @@ export function TodayPage({ date, setDate }: { date: string; setDate: (date: str
         {echo ? <button type="button" className="echo" onClick={() => openDay(echo.date)}><span className="sm mu">{echo.date.slice(5) === date.slice(5) ? '那年今日' : '往日回响'}，{echo.date.slice(0, 4) === date.slice(0, 4) ? '' : `${echo.date.slice(0, 4)}年`}{dayLabel(echo.date)}</span><span className="disp">{echo.title}</span>{echo.body !== echo.title && <span>{echo.body}</span>}<Icon name="right" /></button>
           : <p className="echo"><span className="sm mu">往日回响</span><span className="disp">写下第一条，以后会在这里遇见它。</span></p>}
       </div>
-      <div className="side"><Week date={date} onPick={setDate} /><Budget date={date} /></div>
+      <div className="side">{isToday && <TodaySavings />}<Week date={date} onPick={setDate} /><Budget date={date} /></div>
     </div>
     {demo && <p className="demo">现在看到的是演示数据。<button type="button" className="link" onClick={() => void clear()}>清空，从零开始</button></p>}
   </div>

@@ -174,6 +174,18 @@ button.echo:hover { background: color-mix(in oklab, var(--sf2) 55%, transparent)
 .rpt .quote { margin: 8px 0 0; font-size: 1.25rem; line-height: 1.6; }
 .rpt .ctl { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
 
+/* 攒钱 */
+.pots { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 420px), 1fr)); gap: calc(20px * var(--gap)); align-items: start; }
+.pot .sh { align-items: center; }
+.facts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin: 14px 0 10px; }
+.facts dt { font-size: .875rem; color: var(--mu); }
+.facts dd { margin: 0; font-size: 1.3rem; line-height: 1.35; }
+.putin { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+.putin input { flex: 1 1 100%; height: 44px; }
+.putin .btn { flex: 1 1 auto; }
+.pot details { margin-top: 14px; }
+.pot summary { cursor: pointer; color: var(--mu); padding: 6px 0; }
+
 /* 回顾：左侧竖向时间线 */
 .rg { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: calc(24px * var(--gap)) calc(32px * var(--gap)); align-items: start; }
 .rg > aside { display: grid; gap: calc(20px * var(--gap)); }

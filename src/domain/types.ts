@@ -92,7 +92,10 @@ export interface SavingsGoal extends SyncFields {
   currentCents: number
   deadline: string
   linkedAccountId?: string
+  /** 存入为正，取出为负；currentCents 还可能含没有明细的起始金额 */
   deposits: SavingsDeposit[]
+  /** 买到的日期；旧数据没有这个字段 */
+  boughtAt?: string
 }
 
 export interface AppMetaRecord {
