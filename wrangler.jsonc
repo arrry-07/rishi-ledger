@@ -1,6 +1,21 @@
 {
-  // 部署到 Cloudflare Workers 的静态网站，没有后端代码。步骤见 docs/deploy.md
+  // 部署到 Cloudflare Workers（静态前端 + /api/* 云同步接口）。步骤见 docs/deploy.md 与 docs/backend-handoff.md
   "name": "rishi-ledger",
+  "main": "./worker/index.ts",
   "compatibility_date": "2026-12-20",
-  "assets": { "directory": "./dist" }
+  "assets": {
+    "directory": "./dist",
+    "binding": "ASSETS",
+    "run_worker_first": ["/api/*"]
+  },
+  // 合并到 master 发布到线上前，需先在 Cloudflare 创建 D1 数据库并将 database_id 替换为真实 UUID，
+  // 再执行远程迁移并在后台配置 SETUP_CODE 密钥（不提交密钥到仓库）。
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "rishi-ledger",
+      "database_id": "REPLACE_WITH_D1_DATABASE_ID",
+      "migrations_dir": "./migrations"
+    }
+  ]
 }
