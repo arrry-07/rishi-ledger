@@ -5,7 +5,7 @@ import { accountFor, categoryFor } from './ledger'
 import { uid } from './format'
 
 /** 确认卡里的可编辑草稿。金额保留成文本，输入到一半时不会被改写。 */
-export interface DraftTx { id: string; type: Transaction['type']; amount: string; category: string; account: string; targetAccount?: string; note: string; tags: string[]; worthy: boolean; time: string; journalId?: string }
+export interface DraftTx { id: string; type: Transaction['type']; amount: string; category: string; account: string; targetAccount?: string; note: string; tags: string[]; worthy: boolean; time: string; journalId?: string; check?: string }
 export interface DraftJournal { id: string; title: string; body: string; mood?: string; tags: string[]; highlight: boolean }
 export interface Draft { date: string; source: 'local' | 'ai'; tx: DraftTx[]; journals: DraftJournal[] }
 
@@ -28,7 +28,8 @@ export function toDraft(result: ParseResult, snapshot: LedgerSnapshot, date: str
       account: accountFor(snapshot.accounts, text(item.account))?.name ?? '',
       targetAccount: type === 'transfer' ? accountFor(snapshot.accounts, text(item.targetAccount)).name : undefined,
       note: text(item.note), tags: [...new Set([...list(item.tags), ...extraTags])], worthy: Boolean(item.worthy), time: text(item.time),
-      journalId: item.linkedJournalIndex === undefined ? undefined : journals[item.linkedJournalIndex]?.id
+      journalId: item.linkedJournalIndex === undefined ? undefined : journals[item.linkedJournalIndex]?.id,
+      check: text(item.check) || undefined
     }
   })
   return { date, source: result.source, tx, journals }

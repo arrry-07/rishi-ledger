@@ -127,7 +127,8 @@ function Detected({ c }: { c: Composer }) {
     const items = part(type)
     return items.length ? [<span key={type} className="chip"><i style={cssVars({ '--c': color })} />{name} {items.length} 笔，{yuan(sumCents(items.map((item) => item.amountCents)))}</span>] : []
   })
-  return <>{chips}{c.live.journals.length > 0 && <span className="chip"><i style={cssVars({ '--c': 'var(--ac)' })} />记事 {c.live.journals.length} 条</span>}</>
+  const unsure = c.live.transactions.some((item) => item.check)
+  return <>{chips}{unsure && <span className="chip"><i style={cssVars({ '--c': 'var(--out)' })} />有金额请核对</span>}{c.live.journals.length > 0 && <span className="chip"><i style={cssVars({ '--c': 'var(--ac)' })} />记事 {c.live.journals.length} 条</span>}</>
 }
 
 export function ComposerCard({ c, bare, title }: { c: Composer; bare?: boolean; title: string }) {
@@ -173,9 +174,9 @@ export function DraftReview({ c, bare }: { c: Composer; bare?: boolean }) {
   }}>
     <div className="rvh"><h2>认出 {draft.tx.length} 笔账、{draft.journals.length} 条记事</h2>{!bare && <label>记到<input type="date" value={draft.date} onChange={(event) => { if (event.target.value) c.setDraft({ ...draft, date: event.target.value }) }} /></label>}</div>
     <p className="rnote">{draft.source === 'ai' ? '这次用大模型识别，' : ''}检查一下，都可以直接改。确认后才会入账。</p>
-    {draft.tx.map((item) => <div className="rr" key={item.id}>
+    {draft.tx.map((item) => <div className={`rr ${item.check ? 'chk' : ''}`} key={item.id}>
       <button type="button" className={`tt ${item.type}`} disabled={item.type === 'transfer'} title="切换收入 / 支出" onClick={() => flip(item)}>{item.type === 'income' ? '收入' : item.type === 'transfer' ? '转账' : '支出'}</button>
-      <input type="text" className="num" inputMode="decimal" aria-label="金额" value={item.amount} onChange={(event) => setTx(item.id, { amount: event.target.value })} />
+      <input type="text" className="num" inputMode="decimal" aria-label="金额" aria-describedby={item.check ? `chk-${item.id}` : undefined} value={item.amount} onChange={(event) => setTx(item.id, { amount: event.target.value, check: undefined })} />
       {item.type === 'transfer'
         ? <select className="r-cat" aria-label="转入账户" value={item.targetAccount} onChange={(event) => setTx(item.id, { targetAccount: event.target.value })}>{accounts}</select>
         : <select className="r-cat" aria-label="分类" value={item.category} onChange={(event) => setTx(item.id, { category: event.target.value })}>{pickable(ix.categories, item.type).map((entry) => <option key={entry.id}>{entry.name}</option>)}</select>}
@@ -183,6 +184,7 @@ export function DraftReview({ c, bare }: { c: Composer; bare?: boolean }) {
       <input type="text" className="r-note" aria-label="备注" placeholder="备注" value={item.note} onChange={(event) => setTx(item.id, { note: event.target.value })} />
       <Star className="r-star" on={item.worthy} label="值得的花费" onClick={() => setTx(item.id, { worthy: !item.worthy })} />
       <button type="button" className="ib r-del" aria-label="去掉这笔" onClick={() => c.setDraft({ ...draft, tx: draft.tx.filter((entry) => entry.id !== item.id) })}><Icon name="close" /></button>
+      {item.check && <p className="r-chk" id={`chk-${item.id}`}><b>请核对</b>{item.check}<button type="button" className="link" onClick={() => setTx(item.id, { check: undefined })}>没问题</button></p>}
     </div>)}
     {draft.journals.map((item) => <div className="rr nt" key={item.id}>
       <Star className="r-star" on={item.highlight} label="有意义的事" onClick={() => setJournal(item.id, { highlight: !item.highlight })} />

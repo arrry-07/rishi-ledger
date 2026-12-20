@@ -1,5 +1,9 @@
-import { toCents } from '../money'
+import { defaultAccount, findAccounts } from './accounts'
+import { findAmounts, normalizeText } from './amount'
+import { splitParts, type MoneyPart } from './segment'
 import type { NLPContext, ParseResult, QueryDSL, JournalDraft, TransactionDraft } from './types'
+
+export { parseChineseNumber } from './amount'
 
 const expenseCategories = ['餐饮', '社交聚餐', '日用数码', '学习成长', '交通出行', '居住', '娱乐', '其他']
 const incomeCategories = ['生活费', '工资', '奖学金', '报销', '红包', '退款', '其他收入']
@@ -14,71 +18,8 @@ function localTime(): string {
   return new Intl.DateTimeFormat('zh-CN', { hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date())
 }
 
-export function parseChineseNumber(input: string): number | null {
-  if (/^\d+(?:\.\d+)?$/.test(input)) return Number(input)
-  const digits: Record<string, number> = { 零: 0, 一: 1, 二: 2, 两: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8, 九: 9 }
-  const units: Record<string, number> = { 十: 10, 百: 100, 千: 1000, 万: 10000 }
-  let total = 0
-  let section = 0
-  let number = 0
-  let seen = false
-  for (const char of input) {
-    if (char in digits) {
-      number = digits[char]
-      seen = true
-      continue
-    }
-    const unit = units[char]
-    if (!unit) return null
-    seen = true
-    if (unit === 10000) {
-      section = (section + number) * unit
-      total += section
-      section = 0
-      number = 0
-    } else {
-      section += (number || 1) * unit
-      number = 0
-    }
-  }
-  return seen ? total + section + number : null
-}
-
 function uid(prefix: string): string {
   return `${prefix}-${crypto.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`}`
-}
-
-function splitClauses(input: string): string[] {
-  return input
-    .replace(/[。；;]/g, '\n')
-    .split(/[\n]/)
-    .flatMap((segment) => {
-      const pieces = segment.split(/[，,]/)
-      const clauses: string[] = []
-      let current = ''
-      for (const piece of pieces) {
-        const trimmed = piece.trim()
-        if (!trimmed) continue
-        if (current && extractAmount(current) && extractAmount(trimmed)) {
-          clauses.push(current.trim())
-          current = trimmed
-        } else {
-          current = current ? `${current}，${trimmed}` : trimmed
-        }
-      }
-      if (current.trim()) clauses.push(current.trim())
-      return clauses
-    })
-    .filter(Boolean)
-}
-
-function extractAmount(clause: string): { amountCents: number; raw: string } | null {
-  const match = clause.match(/(?:¥|￥)?\s*(\d+(?:,\d{3})*(?:\.\d{1,2})?|[零一二两三四五六七八九十百千万]+)\s*(?:元|块|块钱|RMB)?/i)
-  if (!match) return null
-  const raw = match[1].replace(/,/g, '')
-  const numeric = parseChineseNumber(raw)
-  if (numeric === null || numeric <= 0) return null
-  return { amountCents: toCents(numeric), raw: match[0] }
 }
 
 function inferType(clause: string): 'income' | 'expense' {
@@ -104,11 +45,6 @@ function inferCategory(clause: string, type: 'income' | 'expense', context: NLPC
   return provided.includes('其他') ? '其他' : expenseCategories.at(-1) ?? '其他'
 }
 
-function inferAccount(clause: string, context: NLPContext): string {
-  const accounts = context.accounts ?? ['微信', '支付宝', '银行卡', '现金']
-  return accounts.find((account) => clause.includes(account)) ?? ['微信', '支付宝', '银行卡', '现金'].find((account) => accounts.includes(account)) ?? accounts[0] ?? '现金'
-}
-
 function extractTags(clause: string): string[] {
   const tags: string[] = []
   if (/朋友|同学|家人/.test(clause)) tags.push('人与人')
@@ -118,42 +54,34 @@ function extractTags(clause: string): string[] {
   return [...new Set(tags)]
 }
 
-function cleanNote(clause: string, amountRaw?: string): string {
-  return clause
-    .replace(amountRaw ?? '', '')
-    .replace(/用(?:微信|支付宝|银行卡|现金)(?:付|支付|付款)?/g, '')
-    .replace(/^(今天|昨天|刚刚|早上|中午|晚上|我|花了|支出|消费|买了|支付|付了|收到|收入|记一笔|记账)\s*/g, '')
-    .replace(/(花了|消费|支付|付了|收入|收到)\s*$/g, '')
-    .replace(/[，,]{2,}/g, '，')
-    .replace(/[，,]\s*$/g, '')
-    .trim()
+function parseTransfer(part: MoneyPart, context: NLPContext): TransactionDraft | null {
+  if (!/转账|转给|转到|提现|充值|还款|余额宝/.test(part.text)) return null
+  const mentioned = findAccounts(part.text, context.accounts).map((item) => item.name)
+  const from = mentioned[0] ?? defaultAccount(context.accounts)
+  const target = mentioned[1] ?? (from === '微信' ? '银行卡' : '微信')
+  return { ...draftOf(part, context), type: 'transfer', category: '内部转账', account: from, targetAccount: target, note: part.note || '账户间转账', tags: ['账户整理'], worthy: false }
 }
 
-function parseTransfer(clause: string, context: NLPContext): TransactionDraft | null {
-  const amount = extractAmount(clause)
-  if (!amount || !/转账|转给|转到|提现|充值|还款|余额宝/.test(clause)) return null
-  const accounts = context.accounts ?? ['微信', '支付宝', '银行卡', '现金']
-  const mentioned = accounts.filter((account) => clause.includes(account))
-  const from = mentioned[0] ?? accounts[0] ?? '现金'
-  const target = mentioned[1] ?? (from === '微信' ? '银行卡' : '微信')
+function draftOf(part: MoneyPart, context: NLPContext): TransactionDraft {
+  const type = inferType(part.text)
   return {
     id: uid('tx'),
     date: context.date ?? localDate(),
     time: context.time ?? localTime(),
-    type: 'transfer',
-    amountCents: amount.amountCents,
-    category: '内部转账',
-    account: from,
-    targetAccount: target,
-    note: cleanNote(clause, amount.raw) || '账户间转账',
-    tags: ['账户整理'],
-    worthy: false,
-    source: 'local'
+    type,
+    amountCents: part.cents,
+    category: inferCategory(part.text, type, context),
+    account: part.account ?? defaultAccount(context.accounts),
+    note: part.note || (type === 'income' ? '收入' : '日常消费'),
+    tags: extractTags(part.text),
+    worthy: part.worthy,
+    source: 'local',
+    check: part.check
   }
 }
 
 function isQuery(input: string): boolean {
-  return /多少|几笔|合计|总共|一共|平均|比较|对比|本月花了|上月花了|支出结构|消费/.test(input) && !extractAmount(input)
+  return /多少|几笔|合计|总共|一共|平均|比较|对比|本月花了|上月花了|支出结构|消费/.test(input) && !findAmounts(input).length
 }
 
 function dateOnly(date: Date): string {
@@ -204,75 +132,46 @@ export function parseQueryDSL(input: string, now = new Date()): QueryDSL {
   }
 }
 
-function narrativeDraft(clause: string, context: NLPContext, linkedTransactionIndexes: number[]): JournalDraft {
-  const tags = extractTags(clause)
-  const amount = extractAmount(clause)
-  const clean = cleanNote(clause, amount?.raw)
-  const title = clean.length > 18 ? `${clean.slice(0, 18)}…` : clean
+function narrativeDraft(text: string, context: NLPContext, linkedTransactionIndexes: number[]): JournalDraft {
+  const clean = text.replace(/^(?:今天|刚刚|刚才)[\s，,]*/, '') || text
   return {
     id: uid('journal'),
     date: context.date ?? localDate(),
-    title: title || '记下这一刻',
+    title: clean.length > 18 ? `${clean.slice(0, 18)}…` : clean,
     body: clean,
     mood: /开心|高兴|快乐/.test(clean) ? '开心' : /平静|安静/.test(clean) ? '平静' : undefined,
-    tags,
+    tags: extractTags(clean),
     highlight: /值得|高光|难忘|感动|开心/.test(clean),
     linkedTransactionIndexes,
     source: 'local'
   }
 }
 
+function hintFor(transactions: TransactionDraft[], journals: JournalDraft[]): string {
+  if (transactions.some((item) => item.check)) return '有金额拿不准，入账前请核对'
+  if (transactions.length && journals.length) return `已拆成 ${transactions.length} 笔账和 ${journals.length} 条记事`
+  return transactions.length ? '金额已识别，确认后才会写入账本' : '这段话会作为一条有意义的事保存'
+}
+
 export function parseNaturalLanguage(input: string, context: NLPContext = {}): ParseResult {
   const rawText = input.trim()
   if (!rawText) return { kind: 'entry', source: 'local', rawText, transactions: [], journals: [], hint: '写下金额或一句今天发生的事' }
-  if (isQuery(rawText)) return { kind: 'query', source: 'local', rawText, transactions: [], journals: [], query: parseQueryDSL(rawText) }
+  const text = normalizeText(rawText)
+  if (isQuery(text)) return { kind: 'query', source: 'local', rawText, transactions: [], journals: [], query: parseQueryDSL(text) }
 
   const transactions: TransactionDraft[] = []
   const journals: JournalDraft[] = []
-  const clauses = splitClauses(rawText)
-  let lastTransactionIndex: number | undefined
-  for (const clause of clauses) {
-    const transfer = parseTransfer(clause, context)
-    if (transfer) {
-      transactions.push(transfer)
-      lastTransactionIndex = transactions.length - 1
+  const indexes = new Map<MoneyPart, number>()
+  for (const part of splitParts(text, context.accounts)) {
+    if (part.kind === 'money') {
+      indexes.set(part, transactions.length)
+      transactions.push(parseTransfer(part, context) ?? draftOf(part, context))
       continue
     }
-    const amount = extractAmount(clause)
-    if (amount) {
-      const type = inferType(clause)
-      const worthy = /值得|高光|难忘|开心|朋友|家人/.test(clause)
-      const transaction: TransactionDraft = {
-        id: uid('tx'),
-        date: context.date ?? localDate(),
-        time: context.time ?? localTime(),
-        type,
-        amountCents: amount.amountCents,
-        category: inferCategory(clause, type, context),
-        account: inferAccount(clause, context),
-        note: cleanNote(clause, amount.raw) || (type === 'income' ? '收入' : '日常消费'),
-        tags: extractTags(clause),
-        worthy,
-        source: 'local'
-      }
-      transactions.push(transaction)
-      lastTransactionIndex = transactions.length - 1
-      if (worthy && /朋友|家人|值得|难忘|高光|开心/.test(clause)) {
-        const journal = narrativeDraft(clause, context, [lastTransactionIndex])
-        journals.push(journal)
-        transaction.linkedJournalIndex = journals.length - 1
-      }
-      continue
-    }
-    if (clause.length >= 2) journals.push(narrativeDraft(clause, context, lastTransactionIndex === undefined ? [] : [lastTransactionIndex]))
+    const linked = part.after && indexes.get(part.after)
+    if (linked !== undefined && transactions[linked].linkedJournalIndex === undefined) transactions[linked].linkedJournalIndex = journals.length
+    journals.push(narrativeDraft(part.text, context, linked === undefined ? [] : [linked]))
   }
-  if (!transactions.length && !journals.length) journals.push(narrativeDraft(rawText, context, []))
-  return {
-    kind: 'entry',
-    source: 'local',
-    rawText,
-    transactions,
-    journals,
-    hint: transactions.length && journals.length ? '已拆成一笔流水和一段值得记下的事' : transactions.length ? '金额已识别，确认后才会写入账本' : '这段话会作为一条有意义的事保存'
-  }
+  if (!transactions.length && !journals.length) journals.push(narrativeDraft(text, context, []))
+  return { kind: 'entry', source: 'local', rawText, transactions, journals, hint: hintFor(transactions, journals) }
 }

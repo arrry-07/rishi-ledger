@@ -52,6 +52,9 @@
 .rr input[type='text'], .rr select { height: 40px; padding: 0 9px; }
 .rr .ib { width: 36px; height: 36px; }
 .rr.nt { grid-template-columns: 36px minmax(0, 1fr) minmax(0, 1.6fr) 36px; }
+.rr.chk input.num { border-color: var(--out); background: color-mix(in oklab, var(--out) 9%, var(--bg)); }
+.r-chk { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; font-size: .84rem; color: var(--mu); }
+.r-chk b { color: var(--out); font-weight: 600; }
 .tt { height: 40px; border-radius: 8px; font-size: .9rem; font-weight: 600; text-align: center; background: color-mix(in oklab, var(--out) 13%, transparent); color: var(--out); }
 .tt.income { background: color-mix(in oklab, var(--in) 15%, transparent); color: var(--in); }
 .tt.transfer { background: var(--sf2); color: var(--ink); opacity: 1; }
