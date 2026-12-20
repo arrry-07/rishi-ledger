@@ -337,6 +337,131 @@ test.describe('数据', () => {
   })
 })
 
+test.describe('云同步界面', () => {
+  async function mockCloudLedger(page: import('@playwright/test').Page, setupCode = 'demo-setup') {
+    const store = new Map<string, { revision: number; body: Buffer }>()
+    const state = { offline: false, skewMs: 0, revisions: [] as number[] }
+    await page.route('**/api/ledger', async (route) => {
+      if (state.offline) return route.abort('failed')
+      const req = route.request()
+      const auth = req.headers()['authorization'] ?? ''
+      const headers = { 'Cache-Control': 'no-store', 'X-Server-Time': String(Date.now() + state.skewMs) }
+      if (!auth.startsWith('Bearer ')) return route.fulfill({ status: 401, headers, contentType: 'application/json', body: JSON.stringify({ error: 'unauthorized' }) })
+      if (req.method() === 'GET') {
+        const entry = store.get(auth)
+        if (!entry) return route.fulfill({ status: 404, headers, contentType: 'application/json', body: JSON.stringify({ error: 'not_found' }) })
+        return route.fulfill({ status: 200, headers: { ...headers, ETag: `"${entry.revision}"` }, contentType: 'application/octet-stream', body: entry.body })
+      }
+      if (req.method() === 'PUT') {
+        const body = req.postDataBuffer() ?? Buffer.alloc(0)
+        const ifNoneMatch = req.headers()['if-none-match']
+        const ifMatch = req.headers()['if-match']
+        if (ifNoneMatch === '*') {
+          if (req.headers()['x-setup-code'] !== setupCode) return route.fulfill({ status: 403, headers, contentType: 'application/json', body: JSON.stringify({ error: 'forbidden' }) })
+          if (store.has(auth)) return route.fulfill({ status: 412, headers, contentType: 'application/json', body: JSON.stringify({ error: 'precondition_failed' }) })
+          store.set(auth, { revision: 1, body })
+          state.revisions.push(1)
+          return route.fulfill({ status: 201, headers: { ...headers, ETag: '"1"' }, contentType: 'application/json', body: JSON.stringify({ revision: 1, updatedAt: Date.now() }) })
+        }
+        const entry = store.get(auth)
+        if (!entry || ifMatch !== `"${entry.revision}"`) return route.fulfill({ status: 412, headers, contentType: 'application/json', body: JSON.stringify({ error: 'precondition_failed' }) })
+        const next = entry.revision + 1
+        store.set(auth, { revision: next, body })
+        state.revisions.push(next)
+        return route.fulfill({ status: 200, headers: { ...headers, ETag: `"${next}"` }, contentType: 'application/json', body: JSON.stringify({ revision: next, updatedAt: Date.now() }) })
+      }
+      if (req.method() === 'DELETE') {
+        store.delete(auth)
+        return route.fulfill({ status: 204, headers })
+      }
+      return route.fulfill({ status: 405, headers })
+    })
+    return { store, state }
+  }
+
+  test('首次开启云同步、展示同步码与二维码、时钟偏差提醒与断开同步', async ({ app }) => {
+    const cloud = await mockCloudLedger(app)
+    await go(app, 'settings')
+    const card = app.locator('#set-cloud')
+    await expect(card).toBeVisible()
+    await card.getByLabel('初始化口令').fill('demo-setup')
+    await card.getByRole('button', { name: '生成同步码并开启' }).click()
+    await expect(card).toContainText(/已开启云同步|已同步/)
+    await expect(app.locator('#set-data')).toContainText('有 0 笔账')
+
+    await card.getByRole('button', { name: '显示同步码' }).click()
+    await expect(card).toContainText(/[A-Za-z0-9_-]{43}/)
+    await card.getByRole('button', { name: '显示二维码' }).click()
+    await expect(card.locator('.qr img')).toBeVisible()
+
+    cloud.state.skewMs = -10 * 60_000
+    await card.getByRole('button', { name: '立即同步' }).click()
+    await expect(card.getByRole('alert')).toContainText('5 分钟')
+
+    await card.getByRole('button', { name: '断开同步' }).click()
+    await expect(card.getByRole('button', { name: '首次开启' })).toBeVisible()
+  })
+
+  test('开启云同步后，清空全部弹出「只清这台并断开同步」与「本地和云端一起清空」', async ({ app }) => {
+    const cloud = await mockCloudLedger(app)
+    await go(app, 'settings')
+    const card = app.locator('#set-cloud')
+    await card.getByLabel('初始化口令').fill('demo-setup')
+    await card.getByRole('button', { name: '生成同步码并开启' }).click()
+    await expect(card).toContainText(/已开启云同步|已同步/)
+    await card.getByRole('button', { name: '显示同步码' }).click()
+    const syncCode = (await card.locator('p.msg').first().innerText()).trim()
+
+    await go(app, 'today')
+    await record(app, '午餐 25 元')
+    await go(app, 'settings')
+    await card.getByRole('button', { name: '立即同步' }).click()
+    await expect(card).toContainText('版本 #2')
+
+    await app.locator('#set-data').getByRole('button', { name: '清空全部' }).click()
+    const drawer = app.locator('.drw')
+    await expect(drawer.getByRole('button', { name: '只清这台并断开同步' })).toBeVisible()
+    await expect(drawer.getByRole('button', { name: '本地和云端一起清空' })).toBeVisible()
+    await drawer.getByRole('button', { name: '只清这台并断开同步' }).click()
+    await expect(app.locator('#set-data')).toContainText('有 0 笔账')
+    await expect(card.getByRole('button', { name: '首次开启' })).toBeVisible()
+    expect(cloud.state.revisions.at(-1)).toBe(2)
+
+    await card.getByRole('button', { name: '接入已有同步码' }).click()
+    await card.getByLabel('同步码').fill(syncCode)
+    await card.getByRole('button', { name: '连接并同步' }).click()
+    await expect(app.locator('#set-data')).toContainText('有 1 笔账')
+
+    await app.locator('#set-data').getByRole('button', { name: '清空全部' }).click()
+    await drawer.getByRole('button', { name: '本地和云端一起清空' }).click()
+    await expect(app.locator('#set-data')).toContainText('有 0 笔账')
+    await expect(card).toContainText('版本 #3')
+  })
+
+  test('断网时照常记账并显示「还没同步」，恢复联网后同步成功', async ({ app }) => {
+    const cloud = await mockCloudLedger(app)
+    await go(app, 'settings')
+    const card = app.locator('#set-cloud')
+    await card.getByLabel('初始化口令').fill('demo-setup')
+    await card.getByRole('button', { name: '生成同步码并开启' }).click()
+    await expect(card).toContainText(/已开启云同步|已同步/)
+
+    cloud.state.offline = true
+    await card.getByRole('button', { name: '立即同步' }).click()
+    await expect(card).toContainText('还没同步')
+    await go(app, 'today')
+    await record(app, '咖啡 18 元')
+    await expect(app.locator('.day')).toContainText('18')
+    await expect(app.locator('.notices')).toContainText('还没同步')
+
+    cloud.state.offline = false
+    await go(app, 'settings')
+    await card.getByRole('button', { name: '立即同步' }).click()
+    await expect(card).toContainText('已同步')
+    expect(cloud.state.revisions.at(-1)).toBe(2)
+  })
+})
+
 // body 用了 overflow-x: clip，页面滚动宽度看不出溢出，只能逐个元素量
 function overflowing() {
   const width = document.documentElement.clientWidth

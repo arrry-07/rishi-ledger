@@ -7,6 +7,7 @@ import { hasLayer } from './components/ui'
 import { repository, undoStack, type UndoAction } from './db/repository'
 import { dueRecurringRules, recurringToTransaction } from './domain/recurring/scheduler'
 import type { PinRecord } from './domain/security/pinLock'
+import { cloudSync, type CloudSyncState } from './domain/sync/cloudSync'
 import type { LedgerSnapshot } from './domain/types'
 import { CalendarPage, ComposeDrawer, DayDrawer } from './features/calendar/CalendarPage'
 import { InsightsPage } from './features/insights/InsightsPage'
@@ -35,13 +36,34 @@ export default function App() {
   const [notice, setNotice] = useState<{ id: number; message: string; action?: UndoAction } | null>(null)
   const [locked, setLocked] = useState<boolean | null>(null)
   const [failure, setFailure] = useState('')
+  const [syncState, setSyncState] = useState<CloudSyncState>(() => cloudSync.getState())
 
   const refresh = useCallback(async () => setSnapshot(await repository.snapshot()), [])
   const toast = useCallback((message: string, undoable = false) => setNotice({ id: Date.now(), message, action: undoable ? undoStack.peek() : undefined }), [])
   useEffect(() => { if (!notice) return; const timer = window.setTimeout(() => setNotice(null), 5200); return () => window.clearTimeout(timer) }, [notice])
 
   useEffect(() => {
-    repository.seedDemo().then(() => repository.ensureBasics()).then(refresh).catch((error: unknown) => setFailure(error instanceof Error ? error.message : '未知原因'))
+    let prevPhase = cloudSync.getState().phase
+    let prevRev = cloudSync.getState().revision
+    const unsub = cloudSync.subscribe((next) => {
+      setSyncState(next)
+      if ((prevPhase === 'syncing' && next.phase === 'idle') || (next.revision !== null && next.revision !== prevRev)) {
+        void refresh()
+      }
+      prevPhase = next.phase
+      prevRev = next.revision
+    })
+    const detach = cloudSync.attachLifecycleListeners()
+    return () => { unsub(); detach() }
+  }, [refresh])
+
+  useEffect(() => {
+    repository.seedDemo()
+      .then(() => repository.ensureBasics())
+      .then(refresh)
+      .then(() => cloudSync.init())
+      .then(() => { if (cloudSync.getState().enabled) return refresh() })
+      .catch((error: unknown) => setFailure(error instanceof Error ? error.message : '未知原因'))
   }, [refresh])
 
   const pin = snapshot?.meta.find((item) => item.key === 'pinAuth')?.value as PinRecord | undefined
@@ -79,7 +101,7 @@ export default function App() {
   const lock = useCallback(() => setLocked(Boolean(pin)), [pin])
 
   const ix = useMemo(() => snapshot && buildIndex(snapshot), [snapshot])
-  const context = useMemo<AppContextValue | null>(() => snapshot && ix && { snapshot, ix, look, setLook, refresh, toast, go, openDay, open, lock, hasPin: Boolean(pin) }, [snapshot, ix, look, setLook, refresh, toast, go, openDay, open, lock, pin])
+  const context = useMemo<AppContextValue | null>(() => snapshot && ix && { snapshot, ix, look, setLook, refresh, toast, go, openDay, open, lock, hasPin: Boolean(pin), syncState }, [snapshot, ix, look, setLook, refresh, toast, go, openDay, open, lock, pin, syncState])
 
   useEffect(() => {
     const listener = (event: KeyboardEvent) => {

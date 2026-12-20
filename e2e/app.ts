@@ -14,7 +14,7 @@ export const test = base.extend<{ app: Page }>({
   app: async ({ page, baseURL }, use) => {
     const problems: string[] = []
     page.on('pageerror', (error) => problems.push(`页面异常：${error}`))
-    page.on('console', (message) => { if (message.type() === 'error' && !message.location().url.includes('/local-api/')) problems.push(`控制台报错：${message.text()}`) })
+    page.on('console', (message) => { if (message.type() === 'error' && !message.location().url.includes('/local-api/') && !message.location().url.includes('/api/ledger')) problems.push(`控制台报错：${message.text()}`) })
     page.on('dialog', (dialog) => void dialog.accept())
     await page.route((url) => url.protocol.startsWith('http') && url.origin !== baseURL, (route) => { problems.push(`访问了外部地址：${route.request().url()}`); return route.abort() })
     await page.clock.install({ time: NOW })

@@ -1,4 +1,5 @@
 import { createContext, useContext } from 'react'
+import type { CloudSyncState } from './domain/sync/cloudSync'
 import type { JournalEntry, LedgerSnapshot, Transaction } from './domain/types'
 import type { LedgerIndex } from './lib/ledger'
 import type { Look } from './lib/look'
@@ -28,6 +29,7 @@ export interface AppContextValue {
   open: (layer: Layer) => void
   lock: () => void
   hasPin: boolean
+  syncState: CloudSyncState
 }
 
 export const AppContext = createContext<AppContextValue | null>(null)
