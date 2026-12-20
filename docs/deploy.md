@@ -17,7 +17,7 @@
    | 生产分支 | `master` |
    | Build command | `npm run build` |
    | Deploy command | `npx wrangler deploy`（默认就是它） |
-   | 环境变量、密钥 | 都不用填 |
+   | 环境变量、密钥 | 纯静态托管无需填写；**若启用云同步**，需绑定 D1 数据库（绑定名 `DB`）并在后台填写密钥 `SETUP_CODE`（不提交到仓库），同时建议在 Builds 设置里关闭非生产分支 Preview builds |
 
 5. 点 **Save and Deploy**，等几分钟。成功后会给一个 `https://rishi-ledger.你的子域.workers.dev` 地址。
 
@@ -29,7 +29,7 @@
 
 ## 先知道这几件事
 
-- **每个浏览器各有一份账本。** 线上地址和本机的 `127.0.0.1:4173` 也是两份。搬数据用「导出 ZIP」再「恢复」。云同步还没做，见 [backend-handoff.md](backend-handoff.md)。
+- **默认每个浏览器各有一份账本，已支持端到端加密云同步。** 线上地址和本机的 `127.0.0.1:4173` 是两份；搬数据可用「导出 ZIP」再「恢复」，或在线上「设置 → 云同步」填写 `SETUP_CODE` 开启并同步多设备（见 [backend-handoff.md](backend-handoff.md)）。
 - **别人打开你的网址看不到你的账**，他们看到的是自己浏览器里的演示账本。网页本身是公开的。
 - **线上用不了「本机 API」**（Magpie、Ollama），它要靠 `npm run dev` 或 `npm run preview` 转发。线上默认用本地规则。
 - **国内网络可能打不开 `workers.dev`。** 打不开时换网络或走代理。绑定自己的域名通常会好一些，但域名要花钱。
