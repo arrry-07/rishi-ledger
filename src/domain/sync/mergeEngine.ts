@@ -1,4 +1,4 @@
-import type { AppMetaRecord, LedgerCollection, LedgerSnapshot, MediaAsset, SavingsGoal, SyncFields } from '../types'
+import type { AppMetaRecord, LedgerCollection, LedgerSnapshot, MediaAsset, SavingsDeposit, SavingsGoal, SyncFields } from '../types'
 
 export interface MergeStats {
   inserted: number
@@ -70,12 +70,44 @@ function mergeMeta(local: AppMetaRecord[], remote: AppMetaRecord[]): AppMetaReco
   return [...byKey.values()]
 }
 
-/** 两边各存过一笔时都要留下：明细按 id 合并，金额跟着重算，其余字段已由较新的一份决定。 */
+function depositUpdatedAt(deposit: SavingsDeposit): number {
+  return deposit.updatedAt ?? deposit.deletedAt ?? 0
+}
+
+function chooseDeposit(current: SavingsDeposit | undefined, incoming: SavingsDeposit): { deposit: SavingsDeposit; changed: boolean } {
+  if (!current) return { deposit: incoming, changed: true }
+  const incomingAt = depositUpdatedAt(incoming)
+  const currentAt = depositUpdatedAt(current)
+  if (incomingAt > currentAt || (incomingAt === currentAt && Boolean(incoming.deletedAt) && !current.deletedAt)) {
+    return { deposit: incoming, changed: true }
+  }
+  return { deposit: current, changed: false }
+}
+
+function liveDepositSum(deposits: SavingsDeposit[]): number {
+  return deposits.reduce((sum, item) => (item.deletedAt ? sum : sum + item.amountCents), 0)
+}
+
+/** 两边各存过一笔时都要留下，撤销的明细用墓碑保留：明细按 id 做 LWW，金额跟着重算，其余字段已由较新的一份决定。 */
 function mergeDeposits(goals: SavingsGoal[], sources: SavingsGoal[][]): SavingsGoal[] {
   return goals.map((goal) => {
-    const known = new Set(goal.deposits.map((item) => item.id))
-    const missing = sources.flat().filter((item) => item.id === goal.id).flatMap((item) => item.deposits).filter((item) => !known.has(item.id) && Boolean(known.add(item.id)))
-    return missing.length ? { ...goal, deposits: [...goal.deposits, ...missing], currentCents: goal.currentCents + missing.reduce((sum, item) => sum + item.amountCents, 0) } : goal
+    const byId = new Map(goal.deposits.map((item) => [item.id, item]))
+    let changed = false
+    for (const list of sources) {
+      const source = list.find((item) => item.id === goal.id)
+      if (!source) continue
+      for (const incoming of source.deposits) {
+        const chosen = chooseDeposit(byId.get(incoming.id), incoming)
+        if (chosen.changed) {
+          byId.set(incoming.id, chosen.deposit)
+          changed = true
+        }
+      }
+    }
+    if (!changed) return goal
+    const deposits = [...byId.values()]
+    const baseCents = goal.currentCents - liveDepositSum(goal.deposits)
+    return { ...goal, deposits, currentCents: baseCents + liveDepositSum(deposits) }
   })
 }
 

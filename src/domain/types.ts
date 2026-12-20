@@ -84,6 +84,9 @@ export interface SavingsDeposit {
   date: string
   amountCents: number
   note?: string
+  /** 同步时间戳与软删标记；旧数据可能没有这两个字段 */
+  updatedAt?: number
+  deletedAt?: number | null
 }
 
 export interface SavingsGoal extends SyncFields {

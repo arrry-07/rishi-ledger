@@ -1,11 +1,26 @@
 import type { Table } from 'dexie'
 import { db, openDatabase } from './database'
 import { createDemoLedger } from './demoSeed'
+import { SCHEMA_VERSION, type FolioDB } from './schema'
 import { mergeLedgers } from '../domain/sync/mergeEngine'
-import type { AppMetaRecord, JournalEntry, LedgerSnapshot, MediaAsset, RecurringRule, SavingsGoal, Transaction, Account, Category } from '../domain/types'
+import type { Account, AppMetaRecord, Category, JournalEntry, LedgerSnapshot, MediaAsset, RecurringRule, SavingsDeposit, SavingsGoal, SyncFields, Transaction } from '../domain/types'
 
 export interface DayNote { mood: number; line: string }
 export const DAY_PREFIX = 'day:'
+
+export interface MergeSnapshotOptions {
+  /** 是否记入撤销栈；手动导入/恢复默认 true，自动后台同步传 false。 */
+  recordUndo?: boolean
+}
+
+export type ClearLedgerMode = 'local' | 'tombstone'
+
+export interface ClearLedgerOptions {
+  /** 'local'（默认）：清表并可断开同步，兼容离线恢复旧备份；'tombstone'：保留墓碑与新时间戳，防止旧远端复活。 */
+  mode?: ClearLedgerMode
+  /** 「只清这台」时用于断开同步状态/定时器的钩子。 */
+  disconnectSync?: () => void | Promise<void>
+}
 
 export interface UndoAction {
   label: string
@@ -39,70 +54,194 @@ export class UndoStack {
 
 export const undoStack = new UndoStack()
 
-export class LedgerRepository {
-  async ready(): Promise<void> { await openDatabase() }
+function nextStamp(...timestamps: Array<number | null | undefined>): number {
+  const floor = timestamps.reduce<number>((max, value) => (typeof value === 'number' && value > max ? value : max), 0)
+  return Math.max(Date.now(), floor + 1)
+}
 
-  private async replaceSnapshot(snapshot: LedgerSnapshot): Promise<void> {
-    await db.transaction('rw', db.tables, async () => {
-      await Promise.all(db.tables.map((table) => table.clear()))
-      await Promise.all([
-        db.accounts.bulkPut(snapshot.accounts), db.categories.bulkPut(snapshot.categories), db.transactions.bulkPut(snapshot.transactions), db.journalEntries.bulkPut(snapshot.journalEntries), db.assets.bulkPut(snapshot.assets), db.recurringRules.bulkPut(snapshot.recurringRules), db.savingsGoals.bulkPut(snapshot.savingsGoals), db.meta.bulkPut(snapshot.meta)
-      ])
-    })
+const PRIVATE_META_KEYS = new Set(['aiConfig', 'pinAuth'])
+
+function isSyncedMetaKey(key: string): boolean {
+  return key.startsWith(DAY_PREFIX) || key === 'monthlyBudgetCents'
+}
+
+function clearedMetaValue(key: string): unknown {
+  return key === 'monthlyBudgetCents' ? null : { mood: 0, line: '' }
+}
+
+function depositUpdatedAt(deposit: SavingsDeposit): number {
+  return deposit.updatedAt ?? deposit.deletedAt ?? 0
+}
+
+function liveDepositSum(deposits: SavingsDeposit[]): number {
+  return deposits.reduce((sum, item) => (item.deletedAt ? sum : sum + item.amountCents), 0)
+}
+
+function sameJson(a: unknown, b: unknown): boolean {
+  return JSON.stringify(a) === JSON.stringify(b)
+}
+
+function buildDefaultBasics(updatedAt = 0): { accounts: Account[]; categories: Category[] } {
+  const base = createDemoLedger()
+  const accounts = base.accounts.map((item) => ({ ...item, initialBalanceCents: 0, updatedAt, deletedAt: null }))
+  const extra: Category[] = ['娱乐', '其他'].map((name, index) => ({
+    id: name === '娱乐' ? 'cat-fun' : 'cat-other',
+    name,
+    flow: 'expense',
+    icon: '',
+    colorToken: 'stone',
+    monthlyBudgetCents: null,
+    sortOrder: 11 + index,
+    updatedAt,
+    deletedAt: null
+  }))
+  const categories = [...base.categories.map((item) => ({ ...item, monthlyBudgetCents: null, updatedAt, deletedAt: null })), ...extra]
+  return { accounts, categories }
+}
+
+function restoreCollectionAsNewChanges<T extends SyncFields>(current: T[], target: T[], baseStamp: number): T[] {
+  const currentById = new Map(current.map((item) => [item.id, item]))
+  const targetById = new Map(target.map((item) => [item.id, item]))
+  const result: T[] = []
+  for (const item of target) {
+    const existing = currentById.get(item.id)
+    if (!existing || !sameJson(existing, item)) {
+      result.push({ ...item, updatedAt: nextStamp(baseStamp, existing?.updatedAt, item.updatedAt) })
+    } else {
+      result.push(item)
+    }
   }
+  for (const item of current) {
+    if (!targetById.has(item.id)) {
+      const stamp = nextStamp(baseStamp, item.updatedAt)
+      result.push({ ...item, deletedAt: item.deletedAt ?? stamp, updatedAt: stamp })
+    }
+  }
+  return result
+}
 
-  async snapshot(): Promise<LedgerSnapshot> {
-    await this.ready()
+function restoreGoalsAsNewChanges(current: SavingsGoal[], target: SavingsGoal[], baseStamp: number): SavingsGoal[] {
+  const currentById = new Map(current.map((item) => [item.id, item]))
+  const targetById = new Map(target.map((item) => [item.id, item]))
+  const result: SavingsGoal[] = []
+  for (const goal of target) {
+    const existing = currentById.get(goal.id)
+    if (!existing) {
+      const stamp = nextStamp(baseStamp, goal.updatedAt)
+      const deposits = goal.deposits.map((item) => ({ ...item, updatedAt: nextStamp(stamp, item.updatedAt) }))
+      result.push({ ...goal, deposits, updatedAt: stamp })
+      continue
+    }
+    if (sameJson(existing, goal)) {
+      result.push(goal)
+      continue
+    }
+    const existingDeposits = new Map(existing.deposits.map((item) => [item.id, item]))
+    const targetDeposits = new Map(goal.deposits.map((item) => [item.id, item]))
+    const deposits: SavingsDeposit[] = []
+    for (const item of goal.deposits) {
+      const prev = existingDeposits.get(item.id)
+      if (!prev || !sameJson(prev, item)) {
+        deposits.push({ ...item, updatedAt: nextStamp(baseStamp, prev?.updatedAt, item.updatedAt) })
+      } else {
+        deposits.push(item)
+      }
+    }
+    for (const item of existing.deposits) {
+      if (!targetDeposits.has(item.id)) {
+        const stamp = nextStamp(baseStamp, item.updatedAt)
+        deposits.push({ ...item, deletedAt: item.deletedAt ?? stamp, updatedAt: stamp })
+      }
+    }
+    const stamp = nextStamp(baseStamp, existing.updatedAt, goal.updatedAt, ...deposits.map((item) => item.updatedAt))
+    result.push({ ...goal, deposits, updatedAt: stamp })
+  }
+  for (const goal of current) {
+    if (!targetById.has(goal.id)) {
+      const stamp = nextStamp(baseStamp, goal.updatedAt, ...goal.deposits.map((item) => item.updatedAt))
+      const deposits = goal.deposits.map((item) => ({ ...item, deletedAt: item.deletedAt ?? stamp, updatedAt: stamp }))
+      result.push({ ...goal, deposits, deletedAt: goal.deletedAt ?? stamp, updatedAt: stamp })
+    }
+  }
+  return result
+}
+
+function restoreMetaAsNewChanges(current: AppMetaRecord[], target: AppMetaRecord[], baseStamp: number): AppMetaRecord[] {
+  const currentByKey = new Map(current.map((item) => [item.key, item]))
+  const targetByKey = new Map(target.map((item) => [item.key, item]))
+  const result: AppMetaRecord[] = []
+  for (const item of target) {
+    const existing = currentByKey.get(item.key)
+    if (isSyncedMetaKey(item.key) && (!existing || existing.updatedAt !== item.updatedAt || !sameJson(existing.value, item.value))) {
+      result.push({ ...item, updatedAt: nextStamp(baseStamp, existing?.updatedAt, item.updatedAt) })
+    } else {
+      result.push(item)
+    }
+  }
+  for (const item of current) {
+    if (!targetByKey.has(item.key) && isSyncedMetaKey(item.key)) {
+      result.push({ key: item.key, value: clearedMetaValue(item.key), updatedAt: nextStamp(baseStamp, item.updatedAt) })
+    }
+  }
+  return result
+}
+
+function restoreAssetsAsNewChanges(current: MediaAsset[], target: MediaAsset[], baseStamp: number): MediaAsset[] {
+  const currentById = new Map(current.map((item) => [item.id, item]))
+  const targetById = new Map(target.map((item) => [item.id, item]))
+  const result: MediaAsset[] = []
+  for (const item of target) {
+    const existing = currentById.get(item.id)
+    if (!existing || existing.updatedAt !== item.updatedAt || existing.deletedAt !== item.deletedAt || existing.sha256 !== item.sha256) {
+      result.push({ ...item, updatedAt: nextStamp(baseStamp, existing?.updatedAt, item.updatedAt) })
+    } else {
+      result.push(item)
+    }
+  }
+  for (const item of current) {
+    if (!targetById.has(item.id)) {
+      const stamp = nextStamp(baseStamp, item.updatedAt)
+      result.push({ ...item, deletedAt: item.deletedAt ?? stamp, updatedAt: stamp })
+    }
+  }
+  return result
+}
+
+export class LedgerRepository {
+  constructor(private readonly database: FolioDB = db, private readonly stack: UndoStack = undoStack) {}
+
+  async ready(): Promise<void> { await openDatabase(this.database) }
+
+  private async readAllTables(): Promise<LedgerSnapshot> {
     const [accounts, categories, transactions, journalEntries, assets, recurringRules, savingsGoals, meta] = await Promise.all([
-      db.accounts.toArray(), db.categories.toArray(), db.transactions.toArray(), db.journalEntries.toArray(), db.assets.toArray(), db.recurringRules.toArray(), db.savingsGoals.toArray(), db.meta.toArray()
+      this.database.accounts.toArray(),
+      this.database.categories.toArray(),
+      this.database.transactions.toArray(),
+      this.database.journalEntries.toArray(),
+      this.database.assets.toArray(),
+      this.database.recurringRules.toArray(),
+      this.database.savingsGoals.toArray(),
+      this.database.meta.toArray()
     ])
     return { accounts, categories, transactions, journalEntries, assets, recurringRules, savingsGoals, meta }
   }
 
-  async seedDemo(force = false): Promise<void> {
-    await this.ready()
-    if (!force && (await db.meta.get('demoMode'))?.value === 'cleared') return
-    if (!force && (await db.transactions.count()) > 0) return
-    const previous = await this.snapshot()
-    const demo = createDemoLedger()
-    await db.transaction('rw', db.tables, async () => {
-      await Promise.all([
-        db.accounts.bulkPut(demo.accounts), db.categories.bulkPut(demo.categories), db.transactions.bulkPut(demo.transactions), db.journalEntries.bulkPut(demo.journalEntries), db.recurringRules.bulkPut(demo.recurringRules), db.savingsGoals.bulkPut(demo.savingsGoals), db.meta.put({ key: 'demoMode', value: 'loaded', updatedAt: Date.now() })
-      ])
-    })
-    undoStack.push({ label: '演示账本已载入', undo: async () => { await this.replaceSnapshot(previous) } })
+  private async writeAllTables(snapshot: LedgerSnapshot): Promise<void> {
+    await Promise.all(this.database.tables.map((table) => table.clear()))
+    await Promise.all([
+      this.database.accounts.bulkPut(snapshot.accounts),
+      this.database.categories.bulkPut(snapshot.categories),
+      this.database.transactions.bulkPut(snapshot.transactions),
+      this.database.journalEntries.bulkPut(snapshot.journalEntries),
+      this.database.assets.bulkPut(snapshot.assets),
+      this.database.recurringRules.bulkPut(snapshot.recurringRules),
+      this.database.savingsGoals.bulkPut(snapshot.savingsGoals),
+      this.database.meta.bulkPut(snapshot.meta)
+    ])
   }
 
-  /** 账户和分类是记账的前提：缺了就补默认项，已有的一律不动。 */
-  async ensureBasics(): Promise<void> {
-    await this.ready()
-    const base = createDemoLedger()
-    const [accounts, categories] = await Promise.all([db.accounts.toArray(), db.categories.toArray()])
-    if (!accounts.length) await db.accounts.bulkPut(base.accounts.map((item) => ({ ...item, initialBalanceCents: 0 })))
-    const names = new Set(categories.map((item) => item.name))
-    const extra: Category[] = ['娱乐', '其他'].map((name, index) => ({ id: name === '娱乐' ? 'cat-fun' : 'cat-other', name, flow: 'expense', icon: '', colorToken: 'stone', monthlyBudgetCents: null, sortOrder: 11 + index, updatedAt: 0, deletedAt: null }))
-    const wanted = categories.length ? extra : [...base.categories.map((item) => ({ ...item, monthlyBudgetCents: null })), ...extra]
-    const missing = wanted.filter((item) => !names.has(item.name))
-    if (missing.length) await db.categories.bulkPut(missing)
-  }
-
-  /** 把撤销点设在整份账本上，用于连续几步的整体替换。 */
-  rememberUndo(label: string, snapshot: LedgerSnapshot): void { undoStack.push({ label, undo: async () => { await this.replaceSnapshot(snapshot) } }) }
-
-  async clearLedger(): Promise<void> {
-    await this.ready()
-    const previous = await this.snapshot()
-    await db.transaction('rw', db.tables, async () => {
-      await Promise.all(db.tables.map((table) => table.clear()))
-    })
-    await db.meta.put({ key: 'demoMode', value: 'cleared', updatedAt: Date.now() })
-    await this.ensureBasics()
-    undoStack.push({ label: '本地账本已清空', undo: async () => { await this.replaceSnapshot(previous) } })
-  }
-
-  async mergeSnapshot(remote: Partial<LedgerSnapshot>): Promise<void> {
-    const local = await this.snapshot()
-    const merged = mergeLedgers(local, {
+  private normalizeRemote(remote: Partial<LedgerSnapshot>): LedgerSnapshot {
+    return {
       accounts: remote.accounts ?? [],
       categories: remote.categories ?? [],
       transactions: remote.transactions ?? [],
@@ -112,186 +251,579 @@ export class LedgerRepository {
       recurringRules: remote.recurringRules ?? [],
       savingsGoals: remote.savingsGoals ?? [],
       meta: remote.meta ?? []
-    }).snapshot
-    await this.replaceSnapshot(merged)
-    undoStack.push({ label: '同步合并已完成', undo: async () => { await this.replaceSnapshot(local) } })
+    }
+  }
+
+  private async restoreSnapshotAsNewChanges(target: LedgerSnapshot): Promise<void> {
+    await this.ready()
+    await this.database.transaction('rw', this.database.tables, async () => {
+      const current = await this.readAllTables()
+      const baseStamp = nextStamp(
+        ...current.accounts.map((i) => i.updatedAt),
+        ...current.categories.map((i) => i.updatedAt),
+        ...current.transactions.map((i) => i.updatedAt),
+        ...current.journalEntries.map((i) => i.updatedAt),
+        ...current.assets.map((i) => i.updatedAt),
+        ...current.recurringRules.map((i) => i.updatedAt),
+        ...current.savingsGoals.map((i) => i.updatedAt),
+        ...current.savingsGoals.flatMap((g) => g.deposits.map((d) => d.updatedAt)),
+        ...current.meta.map((i) => i.updatedAt)
+      )
+      await this.writeAllTables({
+        accounts: restoreCollectionAsNewChanges(current.accounts, target.accounts, baseStamp),
+        categories: restoreCollectionAsNewChanges(current.categories, target.categories, baseStamp),
+        transactions: restoreCollectionAsNewChanges(current.transactions, target.transactions, baseStamp),
+        journalEntries: restoreCollectionAsNewChanges(current.journalEntries, target.journalEntries, baseStamp),
+        assets: restoreAssetsAsNewChanges(current.assets, target.assets, baseStamp),
+        recurringRules: restoreCollectionAsNewChanges(current.recurringRules, target.recurringRules, baseStamp),
+        savingsGoals: restoreGoalsAsNewChanges(current.savingsGoals, target.savingsGoals, baseStamp),
+        meta: restoreMetaAsNewChanges(current.meta, target.meta, baseStamp)
+      })
+    })
+  }
+
+  private async ensureBasicsInTx(): Promise<void> {
+    const defaults = buildDefaultBasics(0)
+    const [accounts, categories] = await Promise.all([this.database.accounts.toArray(), this.database.categories.toArray()])
+    if (!accounts.length) await this.database.accounts.bulkPut(defaults.accounts)
+    const names = new Set(categories.map((item) => item.name))
+    const wanted = categories.length ? defaults.categories.filter((item) => item.id === 'cat-fun' || item.id === 'cat-other') : defaults.categories
+    const missing = wanted.filter((item) => !names.has(item.name))
+    if (missing.length) await this.database.categories.bulkPut(missing)
+  }
+
+  private async putSyncRecord<T extends SyncFields>(table: Table<T, string>, record: T, label: string): Promise<void> {
+    await this.ready()
+    const previous = await this.database.transaction('rw', table, async () => {
+      const existing = await table.get(record.id)
+      await table.put(record)
+      return existing
+    })
+    this.stack.push({
+      label,
+      undo: async () => {
+        await this.database.transaction('rw', table, async () => {
+          const current = await table.get(record.id)
+          const stamp = nextStamp(current?.updatedAt, record.updatedAt, previous?.updatedAt)
+          if (previous) await table.put({ ...previous, updatedAt: stamp })
+          else await table.put({ ...(current ?? record), deletedAt: stamp, updatedAt: stamp })
+        })
+      }
+    })
+  }
+
+  private async softDeleteRecord<T extends SyncFields>(table: Table<T, string>, id: string, label: string): Promise<void> {
+    await this.ready()
+    const result = await this.database.transaction('rw', table, async () => {
+      const previous = await table.get(id)
+      if (!previous) return undefined
+      const deleteStamp = nextStamp(previous.updatedAt)
+      await table.put({ ...previous, deletedAt: deleteStamp, updatedAt: deleteStamp })
+      return { previous, deleteStamp }
+    })
+    if (!result) return
+    this.stack.push({
+      label,
+      undo: async () => {
+        await this.database.transaction('rw', table, async () => {
+          const current = await table.get(id)
+          const undoStamp = nextStamp(current?.updatedAt, result.deleteStamp, result.previous.updatedAt)
+          await table.put({ ...result.previous, updatedAt: undoStamp })
+        })
+      }
+    })
+  }
+
+  async snapshot(): Promise<LedgerSnapshot> {
+    await this.ready()
+    return this.database.transaction('r', this.database.tables, async () => this.readAllTables())
+  }
+
+  async seedDemo(force = false): Promise<void> {
+    await this.ready()
+    if (!force && (await this.database.meta.get('demoMode'))?.value === 'cleared') return
+    if (!force && (await this.database.transactions.count()) > 0) return
+    const demo = createDemoLedger()
+    const previous = await this.database.transaction('rw', this.database.tables, async () => {
+      const before = await this.readAllTables()
+      await Promise.all([
+        this.database.accounts.bulkPut(demo.accounts),
+        this.database.categories.bulkPut(demo.categories),
+        this.database.transactions.bulkPut(demo.transactions),
+        this.database.journalEntries.bulkPut(demo.journalEntries),
+        this.database.recurringRules.bulkPut(demo.recurringRules),
+        this.database.savingsGoals.bulkPut(demo.savingsGoals),
+        this.database.meta.put({ key: 'demoMode', value: 'loaded', updatedAt: nextStamp() })
+      ])
+      return before
+    })
+    this.stack.push({ label: '演示账本已载入', undo: async () => { await this.restoreSnapshotAsNewChanges(previous) } })
+  }
+
+  /** 账户和分类是记账的前提：缺了就补默认项，已有的一律不动。 */
+  async ensureBasics(): Promise<void> {
+    await this.ready()
+    await this.database.transaction('rw', [this.database.accounts, this.database.categories], async () => {
+      await this.ensureBasicsInTx()
+    })
+  }
+
+  /** 把撤销点设在整份账本上，用于连续几步的整体替换。 */
+  rememberUndo(label: string, snapshot: LedgerSnapshot): void {
+    this.stack.push({ label, undo: async () => { await this.restoreSnapshotAsNewChanges(snapshot) } })
+  }
+
+  async clearLedger(options: ClearLedgerOptions = {}): Promise<void> {
+    await this.ready()
+    const mode = options.mode ?? 'local'
+    let previous!: LedgerSnapshot
+    await this.database.transaction('rw', this.database.tables, async () => {
+      previous = await this.readAllTables()
+      if (mode === 'local') {
+        await Promise.all(this.database.tables.map((table) => table.clear()))
+        await this.database.meta.put({ key: 'demoMode', value: 'cleared', updatedAt: nextStamp() })
+        await this.database.meta.put({ key: 'schemaVersion', value: SCHEMA_VERSION, updatedAt: nextStamp() })
+        await this.ensureBasicsInTx()
+        return
+      }
+      const stamp = nextStamp(
+        ...previous.accounts.map((i) => i.updatedAt),
+        ...previous.categories.map((i) => i.updatedAt),
+        ...previous.transactions.map((i) => i.updatedAt),
+        ...previous.journalEntries.map((i) => i.updatedAt),
+        ...previous.assets.map((i) => i.updatedAt),
+        ...previous.recurringRules.map((i) => i.updatedAt),
+        ...previous.savingsGoals.map((i) => i.updatedAt),
+        ...previous.savingsGoals.flatMap((g) => g.deposits.map((d) => depositUpdatedAt(d))),
+        ...previous.meta.map((i) => i.updatedAt)
+      )
+      const defaults = buildDefaultBasics(stamp)
+      const defaultAccountIds = new Set(defaults.accounts.map((item) => item.id))
+      const defaultCategoryIds = new Set(defaults.categories.map((item) => item.id))
+      const tombstone = <T extends SyncFields>(item: T): T => ({ ...item, deletedAt: item.deletedAt ?? stamp, updatedAt: nextStamp(item.updatedAt, stamp) })
+      const accounts: Account[] = [
+        ...defaults.accounts,
+        ...previous.accounts.filter((item) => !defaultAccountIds.has(item.id)).map(tombstone)
+      ]
+      const categories: Category[] = [
+        ...defaults.categories,
+        ...previous.categories.filter((item) => !defaultCategoryIds.has(item.id)).map(tombstone)
+      ]
+      const savingsGoals: SavingsGoal[] = previous.savingsGoals.map((goal) => {
+        const goalStamp = nextStamp(goal.updatedAt, stamp)
+        const deposits = goal.deposits.map((item) => ({ ...item, deletedAt: item.deletedAt ?? goalStamp, updatedAt: nextStamp(depositUpdatedAt(item), goalStamp) }))
+        return { ...goal, deposits, deletedAt: goal.deletedAt ?? goalStamp, updatedAt: goalStamp }
+      })
+      const meta: AppMetaRecord[] = previous.meta.filter((item) => PRIVATE_META_KEYS.has(item.key))
+      meta.push({ key: 'schemaVersion', value: SCHEMA_VERSION, updatedAt: stamp })
+      meta.push({ key: 'demoMode', value: 'cleared', updatedAt: stamp })
+      for (const item of previous.meta) {
+        if (isSyncedMetaKey(item.key)) {
+          meta.push({ key: item.key, value: clearedMetaValue(item.key), updatedAt: nextStamp(item.updatedAt, stamp) })
+        }
+      }
+      await this.writeAllTables({
+        accounts,
+        categories,
+        transactions: previous.transactions.map(tombstone),
+        journalEntries: previous.journalEntries.map(tombstone),
+        assets: previous.assets.map(tombstone),
+        recurringRules: previous.recurringRules.map(tombstone),
+        savingsGoals,
+        meta
+      })
+    })
+    if (mode === 'local' && options.disconnectSync) {
+      await options.disconnectSync()
+    }
+    this.stack.push({ label: '本地账本已清空', undo: async () => { await this.restoreSnapshotAsNewChanges(previous) } })
+  }
+
+  async mergeSnapshot(remote: Partial<LedgerSnapshot>, options: MergeSnapshotOptions = {}): Promise<void> {
+    await this.ready()
+    const incoming = this.normalizeRemote(remote)
+    let local!: LedgerSnapshot
+    await this.database.transaction('rw', this.database.tables, async () => {
+      local = await this.readAllTables()
+      const merged = mergeLedgers(local, incoming).snapshot
+      await this.writeAllTables(merged)
+    })
+    if (options.recordUndo !== false) {
+      this.stack.push({ label: '同步合并已完成', undo: async () => { await this.restoreSnapshotAsNewChanges(local) } })
+    }
   }
 
   async putTransaction(transaction: Transaction, undoLabel = '记录已保存'): Promise<void> {
-    await this.ready()
-    const previous = await db.transactions.get(transaction.id)
-    await db.transactions.put(transaction)
-    undoStack.push({ label: undoLabel, undo: async () => { if (previous) await db.transactions.put(previous); else await db.transactions.delete(transaction.id) } })
+    await this.putSyncRecord(this.database.transactions, transaction, undoLabel)
   }
 
   async putAccount(account: Account): Promise<void> {
-    await this.ready()
-    const previous = await db.accounts.get(account.id)
-    await db.accounts.put(account)
-    undoStack.push({ label: '账户已保存', undo: async () => { if (previous) await db.accounts.put(previous); else await db.accounts.delete(account.id) } })
+    await this.putSyncRecord(this.database.accounts, account, '账户已保存')
   }
 
   async putCategory(category: Category): Promise<void> {
-    await this.ready()
-    const previous = await db.categories.get(category.id)
-    await db.categories.put(category)
-    undoStack.push({ label: '分类预算已保存', undo: async () => { if (previous) await db.categories.put(previous); else await db.categories.delete(category.id) } })
+    await this.putSyncRecord(this.database.categories, category, '分类预算已保存')
   }
 
   async putSavingsGoal(goal: SavingsGoal): Promise<void> {
     await this.ready()
-    const previous = await db.savingsGoals.get(goal.id)
-    await db.savingsGoals.put(goal)
-    undoStack.push({ label: '存钱目标已保存', undo: async () => { if (previous) await db.savingsGoals.put(previous); else await db.savingsGoals.delete(goal.id) } })
+    const { previous, written } = await this.database.transaction('rw', this.database.savingsGoals, async () => {
+      const existing = await this.database.savingsGoals.get(goal.id)
+      const prevIds = new Set(existing?.deposits.map((item) => item.id) ?? [])
+      const deposits = goal.deposits.map((item) => (
+        !prevIds.has(item.id) && item.updatedAt === undefined
+          ? { ...item, updatedAt: goal.updatedAt, deletedAt: item.deletedAt ?? null }
+          : item
+      ))
+      const nextGoal: SavingsGoal = { ...goal, deposits }
+      await this.database.savingsGoals.put(nextGoal)
+      return { previous: existing, written: nextGoal }
+    })
+    this.stack.push({
+      label: '存钱目标已保存',
+      undo: async () => {
+        await this.database.transaction('rw', this.database.savingsGoals, async () => {
+          const current = await this.database.savingsGoals.get(goal.id)
+          const stamp = nextStamp(
+            current?.updatedAt,
+            written.updatedAt,
+            previous?.updatedAt,
+            ...(current?.deposits ?? []).map((d) => depositUpdatedAt(d)),
+            ...written.deposits.map((d) => depositUpdatedAt(d)),
+            ...(previous?.deposits ?? []).map((d) => depositUpdatedAt(d))
+          )
+          if (!previous) {
+            const target = current ?? written
+            const deposits = target.deposits.map((item) => (
+              item.deletedAt ? item : { ...item, deletedAt: stamp, updatedAt: nextStamp(stamp, depositUpdatedAt(item)) }
+            ))
+            await this.database.savingsGoals.put({ ...target, deposits, deletedAt: stamp, updatedAt: stamp })
+            return
+          }
+          const prevById = new Map(previous.deposits.map((item) => [item.id, item]))
+          const writtenById = new Map(written.deposits.map((item) => [item.id, item]))
+          const restored: SavingsDeposit[] = previous.deposits.map((prevDep) => {
+            const writtenDep = writtenById.get(prevDep.id)
+            if (!writtenDep || !sameJson(prevDep, writtenDep)) {
+              return { ...prevDep, updatedAt: nextStamp(stamp, depositUpdatedAt(prevDep), writtenDep ? depositUpdatedAt(writtenDep) : 0) }
+            }
+            return prevDep
+          })
+          for (const addedDep of written.deposits) {
+            if (!prevById.has(addedDep.id)) {
+              const latestAdded = current?.deposits.find((item) => item.id === addedDep.id) ?? addedDep
+              restored.push({ ...latestAdded, deletedAt: stamp, updatedAt: nextStamp(stamp, depositUpdatedAt(latestAdded)) })
+            }
+          }
+          const concurrent = (current?.deposits ?? []).filter((item) => !prevById.has(item.id) && !writtenById.has(item.id))
+          const extraLiveCents = liveDepositSum(concurrent)
+          restored.push(...concurrent)
+          await this.database.savingsGoals.put({
+            ...previous,
+            currentCents: previous.currentCents + extraLiveCents,
+            deposits: restored,
+            updatedAt: stamp
+          })
+        })
+      }
+    })
   }
 
   /** 买到了：记一笔支出，同时把目标收起来，撤销时一起还原。 */
   async buyGoal(goal: SavingsGoal, transaction: Transaction): Promise<void> {
     await this.ready()
-    const tables = [db.transactions, db.savingsGoals]
-    await db.transaction('rw', tables, async () => { await db.transactions.put(transaction); await db.savingsGoals.put({ ...goal, boughtAt: transaction.date, updatedAt: Date.now() }) })
-    undoStack.push({ label: `${goal.name}已买到`, undo: async () => { await db.transaction('rw', tables, async () => { await db.transactions.delete(transaction.id); await db.savingsGoals.put(goal) }) } })
+    const tables = [this.database.transactions, this.database.savingsGoals]
+    const { previousTx, previousGoal, writtenGoal } = await this.database.transaction('rw', tables, async () => {
+      const existingTx = await this.database.transactions.get(transaction.id)
+      const existingGoal = (await this.database.savingsGoals.get(goal.id)) ?? goal
+      const goalStamp = nextStamp(existingGoal.updatedAt, goal.updatedAt)
+      const nextGoal: SavingsGoal = { ...existingGoal, boughtAt: transaction.date, updatedAt: goalStamp }
+      await this.database.transactions.put(transaction)
+      await this.database.savingsGoals.put(nextGoal)
+      return { previousTx: existingTx, previousGoal: existingGoal, writtenGoal: nextGoal }
+    })
+    this.stack.push({
+      label: `${goal.name}已买到`,
+      undo: async () => {
+        await this.database.transaction('rw', tables, async () => {
+          const [currentTx, currentGoal] = await Promise.all([
+            this.database.transactions.get(transaction.id),
+            this.database.savingsGoals.get(goal.id)
+          ])
+          const stamp = nextStamp(currentTx?.updatedAt, transaction.updatedAt, currentGoal?.updatedAt, writtenGoal.updatedAt, previousGoal.updatedAt)
+          if (previousTx) await this.database.transactions.put({ ...previousTx, updatedAt: stamp })
+          else await this.database.transactions.put({ ...(currentTx ?? transaction), deletedAt: stamp, updatedAt: stamp })
+          await this.database.savingsGoals.put({
+            ...previousGoal,
+            deposits: currentGoal?.deposits ?? previousGoal.deposits,
+            currentCents: currentGoal?.currentCents ?? previousGoal.currentCents,
+            updatedAt: stamp
+          })
+        })
+      }
+    })
   }
 
   async putRecurringRule(rule: RecurringRule): Promise<void> {
-    await this.ready()
-    const previous = await db.recurringRules.get(rule.id)
-    await db.recurringRules.put(rule)
-    undoStack.push({ label: '固定收支规则已保存', undo: async () => { if (previous) await db.recurringRules.put(previous); else await db.recurringRules.delete(rule.id) } })
+    await this.putSyncRecord(this.database.recurringRules, rule, '固定收支规则已保存')
   }
 
   async softDeleteRecurringRule(id: string): Promise<void> {
-    await this.ready()
-    const previous = await db.recurringRules.get(id)
-    if (!previous) return
-    await db.recurringRules.put({ ...previous, deletedAt: Date.now(), updatedAt: Date.now() })
-    undoStack.push({ label: '固定收支规则已删除', undo: async () => { await db.recurringRules.put(previous) } })
+    await this.softDeleteRecord(this.database.recurringRules, id, '固定收支规则已删除')
   }
 
   async putJournal(journal: JournalEntry, undoLabel = '事件已保存'): Promise<void> {
-    await this.ready()
-    const previous = await db.journalEntries.get(journal.id)
-    await db.journalEntries.put(journal)
-    undoStack.push({ label: undoLabel, undo: async () => { if (previous) await db.journalEntries.put(previous); else await db.journalEntries.delete(journal.id) } })
+    await this.putSyncRecord(this.database.journalEntries, journal, undoLabel)
   }
 
   async putAsset(asset: MediaAsset): Promise<void> {
-    await this.ready()
-    const previous = await db.assets.get(asset.id)
-    await db.assets.put(asset)
-    undoStack.push({ label: '照片已保存', undo: async () => { if (previous) await db.assets.put(previous); else await db.assets.delete(asset.id) } })
+    await this.putSyncRecord(this.database.assets, asset, '照片已保存')
   }
 
   async postRecurringRule(rule: RecurringRule, transaction: Transaction, today: string): Promise<void> {
     await this.ready()
-    const previousRule = { ...rule }
-    const nextRule = { ...rule, lastTriggeredDate: today, updatedAt: Date.now() }
-    await db.transaction('rw', [db.transactions, db.recurringRules], async () => {
-      await db.transactions.put(transaction)
-      await db.recurringRules.put(nextRule)
+    const tables = [this.database.transactions, this.database.recurringRules]
+    const { previousRule, previousTx, ruleStamp } = await this.database.transaction('rw', tables, async () => {
+      const existingRule = (await this.database.recurringRules.get(rule.id)) ?? { ...rule }
+      const existingTx = await this.database.transactions.get(transaction.id)
+      const nextStampValue = nextStamp(existingRule.updatedAt)
+      await this.database.transactions.put(transaction)
+      await this.database.recurringRules.put({ ...existingRule, lastTriggeredDate: today, updatedAt: nextStampValue })
+      return { previousRule: existingRule, previousTx: existingTx, ruleStamp: nextStampValue }
     })
-    undoStack.push({ label: `${rule.title} 已入账`, undo: async () => { await db.transaction('rw', [db.transactions, db.recurringRules], async () => { await db.transactions.update(transaction.id, { deletedAt: Date.now(), updatedAt: Date.now() }); await db.recurringRules.put(previousRule) }) } })
+    this.stack.push({
+      label: `${rule.title} 已入账`,
+      undo: async () => {
+        await this.database.transaction('rw', tables, async () => {
+          const [currentTx, currentRule] = await Promise.all([
+            this.database.transactions.get(transaction.id),
+            this.database.recurringRules.get(rule.id)
+          ])
+          const stamp = nextStamp(currentTx?.updatedAt, transaction.updatedAt, currentRule?.updatedAt, ruleStamp, previousRule.updatedAt)
+          if (previousTx) await this.database.transactions.put({ ...previousTx, updatedAt: stamp })
+          else await this.database.transactions.put({ ...(currentTx ?? transaction), deletedAt: stamp, updatedAt: stamp })
+          await this.database.recurringRules.put({ ...previousRule, updatedAt: stamp })
+        })
+      }
+    })
   }
 
   async skipRecurringRule(rule: RecurringRule, today: string): Promise<void> {
     await this.ready()
-    const previous = { ...rule }
-    await db.recurringRules.put({ ...rule, lastTriggeredDate: today, updatedAt: Date.now() })
-    undoStack.push({ label: `${rule.title} 已跳过`, undo: async () => { await db.recurringRules.put(previous) } })
+    const { previous, skipStamp } = await this.database.transaction('rw', this.database.recurringRules, async () => {
+      const existing = (await this.database.recurringRules.get(rule.id)) ?? { ...rule }
+      const stamp = nextStamp(existing.updatedAt)
+      await this.database.recurringRules.put({ ...existing, lastTriggeredDate: today, updatedAt: stamp })
+      return { previous: existing, skipStamp: stamp }
+    })
+    this.stack.push({
+      label: `${rule.title} 已跳过`,
+      undo: async () => {
+        await this.database.transaction('rw', this.database.recurringRules, async () => {
+          const current = await this.database.recurringRules.get(rule.id)
+          const undoStamp = nextStamp(current?.updatedAt, skipStamp, previous.updatedAt)
+          await this.database.recurringRules.put({ ...previous, updatedAt: undoStamp })
+        })
+      }
+    })
   }
 
   /** 保存一条记录以及它新增、移除的照片，撤销时一起还原。 */
   private async saveWithPhotos<T extends Transaction | JournalEntry>(table: Table<T, string>, record: T, added: MediaAsset[], removedIds: string[], label: string): Promise<void> {
     await this.ready()
-    const previous = await table.get(record.id as never)
     const touched = [...added.map((item) => item.id), ...removedIds]
-    const before = (await db.assets.bulkGet(touched)).filter((item): item is MediaAsset => Boolean(item))
-    const known = new Set(before.map((item) => item.id))
-    const stamp = Date.now()
-    await db.transaction('rw', [table, db.assets], async () => {
+    const { previous, before, known, removedStamp } = await this.database.transaction('rw', [table, this.database.assets], async () => {
+      const existing = await table.get(record.id as never)
+      const beforeAssets = (await this.database.assets.bulkGet(touched)).filter((item): item is MediaAsset => Boolean(item))
+      const knownIds = new Set(beforeAssets.map((item) => item.id))
+      const stamp = nextStamp(...beforeAssets.map((item) => item.updatedAt))
       await table.put(record)
-      await db.assets.bulkPut([...added, ...before.filter((item) => removedIds.includes(item.id)).map((item) => ({ ...item, deletedAt: stamp, updatedAt: stamp }))])
+      await this.database.assets.bulkPut([
+        ...added,
+        ...beforeAssets.filter((item) => removedIds.includes(item.id)).map((item) => ({ ...item, deletedAt: stamp, updatedAt: nextStamp(item.updatedAt, stamp) }))
+      ])
+      return { previous: existing, before: beforeAssets, known: knownIds, removedStamp: stamp }
     })
-    undoStack.push({ label, undo: async () => {
-      await db.transaction('rw', [table, db.assets], async () => {
-        if (previous) await table.put(previous); else await table.delete(record.id as never)
-        await db.assets.bulkDelete(touched.filter((id) => !known.has(id)))
-        await db.assets.bulkPut(before)
-      })
-    } })
+    const freshAdded = added.filter((item) => !known.has(item.id))
+    this.stack.push({
+      label,
+      undo: async () => {
+        await this.database.transaction('rw', [table, this.database.assets], async () => {
+          const currentRecord = await table.get(record.id as never)
+          const currentAssets = (await this.database.assets.bulkGet(touched)).filter((item): item is MediaAsset => Boolean(item))
+          const currentById = new Map(currentAssets.map((item) => [item.id, item]))
+          const stamp = nextStamp(
+            currentRecord?.updatedAt,
+            record.updatedAt,
+            previous?.updatedAt,
+            removedStamp,
+            ...currentAssets.map((item) => item.updatedAt),
+            ...added.map((item) => item.updatedAt)
+          )
+          if (previous) await table.put({ ...previous, updatedAt: stamp })
+          else await table.put({ ...(currentRecord ?? record), deletedAt: stamp, updatedAt: stamp })
+          await this.database.assets.bulkPut([
+            ...before.map((item) => ({ ...item, updatedAt: stamp })),
+            ...freshAdded.map((item) => ({ ...(currentById.get(item.id) ?? item), deletedAt: stamp, updatedAt: stamp }))
+          ])
+        })
+      }
+    })
   }
 
-  async saveTransaction(record: Transaction, added: MediaAsset[] = [], removedIds: string[] = []): Promise<void> { await this.saveWithPhotos(db.transactions, record, added, removedIds, '账目已保存') }
-  async saveJournal(record: JournalEntry, added: MediaAsset[] = [], removedIds: string[] = []): Promise<void> { await this.saveWithPhotos(db.journalEntries, record, added, removedIds, '记事已保存') }
+  async saveTransaction(record: Transaction, added: MediaAsset[] = [], removedIds: string[] = []): Promise<void> {
+    await this.saveWithPhotos(this.database.transactions, record, added, removedIds, '账目已保存')
+  }
+
+  async saveJournal(record: JournalEntry, added: MediaAsset[] = [], removedIds: string[] = []): Promise<void> {
+    await this.saveWithPhotos(this.database.journalEntries, record, added, removedIds, '记事已保存')
+  }
 
   async softDeleteAsset(id: string): Promise<void> {
-    await this.ready()
-    const previous = await db.assets.get(id)
-    if (!previous) return
-    await db.assets.put({ ...previous, deletedAt: Date.now(), updatedAt: Date.now() })
-    undoStack.push({ label: '照片已移除', undo: async () => { await db.assets.put(previous) } })
+    await this.softDeleteRecord(this.database.assets, id, '照片已移除')
   }
 
   async softDeleteJournal(id: string): Promise<void> {
-    await this.ready()
-    const previous = await db.journalEntries.get(id)
-    if (!previous) return
-    await db.journalEntries.put({ ...previous, deletedAt: Date.now(), updatedAt: Date.now() })
-    undoStack.push({ label: '记事已删除', undo: async () => { await db.journalEntries.put(previous) } })
+    await this.softDeleteRecord(this.database.journalEntries, id, '记事已删除')
   }
 
   async putBatch(transactions: Transaction[], journals: JournalEntry[], batchId: string, assets: MediaAsset[] = []): Promise<void> {
     await this.ready()
-    const known = new Set((await db.assets.bulkGet(assets.map((item) => item.id))).map((item) => item?.id))
-    const fresh = assets.filter((item) => !known.has(item.id))
-    await db.transaction('rw', [db.transactions, db.journalEntries, db.assets], async () => { await db.transactions.bulkPut(transactions); await db.journalEntries.bulkPut(journals); await db.assets.bulkPut(fresh) })
-    undoStack.push({ label: `${transactions.length + journals.length} 条记录已保存`, undo: async () => { await db.transaction('rw', [db.transactions, db.journalEntries, db.assets], async () => { await db.assets.bulkDelete(fresh.map((item) => item.id)); await Promise.all(transactions.map((item) => db.transactions.update(item.id, { deletedAt: Date.now(), updatedAt: Date.now() }))); await Promise.all(journals.map((item) => db.journalEntries.update(item.id, { deletedAt: Date.now(), updatedAt: Date.now() }))) }) } })
-    await db.meta.put({ key: `batch:${batchId}`, value: { transactionIds: transactions.map((item) => item.id), journalIds: journals.map((item) => item.id), createdAt: Date.now() }, updatedAt: Date.now() })
+    const { prevTx, prevJournals, fresh } = await this.database.transaction('rw', [this.database.transactions, this.database.journalEntries, this.database.assets, this.database.meta], async () => {
+      const existingTx = await this.database.transactions.bulkGet(transactions.map((item) => item.id))
+      const existingJournals = await this.database.journalEntries.bulkGet(journals.map((item) => item.id))
+      const existingAssets = await this.database.assets.bulkGet(assets.map((item) => item.id))
+      const known = new Set(existingAssets.map((item) => item?.id).filter((id): id is string => Boolean(id)))
+      const freshAssets = assets.filter((item) => !known.has(item.id))
+      await this.database.transactions.bulkPut(transactions)
+      await this.database.journalEntries.bulkPut(journals)
+      await this.database.assets.bulkPut(freshAssets)
+      await this.database.meta.put({
+        key: `batch:${batchId}`,
+        value: { transactionIds: transactions.map((item) => item.id), journalIds: journals.map((item) => item.id), createdAt: Date.now() },
+        updatedAt: nextStamp()
+      })
+      return { prevTx: existingTx, prevJournals: existingJournals, fresh: freshAssets }
+    })
+    this.stack.push({
+      label: `${transactions.length + journals.length} 条记录已保存`,
+      undo: async () => {
+        await this.database.transaction('rw', [this.database.transactions, this.database.journalEntries, this.database.assets], async () => {
+          const [curTx, curJournals, curAssets] = await Promise.all([
+            this.database.transactions.bulkGet(transactions.map((item) => item.id)),
+            this.database.journalEntries.bulkGet(journals.map((item) => item.id)),
+            this.database.assets.bulkGet(fresh.map((item) => item.id))
+          ])
+          const stamp = nextStamp(
+            ...curTx.map((item) => item?.updatedAt),
+            ...transactions.map((item) => item.updatedAt),
+            ...curJournals.map((item) => item?.updatedAt),
+            ...journals.map((item) => item.updatedAt),
+            ...curAssets.map((item) => item?.updatedAt),
+            ...fresh.map((item) => item.updatedAt)
+          )
+          await this.database.transactions.bulkPut(transactions.map((item, idx) => {
+            const prev = prevTx[idx]
+            return prev ? { ...prev, updatedAt: stamp } : { ...(curTx[idx] ?? item), deletedAt: stamp, updatedAt: stamp }
+          }))
+          await this.database.journalEntries.bulkPut(journals.map((item, idx) => {
+            const prev = prevJournals[idx]
+            return prev ? { ...prev, updatedAt: stamp } : { ...(curJournals[idx] ?? item), deletedAt: stamp, updatedAt: stamp }
+          }))
+          await this.database.assets.bulkPut(fresh.map((item, idx) => ({ ...(curAssets[idx] ?? item), deletedAt: stamp, updatedAt: stamp })))
+        })
+      }
+    })
   }
 
   async revertImportBatch(batchId: string): Promise<void> {
     await this.ready()
-    const meta = await db.meta.get(`batch:${batchId}`)
-    const value = meta?.value as { transactionIds?: string[]; journalIds?: string[] } | undefined
-    if (!value) return
-    const previousTransactions = await Promise.all((value.transactionIds ?? []).map((id) => db.transactions.get(id)))
-    const previousJournals = await Promise.all((value.journalIds ?? []).map((id) => db.journalEntries.get(id)))
-    const stamp = Date.now()
-    await db.transaction('rw', [db.transactions, db.journalEntries], async () => {
-      await Promise.all((value.transactionIds ?? []).map((id) => db.transactions.update(id, { deletedAt: stamp, updatedAt: stamp })))
-      await Promise.all((value.journalIds ?? []).map((id) => db.journalEntries.update(id, { deletedAt: stamp, updatedAt: stamp })))
+    const reverted = await this.database.transaction('rw', [this.database.transactions, this.database.journalEntries, this.database.meta], async () => {
+      const meta = await this.database.meta.get(`batch:${batchId}`)
+      const value = meta?.value as { transactionIds?: string[]; journalIds?: string[] } | undefined
+      if (!value) return undefined
+      const txIds = value.transactionIds ?? []
+      const journalIds = value.journalIds ?? []
+      const previousTransactions = (await this.database.transactions.bulkGet(txIds)).filter((item): item is Transaction => Boolean(item))
+      const previousJournals = (await this.database.journalEntries.bulkGet(journalIds)).filter((item): item is JournalEntry => Boolean(item))
+      const stamp = nextStamp(...previousTransactions.map((item) => item.updatedAt), ...previousJournals.map((item) => item.updatedAt))
+      await this.database.transactions.bulkPut(previousTransactions.map((item) => ({ ...item, deletedAt: stamp, updatedAt: stamp })))
+      await this.database.journalEntries.bulkPut(previousJournals.map((item) => ({ ...item, deletedAt: stamp, updatedAt: stamp })))
+      return { previousTransactions, previousJournals, stamp }
     })
-    undoStack.push({ label: '导入批次已撤销', undo: async () => { await db.transaction('rw', [db.transactions, db.journalEntries], async () => { await Promise.all(previousTransactions.filter((item): item is Transaction => Boolean(item)).map((item) => db.transactions.put(item))); await Promise.all(previousJournals.filter((item): item is JournalEntry => Boolean(item)).map((item) => db.journalEntries.put(item))) }) } })
+    if (!reverted) return
+    this.stack.push({
+      label: '导入批次已撤销',
+      undo: async () => {
+        await this.database.transaction('rw', [this.database.transactions, this.database.journalEntries], async () => {
+          const [curTx, curJournals] = await Promise.all([
+            this.database.transactions.bulkGet(reverted.previousTransactions.map((item) => item.id)),
+            this.database.journalEntries.bulkGet(reverted.previousJournals.map((item) => item.id))
+          ])
+          const undoStamp = nextStamp(
+            reverted.stamp,
+            ...curTx.map((item) => item?.updatedAt),
+            ...curJournals.map((item) => item?.updatedAt)
+          )
+          await this.database.transactions.bulkPut(reverted.previousTransactions.map((item) => ({ ...item, updatedAt: undoStamp })))
+          await this.database.journalEntries.bulkPut(reverted.previousJournals.map((item) => ({ ...item, updatedAt: undoStamp })))
+        })
+      }
+    })
   }
 
   async softDeleteTransaction(id: string): Promise<void> {
-    await this.ready()
-    const previous = await db.transactions.get(id)
-    if (!previous) return
-    const next = { ...previous, deletedAt: Date.now(), updatedAt: Date.now() }
-    await db.transactions.put(next)
-    undoStack.push({ label: '流水已删除', undo: async () => { await db.transactions.put(previous) } })
+    await this.softDeleteRecord(this.database.transactions, id, '流水已删除')
   }
 
   /** 只改传进来的那一项，心情和一句话连着改也不会互相盖掉。 */
   async patchDay(date: string, patch: Partial<DayNote>): Promise<void> {
     await this.ready()
     const key = `${DAY_PREFIX}${date}`
-    const previous = await db.transaction('rw', db.meta, async () => {
-      const current = await db.meta.get(key)
-      await db.meta.put({ key, value: { mood: 0, line: '', ...(current?.value as Partial<DayNote> | undefined), ...patch }, updatedAt: Date.now() })
-      return current
+    const { previous, writeStamp } = await this.database.transaction('rw', this.database.meta, async () => {
+      const current = await this.database.meta.get(key)
+      const stamp = nextStamp(current?.updatedAt)
+      await this.database.meta.put({ key, value: { mood: 0, line: '', ...(current?.value as Partial<DayNote> | undefined), ...patch }, updatedAt: stamp })
+      return { previous: current, writeStamp: stamp }
     })
-    undoStack.push({ label: '这一天已更新', undo: async () => { if (previous) await db.meta.put(previous); else await db.meta.delete(key) } })
+    this.stack.push({
+      label: '这一天已更新',
+      undo: async () => {
+        await this.database.transaction('rw', this.database.meta, async () => {
+          const latest = await this.database.meta.get(key)
+          const undoStamp = nextStamp(latest?.updatedAt, writeStamp, previous?.updatedAt)
+          if (previous) await this.database.meta.put({ ...previous, updatedAt: undoStamp })
+          else await this.database.meta.put({ key, value: { mood: 0, line: '' }, updatedAt: undoStamp })
+        })
+      }
+    })
   }
 
-  async getMeta<T>(key: string): Promise<T | undefined> { await this.ready(); return (await db.meta.get(key))?.value as T | undefined }
+  async getMeta<T>(key: string): Promise<T | undefined> {
+    await this.ready()
+    return (await this.database.meta.get(key))?.value as T | undefined
+  }
+
   async setMeta(key: string, value: unknown): Promise<void> {
     await this.ready()
-    const previous = await db.meta.get(key)
-    const next = { key, value, updatedAt: Date.now() }
-    await db.meta.put(next)
-    undoStack.push({ label: '设置已更新', undo: async () => { if (previous) await db.meta.put(previous); else await db.meta.delete(key) } })
+    const { previous, writeStamp } = await this.database.transaction('rw', this.database.meta, async () => {
+      const existing = await this.database.meta.get(key)
+      const stamp = nextStamp(existing?.updatedAt)
+      await this.database.meta.put({ key, value, updatedAt: stamp })
+      return { previous: existing, writeStamp: stamp }
+    })
+    this.stack.push({
+      label: '设置已更新',
+      undo: async () => {
+        await this.database.transaction('rw', this.database.meta, async () => {
+          const latest = await this.database.meta.get(key)
+          const undoStamp = nextStamp(latest?.updatedAt, writeStamp, previous?.updatedAt)
+          if (previous) await this.database.meta.put({ ...previous, updatedAt: undoStamp })
+          else if (isSyncedMetaKey(key)) await this.database.meta.put({ key, value: clearedMetaValue(key), updatedAt: undoStamp })
+          else await this.database.meta.delete(key)
+        })
+      }
+    })
   }
 }
 
