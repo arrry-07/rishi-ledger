@@ -37,7 +37,7 @@ export function useComposer(date: string, onSaved: (saved: Saved) => void) {
   const [busy, setBusy] = useState(false)
   const [listening, setListening] = useState(false)
   const [draft, setDraft] = useState<Draft | null>(null)
-  const [answer, setAnswer] = useState<{ query: QueryDSL; result: QueryResult } | null>(null)
+  const [answer, setAnswer] = useState<{ query: QueryDSL; result: QueryResult; notices?: string[] } | null>(null)
   const [photos, setPhotos] = useState<MediaAsset[]>([])
   const [manual, setManual] = useState({ type: 'expense' as 'expense' | 'income', amount: '', category: '', account: '', note: '', worthy: false })
 
@@ -67,7 +67,7 @@ export function useComposer(date: string, onSaved: (saved: Saved) => void) {
     try {
       const { result, error } = await parseWithAIFallback(text, await repository.getMeta<AIConfig>('aiConfig'), context)
       if (error) toast(`这次用了本地规则：${error}`)
-      if (result.kind === 'query' && result.query) { setDraft(null); setAnswer({ query: result.query, result: queryTransactions(ix.tx, result.query, snapshot.categories, snapshot.accounts) }) }
+      if (result.kind === 'query' && result.query) { setDraft(null); setAnswer({ query: result.query, result: queryTransactions(ix.tx, result.query, snapshot.categories, snapshot.accounts), notices: result.notices }) }
       else { setAnswer(null); setDraft(toDraft(result, snapshot, date, tags)) }
     } finally { setBusy(false) }
   }
@@ -199,13 +199,14 @@ export function DraftReview({ c, bare }: { c: Composer; bare?: boolean }) {
 
 export function QueryAnswer({ c }: { c: Composer }) {
   if (!c.answer) return null
-  const { query, result } = c.answer
+  const { query, result, notices } = c.answer
   const range = query.dateRange && (query.dateRange.from === query.dateRange.to ? dayLabel(query.dateRange.from) : `${dayLabel(query.dateRange.from)}到${dayLabel(query.dateRange.to)}`)
   const name = { income: '收入', expense: '支出', transfer: '转账', net: '结余' }[query.flow ?? 'expense']
   const main = query.aggregation === 'count' ? `${result.count} 笔` : yuan(query.aggregation === 'avg' ? result.averageCents : result.totalCents)
   return <section className="answer card" aria-label="查账结果" aria-live="polite">
-    <div className="rvh"><h3>{range}的{query.worthyOnly ? '值得的' : ''}{query.categoryNames?.join('、')}{name}{query.aggregation === 'avg' ? '，平均每笔' : ''}</h3><button type="button" className="ib" aria-label="关闭查账结果" onClick={() => c.setAnswer(null)}><Icon name="close" /></button></div>
+    <div className="rvh"><h3>{range}的{query.accountNames ? `${query.accountNames.join('、')}` : ''}{query.worthyOnly ? '值得的' : ''}{query.categoryNames?.join('、')}{name}{query.aggregation === 'avg' ? query.perDay ? '，平均每天' : '，平均每笔' : ''}</h3><button type="button" className="ib" aria-label="关闭查账结果" onClick={() => c.setAnswer(null)}><Icon name="close" /></button></div>
     <p className="num big">{main}</p>
+    {notices?.map((text) => <p className="notice-line" key={text}>{text}</p>)}
     <p className="mu">{query.aggregation === 'count' ? `合计 ${yuan(result.totalCents)}` : `共 ${result.count} 笔`}{result.compareTotalCents !== undefined && `，前一段 ${yuan(result.compareTotalCents)}，${(result.deltaCents ?? 0) >= 0 ? '多' : '少'} ${yuan(Math.abs(result.deltaCents ?? 0))}`}</p>
     <div className="rows">{result.matches.slice(-5).reverse().map(({ transaction }) => <TxRow key={transaction.id} item={transaction} />)}</div>
     {result.matches.length > 5 && <p className="foot-note">还有 {result.matches.length - 5} 笔没有列出</p>}

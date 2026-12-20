@@ -1,9 +1,12 @@
-import { defaultAccount, findAccounts } from './accounts'
-import { findAmounts, normalizeText } from './amount'
+import { defaultAccount } from './accounts'
+import { normalizeText } from './amount'
+import { inferFlow, readTransfer } from './flow'
+import { isQuery, readQuery } from './queryParser'
 import { splitParts, type MoneyPart } from './segment'
-import type { NLPContext, ParseResult, QueryDSL, JournalDraft, TransactionDraft } from './types'
+import type { NLPContext, ParseResult, JournalDraft, TransactionDraft } from './types'
 
 export { parseChineseNumber } from './amount'
+export { parseQueryDSL } from './queryParser'
 
 const expenseCategories = ['餐饮', '社交聚餐', '日用数码', '学习成长', '交通出行', '居住', '娱乐', '其他']
 const incomeCategories = ['生活费', '工资', '奖学金', '报销', '红包', '退款', '其他收入']
@@ -20,10 +23,6 @@ function localTime(): string {
 
 function uid(prefix: string): string {
   return `${prefix}-${crypto.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`}`
-}
-
-function inferType(clause: string): 'income' | 'expense' {
-  return /收入|收到|工资|奖学金|报销|红包|退款|赚了|进账|生活费到账/.test(clause) ? 'income' : 'expense'
 }
 
 function inferCategory(clause: string, type: 'income' | 'expense', context: NLPContext): string {
@@ -54,16 +53,15 @@ function extractTags(clause: string): string[] {
   return [...new Set(tags)]
 }
 
-function parseTransfer(part: MoneyPart, context: NLPContext): TransactionDraft | null {
-  if (!/转账|转给|转到|提现|充值|还款|余额宝/.test(part.text)) return null
-  const mentioned = findAccounts(part.text, context.accounts).map((item) => item.name)
-  const from = mentioned[0] ?? defaultAccount(context.accounts)
-  const target = mentioned[1] ?? (from === '微信' ? '银行卡' : '微信')
-  return { ...draftOf(part, context), type: 'transfer', category: '内部转账', account: from, targetAccount: target, note: part.note || '账户间转账', tags: ['账户整理'], worthy: false }
+/** 钱在自己账户之间挪的，改成内部转账；其余保持收支。 */
+function asTransfer(draft: TransactionDraft, part: MoneyPart, context: NLPContext): TransactionDraft {
+  const move = readTransfer(part.text, context.accounts)
+  if (!move) return draft
+  return { ...draft, type: 'transfer', category: '内部转账', account: move.from, targetAccount: move.to, note: part.note || '账户间转账', tags: ['账户整理'], worthy: false, check: draft.check ?? (move.sure ? undefined : '没说清从哪个账户转到哪个') }
 }
 
 function draftOf(part: MoneyPart, context: NLPContext): TransactionDraft {
-  const type = inferType(part.text)
+  const type = inferFlow(part.text)
   return {
     id: uid('tx'),
     date: context.date ?? localDate(),
@@ -80,60 +78,8 @@ function draftOf(part: MoneyPart, context: NLPContext): TransactionDraft {
   }
 }
 
-function isQuery(input: string): boolean {
-  return /多少|几笔|合计|总共|一共|平均|比较|对比|本月花了|上月花了|支出结构|消费/.test(input) && !findAmounts(input).length
-}
-
-function dateOnly(date: Date): string {
-  const offset = date.getTimezoneOffset() * 60_000
-  return new Date(date.getTime() - offset).toISOString().slice(0, 10)
-}
-
-export function parseQueryDSL(input: string, now = new Date()): QueryDSL {
-  const today = dateOnly(now)
-  const monthStart = `${today.slice(0, 7)}-01`
-  const yesterday = new Date(now)
-  yesterday.setDate(yesterday.getDate() - 1)
-  const lastMonthDate = new Date(now)
-  lastMonthDate.setMonth(lastMonthDate.getMonth() - 1)
-  const lastMonth = dateOnly(lastMonthDate)
-  let dateRange = { from: monthStart, to: today }
-  if (/今天/.test(input)) dateRange = { from: today, to: today }
-  if (/昨天/.test(input)) dateRange = { from: dateOnly(yesterday), to: dateOnly(yesterday) }
-  if (/近\s*7\s*天|最近一周/.test(input)) {
-    const from = new Date(now)
-    from.setDate(from.getDate() - 6)
-    dateRange = { from: dateOnly(from), to: today }
-  }
-  if (/上月|上个月/.test(input)) {
-    const start = `${lastMonth.slice(0, 7)}-01`
-    const end = new Date(now.getFullYear(), now.getMonth(), 0)
-    dateRange = { from: start, to: dateOnly(end) }
-  }
-  const flow: QueryDSL['flow'] = /收入|进账/.test(input) ? 'income' : /转账|提现|充值/.test(input) ? 'transfer' : /净结余|结余/.test(input) ? 'net' : 'expense'
-  const knownCategories = expenseCategories.concat(incomeCategories).filter((category) => input.includes(category))
-  const aggregation: QueryDSL['aggregation'] = /几笔|多少笔|笔数/.test(input) ? 'count' : /平均/.test(input) ? 'avg' : /对比|比较/.test(input) ? 'compare' : 'sum'
-  let compareRange: QueryDSL['compareRange']
-  if (aggregation === 'compare') {
-    const previous = new Date(`${dateRange.from}T12:00:00`)
-    const length = Math.max(1, Math.round((new Date(`${dateRange.to}T12:00:00`).getTime() - previous.getTime()) / 86_400_000) + 1)
-    previous.setDate(previous.getDate() - length)
-    const end = new Date(`${dateRange.from}T12:00:00`)
-    end.setDate(end.getDate() - 1)
-    compareRange = { from: dateOnly(previous), to: dateOnly(end) }
-  }
-  return {
-    dateRange,
-    flow,
-    categoryNames: knownCategories.length ? knownCategories : undefined,
-    worthyOnly: /值得|高光/.test(input) || undefined,
-    aggregation,
-    compareRange
-  }
-}
-
 function narrativeDraft(text: string, context: NLPContext, linkedTransactionIndexes: number[]): JournalDraft {
-  const clean = text.replace(/^(?:今天|刚刚|刚才)[\s，,]*/, '') || text
+  const clean = text.replace(/^(?:今天|刚刚|刚才)(?!的)[\s，,]*/, '') || text
   return {
     id: uid('journal'),
     date: context.date ?? localDate(),
@@ -157,7 +103,10 @@ export function parseNaturalLanguage(input: string, context: NLPContext = {}): P
   const rawText = input.trim()
   if (!rawText) return { kind: 'entry', source: 'local', rawText, transactions: [], journals: [], hint: '写下金额或一句今天发生的事' }
   const text = normalizeText(rawText)
-  if (isQuery(text)) return { kind: 'query', source: 'local', rawText, transactions: [], journals: [], query: parseQueryDSL(text) }
+  if (isQuery(text)) {
+    const { query, missed } = readQuery(text, new Date(), context)
+    return { kind: 'query', source: 'local', rawText, transactions: [], journals: [], query, notices: missed ? [`「${missed}」没认出来，下面没有按它筛选`] : undefined }
+  }
 
   const transactions: TransactionDraft[] = []
   const journals: JournalDraft[] = []
@@ -165,7 +114,7 @@ export function parseNaturalLanguage(input: string, context: NLPContext = {}): P
   for (const part of splitParts(text, context.accounts)) {
     if (part.kind === 'money') {
       indexes.set(part, transactions.length)
-      transactions.push(parseTransfer(part, context) ?? draftOf(part, context))
+      transactions.push(asTransfer(draftOf(part, context), part, context))
       continue
     }
     const linked = part.after && indexes.get(part.after)

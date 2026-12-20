@@ -1,12 +1,14 @@
 import { describe, expect, it } from 'vitest'
 import { createDemoLedger } from '../src/db/demoSeed'
 import { parseNaturalLanguage } from '../src/domain/nlp/localParser'
+import { queryTransactions } from '../src/domain/nlp/queryEngine'
+import { readQuery } from '../src/domain/nlp/queryParser'
 import type { LedgerSnapshot } from '../src/domain/types'
 import { toDraft } from '../src/lib/draft'
 import { CASES, DOC_CASES, TODAY, type ParserCase } from './parserCorpus'
 
 /** 已修到第几批：1 金额和分段，2 方向、转账和查账，3 日期、分类和渠道。 */
-const DONE = 1
+const DONE = 2
 
 const base = createDemoLedger(new Date(`${TODAY}T12:00:00`))
 const extra = ['娱乐', '其他'].map((name, index) => ({ ...base.categories[0], id: `x${index}`, name, sortOrder: 11 + index, monthlyBudgetCents: null }))
@@ -62,4 +64,42 @@ describe('解析器语料', () => {
     const groups = [...new Set(counted.map((item) => item.g))].map((name) => { const all = counted.filter((item) => item.g === name); return `${name} ${all.length - all.filter((item) => failed.includes(item)).length}/${all.length}` })
     console.log(`${title}：通过 ${counted.length - failed.length}/${counted.length}\n${groups.join('，')}\n${failed.map((item) => `✗ ${item.s}：${problems(item, 3).join('；')}`).join('\n')}`)
   })
+})
+
+describe('查账条件', () => {
+  // 2026-12-20 是星期日，一周从星期一算起
+  const now = new Date(`${TODAY}T12:00:00`)
+  const range = (text: string) => { const { dateRange } = readQuery(text, now, context).query; return `${dateRange?.from}~${dateRange?.to}` }
+
+  it.each([
+    ['本周花了多少', '2026-12-14~2026-12-20'], ['上周花了多少', '2026-12-07~2026-12-13'], ['今年花了多少', '2026-01-01~2026-12-20'], ['前天花了多少', '2026-12-18~2026-12-18'],
+    ['近7天花了多少', '2026-12-14~2026-12-20'], ['最近一周花了多少', '2026-12-14~2026-12-20'], ['近两周花了多少', '2026-12-07~2026-12-20'], ['12月花了多少', '2026-12-01~2026-12-20'], ['11月花了多少', '2026-11-01~2026-11-30'], ['上个月收入多少', '2026-11-01~2026-11-30']
+  ])('%s', (text, want) => expect(range(text)).toBe(want))
+
+  it('一月里问十二月，指的是去年', () => {
+    expect(readQuery('12月花了多少', new Date('2027-01-05T12:00:00'), context).query.dateRange).toEqual({ from: '2026-12-01', to: '2026-12-31' })
+  })
+
+  it('对比时问的是当前这一段', () => {
+    for (const text of ['对比上月支出', '本月比上月多花了多少']) expect(readQuery(text, now, context).query).toMatchObject({ aggregation: 'compare', dateRange: { from: '2026-12-01' }, compareRange: { from: '2026-11-01', to: '2026-11-30' } })
+  })
+
+  it('平均每天按天数算，不按笔数算', () => {
+    const { query } = readQuery('平均每天花多少', now, context)
+    const bill = { ...base.transactions[0], type: 'expense' as const, amountCents: 20000, date: '2026-12-05' }
+    expect(queryTransactions([bill], query).averageCents).toBe(1000)
+  })
+
+  it('没认出来的条件要说出来', () => {
+    expect(readQuery('这个月在小明身上花了多少', now, context).missed).toBe('小明')
+    for (const item of CASES.filter((entry) => entry.q)) expect(readQuery(item.s, now, context).missed, item.s).toBeUndefined()
+  })
+})
+
+describe('内部转账的方向', () => {
+  const move = (text: string) => { const item = parseNaturalLanguage(text, context).transactions[0]; return item.type === 'transfer' ? `${item.account}→${item.targetAccount}` : item.type }
+  it.each([
+    ['银行卡转到支付宝300元', '银行卡→支付宝'], ['从银行卡转500到微信', '银行卡→微信'], ['把现金存进银行卡300元', '现金→银行卡'], ['微信提现200', '微信→银行卡'], ['取现200元', '银行卡→现金'],
+    ['用微信还信用卡500元', '微信→银行卡'], ['妈妈用支付宝转到我银行卡1000元', 'income'], ['实习工资3000到银行卡', 'income'], ['给妈妈转了500', 'expense'], ['用支付宝给话费充值50', 'expense']
+  ])('%s', (text, want) => expect(move(text)).toBe(want))
 })

@@ -71,6 +71,7 @@
   .rr.nt .r-body { grid-column: 2 / 4; grid-row: 2; }
 }
 .rva { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 16px; }
+.notice-line { font-size: .9rem; color: var(--out); margin: 2px 0 6px; }
 .answer .big { font-size: 2.6rem; line-height: 1.2; }
 
 /* 今日右栏与左下 */
