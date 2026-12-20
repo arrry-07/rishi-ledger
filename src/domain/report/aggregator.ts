@@ -40,5 +40,5 @@ export function markdownReport(summary: ReportSummary): string {
   const categories = summary.topCategories.map((item) => `- ${item.name}：${formatCents(item.cents)}（${Math.round(item.share * 100)}%）`).join('\n')
   const worthy = summary.worthyTransactions.map((item) => `- ${item.date} · ${item.note} · ${formatCents(item.amountCents)}`).join('\n') || '- 这一段没有标记值得的花费'
   const highlights = summary.highlights.map((item) => `- ${item.date} · ${item.title}`).join('\n') || '- 还没有高光事件'
-  return `# 拾日${summary.periodLabel}\n\n${summary.from} 至 ${summary.to}\n\n## 收支\n\n- 收入：${formatCents(summary.incomeCents)}\n- 支出：${formatCents(summary.expenseCents)}\n- 净结余：${formatCents(summary.netCents, true)}\n\n## 支出结构\n\n${categories || '- 还没有支出'}\n\n## 值得的花费\n\n${worthy}\n\n## 有意义的事\n\n${highlights}\n\n> ${summary.closing}`
+  return `# 日拾${summary.periodLabel}\n\n${summary.from} 至 ${summary.to}\n\n## 收支\n\n- 收入：${formatCents(summary.incomeCents)}\n- 支出：${formatCents(summary.expenseCents)}\n- 净结余：${formatCents(summary.netCents, true)}\n\n## 支出结构\n\n${categories || '- 还没有支出'}\n\n## 值得的花费\n\n${worthy}\n\n## 有意义的事\n\n${highlights}\n\n> ${summary.closing}`
 }

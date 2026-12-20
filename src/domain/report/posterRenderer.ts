@@ -16,60 +16,63 @@ export function renderReportPoster(summary: ReportSummary, options: PosterOption
   const context = canvas.getContext('2d')
   if (!context) return Promise.reject(new Error('当前浏览器不支持 Canvas'))
   context.scale(scale, scale)
-  context.fillStyle = options.theme === 'charcoal' ? '#181715' : '#FAF9F5'
+  context.fillStyle = options.theme === 'charcoal' ? '#14130F' : '#F3EFE6'
   context.fillRect(0, 0, width, height)
-  const ink = options.theme === 'charcoal' ? '#FAF9F5' : '#141413'
-  const muted = options.theme === 'charcoal' ? '#9D988E' : '#6C6961'
-  const coral = options.theme === 'charcoal' ? '#D98265' : '#CC785C'
-  context.fillStyle = coral
+  const ink = options.theme === 'charcoal' ? '#F6F0E3' : '#16130E'
+  const muted = options.theme === 'charcoal' ? '#C4BAA6' : '#4D473C'
+  const accent = options.theme === 'charcoal' ? '#F09B7D' : '#A03821'
+  const title = '"LXGW WenKai", "Noto Serif SC", Georgia, serif'
+  const number = '"Newsreader Variable", Georgia, serif'
+  const body = '"Noto Sans SC Variable", "Microsoft YaHei", system-ui, sans-serif'
+  context.fillStyle = accent
   context.fillRect(48, 48, 54, 4)
   context.fillStyle = ink
-  context.font = '400 42px Georgia, serif'
-  context.fillText(`拾日 · ${summary.periodLabel}`, 48, 112)
-  context.font = '400 19px system-ui, sans-serif'
+  context.font = `500 42px ${title}`
+  context.fillText(`日拾 · ${summary.periodLabel}`, 48, 112)
+  context.font = `400 19px ${body}`
   context.fillStyle = muted
   context.fillText(`${summary.from} — ${summary.to}`, 48, 146)
   context.fillStyle = ink
-  context.font = '400 64px ui-monospace, monospace'
+  context.font = `500 68px ${number}`
   context.fillText(formatCents(summary.netCents, true), 48, 236)
-  context.font = '400 16px system-ui, sans-serif'
+  context.font = `400 16px ${body}`
   context.fillStyle = muted
   context.fillText('这一段的净结余', 50, 270)
-  context.strokeStyle = options.theme === 'charcoal' ? '#3B3730' : '#E6DFD6'
+  context.strokeStyle = options.theme === 'charcoal' ? '#3B362C' : '#D6CCB8'
   context.beginPath()
   context.moveTo(48, 306)
   context.lineTo(672, 306)
   context.stroke()
   context.fillStyle = ink
-  context.font = '400 21px Georgia, serif'
+  context.font = `500 22px ${title}`
   context.fillText('支出落在这些地方', 48, 354)
   let y = 394
   for (const item of summary.topCategories.slice(0, 5)) {
-    context.fillStyle = coral
+    context.fillStyle = accent
     context.fillRect(48, y - 15, Math.max(12, 480 * item.share), 8)
     context.fillStyle = ink
-    context.font = '400 17px system-ui, sans-serif'
+    context.font = `400 17px ${body}`
     context.fillText(item.name, 48, y + 18)
     context.textAlign = 'right'
-    context.font = '400 17px ui-monospace, monospace'
+    context.font = `500 19px ${number}`
     context.fillText(formatCents(item.cents), 672, y + 18)
     context.textAlign = 'left'
     y += 64
   }
   y += 26
   context.fillStyle = ink
-  context.font = '400 21px Georgia, serif'
+  context.font = `500 22px ${title}`
   context.fillText('值得记住', 48, y)
   y += 38
-  context.font = '400 17px system-ui, sans-serif'
+  context.font = `400 17px ${body}`
   for (const item of summary.highlights.slice(0, 3)) {
     const title = item.title.length > 31 ? `${item.title.slice(0, 31)}…` : item.title
     context.fillText(`· ${title}`, 48, y)
     y += 30
   }
   context.fillStyle = muted
-  context.font = '400 17px Georgia, serif'
-  const words = summary.closing.match(/.{1,30}/g) ?? [summary.closing]
+  context.font = `500 20px ${title}`
+  const words = summary.closing.match(/.{1,28}/g) ?? [summary.closing]
   y = Math.max(y + 24, 800)
   for (const word of words.slice(0, 3)) { context.fillText(word, 48, y); y += 28 }
   return new Promise((resolve, reject) => canvas.toBlob((blob) => blob ? resolve(blob) : reject(new Error('周报海报导出失败')), 'image/png'))

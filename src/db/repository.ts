@@ -4,6 +4,9 @@ import { createDemoLedger } from './demoSeed'
 import { mergeLedgers } from '../domain/sync/mergeEngine'
 import type { AppMetaRecord, JournalEntry, LedgerSnapshot, MediaAsset, RecurringRule, SavingsGoal, Transaction, Account, Category } from '../domain/types'
 
+export interface DayNote { mood: number; line: string }
+export const DAY_PREFIX = 'day:'
+
 export interface UndoAction {
   label: string
   undo: () => Promise<void>
@@ -62,6 +65,22 @@ export class LedgerRepository {
     undoStack.push({ label: '演示账本已载入', undo: async () => { await this.replaceSnapshot(previous) } })
   }
 
+  /** 账户和分类是记账的前提：缺了就补默认项，已有的一律不动。 */
+  async ensureBasics(): Promise<void> {
+    await this.ready()
+    const base = createDemoLedger()
+    const [accounts, categories] = await Promise.all([db.accounts.toArray(), db.categories.toArray()])
+    if (!accounts.length) await db.accounts.bulkPut(base.accounts.map((item) => ({ ...item, initialBalanceCents: 0 })))
+    const names = new Set(categories.map((item) => item.name))
+    const extra: Category[] = ['娱乐', '其他'].map((name, index) => ({ id: name === '娱乐' ? 'cat-fun' : 'cat-other', name, flow: 'expense', icon: '', colorToken: 'stone', monthlyBudgetCents: null, sortOrder: 11 + index, updatedAt: 0, deletedAt: null }))
+    const wanted = categories.length ? extra : [...base.categories.map((item) => ({ ...item, monthlyBudgetCents: null })), ...extra]
+    const missing = wanted.filter((item) => !names.has(item.name))
+    if (missing.length) await db.categories.bulkPut(missing)
+  }
+
+  /** 把撤销点设在整份账本上，用于连续几步的整体替换。 */
+  rememberUndo(label: string, snapshot: LedgerSnapshot): void { undoStack.push({ label, undo: async () => { await this.replaceSnapshot(snapshot) } }) }
+
   async clearLedger(): Promise<void> {
     await this.ready()
     const previous = await this.snapshot()
@@ -69,6 +88,7 @@ export class LedgerRepository {
       await Promise.all(db.tables.map((table) => table.clear()))
     })
     await db.meta.put({ key: 'demoMode', value: 'cleared', updatedAt: Date.now() })
+    await this.ensureBasics()
     undoStack.push({ label: '本地账本已清空', undo: async () => { await this.replaceSnapshot(previous) } })
   }
 
@@ -79,7 +99,8 @@ export class LedgerRepository {
       categories: remote.categories ?? [],
       transactions: remote.transactions ?? [],
       journalEntries: remote.journalEntries ?? [],
-      assets: remote.assets ?? [],
+      // JSON 和二维码不带图片内容，没有内容的照片不入库
+      assets: (remote.assets ?? []).filter((item) => item.blob instanceof Blob && item.thumbBlob instanceof Blob),
       recurringRules: remote.recurringRules ?? [],
       savingsGoals: remote.savingsGoals ?? [],
       meta: remote.meta ?? []
@@ -163,10 +184,52 @@ export class LedgerRepository {
     undoStack.push({ label: `${rule.title} 已跳过`, undo: async () => { await db.recurringRules.put(previous) } })
   }
 
-  async putBatch(transactions: Transaction[], journals: JournalEntry[], batchId: string): Promise<void> {
+  /** 保存一条记录以及它新增、移除的照片，撤销时一起还原。 */
+  private async saveWithPhotos<T extends Transaction | JournalEntry>(table: Table<T, string>, record: T, added: MediaAsset[], removedIds: string[], label: string): Promise<void> {
     await this.ready()
-    await db.transaction('rw', [db.transactions, db.journalEntries], async () => { await db.transactions.bulkPut(transactions); await db.journalEntries.bulkPut(journals) })
-    undoStack.push({ label: `${transactions.length + journals.length} 条记录已保存`, undo: async () => { await db.transaction('rw', [db.transactions, db.journalEntries], async () => { await Promise.all(transactions.map((item) => db.transactions.update(item.id, { deletedAt: Date.now(), updatedAt: Date.now() }))); await Promise.all(journals.map((item) => db.journalEntries.update(item.id, { deletedAt: Date.now(), updatedAt: Date.now() }))) }) } })
+    const previous = await table.get(record.id as never)
+    const touched = [...added.map((item) => item.id), ...removedIds]
+    const before = (await db.assets.bulkGet(touched)).filter((item): item is MediaAsset => Boolean(item))
+    const known = new Set(before.map((item) => item.id))
+    const stamp = Date.now()
+    await db.transaction('rw', [table, db.assets], async () => {
+      await table.put(record)
+      await db.assets.bulkPut([...added, ...before.filter((item) => removedIds.includes(item.id)).map((item) => ({ ...item, deletedAt: stamp, updatedAt: stamp }))])
+    })
+    undoStack.push({ label, undo: async () => {
+      await db.transaction('rw', [table, db.assets], async () => {
+        if (previous) await table.put(previous); else await table.delete(record.id as never)
+        await db.assets.bulkDelete(touched.filter((id) => !known.has(id)))
+        await db.assets.bulkPut(before)
+      })
+    } })
+  }
+
+  async saveTransaction(record: Transaction, added: MediaAsset[] = [], removedIds: string[] = []): Promise<void> { await this.saveWithPhotos(db.transactions, record, added, removedIds, '账目已保存') }
+  async saveJournal(record: JournalEntry, added: MediaAsset[] = [], removedIds: string[] = []): Promise<void> { await this.saveWithPhotos(db.journalEntries, record, added, removedIds, '记事已保存') }
+
+  async softDeleteAsset(id: string): Promise<void> {
+    await this.ready()
+    const previous = await db.assets.get(id)
+    if (!previous) return
+    await db.assets.put({ ...previous, deletedAt: Date.now(), updatedAt: Date.now() })
+    undoStack.push({ label: '照片已移除', undo: async () => { await db.assets.put(previous) } })
+  }
+
+  async softDeleteJournal(id: string): Promise<void> {
+    await this.ready()
+    const previous = await db.journalEntries.get(id)
+    if (!previous) return
+    await db.journalEntries.put({ ...previous, deletedAt: Date.now(), updatedAt: Date.now() })
+    undoStack.push({ label: '记事已删除', undo: async () => { await db.journalEntries.put(previous) } })
+  }
+
+  async putBatch(transactions: Transaction[], journals: JournalEntry[], batchId: string, assets: MediaAsset[] = []): Promise<void> {
+    await this.ready()
+    const known = new Set((await db.assets.bulkGet(assets.map((item) => item.id))).map((item) => item?.id))
+    const fresh = assets.filter((item) => !known.has(item.id))
+    await db.transaction('rw', [db.transactions, db.journalEntries, db.assets], async () => { await db.transactions.bulkPut(transactions); await db.journalEntries.bulkPut(journals); await db.assets.bulkPut(fresh) })
+    undoStack.push({ label: `${transactions.length + journals.length} 条记录已保存`, undo: async () => { await db.transaction('rw', [db.transactions, db.journalEntries, db.assets], async () => { await db.assets.bulkDelete(fresh.map((item) => item.id)); await Promise.all(transactions.map((item) => db.transactions.update(item.id, { deletedAt: Date.now(), updatedAt: Date.now() }))); await Promise.all(journals.map((item) => db.journalEntries.update(item.id, { deletedAt: Date.now(), updatedAt: Date.now() }))) }) } })
     await db.meta.put({ key: `batch:${batchId}`, value: { transactionIds: transactions.map((item) => item.id), journalIds: journals.map((item) => item.id), createdAt: Date.now() }, updatedAt: Date.now() })
   }
 
@@ -192,6 +255,18 @@ export class LedgerRepository {
     const next = { ...previous, deletedAt: Date.now(), updatedAt: Date.now() }
     await db.transactions.put(next)
     undoStack.push({ label: '流水已删除', undo: async () => { await db.transactions.put(previous) } })
+  }
+
+  /** 只改传进来的那一项，心情和一句话连着改也不会互相盖掉。 */
+  async patchDay(date: string, patch: Partial<DayNote>): Promise<void> {
+    await this.ready()
+    const key = `${DAY_PREFIX}${date}`
+    const previous = await db.transaction('rw', db.meta, async () => {
+      const current = await db.meta.get(key)
+      await db.meta.put({ key, value: { mood: 0, line: '', ...(current?.value as Partial<DayNote> | undefined), ...patch }, updatedAt: Date.now() })
+      return current
+    })
+    undoStack.push({ label: '这一天已更新', undo: async () => { if (previous) await db.meta.put(previous); else await db.meta.delete(key) } })
   }
 
   async getMeta<T>(key: string): Promise<T | undefined> { await this.ready(); return (await db.meta.get(key))?.value as T | undefined }

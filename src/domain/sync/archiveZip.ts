@@ -1,8 +1,15 @@
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate'
 import type { LedgerSnapshot } from '../types'
 
+const PRIVATE_META = new Set(['aiConfig', 'pinAuth'])
+
+/** 离开本机的数据不带 API Key 和 PIN 记录。 */
+export function withoutSecrets(snapshot: LedgerSnapshot): LedgerSnapshot {
+  return { ...snapshot, meta: snapshot.meta.filter((item) => !PRIVATE_META.has(item.key)) }
+}
+
 export function serializeLedger(snapshot: LedgerSnapshot): string {
-  return JSON.stringify({ ...snapshot, assets: snapshot.assets.map((asset) => ({ ...asset, blob: undefined, thumbBlob: undefined })) })
+  return JSON.stringify({ ...withoutSecrets(snapshot), assets: snapshot.assets.map((asset) => ({ ...asset, blob: undefined, thumbBlob: undefined })) })
 }
 
 export function exportLedgerJson(snapshot: LedgerSnapshot): Blob {

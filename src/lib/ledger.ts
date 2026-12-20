@@ -1,0 +1,97 @@
+import { sumCents, transactionNetCents } from '../domain/money'
+import { DAY_PREFIX, type DayNote } from '../db/repository'
+import type { Account, Category, JournalEntry, LedgerSnapshot, MediaAsset, Transaction } from '../domain/types'
+
+/** 每日心情和一句话存在 meta 表，键是 day:YYYY-MM-DD；mood 0 表示没选过，-1 表示特意取消。 */
+export const BUDGET_KEY = 'monthlyBudgetCents'
+export const MOODS = ['', '很糟', '低落', '平常', '不错', '很好']
+
+/** 旧记事里的心情是自由文字，映射到 1–5 档，只用于显示，不回写。 */
+export function moodFromWord(word?: string): number {
+  if (!word) return 0
+  const exact = MOODS.indexOf(word)
+  if (exact > 0) return exact
+  if (/开心|高兴|快乐|幸福|充实|感动|激动/.test(word)) return 5
+  if (/松弛|轻松|清醒|满足|期待|温暖/.test(word)) return 4
+  if (/平静|安静|普通/.test(word)) return 3
+  if (/累|烦|焦虑|难过|低落/.test(word)) return 2
+  if (/崩溃|糟/.test(word)) return 1
+  return 0
+}
+
+export interface LedgerIndex {
+  tx: Transaction[]
+  journals: JournalEntry[]
+  txOn: (date: string) => Transaction[]
+  journalsOn: (date: string) => JournalEntry[]
+  txIn: (month: string) => Transaction[]
+  accounts: Account[]
+  categories: Category[]
+  category: (id: string) => Category | undefined
+  account: (id: string) => Account | undefined
+  color: (categoryId: string) => string
+  accountColor: (accountId: string) => string
+  asset: (id: string) => MediaAsset | undefined
+  assets: MediaAsset[]
+  day: (date: string) => DayNote
+  /** 当天选的心情；没选时用当天记事里的心情词兜底。 */
+  moodOf: (date: string) => number
+  budgetCents: number
+}
+
+function group<T extends { date: string }>(items: T[]): Map<string, T[]> {
+  const map = new Map<string, T[]>()
+  for (const item of items) { const list = map.get(item.date); if (list) list.push(item); else map.set(item.date, [item]) }
+  return map
+}
+
+export function buildIndex(snapshot: LedgerSnapshot): LedgerIndex {
+  const tx = snapshot.transactions.filter((item) => !item.deletedAt).sort((a, b) => a.date.localeCompare(b.date) || a.time.localeCompare(b.time) || a.updatedAt - b.updatedAt)
+  const journals = snapshot.journalEntries.filter((item) => !item.deletedAt).sort((a, b) => a.date.localeCompare(b.date) || a.updatedAt - b.updatedAt)
+  const txMap = group(tx)
+  const journalMap = group(journals)
+  const monthMap = new Map<string, Transaction[]>()
+  for (const item of tx) { const key = item.date.slice(0, 7); const list = monthMap.get(key); if (list) list.push(item); else monthMap.set(key, [item]) }
+  const accounts = snapshot.accounts.filter((item) => !item.deletedAt).sort((a, b) => a.sortOrder - b.sortOrder)
+  const categories = snapshot.categories.filter((item) => !item.deletedAt).sort((a, b) => a.sortOrder - b.sortOrder)
+  const categoryMap = new Map(snapshot.categories.map((item) => [item.id, item]))
+  const accountMap = new Map(snapshot.accounts.map((item) => [item.id, item]))
+  const palette = (ids: string[]) => new Map(ids.map((id, index) => [id, `var(--k${index % 8 + 1})`]))
+  const categoryColors = palette(categories.map((item) => item.id))
+  const accountColors = palette(accounts.map((item) => item.id))
+  // JSON 备份不带图片内容，恢复后可能只剩一条没有 blob 的记录，这里直接忽略
+  const assets = snapshot.assets.filter((item) => !item.deletedAt && item.thumbBlob instanceof Blob && item.blob instanceof Blob)
+  const assetMap = new Map(assets.map((item) => [item.id, item]))
+  const days = new Map(snapshot.meta.filter((item) => item.key.startsWith(DAY_PREFIX)).map((item) => [item.key.slice(DAY_PREFIX.length), item.value as DayNote]))
+  const total = snapshot.meta.find((item) => item.key === BUDGET_KEY)?.value
+  const journalsOn = (date: string) => journalMap.get(date) ?? []
+  const day = (date: string) => days.get(date) ?? { mood: 0, line: '' }
+  return {
+    tx, journals, accounts, categories, assets, day, journalsOn,
+    txOn: (date) => txMap.get(date) ?? [],
+    txIn: (month) => monthMap.get(month) ?? [],
+    category: (id) => categoryMap.get(id),
+    account: (id) => accountMap.get(id),
+    color: (id) => categoryColors.get(id) ?? 'var(--k8)',
+    accountColor: (id) => accountColors.get(id) ?? 'var(--k8)',
+    asset: (id) => assetMap.get(id),
+    moodOf: (date) => Math.max(0, day(date).mood) || (day(date).mood < 0 ? 0 : Math.max(0, ...journalsOn(date).map((item) => moodFromWord(item.mood)))),
+    budgetCents: typeof total === 'number' ? total : sumCents(categories.filter((item) => item.flow === 'expense').map((item) => item.monthlyBudgetCents ?? 0))
+  }
+}
+
+export function flow(items: Transaction[], type: 'income' | 'expense'): number { return sumCents(items.filter((item) => item.type === type).map((item) => item.amountCents)) }
+export function net(items: Transaction[]): number { return sumCents(items.map(transactionNetCents)) }
+
+export function categoryFor(categories: Category[], name: string, type: 'expense' | 'income' = 'expense'): Category {
+  const live = categories.filter((item) => !item.deletedAt)
+  return live.find((item) => item.name === name) ?? live.find((item) => item.name === (type === 'income' ? '其他收入' : '其他')) ?? live.find((item) => item.flow === type) ?? categories[0]
+}
+
+export function accountFor(accounts: Account[], name: string): Account {
+  const live = accounts.filter((item) => !item.deletedAt)
+  return live.find((item) => item.name === name) ?? ['微信', '支付宝', '银行卡', '现金'].map((preferred) => live.find((item) => item.name === preferred)).find(Boolean) ?? live[0] ?? accounts[0]
+}
+
+/** 选择分类时用；内部转账不是日常支出，不放进列表。 */
+export function pickable(categories: Category[], type: 'income' | 'expense'): Category[] { return categories.filter((item) => item.flow === type && item.name !== '内部转账') }

@@ -37,6 +37,8 @@ export interface Transaction extends SyncFields {
   tags: string[]
   worthy: boolean
   linkedJournalId?: string
+  /** 挂在这笔账上的照片；旧数据没有这个字段 */
+  assetIds?: string[]
   source: RecordSource
   fingerprint?: string
   importBatchId?: string
@@ -55,7 +57,7 @@ export interface JournalEntry extends SyncFields {
 
 export interface MediaAsset extends SyncFields {
   sha256: string
-  mimeType: 'image/webp'
+  mimeType: 'image/webp' | 'image/jpeg'
   blob: Blob
   thumbBlob: Blob
   width: number

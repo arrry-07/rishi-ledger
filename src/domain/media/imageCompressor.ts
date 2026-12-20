@@ -15,8 +15,14 @@ function scaledSize(width: number, height: number, max: number): { width: number
   return { width: Math.max(1, Math.round(width * scale)), height: Math.max(1, Math.round(height * scale)) }
 }
 
-function canvasBlob(canvas: HTMLCanvasElement, quality: number): Promise<Blob> {
-  return new Promise((resolve, reject) => canvas.toBlob((blob) => blob ? resolve(blob) : reject(new Error('图片压缩失败')), 'image/webp', quality))
+function encode(canvas: HTMLCanvasElement, type: string, quality: number): Promise<Blob> {
+  return new Promise((resolve, reject) => canvas.toBlob((blob) => blob ? resolve(blob) : reject(new Error('图片压缩失败')), type, quality))
+}
+
+async function canvasBlob(canvas: HTMLCanvasElement, quality: number): Promise<Blob> {
+  const blob = await encode(canvas, 'image/webp', quality)
+  // Safari 不会编码 WebP，会悄悄给出很大的 PNG，这时改用 JPEG
+  return blob.type === 'image/webp' ? blob : encode(canvas, 'image/jpeg', quality)
 }
 
 export async function compressImage(file: Blob): Promise<CompressedImage> {
