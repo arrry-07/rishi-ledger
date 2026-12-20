@@ -1,0 +1,403 @@
+import { createHash } from 'node:crypto'
+import { existsSync, readdirSync, readFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
+import { resolve } from 'node:path'
+import type { D1Database, Fetcher } from '@cloudflare/workers-types'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { handleRequest, MAX_LEDGER_BYTES, type Env } from '../worker/index'
+
+type SQLInputValue = string | number | bigint | Uint8Array | null
+interface SqliteDatabase {
+  exec(sql: string): void
+  prepare(sql: string): {
+    get(...params: SQLInputValue[]): Record<string, unknown> | undefined
+    all(...params: SQLInputValue[]): Array<Record<string, unknown>>
+    run(...params: SQLInputValue[]): { changes: number | bigint; lastInsertRowid: number | bigint }
+  }
+}
+const { DatabaseSync } = createRequire(import.meta.url)('node:sqlite') as { DatabaseSync: new (path: string) => SqliteDatabase }
+
+const TOKEN_A = 'tok-device-alpha-very-secret-001'
+const TOKEN_B = 'tok-device-beta-very-secret-002'
+const SETUP_CODE = 'setup-code-for-test-only-987'
+
+const sha256Hex = (value: string) => createHash('sha256').update(value).digest('hex')
+
+function toD1Value(value: unknown): unknown {
+  if (value instanceof Uint8Array) return Array.from(value)
+  return value
+}
+
+function toD1Row<T>(row: T): T {
+  if (!row || typeof row !== 'object') return row
+  const out: Record<string, unknown> = {}
+  for (const [key, value] of Object.entries(row as Record<string, unknown>)) {
+    out[key] = toD1Value(value)
+  }
+  return out as T
+}
+
+function normalizeSqlInput(param: unknown): SQLInputValue {
+  if (param instanceof ArrayBuffer) return new Uint8Array(param)
+  if (ArrayBuffer.isView(param)) return new Uint8Array(param.buffer, param.byteOffset, param.byteLength)
+  return param as SQLInputValue
+}
+
+function createSqliteD1(): { db: D1Database; raw: SqliteDatabase } {
+  const raw = new DatabaseSync(':memory:')
+  const migrationsDir = resolve(process.cwd(), 'migrations')
+  const files = readdirSync(migrationsDir).filter((name) => name.endsWith('.sql')).sort()
+  for (const file of files) {
+    raw.exec(readFileSync(resolve(migrationsDir, file), 'utf8'))
+  }
+
+  const makeStatement = (sql: string, params: unknown[] = []) => ({
+    bind: (...next: unknown[]) => makeStatement(sql, next),
+    first: async <T = unknown>(col?: string): Promise<T | null> => {
+      const row = raw.prepare(sql).get(...params.map(normalizeSqlInput))
+      if (!row) return null
+      const converted = toD1Row(row) as Record<string, unknown>
+      if (col) return (converted[col] ?? null) as T | null
+      return converted as T
+    },
+    run: async () => {
+      const info = raw.prepare(sql).run(...params.map(normalizeSqlInput))
+      return {
+        success: true,
+        results: [],
+        meta: { changes: Number(info.changes), last_row_id: Number(info.lastInsertRowid) }
+      }
+    },
+    all: async <T = unknown>() => {
+      const rows = raw.prepare(sql).all(...params.map(normalizeSqlInput))
+      return {
+        success: true,
+        results: rows.map((row) => toD1Row(row) as T),
+        meta: {}
+      }
+    },
+    raw: async () => {
+      const rows = raw.prepare(sql).all(...params.map(normalizeSqlInput))
+      return rows.map((row) => Object.values(row as Record<string, unknown>).map(toD1Value))
+    }
+  })
+
+  const db = {
+    prepare: (sql: string) => makeStatement(sql)
+  } as unknown as D1Database
+
+  return { db, raw }
+}
+
+function apiRequest(method: string, path = '/api/ledger', options: {
+  token?: string
+  authHeader?: string
+  ifMatch?: string
+  ifNoneMatch?: string
+  setupCode?: string
+  body?: BodyInit | null
+  headers?: Record<string, string>
+} = {}): Request {
+  const headers = new Headers(options.headers)
+  if (options.authHeader !== undefined) headers.set('Authorization', options.authHeader)
+  else if (options.token) headers.set('Authorization', `Bearer ${options.token}`)
+  if (options.ifMatch !== undefined) headers.set('If-Match', options.ifMatch)
+  if (options.ifNoneMatch !== undefined) headers.set('If-None-Match', options.ifNoneMatch)
+  if (options.setupCode !== undefined) headers.set('X-Setup-Code', options.setupCode)
+  const init: RequestInit & { duplex?: 'half' } = { method, headers }
+  if (options.body !== undefined) {
+    init.body = options.body
+    if (options.body instanceof ReadableStream) init.duplex = 'half'
+  }
+  return new Request(`https://rishi-ledger.example${path}`, init)
+}
+
+function parseJsonc(text: string): unknown {
+  const stripped = text.replace(/^\s*\/\/.*$/gm, '')
+  return JSON.parse(stripped)
+}
+
+describe('Cloudflare Worker /api/ledger', () => {
+  let sqlite: { db: D1Database; raw: SqliteDatabase }
+  let assetsFetch: ReturnType<typeof vi.fn>
+  let env: Env
+
+  beforeEach(() => {
+    sqlite = createSqliteD1()
+    assetsFetch = vi.fn(async () => new Response('static-ok', { status: 200 }))
+    env = { DB: sqlite.db, ASSETS: { fetch: assetsFetch } as unknown as Fetcher, SETUP_CODE }
+  })
+
+  it('缺少或格式错误的 Authorization 返回 401，且不回显令牌', async () => {
+    const cases = [
+      undefined,
+      'Basic dXNlcjpwYXNz',
+      'Bearer ',
+      'Bearer token with space'
+    ]
+    for (const method of ['GET', 'PUT', 'DELETE']) {
+      for (const authHeader of cases) {
+        const res = await handleRequest(apiRequest(method, '/api/ledger', { authHeader }), env)
+        expect(res.status).toBe(401)
+        const text = await res.text()
+        if (authHeader) expect(text).not.toContain(authHeader)
+        expect(res.headers.get('Cache-Control')).toBe('no-store')
+        expect(res.headers.get('X-Content-Type-Options')).toBe('nosniff')
+        expect(Number(res.headers.get('X-Server-Time'))).toBeGreaterThan(0)
+      }
+    }
+  })
+
+  it('首次创建需 If-None-Match: * 与正确 X-Setup-Code，库里只存令牌 SHA-256', async () => {
+    const cipher = new Uint8Array([9, 8, 7, 6, 5, 4, 3, 2, 1])
+
+    // 未配置 SETUP_CODE 时 fail closed -> 503
+    const resUnset = await handleRequest(apiRequest('PUT', '/api/ledger', {
+      token: TOKEN_A,
+      ifNoneMatch: '*',
+      setupCode: SETUP_CODE,
+      body: cipher
+    }), { ...env, SETUP_CODE: '' })
+    expect(resUnset.status).toBe(503)
+
+    // 缺失或错误的 X-Setup-Code -> 403 且不泄露
+    for (const badCode of [undefined, 'wrong-setup-code']) {
+      const res = await handleRequest(apiRequest('PUT', '/api/ledger', {
+        token: TOKEN_A,
+        ifNoneMatch: '*',
+        setupCode: badCode,
+        body: cipher
+      }), env)
+      expect(res.status).toBe(403)
+      const text = await res.text()
+      expect(text).not.toContain(SETUP_CODE)
+      if (badCode) expect(text).not.toContain(badCode)
+    }
+
+    // 空正文 -> 400
+    const resEmpty = await handleRequest(apiRequest('PUT', '/api/ledger', {
+      token: TOKEN_A,
+      ifNoneMatch: '*',
+      setupCode: SETUP_CODE,
+      body: new Uint8Array(0)
+    }), env)
+    expect(resEmpty.status).toBe(400)
+
+    // 合法首次创建 -> 201 + ETag: "1"
+    const resCreate = await handleRequest(apiRequest('PUT', '/api/ledger', {
+      token: TOKEN_A,
+      ifNoneMatch: '*',
+      setupCode: SETUP_CODE,
+      body: cipher
+    }), env)
+    expect(resCreate.status).toBe(201)
+    expect(resCreate.headers.get('ETag')).toBe('"1"')
+    expect(Number(resCreate.headers.get('X-Server-Time'))).toBeGreaterThan(0)
+    const created = await resCreate.json() as { revision: number; updatedAt: number }
+    expect(created.revision).toBe(1)
+    expect(created.updatedAt).toBeGreaterThan(0)
+
+    // 直接查 SQLite，确认只存 SHA-256 哈希，没有明文令牌
+    const rows = sqlite.raw.prepare('SELECT id, revision FROM ledgers').all() as Array<{ id: string; revision: number }>
+    expect(rows).toEqual([{ id: sha256Hex(TOKEN_A), revision: 1 }])
+    expect(rows[0].id).toMatch(/^[a-f0-9]{64}$/)
+    expect(rows[0].id).not.toBe(TOKEN_A)
+
+    // 重复首次创建 -> 412 且原内容不变
+    const resDup = await handleRequest(apiRequest('PUT', '/api/ledger', {
+      token: TOKEN_A,
+      ifNoneMatch: '*',
+      setupCode: SETUP_CODE,
+      body: new Uint8Array([99])
+    }), env)
+    expect(resDup.status).toBe(412)
+
+    // GET 返回完全相同的密文（验证兼容 D1 返回 number[] BLOB）
+    const resGet = await handleRequest(apiRequest('GET', '/api/ledger', { token: TOKEN_A }), env)
+    expect(resGet.status).toBe(200)
+    expect(resGet.headers.get('ETag')).toBe('"1"')
+    expect(resGet.headers.get('Content-Type')).toBe('application/octet-stream')
+    expect(resGet.headers.get('Cache-Control')).toBe('no-store')
+    expect(resGet.headers.get('X-Content-Type-Options')).toBe('nosniff')
+    expect(Number(resGet.headers.get('X-Server-Time'))).toBeGreaterThan(0)
+    expect(new Uint8Array(await resGet.arrayBuffer())).toEqual(cipher)
+
+    // GET 带匹配 If-None-Match -> 304，不匹配 -> 200
+    const res304 = await handleRequest(apiRequest('GET', '/api/ledger', { token: TOKEN_A, ifNoneMatch: '"1"' }), env)
+    expect(res304.status).toBe(304)
+    expect(res304.headers.get('ETag')).toBe('"1"')
+    expect((await res304.arrayBuffer()).byteLength).toBe(0)
+
+    const res200 = await handleRequest(apiRequest('GET', '/api/ledger', { token: TOKEN_A, ifNoneMatch: '"99"' }), env)
+    expect(res200.status).toBe(200)
+
+    // 错误令牌读不到数据 -> 404
+    const resWrong = await handleRequest(apiRequest('GET', '/api/ledger', { token: TOKEN_B }), env)
+    expect(resWrong.status).toBe(404)
+    expect(resWrong.headers.get('Cache-Control')).toBe('no-store')
+  })
+
+  it('If-Match 条件更新原子递增，版本不一致或不存在返回 412，缺少或畸形条件头返回 428 / 400', async () => {
+    const body1 = new Uint8Array([1, 2, 3])
+    const body2 = new Uint8Array([4, 5, 6, 7])
+
+    // 缺少条件头 -> 428
+    expect((await handleRequest(apiRequest('PUT', '/api/ledger', { token: TOKEN_A, body: body1 }), env)).status).toBe(428)
+    // 同时带 If-Match 与 If-None-Match -> 400
+    expect((await handleRequest(apiRequest('PUT', '/api/ledger', { token: TOKEN_A, ifMatch: '"1"', ifNoneMatch: '*', body: body1 }), env)).status).toBe(400)
+    // If-None-Match 非 * -> 400
+    expect((await handleRequest(apiRequest('PUT', '/api/ledger', { token: TOKEN_A, ifNoneMatch: '"1"', body: body1 }), env)).status).toBe(400)
+    // 畸形 If-Match -> 400
+    for (const bad of ['1', '"0"', '"abc"', '*']) {
+      expect((await handleRequest(apiRequest('PUT', '/api/ledger', { token: TOKEN_A, ifMatch: bad, body: body1 }), env)).status).toBe(400)
+    }
+    // 不存在的账本带 If-Match -> 412
+    expect((await handleRequest(apiRequest('PUT', '/api/ledger', { token: TOKEN_A, ifMatch: '"1"', body: body1 }), env)).status).toBe(412)
+
+    // 创建 v1
+    expect((await handleRequest(apiRequest('PUT', '/api/ledger', { token: TOKEN_A, ifNoneMatch: '*', setupCode: SETUP_CODE, body: body1 }), env)).status).toBe(201)
+
+    // 用 If-Match: "1" 更新（不需要 X-Setup-Code）-> 200 + ETag: "2"
+    const resUpd = await handleRequest(apiRequest('PUT', '/api/ledger', { token: TOKEN_A, ifMatch: '"1"', body: body2 }), env)
+    expect(resUpd.status).toBe(200)
+    expect(resUpd.headers.get('ETag')).toBe('"2"')
+    expect(((await resUpd.json()) as { revision: number }).revision).toBe(2)
+
+    // 过期版本 If-Match: "1" -> 412，数据仍为 v2
+    expect((await handleRequest(apiRequest('PUT', '/api/ledger', { token: TOKEN_A, ifMatch: '"1"', body: new Uint8Array([99]) }), env)).status).toBe(412)
+    const resGet = await handleRequest(apiRequest('GET', '/api/ledger', { token: TOKEN_A }), env)
+    expect(resGet.headers.get('ETag')).toBe('"2"')
+    expect(new Uint8Array(await resGet.arrayBuffer())).toEqual(body2)
+  })
+
+  it('严格限制正文不超过 1.8 MB（含无 Content-Length 的流式请求）', async () => {
+    const exact = new Uint8Array(MAX_LEDGER_BYTES)
+    exact[0] = 42
+    exact[exact.length - 1] = 84
+
+    const resOk = await handleRequest(apiRequest('PUT', '/api/ledger', {
+      token: TOKEN_A,
+      ifNoneMatch: '*',
+      setupCode: SETUP_CODE,
+      body: exact
+    }), env)
+    expect(resOk.status).toBe(201)
+
+    // 带 Content-Length 超限 -> 413
+    const resTooBig = await handleRequest(apiRequest('PUT', '/api/ledger', {
+      token: TOKEN_A,
+      ifMatch: '"1"',
+      body: new Uint8Array(MAX_LEDGER_BYTES + 1),
+      headers: { 'Content-Length': String(MAX_LEDGER_BYTES + 1) }
+    }), env)
+    expect(resTooBig.status).toBe(413)
+
+    // 流式上传且没有 Content-Length 超限 -> 413
+    const stream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(new Uint8Array(MAX_LEDGER_BYTES))
+        controller.enqueue(new Uint8Array([1]))
+        controller.close()
+      }
+    })
+    const resStreamBig = await handleRequest(apiRequest('PUT', '/api/ledger', {
+      token: TOKEN_A,
+      ifMatch: '"1"',
+      body: stream
+    }), env)
+    expect(resStreamBig.status).toBe(413)
+
+    // 数据库仍保持 exact 版本 1
+    const resGet = await handleRequest(apiRequest('GET', '/api/ledger', { token: TOKEN_A }), env)
+    expect(resGet.headers.get('ETag')).toBe('"1"')
+    expect((await resGet.arrayBuffer()).byteLength).toBe(MAX_LEDGER_BYTES)
+  })
+
+  it('DELETE 幂等删除当前令牌对应的账本，不影响其他令牌，之后可重新创建', async () => {
+    await handleRequest(apiRequest('PUT', '/api/ledger', {
+      token: TOKEN_A,
+      ifNoneMatch: '*',
+      setupCode: SETUP_CODE,
+      body: new Uint8Array([1, 2])
+    }), env)
+
+    // 错误令牌删除不影响 TOKEN_A
+    expect((await handleRequest(apiRequest('DELETE', '/api/ledger', { token: TOKEN_B }), env)).status).toBe(204)
+    expect((await handleRequest(apiRequest('GET', '/api/ledger', { token: TOKEN_A }), env)).status).toBe(200)
+
+    // 删除 TOKEN_A
+    expect((await handleRequest(apiRequest('DELETE', '/api/ledger', { token: TOKEN_A }), env)).status).toBe(204)
+    expect((await handleRequest(apiRequest('GET', '/api/ledger', { token: TOKEN_A }), env)).status).toBe(404)
+
+    // 可重新创建
+    const resRecreate = await handleRequest(apiRequest('PUT', '/api/ledger', {
+      token: TOKEN_A,
+      ifNoneMatch: '*',
+      setupCode: SETUP_CODE,
+      body: new Uint8Array([3, 4])
+    }), env)
+    expect(resRecreate.status).toBe(201)
+    expect(resRecreate.headers.get('ETag')).toBe('"1"')
+  })
+
+  it('异常与错误响应绝不打印日志或泄露令牌、密钥、密文与内部报错', async () => {
+    const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {})
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const sensitivePayload = 'SUPER-SECRET-CIPHERTEXT'
+
+    const brokenDb = {
+      prepare: () => ({
+        bind: () => ({
+          first: async () => { throw new Error(`boom ${TOKEN_A} ${SETUP_CODE} ${sensitivePayload}`) },
+          run: async () => { throw new Error(`boom ${TOKEN_A} ${SETUP_CODE} ${sensitivePayload}`) }
+        })
+      })
+    } as unknown as D1Database
+
+    const res = await handleRequest(apiRequest('GET', '/api/ledger', { token: TOKEN_A }), { ...env, DB: brokenDb })
+    expect(res.status).toBe(500)
+    const text = await res.text()
+    expect(text).toBe(JSON.stringify({ error: 'internal_error' }))
+    expect(text).not.toContain(TOKEN_A)
+    expect(text).not.toContain(SETUP_CODE)
+    expect(text).not.toContain(sensitivePayload)
+    expect(logSpy).not.toHaveBeenCalled()
+    expect(warnSpy).not.toHaveBeenCalled()
+    expect(errSpy).not.toHaveBeenCalled()
+
+    vi.restoreAllMocks()
+  })
+
+  it('路由隔离：方法不支持返回 405，未知 /api/* 不回落静态资源，非 /api/* 交给 ASSETS', async () => {
+    const res405 = await handleRequest(apiRequest('POST', '/api/ledger', { token: TOKEN_A }), env)
+    expect(res405.status).toBe(405)
+    expect(res405.headers.get('Allow')).toBe('GET, PUT, DELETE')
+
+    const resApi404 = await handleRequest(new Request('https://rishi-ledger.example/api/unknown'), env)
+    expect(resApi404.status).toBe(404)
+    expect(assetsFetch).not.toHaveBeenCalled()
+
+    const resStatic = await handleRequest(new Request('https://rishi-ledger.example/'), env)
+    expect(resStatic.status).toBe(200)
+    expect(await resStatic.text()).toBe('static-ok')
+    expect(assetsFetch).toHaveBeenCalledTimes(1)
+  })
+
+  it('wrangler.jsonc 与迁移目录配置正确', () => {
+    const config = parseJsonc(readFileSync(resolve(process.cwd(), 'wrangler.jsonc'), 'utf8')) as {
+      name: string
+      main: string
+      assets: { directory: string; binding: string; run_worker_first: string[] }
+      d1_databases: Array<{ binding: string; database_name: string; migrations_dir: string }>
+    }
+    expect(config.name).toBe('rishi-ledger')
+    expect(existsSync(resolve(process.cwd(), config.main))).toBe(true)
+    expect(config.assets.directory).toBe('./dist')
+    expect(config.assets.binding).toBe('ASSETS')
+    expect(config.assets.run_worker_first).toContain('/api/*')
+    expect(config.d1_databases[0].binding).toBe('DB')
+    expect(config.d1_databases[0].database_name).toBe('rishi-ledger')
+    expect(existsSync(resolve(process.cwd(), config.d1_databases[0].migrations_dir, '0001_create_ledgers.sql'))).toBe(true)
+  })
+})

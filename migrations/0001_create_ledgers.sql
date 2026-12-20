@@ -1,0 +1,6 @@
+CREATE TABLE IF NOT EXISTS ledgers (
+  id TEXT PRIMARY KEY,
+  revision INTEGER NOT NULL,
+  body BLOB NOT NULL,
+  updated_at INTEGER NOT NULL
+);
