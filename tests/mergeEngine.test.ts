@@ -21,4 +21,11 @@ describe('LWW sync merge', () => {
     expect(result.snapshot.transactions[0].deletedAt).toBe(12)
     expect(result.snapshot.transactions[0].note).toBe('deleted')
   })
+
+  it('prefers tombstone on equal updatedAt in either direction', () => {
+    const live = empty(); live.transactions = [tx(20, null, 'live')]
+    const dead = empty(); dead.transactions = [tx(20, 20, 'dead')]
+    expect(mergeLedgers(live, dead).snapshot.transactions[0].deletedAt).toBe(20)
+    expect(mergeLedgers(dead, live).snapshot.transactions[0].deletedAt).toBe(20)
+  })
 })

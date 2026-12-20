@@ -1,0 +1,482 @@
+import 'fake-indexeddb/auto'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { LedgerRepository, UndoStack } from '../src/db/repository'
+import { FolioDB } from '../src/db/schema'
+import { mergeLedgers } from '../src/domain/sync/mergeEngine'
+import type { Account, Category, JournalEntry, LedgerSnapshot, MediaAsset, RecurringRule, SavingsGoal, Transaction } from '../src/domain/types'
+
+const empty = (): LedgerSnapshot => ({
+  accounts: [],
+  categories: [],
+  transactions: [],
+  journalEntries: [],
+  assets: [],
+  recurringRules: [],
+  savingsGoals: [],
+  meta: []
+})
+
+const makeTx = (id: string, note: string, updatedAt = 100, deletedAt: number | null = null): Transaction => ({
+  id,
+  date: '2026-12-20',
+  time: '12:00',
+  type: 'expense',
+  amountCents: 1200,
+  categoryId: 'cat-food',
+  accountId: 'account-wechat',
+  note,
+  tags: [],
+  worthy: false,
+  source: 'manual',
+  updatedAt,
+  deletedAt
+})
+
+const makeJournal = (id: string, title: string, updatedAt = 100, deletedAt: number | null = null): JournalEntry => ({
+  id,
+  date: '2026-12-20',
+  title,
+  body: title,
+  tags: [],
+  assetIds: [],
+  linkedTxIds: [],
+  highlight: false,
+  updatedAt,
+  deletedAt
+})
+
+const makeAccount = (id: string, name: string, updatedAt = 100, deletedAt: number | null = null): Account => ({
+  id,
+  name,
+  kind: 'bank',
+  initialBalanceCents: 5000,
+  includeInNetWorth: true,
+  sortOrder: 1,
+  updatedAt,
+  deletedAt
+})
+
+const makeCategory = (id: string, name: string, updatedAt = 100, deletedAt: number | null = null): Category => ({
+  id,
+  name,
+  flow: 'expense',
+  icon: '',
+  colorToken: 'stone',
+  monthlyBudgetCents: 50000,
+  sortOrder: 1,
+  updatedAt,
+  deletedAt
+})
+
+const makeRule = (id: string, title: string, updatedAt = 100, deletedAt: number | null = null): RecurringRule => ({
+  id,
+  title,
+  type: 'expense',
+  amountCents: 3000,
+  categoryId: 'cat-food',
+  accountId: 'account-wechat',
+  cadence: 'monthly',
+  dayOfPeriod: 1,
+  autoPost: false,
+  enabled: true,
+  lastTriggeredDate: null,
+  updatedAt,
+  deletedAt
+})
+
+const makeGoal = (id: string, patch: Partial<SavingsGoal> = {}): SavingsGoal => ({
+  id,
+  name: '降噪耳机',
+  targetCents: 100_000,
+  currentCents: 5_000,
+  deadline: '2026-12-30',
+  deposits: [{ id: 'dep-base', date: '2026-12-19', amountCents: 5_000 }],
+  updatedAt: 100,
+  deletedAt: null,
+  ...patch
+})
+
+const makeAsset = (id: string, sha256: string, updatedAt = 100, deletedAt: number | null = null): MediaAsset => {
+  const blob = new Blob([`img-${id}`], { type: 'image/webp' })
+  return {
+    id,
+    sha256,
+    mimeType: 'image/webp',
+    blob,
+    thumbBlob: blob,
+    width: 10,
+    height: 10,
+    sizeBytes: blob.size,
+    createdAt: updatedAt,
+    updatedAt,
+    deletedAt
+  }
+}
+
+describe('LedgerRepository 同步边界', () => {
+  let database: FolioDB
+  let stack: UndoStack
+  let repo: LedgerRepository
+  let dbCounter = 0
+
+  beforeEach(async () => {
+    dbCounter += 1
+    database = new FolioDB(`folio-test-${Date.now()}-${dbCounter}`)
+    stack = new UndoStack()
+    repo = new LedgerRepository(database, stack)
+    await repo.ready()
+  })
+
+  afterEach(async () => {
+    vi.restoreAllMocks()
+    database.close()
+    await database.delete()
+  })
+
+  it('并发合并时，合并期间新写入的账目、记事和心情不会丢失', async () => {
+    await repo.putTransaction(makeTx('base', '原有账目', 10))
+    const remote = empty()
+    remote.transactions = [makeTx('remote-1', '远端账目', 20)]
+
+    await Promise.all([
+      repo.mergeSnapshot(remote, { recordUndo: false }),
+      Promise.resolve().then(() => repo.putTransaction(makeTx('local-race', '并发新账目', 30))),
+      Promise.resolve().then(() => repo.putJournal(makeJournal('j-race', '并发新记事', 31))),
+      Promise.resolve().then(() => repo.patchDay('2026-12-20', { mood: 5, line: '并发心情' }))
+    ])
+
+    const snap = await repo.snapshot()
+    expect(snap.transactions.map((item) => item.id).sort()).toEqual(['base', 'local-race', 'remote-1'])
+    expect(snap.journalEntries.map((item) => item.id)).toContain('j-race')
+    expect(snap.meta.find((item) => item.key === 'day:2026-12-20')?.value).toEqual({ mood: 5, line: '并发心情' })
+  })
+
+  it('自动合并（recordUndo: false）不占用也不挤掉用户的撤销栈', async () => {
+    await repo.putTransaction(makeTx('user-tx', '用户刚记的一笔', 100), '用户账目已保存')
+    expect(stack.peek()?.label).toBe('用户账目已保存')
+
+    for (let i = 0; i < 12; i += 1) {
+      await repo.mergeSnapshot({
+        ...empty(),
+        transactions: [makeTx(`remote-${i}`, `远端账目 ${i}`, 120 + i)]
+      }, { recordUndo: false })
+    }
+
+    expect(stack.peek()?.label).toBe('用户账目已保存')
+    const undone = await stack.pop()
+    expect(undone?.label).toBe('用户账目已保存')
+
+    const snap = await repo.snapshot()
+    expect(snap.transactions.find((item) => item.id === 'user-tx')?.deletedAt).toBeTruthy()
+    expect(snap.transactions.find((item) => item.id === 'remote-11')?.deletedAt).toBeNull()
+  })
+
+  it('手动合并默认压入撤销栈', async () => {
+    await repo.mergeSnapshot({ ...empty(), transactions: [makeTx('r1', '手动恢复', 100)] })
+    expect(stack.peek()?.label).toBe('同步合并已完成')
+  })
+
+  it('新增、编辑、软删交易后撤销（含同一毫秒），再合并旧远端都不会复活或被盖回', async () => {
+    vi.spyOn(Date, 'now').mockReturnValue(new Date('2026-12-20T12:00:00.000Z').getTime())
+    const now = Date.now()
+
+    // 新增 -> 同步 -> 撤销 -> 合并远端
+    await repo.putTransaction(makeTx('tx-new', '新账目', now))
+    const syncedNew = await repo.snapshot()
+    await stack.pop()
+    await repo.mergeSnapshot(syncedNew, { recordUndo: false })
+    expect((await repo.snapshot()).transactions.find((item) => item.id === 'tx-new')?.deletedAt).toBeTruthy()
+    expect(mergeLedgers(syncedNew, await repo.snapshot()).snapshot.transactions.find((item) => item.id === 'tx-new')?.deletedAt).toBeTruthy()
+
+    // 编辑 -> 同步 -> 撤销 -> 合并远端
+    await repo.putTransaction(makeTx('tx-edit', '旧备注', now))
+    await repo.putTransaction(makeTx('tx-edit', '新备注', now))
+    const syncedEdit = await repo.snapshot()
+    await stack.pop()
+    await repo.mergeSnapshot(syncedEdit, { recordUndo: false })
+    expect((await repo.snapshot()).transactions.find((item) => item.id === 'tx-edit')?.note).toBe('旧备注')
+    expect(mergeLedgers(syncedEdit, await repo.snapshot()).snapshot.transactions.find((item) => item.id === 'tx-edit')?.note).toBe('旧备注')
+
+    // 软删 -> 同步 -> 撤销 -> 合并远端
+    await repo.softDeleteTransaction('tx-edit')
+    const syncedDel = await repo.snapshot()
+    await stack.pop()
+    await repo.mergeSnapshot(syncedDel, { recordUndo: false })
+    const restored = (await repo.snapshot()).transactions.find((item) => item.id === 'tx-edit')
+    expect(restored?.deletedAt).toBeNull()
+    expect(restored?.note).toBe('旧备注')
+  })
+
+  it('账户、分类、记事、固定收支、照片、批量写入与导入撤销后合并均不复活', async () => {
+    vi.spyOn(Date, 'now').mockReturnValue(new Date('2026-12-20T12:00:00.000Z').getTime())
+    const t = Date.now()
+
+    await repo.putAccount(makeAccount('acc-1', '招行', t))
+    const sAcc = await repo.snapshot()
+    await stack.pop()
+    await repo.mergeSnapshot(sAcc, { recordUndo: false })
+    expect((await repo.snapshot()).accounts.find((item) => item.id === 'acc-1')?.deletedAt).toBeTruthy()
+
+    await repo.putCategory(makeCategory('cat-1', '咖啡', t))
+    const sCat = await repo.snapshot()
+    await stack.pop()
+    await repo.mergeSnapshot(sCat, { recordUndo: false })
+    expect((await repo.snapshot()).categories.find((item) => item.id === 'cat-1')?.deletedAt).toBeTruthy()
+
+    await repo.putJournal(makeJournal('j-1', '新记事', t))
+    const sJ = await repo.snapshot()
+    await stack.pop()
+    await repo.mergeSnapshot(sJ, { recordUndo: false })
+    expect((await repo.snapshot()).journalEntries.find((item) => item.id === 'j-1')?.deletedAt).toBeTruthy()
+
+    await repo.putJournal(makeJournal('j-keep', '留下的记事', t))
+    await repo.softDeleteJournal('j-keep')
+    const sJDel = await repo.snapshot()
+    await stack.pop()
+    await repo.mergeSnapshot(sJDel, { recordUndo: false })
+    expect((await repo.snapshot()).journalEntries.find((item) => item.id === 'j-keep')?.deletedAt).toBeNull()
+
+    const rule = makeRule('rule-1', '房租', t)
+    await repo.putRecurringRule(rule)
+    const sRule = await repo.snapshot()
+    await stack.pop()
+    await repo.mergeSnapshot(sRule, { recordUndo: false })
+    expect((await repo.snapshot()).recurringRules.find((item) => item.id === 'rule-1')?.deletedAt).toBeTruthy()
+
+    await repo.putRecurringRule(rule)
+    await repo.softDeleteRecurringRule('rule-1')
+    const sRuleDel = await repo.snapshot()
+    await stack.pop()
+    await repo.mergeSnapshot(sRuleDel, { recordUndo: false })
+    expect((await repo.snapshot()).recurringRules.find((item) => item.id === 'rule-1')?.deletedAt).toBeNull()
+
+    await repo.postRecurringRule(rule, makeTx('tx-rec', '房租入账', t), '2026-12-20')
+    const sPost = await repo.snapshot()
+    await stack.pop()
+    await repo.mergeSnapshot(sPost, { recordUndo: false })
+    expect((await repo.snapshot()).transactions.find((item) => item.id === 'tx-rec')?.deletedAt).toBeTruthy()
+    expect((await repo.snapshot()).recurringRules.find((item) => item.id === 'rule-1')?.lastTriggeredDate).toBeNull()
+
+    await repo.skipRecurringRule(rule, '2026-12-20')
+    const sSkip = await repo.snapshot()
+    await stack.pop()
+    await repo.mergeSnapshot(sSkip, { recordUndo: false })
+    expect((await repo.snapshot()).recurringRules.find((item) => item.id === 'rule-1')?.lastTriggeredDate).toBeNull()
+
+    const a1 = makeAsset('asset-1', 'sha-1', t)
+    await repo.saveTransaction(makeTx('tx-photo', '带图', t), [a1], [])
+    const sPhoto = await repo.snapshot()
+    await stack.pop()
+    await repo.mergeSnapshot(sPhoto, { recordUndo: false })
+    expect((await repo.snapshot()).transactions.find((item) => item.id === 'tx-photo')?.deletedAt).toBeTruthy()
+    expect((await repo.snapshot()).assets.find((item) => item.id === 'asset-1')?.deletedAt).toBeTruthy()
+
+    const a2 = makeAsset('asset-2', 'sha-2', t)
+    await repo.putAsset(a2)
+    await repo.softDeleteAsset('asset-2')
+    const sAssetDel = await repo.snapshot()
+    await stack.pop()
+    await repo.mergeSnapshot(sAssetDel, { recordUndo: false })
+    expect((await repo.snapshot()).assets.find((item) => item.id === 'asset-2')?.deletedAt).toBeNull()
+
+    const a3 = makeAsset('asset-3', 'sha-3', t)
+    await repo.putBatch([makeTx('tx-b1', '批量1', t)], [makeJournal('j-b1', '批量记事', t)], 'b1', [a3])
+    const sBatch = await repo.snapshot()
+    await stack.pop()
+    await repo.mergeSnapshot(sBatch, { recordUndo: false })
+    const afterBatchUndo = await repo.snapshot()
+    expect(afterBatchUndo.transactions.find((item) => item.id === 'tx-b1')?.deletedAt).toBeTruthy()
+    expect(afterBatchUndo.journalEntries.find((item) => item.id === 'j-b1')?.deletedAt).toBeTruthy()
+    expect(afterBatchUndo.assets.find((item) => item.id === 'asset-3')?.deletedAt).toBeTruthy()
+
+    await repo.putBatch([makeTx('tx-imp', '导入1', t)], [], 'imp1')
+    await repo.revertImportBatch('imp1')
+    const sRevert = await repo.snapshot()
+    await stack.pop()
+    await repo.mergeSnapshot(sRevert, { recordUndo: false })
+    expect((await repo.snapshot()).transactions.find((item) => item.id === 'tx-imp')?.deletedAt).toBeNull()
+  })
+
+  it('攒钱存入撤销留下墓碑，buyGoal 撤销不复活支出且目标重新打开', async () => {
+    vi.spyOn(Date, 'now').mockReturnValue(new Date('2026-12-20T12:00:00.000Z').getTime())
+    const t = Date.now()
+
+    const goal = makeGoal('g1', { updatedAt: t })
+    await repo.putSavingsGoal(goal)
+
+    // 存入一笔 -> 同步 -> 撤销 -> 合并远端
+    const withDeposit: SavingsGoal = {
+      ...goal,
+      currentCents: 7_000,
+      deposits: [...goal.deposits, { id: 'dep-2', date: '2026-12-20', amountCents: 2_000 }],
+      updatedAt: t
+    }
+    await repo.putSavingsGoal(withDeposit)
+    const syncedDeposit = await repo.snapshot()
+    await stack.pop()
+    await repo.mergeSnapshot(syncedDeposit, { recordUndo: false })
+
+    const afterUndoDeposit = (await repo.snapshot()).savingsGoals.find((item) => item.id === 'g1')!
+    expect(afterUndoDeposit.currentCents).toBe(5_000)
+    expect(afterUndoDeposit.deposits.find((item) => item.id === 'dep-2')?.deletedAt).toBeTruthy()
+
+    // 并发：另一台设备在 dep-2 撤销后新增 dep-3，合并后 dep-2 保持墓碑、dep-3 保留
+    const remoteConcurrent = empty()
+    remoteConcurrent.savingsGoals = [{
+      ...withDeposit,
+      currentCents: 10_000,
+      deposits: [...withDeposit.deposits, { id: 'dep-3', date: '2026-12-20', amountCents: 3_000, updatedAt: t + 50, deletedAt: null }],
+      updatedAt: t + 50
+    }]
+    await repo.mergeSnapshot(remoteConcurrent, { recordUndo: false })
+    const mergedGoal = (await repo.snapshot()).savingsGoals.find((item) => item.id === 'g1')!
+    expect(mergedGoal.currentCents).toBe(8_000)
+    expect(mergedGoal.deposits.find((item) => item.id === 'dep-2')?.deletedAt).toBeTruthy()
+    expect(mergedGoal.deposits.find((item) => item.id === 'dep-3')?.deletedAt).toBeNull()
+
+    // buyGoal -> 同步 -> 撤销 -> 合并远端
+    const currentGoal = mergedGoal
+    const buyTx = makeTx('tx-buy', '买下耳机', t + 60)
+    await repo.buyGoal(currentGoal, buyTx)
+    const syncedBuy = await repo.snapshot()
+    await stack.pop()
+    await repo.mergeSnapshot(syncedBuy, { recordUndo: false })
+    const afterBuyUndo = await repo.snapshot()
+    expect(afterBuyUndo.transactions.find((item) => item.id === 'tx-buy')?.deletedAt).toBeTruthy()
+    expect(afterBuyUndo.savingsGoals.find((item) => item.id === 'g1')?.boughtAt).toBeUndefined()
+  })
+
+  it('每日心情与月预算撤销后合并旧远端不会复活或被盖回', async () => {
+    vi.spyOn(Date, 'now').mockReturnValue(new Date('2026-12-20T12:00:00.000Z').getTime())
+
+    await repo.patchDay('2026-12-20', { mood: 5, line: '开心' })
+    const syncedDay1 = await repo.snapshot()
+    await stack.pop()
+    await repo.mergeSnapshot(syncedDay1, { recordUndo: false })
+    expect((await repo.snapshot()).meta.find((item) => item.key === 'day:2026-12-20')?.value).toEqual({ mood: 0, line: '' })
+
+    await repo.patchDay('2026-12-20', { mood: 3, line: '平常' })
+    await repo.patchDay('2026-12-20', { mood: 1, line: '糟透了' })
+    const syncedDay2 = await repo.snapshot()
+    await stack.pop()
+    await repo.mergeSnapshot(syncedDay2, { recordUndo: false })
+    expect((await repo.snapshot()).meta.find((item) => item.key === 'day:2026-12-20')?.value).toEqual({ mood: 3, line: '平常' })
+
+    await repo.setMeta('monthlyBudgetCents', 200_000)
+    const syncedBudget1 = await repo.snapshot()
+    await stack.pop()
+    await repo.mergeSnapshot(syncedBudget1, { recordUndo: false })
+    expect((await repo.snapshot()).meta.find((item) => item.key === 'monthlyBudgetCents')?.value).toBeNull()
+
+    await repo.setMeta('monthlyBudgetCents', 150_000)
+    await repo.setMeta('monthlyBudgetCents', 300_000)
+    const syncedBudget2 = await repo.snapshot()
+    await stack.pop()
+    await repo.mergeSnapshot(syncedBudget2, { recordUndo: false })
+    expect((await repo.snapshot()).meta.find((item) => item.key === 'monthlyBudgetCents')?.value).toBe(150_000)
+  })
+
+  it('手动 mergeSnapshot 撤销后，再合并旧远端不会让合并进来的记录复活', async () => {
+    await repo.putTransaction(makeTx('local-only', '本地原本的', 100))
+    const remote = empty()
+    remote.transactions = [makeTx('from-remote', '远端合进来的', 200)]
+
+    await repo.mergeSnapshot(remote)
+    const syncedMerged = await repo.snapshot()
+    await stack.pop()
+    await repo.mergeSnapshot(syncedMerged, { recordUndo: false })
+
+    const snap = await repo.snapshot()
+    expect(snap.transactions.find((item) => item.id === 'local-only')?.deletedAt).toBeNull()
+    expect(snap.transactions.find((item) => item.id === 'from-remote')?.deletedAt).toBeTruthy()
+  })
+
+  it('clearLedger({ mode: "tombstone" }) 清空后合并旧远端不会复活，且撤销清空后能恢复', async () => {
+    vi.spyOn(Date, 'now').mockReturnValue(new Date('2026-12-20T12:00:00.000Z').getTime())
+    const t = Date.now()
+
+    await repo.putAccount({ ...makeAccount('account-wechat', '微信', t), kind: 'wechat', initialBalanceCents: 42000 })
+    await repo.putAccount(makeAccount('acc-custom', '私房钱', t))
+    await repo.putCategory({ ...makeCategory('cat-food', '餐饮', t), monthlyBudgetCents: 90000 })
+    await repo.putCategory(makeCategory('cat-custom', '宠物', t))
+    await repo.putTransaction(makeTx('tx-1', '午餐', t))
+    await repo.putJournal(makeJournal('j-1', '散步', t))
+    await repo.putAsset(makeAsset('a-1', 'sha-a1', t))
+    await repo.putRecurringRule(makeRule('r-1', '话费', t))
+    await repo.putSavingsGoal(makeGoal('g-1', { updatedAt: t }))
+    await repo.patchDay('2026-12-20', { mood: 4, line: '不错' })
+    await repo.setMeta('monthlyBudgetCents', 200_000)
+    await repo.setMeta('aiConfig', { mode: 'rules', enabled: false })
+    await repo.setMeta('pinAuth', { hash: 'fake-hash', salt: 'fake-salt' })
+
+    const beforeClear = await repo.snapshot()
+    await repo.clearLedger({ mode: 'tombstone' })
+
+    const cleared = await repo.snapshot()
+    expect(cleared.transactions.filter((item) => !item.deletedAt)).toHaveLength(0)
+    expect(cleared.journalEntries.filter((item) => !item.deletedAt)).toHaveLength(0)
+    expect(cleared.assets.filter((item) => !item.deletedAt)).toHaveLength(0)
+    expect(cleared.recurringRules.filter((item) => !item.deletedAt)).toHaveLength(0)
+    expect(cleared.savingsGoals.filter((item) => !item.deletedAt)).toHaveLength(0)
+    expect(cleared.savingsGoals[0]?.deposits.filter((item) => !item.deletedAt)).toHaveLength(0)
+    expect(cleared.accounts.find((item) => item.id === 'account-wechat')?.initialBalanceCents).toBe(0)
+    expect(cleared.accounts.find((item) => item.id === 'acc-custom')?.deletedAt).toBeTruthy()
+    expect(cleared.categories.find((item) => item.id === 'cat-food')?.monthlyBudgetCents).toBeNull()
+    expect(cleared.categories.find((item) => item.id === 'cat-custom')?.deletedAt).toBeTruthy()
+    expect(cleared.meta.find((item) => item.key === 'day:2026-12-20')?.value).toEqual({ mood: 0, line: '' })
+    expect(cleared.meta.find((item) => item.key === 'monthlyBudgetCents')?.value).toBeNull()
+    expect(cleared.meta.find((item) => item.key === 'aiConfig')?.value).toEqual({ mode: 'rules', enabled: false })
+    expect(cleared.meta.find((item) => item.key === 'pinAuth')?.value).toEqual({ hash: 'fake-hash', salt: 'fake-salt' })
+    expect(cleared.meta.find((item) => item.key === 'demoMode')?.value).toBe('cleared')
+
+    // 双向合并旧远端快照，零复活
+    await repo.mergeSnapshot(beforeClear, { recordUndo: false })
+    const afterMerge = await repo.snapshot()
+    expect(afterMerge.transactions.filter((item) => !item.deletedAt)).toHaveLength(0)
+    expect(afterMerge.journalEntries.filter((item) => !item.deletedAt)).toHaveLength(0)
+    expect(afterMerge.assets.filter((item) => !item.deletedAt)).toHaveLength(0)
+    expect(afterMerge.recurringRules.filter((item) => !item.deletedAt)).toHaveLength(0)
+    expect(afterMerge.savingsGoals.filter((item) => !item.deletedAt)).toHaveLength(0)
+    expect(afterMerge.savingsGoals.find((item) => item.id === 'g-1')?.deposits.filter((item) => !item.deletedAt)).toHaveLength(0)
+    expect(afterMerge.accounts.find((item) => item.id === 'account-wechat')?.initialBalanceCents).toBe(0)
+    expect(afterMerge.accounts.find((item) => item.id === 'acc-custom')?.deletedAt).toBeTruthy()
+    expect(afterMerge.categories.find((item) => item.id === 'cat-food')?.monthlyBudgetCents).toBeNull()
+    expect(afterMerge.categories.find((item) => item.id === 'cat-custom')?.deletedAt).toBeTruthy()
+    expect(afterMerge.meta.find((item) => item.key === 'day:2026-12-20')?.value).toEqual({ mood: 0, line: '' })
+    expect(afterMerge.meta.find((item) => item.key === 'monthlyBudgetCents')?.value).toBeNull()
+
+    const reverseMerged = mergeLedgers(beforeClear, cleared).snapshot
+    expect(reverseMerged.transactions.filter((item) => !item.deletedAt)).toHaveLength(0)
+    expect(reverseMerged.savingsGoals.find((item) => item.id === 'g-1')?.deletedAt).toBeTruthy()
+    expect(reverseMerged.meta.find((item) => item.key === 'day:2026-12-20')?.value).toEqual({ mood: 0, line: '' })
+
+    // 撤销清空后，再合并已清空快照，恢复出来的数据不被盖掉
+    await stack.pop()
+    await repo.mergeSnapshot(cleared, { recordUndo: false })
+    const afterUndoClear = await repo.snapshot()
+    expect(afterUndoClear.transactions.find((item) => item.id === 'tx-1')?.deletedAt).toBeNull()
+    expect(afterUndoClear.journalEntries.find((item) => item.id === 'j-1')?.deletedAt).toBeNull()
+    expect(afterUndoClear.savingsGoals.find((item) => item.id === 'g-1')?.deletedAt).toBeNull()
+    expect(afterUndoClear.meta.find((item) => item.key === 'day:2026-12-20')?.value).toEqual({ mood: 4, line: '不错' })
+  })
+
+  it('clearLedger 默认离线清空并调用 disconnectSync，且兼容恢复旧备份', async () => {
+    await repo.putTransaction(makeTx('tx-old', '旧账目', 100))
+    await repo.putJournal(makeJournal('j-old', '旧记事', 100))
+    await repo.putAsset(makeAsset('a-old', 'sha-old', 100))
+    await repo.patchDay('2026-12-20', { mood: 5, line: '好' })
+    const backup = await repo.snapshot()
+
+    const disconnectSync = vi.fn()
+    await repo.clearLedger({ mode: 'local', disconnectSync })
+    expect(disconnectSync).toHaveBeenCalledTimes(1)
+    expect((await repo.snapshot()).transactions).toHaveLength(0)
+
+    await repo.mergeSnapshot(backup)
+    const restored = await repo.snapshot()
+    expect(restored.transactions.find((item) => item.id === 'tx-old')?.deletedAt).toBeNull()
+    expect(restored.journalEntries.find((item) => item.id === 'j-old')?.deletedAt).toBeNull()
+    expect(restored.assets.find((item) => item.id === 'a-old')?.deletedAt).toBeNull()
+    expect(restored.meta.find((item) => item.key === 'day:2026-12-20')?.value).toEqual({ mood: 5, line: '好' })
+  })
+})

@@ -21,9 +21,10 @@ const YUAN = 100
 
 /** 最近 30 天平均每天存多少。刚开始存时至少按 7 天摊，免得第一天就显得飞快。 */
 function pace(goal: SavingsGoal, today: string): number {
-  const recent = goal.deposits.filter((item) => item.date <= today && daysBetween(item.date, today) < WINDOW)
+  const liveDeposits = goal.deposits.filter((item) => !item.deletedAt)
+  const recent = liveDeposits.filter((item) => item.date <= today && daysBetween(item.date, today) < WINDOW)
   if (!recent.length) return 0
-  const first = goal.deposits.reduce((date, item) => item.date < date ? item.date : date, today)
+  const first = liveDeposits.reduce((date, item) => item.date < date ? item.date : date, today)
   const days = Math.min(WINDOW, Math.max(7, daysBetween(first, today) + 1))
   return recent.reduce((sum, item) => sum + item.amountCents, 0) / days
 }
@@ -31,7 +32,8 @@ function pace(goal: SavingsGoal, today: string): number {
 export function savingsPlan(goal: SavingsGoal, today: string): SavingsPlan {
   const leftCents = Math.max(0, goal.targetCents - goal.currentCents)
   const daysLeft = Math.max(0, daysBetween(today, goal.deadline) + 1)
-  const savedTodayCents = Math.max(0, goal.deposits.filter((item) => item.date === today).reduce((sum, item) => sum + item.amountCents, 0))
+  const liveDeposits = goal.deposits.filter((item) => !item.deletedAt)
+  const savedTodayCents = Math.max(0, liveDeposits.filter((item) => item.date === today).reduce((sum, item) => sum + item.amountCents, 0))
   if (!leftCents) return { status: 'done', leftCents, daysLeft, perDayCents: 0, dueTodayCents: 0, savedTodayCents }
   const speed = pace(goal, today)
   const wait = speed > 0 ? Math.ceil(leftCents / speed) : Infinity

@@ -64,4 +64,36 @@ describe('两台设备的攒钱记录合并', () => {
   it('较新的删除照样生效', () => {
     expect(mergeLedgers(ledger(phone), ledger({ ...laptop, deletedAt: 6 })).snapshot.savingsGoals[0].deletedAt).toBe(6)
   })
+  it('一端撤销存入、另一端同时存入另一笔，合并后撤销不复活且新存入保留', () => {
+    const base = goal({ currentCents: 8_000, deposits: [{ id: 'a', date: TODAY, amountCents: 1_000, updatedAt: 10, deletedAt: null }, { id: 'b', date: TODAY, amountCents: 2_000, updatedAt: 20, deletedAt: null }], updatedAt: 20 })
+    const undone = { ...base, currentCents: 6_000, deposits: [base.deposits[0], { id: 'b', date: TODAY, amountCents: 2_000, updatedAt: 30, deletedAt: 30 }], updatedAt: 30 }
+    // 注意：laptop 的 goal.updatedAt 更新到了 35，但未改动的 b 明细仍停在 20，不应盖过 30 的墓碑
+    const concurrent = { ...base, currentCents: 12_000, deposits: [...base.deposits, { id: 'c', date: TODAY, amountCents: 4_000, updatedAt: 35, deletedAt: null }], updatedAt: 35 }
+    for (const [one, two] of [[undone, concurrent], [concurrent, undone]]) {
+      const merged = mergeLedgers(ledger(one), ledger(two)).snapshot.savingsGoals[0]
+      expect(merged.currentCents).toBe(10_000)
+      expect(merged.deposits.find((item) => item.id === 'b')?.deletedAt).toBe(30)
+      expect(merged.deposits.find((item) => item.id === 'c')?.deletedAt).toBeNull()
+    }
+  })
+  it('旧格式没有时间戳的存入记录遇到较新的墓碑不会复活', () => {
+    const legacy = goal({ currentCents: 7_000, deposits: [put('b', TODAY, 2_000)], updatedAt: 99 })
+    const tomb = goal({ currentCents: 5_000, deposits: [{ id: 'b', date: TODAY, amountCents: 2_000, updatedAt: 10, deletedAt: 10 }], updatedAt: 10 })
+    for (const [one, two] of [[legacy, tomb], [tomb, legacy]]) {
+      const merged = mergeLedgers(ledger(one), ledger(two)).snapshot.savingsGoals[0]
+      expect(merged.currentCents).toBe(5_000)
+      expect(merged.deposits.find((item) => item.id === 'b')?.deletedAt).toBe(10)
+    }
+  })
+  it('计算每日计划和最近速度时忽略已撤销的存入记录', () => {
+    const g = goal({
+      currentCents: 5_000,
+      targetCents: 100_000,
+      deposits: [
+        { id: 'live', date: TODAY, amountCents: 5_000, updatedAt: 1, deletedAt: null },
+        { id: 'dead', date: TODAY, amountCents: 20_000, updatedAt: 2, deletedAt: 2 }
+      ]
+    })
+    expect(savingsPlan(g, TODAY)).toMatchObject({ savedTodayCents: 5_000, perDayCents: 10_000, dueTodayCents: 5_000 })
+  })
 })

@@ -19,7 +19,8 @@ function useDeposit() {
   return async (goal: SavingsGoal, amountCents: number) => {
     const out = amountCents < 0
     if (out && -amountCents > goal.currentCents) { toast(`「${goal.name}」里只有 ${yuan(goal.currentCents)}`); return false }
-    await repository.putSavingsGoal({ ...goal, currentCents: goal.currentCents + amountCents, deposits: [...goal.deposits, { id: uid('deposit'), date: todayISO(), amountCents }], updatedAt: Date.now() })
+    const stamp = Date.now()
+    await repository.putSavingsGoal({ ...goal, currentCents: goal.currentCents + amountCents, deposits: [...goal.deposits, { id: uid('deposit'), date: todayISO(), amountCents, updatedAt: stamp, deletedAt: null }], updatedAt: stamp })
     await refresh(); toast(out ? `从「${goal.name}」取出 ${yuan(-amountCents)}` : `「${goal.name}」存入 ${yuan(amountCents)}`, true)
     return true
   }
@@ -64,6 +65,7 @@ function GoalCard({ goal, onEdit, onBuy }: { goal: SavingsGoal; onEdit: () => vo
     if (await deposit(goal, sign * cents)) setAmount('')
   }
   const progress = percent(goal.currentCents, goal.targetCents)
+  const liveDeposits = goal.deposits.filter((item) => !item.deletedAt)
   return <article className="card pot" aria-label={goal.name}>
     <div className="sh"><h2>{goal.name}</h2><button type="button" className="btn small ghost" onClick={onEdit}>修改</button></div>
     <p className="sm mu">计划{fullDate(goal.deadline, today)}前攒够</p>
@@ -80,9 +82,9 @@ function GoalCard({ goal, onEdit, onBuy }: { goal: SavingsGoal; onEdit: () => vo
       <button type="submit" className={`btn ${done ? '' : 'pri'}`}>存入</button><button type="button" className="btn ghost" onClick={() => void move(-1)}>取出</button>
       <button type="button" className={`btn ${done ? 'pri' : 'ghost'}`} onClick={onBuy}>买到了</button>
     </form>
-    {goal.deposits.length > 0 && <details className="sm"><summary>存取记录，{goal.deposits.length} 笔</summary>
-      {goal.deposits.slice(-20).reverse().map((item) => <div className="li" key={item.id}><div>{fullDate(item.date, today)}{item.note && <small>{item.note}</small>}</div><span className={`num ${item.amountCents < 0 ? 'out' : 'in'}`}>{item.amountCents < 0 ? '取出' : '存入'} {yuan(Math.abs(item.amountCents))}</span></div>)}
-      {goal.deposits.length > 20 && <p className="mu">只列出最近 20 笔</p>}
+    {liveDeposits.length > 0 && <details className="sm"><summary>存取记录，{liveDeposits.length} 笔</summary>
+      {liveDeposits.slice(-20).reverse().map((item) => <div className="li" key={item.id}><div>{fullDate(item.date, today)}{item.note && <small>{item.note}</small>}</div><span className={`num ${item.amountCents < 0 ? 'out' : 'in'}`}>{item.amountCents < 0 ? '取出' : '存入'} {yuan(Math.abs(item.amountCents))}</span></div>)}
+      {liveDeposits.length > 20 && <p className="mu">只列出最近 20 笔</p>}
     </details>}
   </article>
 }
