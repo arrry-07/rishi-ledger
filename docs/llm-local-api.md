@@ -12,7 +12,7 @@
 ## Magpie 的接口（2026-12-20 在这台电脑上核实）
 
 - 地址 `http://127.0.0.1:3425/v1`，兼容 OpenAI 的 `chat/completions`，本机调用不用 Key。端口写在 `~/.config/magpie/gateway.json` 的 `addr`，变了就在设置页改地址。
-- 预填模型 `workbuddy-ai/deepseek-v4.1-flash`，和 DSH 日常用的一致。可用的模型见 `http://127.0.0.1:3425/v1/models`。
+- 预填模型 `workbuddy-ai/deepseek-v4.1-flash`。可用的模型见 `http://127.0.0.1:3425/v1/models`。
 - DeepSeek 在云端运行：选了本机 API，识别时那段话会由 Magpie 发出去。
 
 ## 接本地模型
