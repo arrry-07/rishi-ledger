@@ -72,6 +72,37 @@ describe('解析方式', () => {
   })
 })
 
+describe('本地模型预设', () => {
+  const offline: AIConfig = { ...local, preset: 'model', offline: { baseUrl: 'http://127.0.0.1:11434', model: 'qwen', apiKey: '', effort: '' } }
+
+  it('用自己填的地址和模型，没指定思考强度就不传', async () => {
+    const spy = mock(() => reply({ kind: 'entry', journals: [{ title: '散步' }] }))
+    expect((await parseWithAIFallback('散步', offline, context)).usedFallback).toBe(false)
+    const [url, init] = spy.mock.calls[0]
+    expect(url).toBe('/local-api/chat/completions')
+    expect(init.headers).toMatchObject({ 'X-Local-Api-Base': 'http://127.0.0.1:11434/v1' })
+    expect(JSON.parse(String(init.body))).toMatchObject({ model: 'qwen' })
+    expect(String(init.body)).not.toContain('reasoning_effort')
+  })
+
+  it('服务不认额外参数时去掉再试一次，Magpie 不重试', async () => {
+    const refuse = () => new Response('{"error":{"message":"response_format"}}', { status: 400, headers: { 'content-type': 'application/json' } })
+    let calls = 0
+    const spy = mock(() => calls++ ? reply('```json\n{"kind":"entry","journals":[{"title":"散步"}]}\n```') : refuse())
+    expect((await parseWithAIFallback('散步', { ...offline, offline: { ...offline.offline!, effort: 'low' } }, context)).usedFallback).toBe(false)
+    expect(String(spy.mock.calls[1][1].body)).not.toMatch(/response_format|reasoning_effort/)
+    const once = mock(refuse)
+    expect((await parseWithAIFallback('散步', local, context)).usedFallback).toBe(true)
+    expect(once).toHaveBeenCalledTimes(1)
+  })
+
+  it('没填地址时不发请求，直接用本地规则', async () => {
+    const spy = mock(() => reply({}))
+    expect((await parseWithAIFallback('午餐26元', { ...local, preset: 'model' }, context)).result.source).toBe('local')
+    expect(spy).not.toHaveBeenCalled()
+  })
+})
+
 describe('模型结果的校验', () => {
   const parse = async (text: string, content: unknown) => { mock(() => reply(content)); return (await parseWithAIFallback(text, local, context)).result }
 

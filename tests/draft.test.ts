@@ -55,7 +55,7 @@ describe('day notes', () => {
   })
 
   it('leaves the API key and PIN out of exports', () => {
-    const book = { ...snapshot(), meta: [{ key: 'aiConfig', value: { apiKey: 'secret-a', mode: 'local', local: { apiKey: 'secret-b' } }, updatedAt: 1 }, { key: 'pinAuth', value: {}, updatedAt: 1 }, { key: 'lastBackupAt', value: 1, updatedAt: 1 }] }
+    const book = { ...snapshot(), meta: [{ key: 'aiConfig', value: { apiKey: 'secret-a', mode: 'local', local: { apiKey: 'secret-b' }, offline: { apiKey: 'secret-c' } }, updatedAt: 1 }, { key: 'pinAuth', value: {}, updatedAt: 1 }, { key: 'lastBackupAt', value: 1, updatedAt: 1 }] }
     expect(withoutSecrets(book).meta.map((item) => item.key)).toEqual(['lastBackupAt'])
     expect(serializeLedger(book)).not.toMatch(/secret-|aiConfig/)
   })

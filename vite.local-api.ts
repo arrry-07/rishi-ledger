@@ -30,7 +30,7 @@ export function forward(incoming: IncomingMessage, response: ServerResponse): vo
     response.writeHead(result.statusCode ?? 502, { 'Content-Type': result.headers['content-type'] ?? 'application/json' })
     result.pipe(response)
   })
-  upstream.on('error', () => { if (response.headersSent) response.destroy(); else fail(response, 502, '本机接口没有响应，请确认 Magpie 已经打开') })
+  upstream.on('error', () => { if (response.headersSent) response.destroy(); else fail(response, 502, '本机接口没有响应，请确认 Magpie 或本地模型服务已经打开') })
   response.on('close', () => upstream.destroy())
   incoming.pipe(upstream)
 }

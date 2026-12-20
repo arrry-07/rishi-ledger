@@ -8,6 +8,8 @@ import type { JournalDraft, NLPContext, ParseResult, QueryDSL, TransactionDraft 
 
 /** rules 只用本地规则；local 走本机接口；custom 用自己填的接口和 Key。 */
 export type ParseMode = 'rules' | 'local' | 'custom'
+/** 本机 API 的两个预设：Magpie 转接的云端 DeepSeek，或者真正在这台电脑上跑的模型。 */
+export type LocalPreset = 'magpie' | 'model'
 export interface Endpoint {
   baseUrl: string
   model: string
@@ -20,16 +22,25 @@ export interface Endpoint {
 export interface AIConfig extends Endpoint {
   enabled: boolean
   mode?: ParseMode
+  preset?: LocalPreset
+  /** 两个预设各存各的，来回切换不丢 */
   local?: Endpoint
+  offline?: Endpoint
 }
 
 /** Magpie 在本机的网关，兼容 OpenAI 的 chat/completions，默认不用 Key。 */
 export const MAGPIE: Endpoint = { baseUrl: 'http://127.0.0.1:3425/v1', model: 'workbuddy-ai/deepseek-v4.1-flash', apiKey: '', effort: 'high' }
 /** DeepSeek 只有这四档，没有 medium：传了不报错，但和乱写一个值的效果一样。所以「中」用 high。 */
 export const DEEPSEEK_EFFORTS = [['none', '关'], ['low', '低'], ['high', '中'], ['max', '高']] as const
-export const EMPTY_CONFIG: AIConfig = { baseUrl: '', model: '', apiKey: '', enabled: false, mode: 'rules', local: MAGPIE }
+/** Ollama、LM Studio、llama.cpp 等，地址和模型名由用户填。 */
+export const OFFLINE: Endpoint = { baseUrl: '', model: '', apiKey: '', effort: '' }
+export const OFFLINE_EFFORTS = [['', '不指定'], ['none', '关'], ['low', '低'], ['medium', '中'], ['high', '高']] as const
+export const EMPTY_CONFIG: AIConfig = { baseUrl: '', model: '', apiKey: '', enabled: false, mode: 'rules', preset: 'magpie', local: MAGPIE, offline: OFFLINE }
 
 export function modeOf(config: AIConfig | undefined): ParseMode { return config?.mode ?? (config?.enabled ? 'custom' : 'rules') }
+
+/** 当前预设的接口，缺的项用默认值补齐。 */
+export function localPoint(config: AIConfig | undefined): Endpoint { return config?.preset === 'model' ? { ...OFFLINE, ...config.offline } : { ...MAGPIE, ...config?.local } }
 
 export interface AIResponse {
   result: ParseResult
@@ -37,17 +48,17 @@ export interface AIResponse {
   error?: string
 }
 
-interface Route { url: string; headers: Record<string, string>; model: string; timeoutMs: number; effort?: string }
+interface Route { url: string; headers: Record<string, string>; model: string; timeoutMs: number; effort?: string; plain?: boolean }
 
 function routeFor(config: AIConfig | undefined, mode = modeOf(config)): Route | undefined {
-  const point = mode === 'local' ? { ...MAGPIE, ...config?.local } : config
+  const point = mode === 'local' ? localPoint(config) : config
   if (mode === 'rules' || !point?.baseUrl || !point.model || mode === 'custom' && !point.apiKey) return undefined
   const trimmed = point.baseUrl.trim().replace(/\/+$/, '')
   const base = /\/v\d+$/.test(trimmed) ? trimmed : `${trimmed}/v1`
   const headers: Record<string, string> = { 'Content-Type': 'application/json' }
   if (point.apiKey) headers.Authorization = `Bearer ${point.apiKey}`
-  // 本机接口没有 CORS 头，交给 vite.local-api.ts 转发；本机模型常会先思考，多等一会儿
-  if (mode === 'local') return { url: '/local-api/chat/completions', headers: { ...headers, 'X-Local-Api-Base': base }, model: point.model.trim(), timeoutMs: 30_000, effort: point.effort || undefined }
+  // 本机接口没有 CORS 头，交给 vite.local-api.ts 转发。本地模型第一次要先载入，多等一会儿
+  if (mode === 'local') return { url: '/local-api/chat/completions', headers: { ...headers, 'X-Local-Api-Base': base }, model: point.model.trim(), timeoutMs: config?.preset === 'model' ? 90_000 : 30_000, effort: point.effort || undefined, plain: config?.preset === 'model' }
   return { url: `${base}/chat/completions`, headers, model: point.model.trim(), timeoutMs: 20_000 }
 }
 
@@ -55,7 +66,10 @@ async function chat(route: Route, body: Record<string, unknown>, timeoutMs = rou
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), timeoutMs)
   try {
-    const response = await fetch(route.url, { method: 'POST', headers: route.headers, body: JSON.stringify({ model: route.model, reasoning_effort: route.effort, ...body }), signal: controller.signal })
+    const send = (payload: Record<string, unknown>) => fetch(route.url, { method: 'POST', headers: route.headers, body: JSON.stringify({ model: route.model, ...payload }), signal: controller.signal })
+    let response = await send({ reasoning_effort: route.effort, ...body })
+    // 有的本地服务不认 response_format 或 reasoning_effort，去掉再试一次；返回内容反正要逐项校验
+    if (route.plain && response.status === 400) response = await send({ ...body, response_format: undefined })
     const isJson = response.headers.get('content-type')?.includes('json')
     if (!response.ok) {
       const detail = isJson ? (await response.json().catch(() => null) as { error?: { message?: string } } | null)?.error?.message : undefined

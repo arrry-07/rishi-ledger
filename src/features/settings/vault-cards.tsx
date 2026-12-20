@@ -5,7 +5,7 @@ import { repository } from '../../db/repository'
 import { parseAlipayCsv } from '../../domain/csv/alipayParser'
 import { deduplicateTransactions, type ImportedTransaction } from '../../domain/csv/deduplicator'
 import { parseWechatCsv } from '../../domain/csv/wechatParser'
-import { DEEPSEEK_EFFORTS, EMPTY_CONFIG, MAGPIE, modeOf, testAIConnection, type AIConfig, type Endpoint, type ParseMode } from '../../domain/nlp/aiAdapter'
+import { DEEPSEEK_EFFORTS, EMPTY_CONFIG, localPoint, MAGPIE, modeOf, OFFLINE, OFFLINE_EFFORTS, testAIConnection, type AIConfig, type Endpoint, type LocalPreset, type ParseMode } from '../../domain/nlp/aiAdapter'
 import { hashPin } from '../../domain/security/pinLock'
 import { bindDirectoryAndSync, supportsDirectorySync } from '../../domain/sync/fileSystemSync'
 import { startQrCamera } from '../../domain/sync/qrCamera'
@@ -107,31 +107,41 @@ export function BackupCard() {
   </div>
 }
 
-const MODE_NOTE: Record<ParseMode, string> = {
+const MODE_NOTE: Record<Exclude<ParseMode, 'local'> | LocalPreset, string> = {
   rules: '不联网，写完立刻出结果。绕一点的说法（AA 了 120 我出一半）会请你核对。',
-  local: '默认是这台电脑上 Magpie 里的 DeepSeek，不用填 Key。页面只连本机，但 DeepSeek 在云端运行，识别时那段话会由 Magpie 发出去。要用 npm run dev 或 npm run preview 打开页面才能转发。',
+  magpie: '用这台电脑上 Magpie 里的 DeepSeek，不用填 Key。DeepSeek 在云端运行，识别时那段话会由 Magpie 发出去。',
+  model: '用在这台电脑上运行的模型，装好 Ollama、LM Studio 这类工具后填地址和模型名，那段话不出这台电脑。应用不会替你安装或下载模型。',
   custom: '填任意兼容 OpenAI 格式、允许浏览器直连的接口。识别时那段话会发给你填的接口。'
 }
+const PRESETS = [['magpie', 'Magpie DeepSeek'], ['model', '本地模型']] as const
 
 export function AiCard() {
   const [config, setConfig] = useState<AIConfig>(EMPTY_CONFIG)
   const [message, setMessage] = useState('')
-  useEffect(() => { void repository.getMeta<AIConfig>('aiConfig').then((value) => { if (value) setConfig({ ...EMPTY_CONFIG, ...value, mode: modeOf(value), local: { ...MAGPIE, ...value.local } }) }) }, [])
+  useEffect(() => { void repository.getMeta<AIConfig>('aiConfig').then((value) => { if (value) setConfig({ ...EMPTY_CONFIG, ...value, mode: modeOf(value) }) }) }, [])
   const mode = modeOf(config)
-  const point = mode === 'local' ? config.local ?? MAGPIE : config
-  const set = (patch: Partial<Endpoint>) => setConfig((current) => mode === 'local' ? { ...current, local: { ...MAGPIE, ...current.local, ...patch } } : { ...current, ...patch })
-  const save = async () => { await repository.setMeta('aiConfig', { ...config, mode, enabled: mode !== 'rules' }); setMessage({ rules: '已保存，只用本地规则。', local: '已保存。之后先问本机接口，没回应就用本地规则。', custom: '已保存。之后先问你填的接口，没回应就用本地规则。' }[mode]) }
-  const test = async () => { setMessage('正在测试'); setMessage((await testAIConnection(config, mode)).message) }
+  const preset = config.preset ?? 'magpie'
+  const offline = mode === 'local' && preset === 'model'
+  const point = mode === 'local' ? localPoint(config) : config
+  const put = (patch: Partial<AIConfig>) => { setConfig((current) => ({ ...current, ...patch })); setMessage('') }
+  const set = (patch: Partial<Endpoint>) => put(mode !== 'local' ? patch : { [offline ? 'offline' : 'local']: { ...point, ...patch } })
+  const save = async () => {
+    if (mode !== 'rules' && (!point.baseUrl.trim() || !point.model.trim())) { setMessage('请先填写接口地址和模型名'); return }
+    await repository.setMeta('aiConfig', { ...config, mode, enabled: mode !== 'rules' })
+    setMessage({ rules: '已保存，只用本地规则。', local: '已保存。之后先问本机接口，没回应就用本地规则。', custom: '已保存。之后先问你填的接口，没回应就用本地规则。' }[mode])
+  }
+  const test = async () => { setMessage(offline ? '正在测试，第一次要等模型载入' : '正在测试'); setMessage((await testAIConnection(config, mode)).message) }
   return <div className="card" id="set-ai"><h2>解析方式</h2><p className="mu">一段话怎么变成账目。不管选哪种，接口出问题都会自动退回本地规则；结果都要你确认才入账。Key 只存在这个浏览器里，不进备份和同步。</p>
-    <div className="row"><span className="lb2">用什么识别</span><Seg label="解析方式" value={mode} options={[['rules', '本地规则'], ['local', '本机 API'], ['custom', '自带 Key']]} onChange={(value) => { setConfig((current) => ({ ...current, mode: value })); setMessage('') }} /></div>
-    <p className="mu sm" style={{ paddingBottom: 12 }}>{MODE_NOTE[mode]}</p>
+    <div className="row"><span className="lb2">用什么识别</span><Seg label="解析方式" value={mode} options={[['rules', '本地规则'], ['local', '本机 API'], ['custom', '自带 Key']]} onChange={(value) => put({ mode: value })} /></div>
+    {mode === 'local' && <div className="row"><span className="lb2">预设</span><Seg label="本机 API 预设" value={preset} options={PRESETS} onChange={(value) => put({ preset: value })} /></div>}
+    <p className="mu sm" style={{ paddingBottom: 12 }}>{MODE_NOTE[mode === 'local' ? preset : mode]}{mode === 'local' && '要用 npm run dev 或 npm run preview 打开页面才能转发。'}</p>
     {mode !== 'rules' && <>
-      <div className="row"><label className="lb2" htmlFor="ai-url">接口地址</label><input id="ai-url" type="url" placeholder={mode === 'local' ? MAGPIE.baseUrl : 'https://api.example.com'} value={point.baseUrl} onChange={(event) => set({ baseUrl: event.target.value })} /></div>
-      <div className="row"><label className="lb2" htmlFor="ai-model">模型</label><input id="ai-model" type="text" placeholder={mode === 'local' ? MAGPIE.model : '模型名称'} value={point.model} onChange={(event) => set({ model: event.target.value })} /></div>
+      <div className="row"><label className="lb2" htmlFor="ai-url">接口地址</label><input id="ai-url" type="url" placeholder={offline ? 'http://127.0.0.1:11434/v1' : mode === 'local' ? MAGPIE.baseUrl : 'https://api.example.com'} value={point.baseUrl} onChange={(event) => set({ baseUrl: event.target.value })} /></div>
+      <div className="row"><label className="lb2" htmlFor="ai-model">模型</label><input id="ai-model" type="text" placeholder={offline ? '工具里显示的模型名' : mode === 'local' ? MAGPIE.model : '模型名称'} value={point.model} onChange={(event) => set({ model: event.target.value })} /></div>
       <div className="row"><label className="lb2" htmlFor="ai-key">API Key</label><input id="ai-key" type="password" autoComplete="off" placeholder={mode === 'local' ? '可以不填' : ''} value={point.apiKey} onChange={(event) => set({ apiKey: event.target.value })} /></div>
-      {mode === 'local' && <div className="row"><span className="lb2">思考强度</span><Seg label="思考强度" value={point.effort ?? 'high'} options={DEEPSEEK_EFFORTS} onChange={(effort) => set({ effort })} /><span className="mu sm">越高越慢，默认「中」。</span></div>}
+      {mode === 'local' && <div className="row"><span className="lb2">思考强度</span><Seg label="思考强度" value={point.effort ?? ''} options={offline ? OFFLINE_EFFORTS : DEEPSEEK_EFFORTS} onChange={(effort) => set({ effort })} /><span className="mu sm">{offline ? '模型不支持就选「不指定」。' : '越高越慢，默认「中」。'}</span></div>}
     </>}
-    <div className="row"><span className="lb2" /><button type="button" className="btn pri" onClick={() => void save()}>保存</button>{mode !== 'rules' && <button type="button" className="btn" onClick={() => void test()}>测试连接</button>}{mode === 'local' && <button type="button" className="btn ghost" onClick={() => setConfig((current) => ({ ...current, local: MAGPIE }))}>恢复默认</button>}</div>
+    <div className="row"><span className="lb2" /><button type="button" className="btn pri" onClick={() => void save()}>保存</button>{mode !== 'rules' && <button type="button" className="btn" onClick={() => void test()}>测试连接</button>}{mode === 'local' && <button type="button" className="btn ghost" onClick={() => put(offline ? { offline: OFFLINE } : { local: MAGPIE })}>{offline ? '清空' : '恢复默认'}</button>}</div>
     {message && <p className="msg" role="status">{message}</p>}
   </div>
 }
