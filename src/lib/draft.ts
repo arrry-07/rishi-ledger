@@ -7,7 +7,7 @@ import { uid } from './format'
 /** 确认卡里的可编辑草稿。金额保留成文本，输入到一半时不会被改写。 */
 export interface DraftTx { id: string; type: Transaction['type']; amount: string; category: string; account: string; targetAccount?: string; note: string; tags: string[]; worthy: boolean; time: string; journalId?: string; check?: string }
 export interface DraftJournal { id: string; title: string; body: string; mood?: string; tags: string[]; highlight: boolean }
-export interface Draft { date: string; source: 'local' | 'ai'; tx: DraftTx[]; journals: DraftJournal[] }
+export interface Draft { date: string; source: 'local' | 'ai'; tx: DraftTx[]; journals: DraftJournal[]; notices?: string[] }
 
 const text = (value: unknown, fallback = '') => typeof value === 'string' ? value : fallback
 const list = (value: unknown): string[] => Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : []
@@ -32,7 +32,10 @@ export function toDraft(result: ParseResult, snapshot: LedgerSnapshot, date: str
       check: text(item.check) || undefined
     }
   })
-  return { date, source: result.source, tx, journals }
+  // 整张确认卡只有一个日期。原话或大模型说了是哪天就用它，说了好几天就用第一个并提示
+  const said = [...new Set([...result.transactions, ...result.journals].map((item) => text(item.date)).filter((value) => /^\d{4}-\d{2}-\d{2}$/.test(value)))]
+  const notices = [...list(result.notices), ...(said.length > 1 ? ['这段话里有不止一个日期，一次只能记一天，另一天的请分开写。'] : [])]
+  return { date: said[0] ?? date, source: result.source, tx, journals, notices: notices.length ? notices : undefined }
 }
 
 /** 草稿 → 入库记录。金额为空或不大于 0 的账目、没有内容的记事会跳过。 */

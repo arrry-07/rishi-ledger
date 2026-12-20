@@ -1,5 +1,6 @@
 import { accountPattern, findAccounts } from './accounts'
 import { findAmounts, type AmountHit } from './amount'
+import { withoutNegated } from './mood'
 
 /** 一笔账：text 是属于它的原话，note 是去掉金额和付款方式后的备注。 */
 export interface MoneyPart { kind: 'money'; text: string; note: string; cents: number; account?: string; worthy: boolean; check?: string }
@@ -8,8 +9,8 @@ export interface NotePart { kind: 'note'; text: string; after?: MoneyPart }
 export type Part = MoneyPart | NotePart
 
 const JOINER = /^(?:[\s，,、]|和(?!朋友|同学|室友|家人|他|她|我)|跟(?!朋友|同学|室友|家人|他|她|我)|然后|接着|还有|另外|以及|加上|再|又)+/
-const LEAD = /^(?:[\s，,、]|今天|刚刚|刚才|早上|上午|中午|下午|晚上|傍晚|凌晨|(?:\d{1,2}|[一二两三四五六七八九十]{1,3})点(?:半|钟|\d{1,2}分?)?|我(?!们)|花了|花费|花(?=买)|支出|消费|买了|支付(?!宝)|付了|付款|收到|收入|到账|记一笔|记账|一共|总共|合计|共|的|钱)+/
-const TRAIL = /(?:[\s，,、]|花了|花费|消费|支付|付了|付款|付|收入|收到|买了|只要|人均|一共|总共|合计|共|整|左右|的|钱|用了?)+$/
+const LEAD = /^(?:[\s，,、]|今天|刚刚|刚才|早上|上午|中午|下午(?!茶)|晚上|傍晚|凌晨|(?:\d{1,2}|[一二两三四五六七八九十]{1,3})点(?:半|钟|\d{1,2}分?)?|我(?!们)|花了|花费|花(?=买)|支出|消费|买了|支付(?!宝)|付了|付款|收到|收入|到账|记一笔|记账|一共|总共|合计|共(?!享|同)|人均|每人|的|钱)+/
+const TRAIL = /(?:[\s，,、]|花了|花费|消费|支付|付了|付款|付|收入|收到|买了|只要|人均|每人|一共|总共|合计|共|整|左右|的|钱|用了?)+$/
 const TOTAL = /^(?:一共|总共|合计|共|总计)/
 const WORTH_ONLY = /^(?:很|真|超|挺|非常|特别|太)?(?:值得|值|划算)[了的啊！!]*$/
 const FEELING = /开心|高兴|快乐|难过|伤心|累|烦|感动|满足|值得|难忘|好吃|难吃|聊|幸福|舒服/
@@ -21,7 +22,7 @@ export const CHECK_UNSURE = '这个数字不确定是不是金额'
 const CHECK_TRICKY = '这句话要自己算一下实付多少'
 const CHECK_DISCOUNT = '只看到优惠，没看到实付金额'
 
-export const isWorthy = (text: string) => /值得|高光|难忘|开心|朋友(?!圈)|家人/.test(text)
+const isWorthy = (text: string) => /值得|高光|难忘|开心|朋友(?!圈)|家人/.test(withoutNegated(text))
 
 function payment(accounts?: string[]) {
   const name = accountPattern(accounts)
@@ -129,7 +130,7 @@ export function splitParts(text: string, accounts?: string[]): Part[] {
         if (apart) { rest = ''; body = body.slice(0, hit.end) }
         let note = tidy(body.slice(0, hit.start) + rest, pay)
         // 衣服退了，到账 129 元：这一段只有钱，前一段才是事由
-        const reason = !note && notes.length && !FEELING.test(notes.at(-1) ?? '') ? notes.pop() : undefined
+        const reason = (!note || note === '退款') && notes.length && !FEELING.test(notes.at(-1) ?? '') ? notes.pop() : undefined
         if (reason) { note = tidy(reason, pay); body = `${reason}，${body}` }
         flush()
         const bill: MoneyPart = {

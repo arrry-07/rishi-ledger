@@ -1,15 +1,15 @@
 import { defaultAccount } from './accounts'
 import { normalizeText } from './amount'
+import { matchCategory } from './categories'
+import { readDate } from './dates'
 import { inferFlow, readTransfer } from './flow'
+import { isHighlight, readMood, withoutNegated } from './mood'
 import { isQuery, readQuery } from './queryParser'
 import { splitParts, type MoneyPart } from './segment'
 import type { NLPContext, ParseResult, JournalDraft, TransactionDraft } from './types'
 
 export { parseChineseNumber } from './amount'
 export { parseQueryDSL } from './queryParser'
-
-const expenseCategories = ['餐饮', '社交聚餐', '日用数码', '学习成长', '交通出行', '居住', '娱乐', '其他']
-const incomeCategories = ['生活费', '工资', '奖学金', '报销', '红包', '退款', '其他收入']
 
 function localDate(): string {
   const now = new Date()
@@ -25,28 +25,10 @@ function uid(prefix: string): string {
   return `${prefix}-${crypto.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`}`
 }
 
-function inferCategory(clause: string, type: 'income' | 'expense', context: NLPContext): string {
-  const provided = context.categories ?? []
-  const candidates = [...provided, ...(type === 'income' ? incomeCategories : expenseCategories)]
-  const found = candidates.find((category) => clause.includes(category))
-  if (found) return found
-  if (type === 'income') {
-    if (/工资|兼职/.test(clause)) return '工资'
-    if (/报销/.test(clause)) return '报销'
-    if (/奖学金/.test(clause)) return '奖学金'
-    return provided.includes('其他收入') ? '其他收入' : '其他'
-  }
-  if (/早|午餐|晚餐|咖啡|奶茶|火锅|吃|饭|外卖/.test(clause)) return /朋友|聚餐|社团|同学/.test(clause) ? '社交聚餐' : '餐饮'
-  if (/地铁|公交|打车|滴滴|火车|出行/.test(clause)) return '交通出行'
-  if (/书|课程|学习|打印|考试/.test(clause)) return '学习成长'
-  if (/手机|耳机|电脑|数码/.test(clause)) return '日用数码'
-  if (/房租|水电|宿舍/.test(clause)) return '居住'
-  return provided.includes('其他') ? '其他' : expenseCategories.at(-1) ?? '其他'
-}
-
-function extractTags(clause: string): string[] {
+function extractTags(text: string): string[] {
+  const clause = withoutNegated(text)
   const tags: string[] = []
-  if (/朋友|同学|家人/.test(clause)) tags.push('人与人')
+  if (/朋友(?!圈)|同学|家人/.test(clause)) tags.push('人与人')
   if (/学习|课程|考试|读书/.test(clause)) tags.push('成长')
   if (/旅行|出发|看海|日落/.test(clause)) tags.push('远方')
   if (/值得|开心|感动|高光|难忘/.test(clause)) tags.push('值得')
@@ -68,7 +50,7 @@ function draftOf(part: MoneyPart, context: NLPContext): TransactionDraft {
     time: context.time ?? localTime(),
     type,
     amountCents: part.cents,
-    category: inferCategory(part.text, type, context),
+    category: matchCategory(part.text, type, context.categories) ?? (type === 'income' ? '其他收入' : '其他'),
     account: part.account ?? defaultAccount(context.accounts),
     note: part.note || (type === 'income' ? '收入' : '日常消费'),
     tags: extractTags(part.text),
@@ -85,9 +67,9 @@ function narrativeDraft(text: string, context: NLPContext, linkedTransactionInde
     date: context.date ?? localDate(),
     title: clean.length > 18 ? `${clean.slice(0, 18)}…` : clean,
     body: clean,
-    mood: /开心|高兴|快乐/.test(clean) ? '开心' : /平静|安静/.test(clean) ? '平静' : undefined,
+    mood: readMood(clean),
     tags: extractTags(clean),
-    highlight: /值得|高光|难忘|感动|开心/.test(clean),
+    highlight: isHighlight(clean),
     linkedTransactionIndexes,
     source: 'local'
   }
@@ -99,15 +81,17 @@ function hintFor(transactions: TransactionDraft[], journals: JournalDraft[]): st
   return transactions.length ? '金额已识别，确认后才会写入账本' : '这段话会作为一条有意义的事保存'
 }
 
-export function parseNaturalLanguage(input: string, context: NLPContext = {}): ParseResult {
+export function parseNaturalLanguage(input: string, options: NLPContext = {}): ParseResult {
   const rawText = input.trim()
   if (!rawText) return { kind: 'entry', source: 'local', rawText, transactions: [], journals: [], hint: '写下金额或一句今天发生的事' }
-  const text = normalizeText(rawText)
-  if (isQuery(text)) {
-    const { query, missed } = readQuery(text, new Date(), context)
+  const whole = normalizeText(rawText)
+  if (isQuery(whole)) {
+    const { query, missed } = readQuery(whole, new Date(), options)
     return { kind: 'query', source: 'local', rawText, transactions: [], journals: [], query, notices: missed ? [`「${missed}」没认出来，下面没有按它筛选`] : undefined }
   }
 
+  const { date, text, notice } = readDate(whole, options.date ?? localDate(), localDate())
+  const context = { ...options, date }
   const transactions: TransactionDraft[] = []
   const journals: JournalDraft[] = []
   const indexes = new Map<MoneyPart, number>()
@@ -122,5 +106,5 @@ export function parseNaturalLanguage(input: string, context: NLPContext = {}): P
     journals.push(narrativeDraft(part.text, context, linked === undefined ? [] : [linked]))
   }
   if (!transactions.length && !journals.length) journals.push(narrativeDraft(text, context, []))
-  return { kind: 'entry', source: 'local', rawText, transactions, journals, hint: hintFor(transactions, journals) }
+  return { kind: 'entry', source: 'local', rawText, transactions, journals, hint: hintFor(transactions, journals), notices: notice ? [notice] : undefined }
 }

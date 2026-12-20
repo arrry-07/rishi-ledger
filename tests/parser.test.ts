@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { createDemoLedger } from '../src/db/demoSeed'
 import { parseNaturalLanguage } from '../src/domain/nlp/localParser'
 import { queryTransactions } from '../src/domain/nlp/queryEngine'
@@ -7,20 +7,16 @@ import type { LedgerSnapshot } from '../src/domain/types'
 import { toDraft } from '../src/lib/draft'
 import { CASES, DOC_CASES, TODAY, type ParserCase } from './parserCorpus'
 
-/** 已修到第几批：1 金额和分段，2 方向、转账和查账，3 日期、分类和渠道。 */
-const DONE = 2
-
 const base = createDemoLedger(new Date(`${TODAY}T12:00:00`))
 const extra = ['娱乐', '其他'].map((name, index) => ({ ...base.categories[0], id: `x${index}`, name, sortOrder: 11 + index, monthlyBudgetCents: null }))
 const book: LedgerSnapshot = { ...base, categories: [...base.categories, ...extra], assets: [], meta: [] }
 const context = { date: TODAY, accounts: book.accounts.map((item) => item.name), categories: book.categories.map((item) => item.name) }
 
 /** 走和界面一样的路径：摘标签 → 解析 → 确认卡草稿。 */
-function problems(item: ParserCase, batch: number): string[] {
+function problems(item: ParserCase): string[] {
   const result = parseNaturalLanguage(item.s.replace(/#\S+/g, '').trim(), context)
   const bad: string[] = []
   const differ = (name: string, got: unknown, want: unknown) => { if (got !== want) bad.push(`${name} ${String(got)}≠${String(want)}`) }
-  if (/查账|P8/.test(item.g) && batch < 2 || item.g === '文档 P9' && batch < 3) return bad
   differ('类型', result.kind, item.q ? 'query' : 'entry')
   if (item.q) {
     if (item.w === '本周') differ('时段', result.query?.dateRange?.from, '2026-12-14')
@@ -35,17 +31,17 @@ function problems(item: ParserCase, batch: number): string[] {
     if (!tx) return
     differ('金额', Number(tx.amount), yuan)
     if (item.note) differ('备注', tx.note, item.note)
-    if (batch >= 2) differ('方向', tx.type, type)
-    if (batch >= 3 && category) differ('分类', tx.category, category)
-    if (batch >= 3 && account) differ('渠道', tx.account, account)
+    differ('方向', tx.type, type)
+    if (category) differ('分类', tx.category, category)
+    if (account) differ('渠道', tx.account, account)
   })
-  if (batch >= 3 && item.d) [...result.transactions, ...result.journals].forEach((entry) => differ('日期', entry.date, item.d))
+  if (item.d) [...result.transactions, ...result.journals].forEach((entry) => differ('日期', entry.date, item.d))
   return bad
 }
 
 describe('解析器语料', () => {
   it.each([...CASES, ...DOC_CASES].filter((item) => !item.p12).map((item) => [item.s, item] as const))('%s', (_, item) => {
-    expect(problems(item, DONE)).toEqual([])
+    expect(problems(item)).toEqual([])
   })
 
   it('拿不准的数字进确认卡并提示核对，不当成记事', () => {
@@ -60,9 +56,9 @@ describe('解析器语料', () => {
 
   it.runIf(process.env.PARSER_REPORT).each([['130 句', CASES], ['文档补充', DOC_CASES]] as const)('通过率：%s', (title, cases) => {
     const counted = cases.filter((item) => !item.p12)
-    const failed = counted.filter((item) => problems(item, 3).length)
+    const failed = counted.filter((item) => problems(item).length)
     const groups = [...new Set(counted.map((item) => item.g))].map((name) => { const all = counted.filter((item) => item.g === name); return `${name} ${all.length - all.filter((item) => failed.includes(item)).length}/${all.length}` })
-    console.log(`${title}：通过 ${counted.length - failed.length}/${counted.length}\n${groups.join('，')}\n${failed.map((item) => `✗ ${item.s}：${problems(item, 3).join('；')}`).join('\n')}`)
+    console.log(`${title}：通过 ${counted.length - failed.length}/${counted.length}\n${groups.join('，')}\n${failed.map((item) => `✗ ${item.s}：${problems(item).join('；')}`).join('\n')}`)
   })
 })
 
@@ -102,4 +98,44 @@ describe('内部转账的方向', () => {
     ['银行卡转到支付宝300元', '银行卡→支付宝'], ['从银行卡转500到微信', '银行卡→微信'], ['把现金存进银行卡300元', '现金→银行卡'], ['微信提现200', '微信→银行卡'], ['取现200元', '银行卡→现金'],
     ['用微信还信用卡500元', '微信→银行卡'], ['妈妈用支付宝转到我银行卡1000元', 'income'], ['实习工资3000到银行卡', 'income'], ['给妈妈转了500', 'expense'], ['用支付宝给话费充值50', 'expense']
   ])('%s', (text, want) => expect(move(text)).toBe(want))
+})
+
+describe('日期', () => {
+  const at = (text: string, date: string) => parseNaturalLanguage(text, { ...context, date })
+  beforeAll(() => { vi.useFakeTimers({ now: new Date(`${TODAY}T12:00:00`) }) })
+  afterAll(() => { vi.useRealTimers() })
+
+  it.each([['12月25日要考试', TODAY], ['下周二要交作业', TODAY], ['大前天打车28元', '2026-12-17'], ['3天前买书20元', '2026-12-17'], ['上周五聚餐88元', '2026-12-11'], ['十二月十八日买书39.9元', '2026-12-18'], ['今天是正月十五', TODAY], ['昨天的作业写完了', TODAY]])('%s', (text, want) => {
+    const result = at(text, TODAY)
+    expect([...result.transactions, ...result.journals].map((item) => item.date)).toEqual([want])
+    expect(result.notices).toBeUndefined()
+  })
+
+  it('两个日期只记一个，并提示分开写', () => {
+    const result = at('昨天打车28元，前天晚饭32元', TODAY)
+    expect(result.transactions.map((item) => item.date)).toEqual(['2026-12-19', '2026-12-19'])
+    expect(result.transactions[1].note).toBe('前天晚饭')
+    expect(result.notices?.[0]).toContain('分开写')
+    expect(toDraft(result, book, TODAY, [])).toMatchObject({ date: '2026-12-19', notices: [expect.stringContaining('分开写')] })
+  })
+
+  it('补记别的日子时，昨天以那一天为准；跨年的月日回到去年', () => {
+    expect(at('昨天打车28元', '2026-12-10').transactions[0].date).toBe('2026-12-09')
+    vi.setSystemTime(new Date('2027-01-03T12:00:00'))
+    expect(at('12月30日买书20元', '2027-01-03').transactions[0].date).toBe('2026-12-30')
+    vi.setSystemTime(new Date(`${TODAY}T12:00:00`))
+  })
+})
+
+describe('心情', () => {
+  const note = (text: string) => parseNaturalLanguage(text, context).journals[0]
+  it.each([['今天不开心', '低落', false], ['不太高兴，什么都不想做', '低落', false], ['今天很累', '累', false], ['考完试很开心', '开心', true], ['积累了不少单词', undefined, false]])('%s', (text, mood, highlight) => {
+    expect(note(text)).toMatchObject({ highlight })
+    expect(note(text).mood).toBe(mood)
+  })
+  it('「不值得」不算高光，也不算值得的花费', () => {
+    const result = parseNaturalLanguage('这顿饭不值得，花了88元', context)
+    expect(result.transactions[0].worthy).toBe(false)
+    expect(result.journals.every((item) => !item.highlight)).toBe(true)
+  })
 })
