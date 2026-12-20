@@ -26,6 +26,14 @@ export class UndoStack {
     return action
   }
 
+  /** 撤销指定的那一步，即使后面又有别的改动。 */
+  async undo(action: UndoAction): Promise<boolean> {
+    if (!this.actions.includes(action)) return false
+    this.actions = this.actions.filter((item) => item !== action)
+    await action.undo()
+    return true
+  }
+
   peek(): UndoAction | undefined { return this.actions.at(-1) }
 }
 

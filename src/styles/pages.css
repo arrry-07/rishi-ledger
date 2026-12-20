@@ -56,7 +56,7 @@
 .tt.income { background: color-mix(in oklab, var(--in) 15%, transparent); color: var(--in); }
 .tt.transfer { background: var(--sf2); color: var(--ink); opacity: 1; }
 @container (max-width: 660px) {
-  .rr { grid-template-columns: 58px minmax(0, 1fr) minmax(0, 1fr) 36px; }
+  .rr { grid-template-columns: 58px minmax(0, .8fr) minmax(0, 1.3fr) 36px; }
   .rr .r-cat { grid-column: 3; grid-row: 1; }
   .rr .r-del { grid-column: 4; grid-row: 1; }
   .rr .r-acc { grid-column: 1 / 3; grid-row: 2; }
@@ -85,6 +85,7 @@
 .sh { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; margin-bottom: 6px; }
 .sh > span { font-size: .875rem; color: var(--mu); white-space: nowrap; }
 .echo { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 2px 12px; width: 100%; padding: 14px calc(20px * var(--gap)) 16px; border-top: 1px solid var(--ln); transition: background .2s; }
+[data-look='swiss'] .echo { padding-inline: 0; }
 button.echo:hover { background: color-mix(in oklab, var(--sf2) 55%, transparent); }
 .echo span { grid-column: 1; }
 .echo .disp { font-size: 1.15rem; }
@@ -151,6 +152,7 @@ button.echo:hover { background: color-mix(in oklab, var(--sf2) 55%, transparent)
 .sfig { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: calc(16px * var(--gap)); margin-bottom: calc(20px * var(--gap)); }
 .sfig b { display: block; font-size: clamp(1.6rem, 3vw, 2.2rem); line-height: 1.25; }
 .delta { font-size: .85rem; color: var(--mu); }
+.delta > span { display: inline-block; }
 .sg { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: calc(20px * var(--gap)); }
 .sg .wide { grid-column: 1 / -1; }
 .ch h3 { margin: 0; }
@@ -235,7 +237,7 @@ button.echo:hover { background: color-mix(in oklab, var(--sf2) 55%, transparent)
 .cbg label { display: flex; align-items: center; gap: 10px; font-size: .94rem; }
 .cbg label span { width: 5em; flex: none; }
 .li { display: flex; align-items: center; gap: 8px 12px; flex-wrap: wrap; padding: 10px 0; border-top: 1px solid var(--ln); }
-.li > div:first-child { flex: 1 1 180px; }
+.li > div:first-child { flex: 1 1 110px; }
 .li small { display: block; color: var(--mu); font-size: .85rem; }
 .li .num { font-size: 1.1rem; }
 .addf { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; padding: 14px 0 4px; border-top: 1px solid var(--ln); align-items: center; }
@@ -268,7 +270,14 @@ button.echo:hover { background: color-mix(in oklab, var(--sf2) 55%, transparent)
   .tg > .side, .rg > aside { grid-template-columns: minmax(0, 1fr); }
   .composer { padding: 18px 18px 14px; }
   .cin { font-size: 1.06rem; }
-  .crow kbd { display: none; }
+  .crow kbd, .det .hint { display: none; }
+  .det { flex: 1 1 0; }
+  .det:has(.chip) { flex-basis: 100%; }
+  .crow { justify-content: flex-end; }
+  .cq { font-size: 1.28rem; }
+  .review { scroll-margin: 70px 0 96px; }
+  .review .rva .sp { flex-basis: 100%; }
+  .review .rva .sp ~ .btn { flex: 1; }
   .day .cols { grid-template-columns: minmax(0, 1fr); }
   .day .cols > section + section { border-left: 0; border-top: 1px solid var(--ln); }
   [data-look='swiss'] .day .cols > section { padding-inline: 0; }

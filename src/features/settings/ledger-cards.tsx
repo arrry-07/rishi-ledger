@@ -40,7 +40,7 @@ export function AccountsCard() {
     setName(''); await refresh(); toast('新账户已添加', true)
   }
   return <div className="card" id="set-accounts"><h2>账户</h2><p className="mu">记账时按支付渠道归到这里，账户之间转账不算支出。</p>
-    {ix.accounts.map((item) => <div className="li" key={item.id}><div>{item.name}<small>{KINDS.find(([id]) => id === item.kind)?.[1]}</small></div><span className="num">{yuan(balances.get(item.id) ?? 0)}</span></div>)}
+    {ix.accounts.map((item) => <div className="li" key={item.id}><div>{item.name}{!KINDS.some(([, text]) => text === item.name) && <small>{KINDS.find(([id]) => id === item.kind)?.[1]}</small>}</div><span className="num">{yuan(balances.get(item.id) ?? 0)}</span></div>)}
     <form className="addf" onSubmit={submit(add)}><input type="text" aria-label="账户名称" placeholder="账户名称" value={name} onChange={(event) => setName(event.target.value)} /><select aria-label="账户类型" value={kind} onChange={(event) => setKind(event.target.value as Account['kind'])}>{KINDS.map(([id, text]) => <option key={id} value={id}>{text}</option>)}</select><button type="submit" className="btn">添加账户</button></form>
   </div>
 }

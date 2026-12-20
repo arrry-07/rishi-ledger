@@ -25,7 +25,7 @@ export function PhotoInput({ onFiles, children, className = 'mini' }: { onFiles:
 
 function Thumb({ asset, onOpen, onRemove }: { asset: MediaAsset; onOpen?: () => void; onRemove?: () => void }) {
   const url = useBlobUrl(asset.thumbBlob)
-  return <div><button type="button" className="im" aria-label="看大图" disabled={!onOpen} onClick={onOpen} style={onOpen ? undefined : { opacity: 1 }}>{url && <img src={url} alt="" loading="lazy" />}</button>{onRemove && <button type="button" className="rm" aria-label="去掉这张" onClick={onRemove}><Icon name="close" /></button>}</div>
+  return <div><button type="button" className="im" aria-label="看大图" disabled={!onOpen} onClick={onOpen} style={onOpen ? undefined : { opacity: 1 }}>{url && <img src={url} alt="" />}</button>{onRemove && <button type="button" className="rm" aria-label="去掉这张" onClick={onRemove}><Icon name="close" /></button>}</div>
 }
 
 /** 已入库照片的缩略图，点开看大图。 */

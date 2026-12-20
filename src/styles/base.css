@@ -50,9 +50,9 @@ kbd { font: 500 .75rem/1 var(--body); border: 1px solid color-mix(in oklab, curr
 .card { background: var(--sf); border-radius: calc(var(--rad) * var(--rs)); padding: calc(20px * var(--gap)); box-shadow: var(--sh); border: 1px solid color-mix(in oklab, var(--ln) 70%, transparent); }
 [data-look='swiss'] .card { border: 0; border-top: 2px solid var(--ink); border-radius: 0; box-shadow: none; padding-left: 0; padding-right: 0; background: none; }
 .card > h3 { margin-bottom: 12px; }
-.ch { display: flex; align-items: center; justify-content: space-between; gap: 8px 14px; flex-wrap: wrap; margin-bottom: 12px; }
-.seg { display: inline-flex; border: 1px solid var(--ln); border-radius: calc(10px * var(--rs)); padding: 3px; gap: 3px; }
-.seg button { height: 32px; padding: 0 13px; border-radius: calc(7px * var(--rs)); font-size: .875rem; color: var(--mu); white-space: nowrap; }
+.ch { min-height: 40px; display: flex; align-items: center; justify-content: space-between; gap: 8px 14px; flex-wrap: wrap; margin-bottom: 12px; }
+.seg { display: inline-flex; border: 1px solid var(--ln); border-radius: calc(var(--rad) * var(--rs) * .7); padding: 3px; gap: 3px; }
+.seg button { height: 32px; padding: 0 13px; border-radius: calc(var(--rad) * var(--rs) * .5); font-size: .875rem; color: var(--mu); white-space: nowrap; }
 .seg button[aria-pressed='true'] { background: var(--ink); color: var(--bg); font-weight: 500; }
 .star { width: 36px; height: 36px; display: grid; place-items: center; flex: none; color: var(--mu); border-radius: 8px; }
 .star:hover { background: var(--sf2); }
@@ -148,8 +148,8 @@ main { padding: clamp(20px, 3.2vw, 44px) clamp(16px, 3.6vw, 52px) 80px; max-widt
 .lb .ib { color: #fff; }
 .lb .ib:hover { background: rgba(255, 255, 255, .14); color: #fff; }
 .lb .lbtop { display: flex; align-items: center; gap: 6px; padding: calc(10px + env(safe-area-inset-top, 0px)) 14px 10px 20px; }
-.lb .stage { display: grid; grid-template-columns: 64px minmax(0, 1fr) 64px; align-items: center; justify-items: center; min-height: 0; position: relative; }
-.lb .imgbox { grid-column: 2; grid-row: 1; width: 100%; height: 100%; display: grid; place-items: center; min-height: 0; }
+.lb .stage { display: grid; grid-template: minmax(0, 1fr) / 64px minmax(0, 1fr) 64px; align-items: center; justify-items: center; min-height: 0; position: relative; }
+.lb .imgbox { grid-column: 2; grid-row: 1; width: 100%; height: 100%; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); place-items: center; min-height: 0; }
 .lb .imgbox img { max-width: 100%; max-height: 100%; object-fit: contain; }
 .lb .stage .prev { grid-column: 1; grid-row: 1; }
 .lb .stage .next { grid-column: 3; grid-row: 1; }

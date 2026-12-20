@@ -4,7 +4,7 @@ import { Icon, Logo, type IconName } from './components/icons'
 import { Lightbox } from './components/photos'
 import { JournalEditor, TxEditor } from './components/records'
 import { hasLayer } from './components/ui'
-import { repository, undoStack } from './db/repository'
+import { repository, undoStack, type UndoAction } from './db/repository'
 import { dueRecurringRules, recurringToTransaction } from './domain/recurring/scheduler'
 import type { PinRecord } from './domain/security/pinLock'
 import type { LedgerSnapshot } from './domain/types'
@@ -31,12 +31,12 @@ export default function App() {
   const [insightMonth, setInsightMonth] = useState(() => todayISO().slice(0, 7))
   const [layers, setLayers] = useState<Layer[]>([])
   const [palette, setPalette] = useState(false)
-  const [notice, setNotice] = useState<{ id: number; message: string; undoable: boolean } | null>(null)
+  const [notice, setNotice] = useState<{ id: number; message: string; action?: UndoAction } | null>(null)
   const [locked, setLocked] = useState<boolean | null>(null)
   const [failure, setFailure] = useState('')
 
   const refresh = useCallback(async () => setSnapshot(await repository.snapshot()), [])
-  const toast = useCallback((message: string, undoable = false) => setNotice({ id: Date.now(), message, undoable }), [])
+  const toast = useCallback((message: string, undoable = false) => setNotice({ id: Date.now(), message, action: undoable ? undoStack.peek() : undefined }), [])
   useEffect(() => { if (!notice) return; const timer = window.setTimeout(() => setNotice(null), 5200); return () => window.clearTimeout(timer) }, [notice])
 
   useEffect(() => {
@@ -74,7 +74,7 @@ export default function App() {
   const open = useCallback((layer: Layer) => setLayers((current) => [...current, layer]), [])
   const write = useCallback(() => { go('today'); window.setTimeout(() => { const node = document.getElementById('cin'); node?.focus(); node?.scrollIntoView({ block: 'center' }) }, 60) }, [go])
   const nextSkin = useCallback(() => { const next = CYCLE[(CYCLE.findIndex((item) => item.id === look.skin) + 1) % CYCLE.length]; setLook({ skin: next.id }); toast(`风格：${next.name}`) }, [look.skin, setLook, toast])
-  const undo = async () => { setNotice(null); const action = await undoStack.pop(); await refresh(); if (action) toast('已撤销') }
+  const undo = async (action: UndoAction) => { setNotice(null); const done = await undoStack.undo(action); await refresh(); if (done) toast('已撤销') }
   const lock = useCallback(() => setLocked(Boolean(pin)), [pin])
 
   const ix = useMemo(() => snapshot && buildIndex(snapshot), [snapshot])
@@ -138,6 +138,6 @@ export default function App() {
       return <Lightbox key={index} ids={layer.ids} index={layer.index} onClose={close} />
     })}
     {palette && <CommandPalette onClose={() => setPalette(false)} write={write} />}
-    {notice && <div className="toast" role="status" key={notice.id}><span>{notice.message}</span>{notice.undoable && <button type="button" onClick={() => void undo()}>撤销</button>}</div>}
+    {notice && <div className="toast" role="status" key={notice.id}><span>{notice.message}</span>{notice.action && <button type="button" onClick={() => { if (notice.action) void undo(notice.action) }}>撤销</button>}</div>}
   </AppContext.Provider>
 }

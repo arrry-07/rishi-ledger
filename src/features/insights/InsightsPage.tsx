@@ -16,7 +16,7 @@ function Delta({ now, before, good }: { now: number; before: number; good: 'up' 
   if (!before) return <span className="delta">上月无数据</span>
   const change = Math.round((now - before) / Math.abs(before) * 100)
   const tone = change === 0 ? '' : (change > 0) === (good === 'up') ? 'in' : 'out'
-  return <span className="delta"><span className={tone}>{change === 0 ? '持平' : `${change > 0 ? '多' : '少'} ${Math.abs(change)}%`}</span>，上月 {yuanRound(before)}</span>
+  return <span className="delta"><span className={tone}>{change === 0 ? '持平' : `${change > 0 ? '多' : '少'} ${Math.abs(change)}%`}，</span><span>上月 {yuanRound(before)}</span></span>
 }
 
 interface Slice { id: string; name: string; now: number; before: number; color: string; note?: string }
@@ -133,7 +133,7 @@ export function InsightsPage({ month, setMonth }: { month: string; setMonth: (mo
     <div className="sg">
       <section className="card wide"><div className="ch" style={{ marginBottom: 2 }}><h3>{mode === 'spend' ? '每天花了多少' : '账户里还有多少'}</h3><Seg label="日图内容" value={mode} options={[['spend', '每天支出'], ['balance', '累计结余']]} onChange={setMode} /></div><DailyChart points={points} mode={mode} month={Number(month.slice(5))} /></section>
       <Where current={items} previous={previous} />
-      <section className="card"><h3>近六个月的收入和支出</h3><MonthsChart data={months} current={month} /></section>
+      <section className="card"><div className="ch"><h3>近六个月的收入和支出</h3></div><MonthsChart data={months} current={month} /></section>
       <section className="card"><h3>一周里哪天花得多（日均）</h3>{weekAverage.map((value, index) => <div className="hb" key={index}><span>周{'一二三四五六日'[index]}</span><span className="t"><i style={{ width: `${value / weekMax * 100}%`, ...cssVars({ '--c': value === weekMax ? 'var(--out)' : 'color-mix(in oklab, var(--out) 50%, var(--sf2))' }) }} /></span><span className="v num">{yuanRound(value)}</span></div>)}</section>
       <section className="card"><h3>这个月最大的五笔</h3>{largest.length ? <ol className="top5">{largest.map((item) => <li key={item.id}><div>{item.note}<span>{ix.category(item.categoryId)?.name ?? '其他'}，{ix.account(item.accountId)?.name}，{dayLabel(item.date)}</span></div><b className="num out">{yuan(item.amountCents)}</b></li>)}</ol> : <p className="mu">这个月还没有支出</p>}</section>
       <section className="card"><h3>分类预算</h3>{budgets.length ? budgets.map((item) => { const used = flow(items.filter((entry) => entry.categoryId === item.id), 'expense'); const budget = item.monthlyBudgetCents ?? 1; return <div className="hb" key={item.id}><span>{item.name}</span><span className="t"><i style={{ width: `${Math.min(100, used / budget * 100)}%`, ...cssVars({ '--c': used > budget ? 'var(--out)' : ix.color(item.id) }) }} /></span><span className="v num">{yuanRound(used)}<small>/ {yuanRound(budget)}</small></span></div> }) : <p className="mu">还没有给分类定预算。<button type="button" className="link" onClick={() => go('settings')}>去设置</button></p>}</section>

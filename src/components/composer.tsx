@@ -120,7 +120,7 @@ export function useComposer(date: string, onSaved: (saved: Saved) => void) {
 export type Composer = ReturnType<typeof useComposer>
 
 function Detected({ c }: { c: Composer }) {
-  if (!c.live) return <span>{c.photos.length ? '可以直接保存图片，也可以再写几句' : '写完按 Ctrl + 回车，或点识别'}</span>
+  if (!c.live) return <span className="hint">{c.photos.length ? '可以直接保存图片，也可以再写几句' : '写完按 Ctrl + 回车，或点识别'}</span>
   if (c.live.kind === 'query') return <span className="chip"><i style={cssVars({ '--c': 'var(--ac)' })} />这是在查账，点查账看结果</span>
   const part = (type: string) => c.live?.transactions.filter((item) => item.type === type) ?? []
   const chips = ([['expense', '支出', 'var(--out)'], ['income', '收入', 'var(--in)'], ['transfer', '转账', 'var(--mu)']] as const).flatMap(([type, name, color]) => {
@@ -171,7 +171,7 @@ export function DraftReview({ c, bare }: { c: Composer; bare?: boolean }) {
   return <section className={`review ${bare ? 'bare' : 'card'}`} aria-label="确认入账" ref={(node) => { if (node && !node.dataset.seen) { node.dataset.seen = '1'; node.scrollIntoView({ block: 'nearest', behavior: 'smooth' }) } }} onKeyDown={(event) => {
     if ((event.metaKey || event.ctrlKey) && event.key === 'Enter') { event.preventDefault(); void c.commit() }
   }}>
-    <div className="rvh"><h2>认出 {draft.tx.length} 笔账、{draft.journals.length} 条记事</h2><label>记到<input type="date" value={draft.date} onChange={(event) => { if (event.target.value) c.setDraft({ ...draft, date: event.target.value }) }} /></label></div>
+    <div className="rvh"><h2>认出 {draft.tx.length} 笔账、{draft.journals.length} 条记事</h2>{!bare && <label>记到<input type="date" value={draft.date} onChange={(event) => { if (event.target.value) c.setDraft({ ...draft, date: event.target.value }) }} /></label>}</div>
     <p className="rnote">{draft.source === 'ai' ? '这次用大模型识别，' : ''}检查一下，都可以直接改。确认后才会入账。</p>
     {draft.tx.map((item) => <div className="rr" key={item.id}>
       <button type="button" className={`tt ${item.type}`} disabled={item.type === 'transfer'} title="切换收入 / 支出" onClick={() => flip(item)}>{item.type === 'income' ? '收入' : item.type === 'transfer' ? '转账' : '支出'}</button>
