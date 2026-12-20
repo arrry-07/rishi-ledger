@@ -25,6 +25,29 @@ async function canvasBlob(canvas: HTMLCanvasElement, quality: number): Promise<B
   return blob.type === 'image/webp' ? blob : encode(canvas, 'image/jpeg', quality)
 }
 
+/** 智谱只认 JPEG/PNG：其他格式（多半是 WebP）解码后铺白底导出 JPEG，不缩尺寸。 */
+export async function toJpeg(blob: Blob): Promise<Blob> {
+  if (blob.type === 'image/jpeg' || blob.type === 'image/png') return blob
+  const bitmap = await createImageBitmap(blob)
+  try {
+    const canvas = document.createElement('canvas')
+    canvas.width = bitmap.width
+    canvas.height = bitmap.height
+    const context = canvas.getContext('2d')
+    if (context) {
+      // 透明处直接导出会变黑
+      context.fillStyle = '#fff'
+      context.fillRect(0, 0, bitmap.width, bitmap.height)
+      context.drawImage(bitmap, 0, 0)
+    }
+    const jpeg = await encode(canvas, 'image/jpeg', 0.85)
+    if (jpeg.type !== 'image/jpeg') throw new Error('图片转成 JPEG 失败')
+    return jpeg
+  } finally {
+    bitmap.close()
+  }
+}
+
 export async function compressImage(file: Blob): Promise<CompressedImage> {
   const bitmap = await createImageBitmap(file)
   const size = scaledSize(bitmap.width, bitmap.height, 1600)

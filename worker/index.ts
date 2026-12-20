@@ -1,4 +1,6 @@
 import type { D1Database, ExecutionContext, ExportedHandler, Fetcher } from '@cloudflare/workers-types'
+import { relayAI } from './aiRelay'
+import { baseHeaders, type HeadersArg, jsonResponse, parseBearerToken, readBoundedBody } from './http'
 
 export const MAX_LEDGER_BYTES = 1_800_000
 
@@ -14,34 +16,10 @@ interface LedgerRow {
   updated_at: number
 }
 
-const BEARER_PATTERN = /^Bearer\s+([\x21-\x7e]{1,512})$/i
 const REVISION_TAG_PATTERN = /^"([1-9]\d*)"$/
 
-function baseHeaders(extra?: HeadersInit): Headers {
-  const headers = new Headers(extra)
-  headers.set('Cache-Control', 'no-store')
-  headers.set('X-Content-Type-Options', 'nosniff')
-  headers.set('X-Frame-Options', 'DENY')
-  headers.set('Referrer-Policy', 'no-referrer')
-  headers.set('X-Robots-Tag', 'noindex')
-  headers.set('X-Server-Time', String(Date.now()))
-  return headers
-}
-
-function jsonResponse(status: number, body: Record<string, unknown>, extraHeaders?: HeadersInit): Response {
-  const headers = baseHeaders(extraHeaders)
-  headers.set('Content-Type', 'application/json; charset=utf-8')
-  return new Response(JSON.stringify(body), { status, headers })
-}
-
-function emptyResponse(status: number, extraHeaders?: HeadersInit): Response {
+function emptyResponse(status: number, extraHeaders?: HeadersArg): Response {
   return new Response(null, { status, headers: baseHeaders(extraHeaders) })
-}
-
-function parseBearerToken(header: string | null): string | null {
-  if (!header) return null
-  const match = BEARER_PATTERN.exec(header.trim())
-  return match ? match[1] : null
 }
 
 async function sha256Bytes(value: string): Promise<Uint8Array> {
@@ -69,52 +47,9 @@ function toBytes(value: ArrayBuffer | Uint8Array | number[]): Uint8Array<ArrayBu
   return Uint8Array.from(value)
 }
 
-async function readBoundedBody(request: Request): Promise<{ ok: true; bytes: Uint8Array } | { ok: false; response: Response }> {
-  const contentLength = request.headers.get('Content-Length')
-  if (contentLength !== null) {
-    const parsed = Number(contentLength)
-    if (!Number.isFinite(parsed) || parsed < 0) {
-      return { ok: false, response: jsonResponse(400, { error: 'invalid_content_length' }) }
-    }
-    if (parsed > MAX_LEDGER_BYTES) {
-      return { ok: false, response: jsonResponse(413, { error: 'payload_too_large' }) }
-    }
-  }
-
-  if (!request.body) {
-    return { ok: false, response: jsonResponse(400, { error: 'empty_body' }) }
-  }
-
-  const reader = request.body.getReader()
-  const chunks: Uint8Array[] = []
-  let total = 0
-  try {
-    while (true) {
-      const { done, value } = await reader.read()
-      if (done) break
-      if (!value || value.byteLength === 0) continue
-      total += value.byteLength
-      if (total > MAX_LEDGER_BYTES) {
-        await reader.cancel().catch(() => undefined)
-        return { ok: false, response: jsonResponse(413, { error: 'payload_too_large' }) }
-      }
-      chunks.push(value)
-    }
-  } catch {
-    return { ok: false, response: jsonResponse(400, { error: 'invalid_body' }) }
-  }
-
-  if (total === 0) {
-    return { ok: false, response: jsonResponse(400, { error: 'empty_body' }) }
-  }
-
-  const merged = new Uint8Array(total)
-  let offset = 0
-  for (const chunk of chunks) {
-    merged.set(chunk, offset)
-    offset += chunk.byteLength
-  }
-  return { ok: true, bytes: merged }
+async function readLedgerBody(request: Request): Promise<{ ok: true; bytes: Uint8Array } | { ok: false; response: Response }> {
+  const body = await readBoundedBody(request, MAX_LEDGER_BYTES)
+  return body.ok ? body : { ok: false, response: jsonResponse(body.status, { error: body.code }) }
 }
 
 async function handleGet(request: Request, env: Env, ledgerId: string): Promise<Response> {
@@ -162,7 +97,7 @@ async function handlePut(request: Request, env: Env, ledgerId: string): Promise<
     if (!providedCode || !(await constantTimeEqual(providedCode, expectedCode))) {
       return jsonResponse(403, { error: 'forbidden' })
     }
-    const body = await readBoundedBody(request)
+    const body = await readLedgerBody(request)
     if (!body.ok) return body.response
 
     const updatedAt = Date.now()
@@ -185,7 +120,7 @@ async function handlePut(request: Request, env: Env, ledgerId: string): Promise<
     return jsonResponse(400, { error: 'invalid_if_match' })
   }
 
-  const body = await readBoundedBody(request)
+  const body = await readLedgerBody(request)
   if (!body.ok) return body.response
 
   const updatedAt = Date.now()
@@ -205,12 +140,15 @@ async function handleDelete(env: Env, ledgerId: string): Promise<Response> {
   return emptyResponse(204)
 }
 
-export async function handleRequest(request: Request, env: Env): Promise<Response> {
+export async function handleRequest(request: Request, env: Env, send: typeof fetch = fetch): Promise<Response> {
   const url = new URL(request.url)
   if (!url.pathname.startsWith('/api/')) {
     if (!env.ASSETS) return jsonResponse(404, { error: 'not_found' })
     return env.ASSETS.fetch(request as unknown as Parameters<Fetcher['fetch']>[0]) as unknown as Promise<Response>
   }
+
+  // 智谱转发不碰账本，也不要账本令牌
+  if (url.pathname === '/api/ai/chat') return relayAI(request, send)
 
   if (url.pathname !== '/api/ledger') {
     return jsonResponse(404, { error: 'not_found' })

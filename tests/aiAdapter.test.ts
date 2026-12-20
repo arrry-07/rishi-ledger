@@ -1,5 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { MAGPIE, IMAGE_MAX_BYTES, IMAGE_MAX_COUNT, modeOf, parseWithAIFallback, readImages, systemPrompt, testAIConnection, type AIConfig } from '../src/domain/nlp/aiAdapter'
+import { MAGPIE, IMAGE_MAX_BYTES, IMAGE_MAX_COUNT, ZHIPU, EMPTY_CONFIG, modeOf, zhipuPoint, isReady, parseWithAIFallback, readImages, systemPrompt, testAIConnection, type AIConfig } from '../src/domain/nlp/aiAdapter'
+import { toJpeg } from '../src/domain/media/imageCompressor'
+
+vi.mock('../src/domain/media/imageCompressor', () => ({ toJpeg: vi.fn(async () => new Blob([new Uint8Array([9, 9])], { type: 'image/jpeg' })) }))
 
 const context = { date: '2026-12-20', time: '12:00', accounts: ['微信', '支付宝', '银行卡', '现金'], categories: ['餐饮', '社交聚餐', '其他', '生活费', '其他收入', '内部转账'] }
 const local: AIConfig = { baseUrl: '', model: '', apiKey: '', enabled: true, mode: 'local', local: MAGPIE }
@@ -10,7 +13,8 @@ afterEach(() => { vi.unstubAllGlobals() })
 
 describe('解析方式', () => {
   it('旧配置没有 mode，启用过的算自带 Key', () => {
-    expect(modeOf(undefined)).toBe('rules')
+    expect(modeOf(undefined)).toBe('zhipu')
+    expect(modeOf(EMPTY_CONFIG)).toBe('zhipu')
     expect(modeOf(custom)).toBe('custom')
     expect(modeOf({ ...custom, enabled: false })).toBe('rules')
   })
@@ -249,5 +253,149 @@ describe('读取图片', () => {
     await parseWithAIFallback('外卖59元', local, context)
     expect(body(spy).messages.map((item: { content: unknown }) => typeof item.content)).toEqual(['string', 'string'])
     expect(body(spy).messages[0].content).toBe(systemPrompt(context))
+  })
+})
+
+describe('智谱', () => {
+  const zhipu: AIConfig = { ...local, mode: 'zhipu', zhipu: { ...ZHIPU, apiKey: ' zk-secret ' } }
+  const entry = { kind: 'entry', transactions: [{ type: 'expense', amount: 26, category: '餐饮', account: '微信', note: '午餐' }], journals: [] }
+  const limited = () => new Response('{"error":{"code":"1302","message":"rate"}}', { status: 429, headers: { 'content-type': 'application/json' } })
+  const failure = (status: number, error: unknown) => () => new Response(JSON.stringify({ error }), { status, headers: { 'content-type': 'application/json' } })
+  const image = () => new Blob([new Uint8Array(3).fill(1)], { type: 'image/webp' })
+  const sent = (spy: ReturnType<typeof mock>, at = 0) => JSON.parse(String(spy.mock.calls[at][1].body))
+
+  it('已保存的选择不被默认值改掉', () => {
+    expect(modeOf({ ...custom, enabled: false })).toBe('rules')
+    expect(modeOf(local)).toBe('local')
+    expect(modeOf(custom)).toBe('custom')
+  })
+
+  it('旧配置缺智谱项时用默认值补齐，模型名为空也回到默认', () => {
+    expect(zhipuPoint(undefined)).toEqual(ZHIPU)
+    expect(zhipuPoint(custom)).toEqual(ZHIPU)
+    expect(zhipuPoint({ ...custom, zhipu: { apiKey: 'k', model: ' ', imageModel: '' } })).toEqual({ ...ZHIPU, apiKey: 'k' })
+    expect(isReady(zhipu)).toBe(true)
+    expect(isReady({ ...zhipu, zhipu: ZHIPU })).toBe(false)
+    expect(isReady(undefined)).toBe(false)
+  })
+
+  it('没填 Key 不发请求：文字用本地规则，读图和测试连接说清楚', async () => {
+    const spy = mock(() => reply(entry))
+    const answer = await parseWithAIFallback('午餐26元', { ...zhipu, zhipu: ZHIPU }, context)
+    expect(answer.usedFallback).toBe(true)
+    expect(answer.error).toBeUndefined()
+    expect(answer.result.source).toBe('local')
+    await expect(readImages([image()], '', undefined, context)).rejects.toThrow('智谱 API Key')
+    expect((await testAIConnection({ ...zhipu, zhipu: ZHIPU })).message).toBe('请先填写智谱 API Key')
+    expect(spy).not.toHaveBeenCalled()
+  })
+
+  it('文字请求：同源地址、Bearer、关思考，不带 response_format 和 reasoning_effort', async () => {
+    const spy = mock(() => reply(entry))
+    expect((await parseWithAIFallback('午餐26元', zhipu, context)).usedFallback).toBe(false)
+    const [url, init] = spy.mock.calls[0]
+    expect(url).toBe('/api/ai/chat')
+    expect(init.headers).toEqual({ 'Content-Type': 'application/json', Authorization: 'Bearer zk-secret' })
+    expect(sent(spy)).toMatchObject({ model: 'glm-4.7-flash', thinking: { type: 'disabled' }, temperature: 0 })
+    expect(String(init.body)).not.toMatch(/response_format|reasoning_effort/)
+  })
+
+  it('读图用图片模型，WebP 先转 JPEG，Magpie 仍发原图', async () => {
+    const spy = mock(() => reply(entry))
+    await readImages([image()], '', zhipu, context)
+    expect(toJpeg).toHaveBeenCalled()
+    const body = sent(spy)
+    expect(body.model).toBe('glm-4.6v-flash')
+    expect(body.thinking).toEqual({ type: 'disabled' })
+    expect(String(spy.mock.calls[0][1].body)).not.toMatch(/response_format|reasoning_effort/)
+    expect(body.messages[1].content[1].image_url.url).toBe('data:image/jpeg;base64,CQk=')
+    const magpie = mock(() => reply(entry))
+    await readImages([image()], '', local, context)
+    expect(sent(magpie).messages[1].content[1].image_url.url).toBe('data:image/webp;base64,AQEB')
+  })
+
+  it('转成 JPEG 之后再检查总大小', async () => {
+    vi.mocked(toJpeg).mockResolvedValueOnce(new Blob([new Uint8Array(IMAGE_MAX_BYTES + 1)], { type: 'image/jpeg' }))
+    const spy = mock(() => reply(entry))
+    await expect(readImages([image()], '', zhipu, context)).rejects.toThrow('超过了 4 MB')
+    expect(spy).not.toHaveBeenCalled()
+  })
+
+  it('测试连接只测文字模型并写明', async () => {
+    mock(() => reply('ok'))
+    expect((await testAIConnection(zhipu)).message).toContain('glm-4.7-flash')
+  })
+
+  describe('429', () => {
+    const run = async (task: () => Promise<unknown>) => { vi.useFakeTimers(); try { const out = task(); await vi.advanceTimersByTimeAsync(1600); return await out } finally { vi.useRealTimers() } }
+
+    it('等一会儿重试一次，成功就用结果', async () => {
+      let calls = 0
+      const spy = mock(() => calls++ ? reply(entry) : limited())
+      const answer = await run(() => parseWithAIFallback('午餐26元', zhipu, context)) as Awaited<ReturnType<typeof parseWithAIFallback>>
+      expect(answer.usedFallback).toBe(false)
+      expect(spy).toHaveBeenCalledTimes(2)
+    })
+
+    it('两次都 429 就退回本地，只请求两次', async () => {
+      const spy = mock(limited)
+      const answer = await run(() => parseWithAIFallback('午餐26元', zhipu, context)) as Awaited<ReturnType<typeof parseWithAIFallback>>
+      expect(answer.usedFallback).toBe(true)
+      expect(answer.error).toContain('繁忙或达到限速')
+      expect(spy).toHaveBeenCalledTimes(2)
+    })
+
+    it('等待重试时超时，立刻以超时结束', async () => {
+      const spy = mock(limited)
+      vi.useFakeTimers()
+      try {
+        const out = parseWithAIFallback('午餐26元', zhipu, context, 500)
+        await vi.advanceTimersByTimeAsync(600)
+        expect((await out).error).toBe('等了 1 秒没有回应')
+      } finally { vi.useRealTimers() }
+      expect(spy).toHaveBeenCalledTimes(1)
+    })
+
+    it('其他方式 429 不重试', async () => {
+      const spy = mock(limited)
+      expect((await parseWithAIFallback('午餐26元', local, context)).usedFallback).toBe(true)
+      expect(spy).toHaveBeenCalledTimes(1)
+    })
+  })
+
+  it('401 说明 Key 不对或已失效', async () => {
+    mock(failure(401, { code: '1000', message: 'bad' }))
+    expect((await parseWithAIFallback('午餐26元', zhipu, context)).error).toContain('不对或已失效')
+  })
+
+  it('内容安全拦截（1301）直接给出原因，不说不支持图片', async () => {
+    mock(failure(400, { code: '1301', message: '内容不安全' }))
+    const error = await readImages([image()], '', zhipu, context).catch((reason: Error) => reason.message)
+    expect(error).toContain('内容不安全')
+    expect(error).not.toContain('不支持图片')
+  })
+
+  it('旧 Worker 的 not_found 字符串不会崩，提示没有智谱转发', async () => {
+    mock(failure(404, 'not_found'))
+    expect((await parseWithAIFallback('午餐26元', zhipu, context)).error).toContain('没有智谱转发')
+  })
+
+  it('静态站点把未知路径回成 index.html 时提示没有转发', async () => {
+    mock(() => new Response('<html>', { headers: { 'content-type': 'text/html' } }))
+    expect((await parseWithAIFallback('午餐26元', zhipu, context)).error).toContain('没有智谱转发')
+  })
+
+  it('答案落在 reasoning_content 时照样能读，测试连接不受影响', async () => {
+    const misplaced = () => new Response(JSON.stringify({ choices: [{ message: { content: '', reasoning_content: JSON.stringify(entry) } }] }), { headers: { 'content-type': 'application/json' } })
+    mock(misplaced)
+    expect((await parseWithAIFallback('午餐26元', zhipu, context)).usedFallback).toBe(false)
+    expect((await testAIConnection(zhipu)).ok).toBe(false)
+  })
+
+  it('报错里带着 Key 时打码', async () => {
+    mock(failure(500, { code: '9', message: 'bad key zk-secret' }))
+    const error = await readImages([image()], '', zhipu, context).catch((reason: Error) => reason.message)
+    expect(error).toContain('***')
+    expect(error).not.toContain('zk-secret')
   })
 })

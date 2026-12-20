@@ -1,4 +1,5 @@
 import { toCents } from '../money'
+import { toJpeg } from '../media/imageCompressor'
 import { defaultAccount } from './accounts'
 import { findAmounts, normalizeText } from './amount'
 import { CATEGORY_NAMES } from './categories'
@@ -6,8 +7,8 @@ import { localDate, parseNaturalLanguage } from './localParser'
 import { readQuery } from './queryParser'
 import type { JournalDraft, NLPContext, ParseResult, QueryDSL, TransactionDraft } from './types'
 
-/** rules 只用本地规则；local 走本机接口；custom 用自己填的接口和 Key。 */
-export type ParseMode = 'rules' | 'local' | 'custom'
+/** zhipu 走同源转发调智谱免费模型（默认）；rules 只用本地规则；local 走本机接口；custom 用自己填的接口和 Key。 */
+export type ParseMode = 'zhipu' | 'rules' | 'local' | 'custom'
 /** 本机 API 的两个预设：Magpie 转接的云端 DeepSeek，或者真正在这台电脑上跑的模型。 */
 export type LocalPreset = 'magpie' | 'model'
 export interface Endpoint {
@@ -18,6 +19,9 @@ export interface Endpoint {
   effort?: string
 }
 
+/** 智谱：文字和读图各一个模型，Key 由用户自己申请 */
+export interface ZhipuConfig { apiKey: string; model: string; imageModel: string }
+
 /** 存在 meta 表的 aiConfig 里，导出和同步都会去掉整条记录。顶层三项是「自带 Key」的接口，旧数据就是这个形状。 */
 export interface AIConfig extends Endpoint {
   enabled: boolean
@@ -26,6 +30,7 @@ export interface AIConfig extends Endpoint {
   /** 两个预设各存各的，来回切换不丢 */
   local?: Endpoint
   offline?: Endpoint
+  zhipu?: ZhipuConfig
 }
 
 /** Magpie 在本机的网关，兼容 OpenAI 的 chat/completions，默认不用 Key。 */
@@ -35,12 +40,23 @@ export const DEEPSEEK_EFFORTS = [['none', '关'], ['low', '低'], ['high', '中'
 /** Ollama、LM Studio、llama.cpp 等，地址和模型名由用户填。 */
 export const OFFLINE: Endpoint = { baseUrl: '', model: '', apiKey: '', effort: '' }
 export const OFFLINE_EFFORTS = [['', '不指定'], ['none', '关'], ['low', '低'], ['medium', '中'], ['high', '高']] as const
-export const EMPTY_CONFIG: AIConfig = { baseUrl: '', model: '', apiKey: '', enabled: false, mode: 'rules', preset: 'magpie', local: MAGPIE, offline: OFFLINE }
+/** 免费的 glm-4.7-flash 读文字，glm-4.6v-flash 读图。 */
+export const ZHIPU: ZhipuConfig = { apiKey: '', model: 'glm-4.7-flash', imageModel: 'glm-4.6v-flash' }
+/** 智谱不让浏览器直连（CORS），页面只请求同源这个地址，由服务端转发。 */
+const ZHIPU_URL = '/api/ai/chat'
+export const EMPTY_CONFIG: AIConfig = { baseUrl: '', model: '', apiKey: '', enabled: false, mode: 'zhipu', preset: 'magpie', local: MAGPIE, offline: OFFLINE, zhipu: ZHIPU }
 
-export function modeOf(config: AIConfig | undefined): ParseMode { return config?.mode ?? (config?.enabled ? 'custom' : 'rules') }
+/** 还没保存过配置时默认用智谱；已保存的选择不改。 */
+export function modeOf(config: AIConfig | undefined): ParseMode { return config ? config.mode ?? (config.enabled ? 'custom' : 'rules') : 'zhipu' }
 
 /** 当前预设的接口，缺的项用默认值补齐。 */
 export function localPoint(config: AIConfig | undefined): Endpoint { return config?.preset === 'model' ? { ...OFFLINE, ...config.offline } : { ...MAGPIE, ...config?.local } }
+
+/** 智谱的设置，缺的项用默认值补齐；模型名存成空串也回到默认。 */
+export function zhipuPoint(config: AIConfig | undefined): ZhipuConfig {
+  const saved = config?.zhipu
+  return { apiKey: saved?.apiKey ?? '', model: saved?.model?.trim() || ZHIPU.model, imageModel: saved?.imageModel?.trim() || ZHIPU.imageModel }
+}
 
 export interface AIResponse {
   result: ParseResult
@@ -48,9 +64,16 @@ export interface AIResponse {
   error?: string
 }
 
-interface Route { url: string; headers: Record<string, string>; model: string; timeoutMs: number; effort?: string; plain?: boolean }
+interface Route { url: string; headers: Record<string, string>; model: string; timeoutMs: number; effort?: string; plain?: boolean; zhipu?: boolean }
 
-function routeFor(config: AIConfig | undefined, mode = modeOf(config)): Route | undefined {
+/** image：读图用图片模型，其余用文字模型（目前只有智谱分两个）。 */
+function routeFor(config: AIConfig | undefined, mode = modeOf(config), image = false): Route | undefined {
+  if (mode === 'zhipu') {
+    const point = zhipuPoint(config)
+    const key = point.apiKey.trim()
+    if (!key) return undefined
+    return { url: ZHIPU_URL, headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` }, model: image ? point.imageModel : point.model, timeoutMs: 30_000, zhipu: true }
+  }
   const point = mode === 'local' ? localPoint(config) : config
   if (mode === 'rules' || !point?.baseUrl || !point.model || mode === 'custom' && !point.apiKey) return undefined
   const trimmed = point.baseUrl.trim().replace(/\/+$/, '')
@@ -62,9 +85,23 @@ function routeFor(config: AIConfig | undefined, mode = modeOf(config)): Route | 
   return { url: `${base}/chat/completions`, headers, model: point.model.trim(), timeoutMs: 20_000 }
 }
 
+/** 当前方式要用的地址、模型、Key 是否齐全。 */
+export function isReady(config: AIConfig | undefined): boolean { return routeFor(config) !== undefined }
+
 class HttpError extends Error {
-  constructor(message: string, readonly status: number) { super(message) }
+  constructor(message: string, readonly status: number, readonly code?: string) { super(message) }
 }
+
+const NO_RELAY = '这个页面没有本机转发，请用 npm run dev 或 npm run preview 打开'
+const NO_ZHIPU_RELAY = '这个页面没有智谱转发，请用线上地址、npm run dev 或 npm run preview 打开'
+/** 智谱免费档并发很低，429 等一下再试一次。 */
+const ZHIPU_RETRY_MS = 1500
+
+/** 等一会儿，但和请求共用同一个超时：中途被中止就立刻结束。 */
+const pause = (ms: number, signal: AbortSignal) => new Promise<void>((resolve, reject) => {
+  const timer = setTimeout(resolve, ms)
+  signal.addEventListener('abort', () => { clearTimeout(timer); reject(new DOMException('', 'AbortError')) }, { once: true })
+})
 
 /** DeepSeek 经 Magpie 偶尔把完整的 JSON 放进 reasoning_content，content 是空的。整段就是 JSON 才用，普通的思考过程不算。 */
 function misplacedJson(value: unknown): string {
@@ -77,23 +114,39 @@ async function chat(route: Route, body: Record<string, unknown>, timeoutMs = rou
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), timeoutMs)
   try {
+    // 要 JSON 的请求才会带 response_format；智谱不支持它，发之前去掉，答案靠提示词和后面的校验
+    const wantsJson = body.response_format !== undefined
     const send = (payload: Record<string, unknown>) => fetch(route.url, { method: 'POST', headers: route.headers, body: JSON.stringify({ model: route.model, ...payload }), signal: controller.signal })
-    let response = await send({ reasoning_effort: route.effort, ...body })
+    // 智谱默认开思考，4.7 还会强制思考，很慢，关掉
+    const first = route.zhipu ? { ...body, response_format: undefined, thinking: { type: 'disabled' } } : { reasoning_effort: route.effort, ...body }
+    let response = await send(first)
+    if (route.zhipu && response.status === 429) {
+      await pause(ZHIPU_RETRY_MS, controller.signal)
+      response = await send(first)
+    }
     // 有的本地服务不认 response_format 或 reasoning_effort，去掉再试一次；返回内容反正要逐项校验
     if (route.plain && response.status === 400) response = await send({ ...body, response_format: undefined })
     const isJson = response.headers.get('content-type')?.includes('json')
     if (!response.ok) {
-      let detail = isJson ? (await response.json().catch(() => null) as { error?: { message?: string } } | null)?.error?.message : undefined
+      // error 多数是对象；旧版 Worker 的 not_found 是字符串
+      const info = record(isJson ? (await response.json().catch(() => null) as { error?: unknown } | null)?.error : undefined)
+      let detail = typeof info?.message === 'string' ? info.message : undefined
+      const code = info?.code === undefined ? undefined : String(info.code)
       // 有的接口会把发过去的 Key 写进报错，这段文字要显示在页面上，先打码
       const key = route.headers.Authorization?.slice('Bearer '.length)
       if (key && typeof detail === 'string') detail = detail.split(key).join('***')
-      if ([404, 405].includes(response.status) && route.url.startsWith('/') && !isJson) throw new Error('这个页面没有本机转发，请用 npm run dev 或 npm run preview 打开')
-      throw new HttpError(detail ? `接口返回 ${response.status}，${detail.slice(0, 80)}` : `接口返回 ${response.status}`, response.status)
+      if (route.zhipu) {
+        if ([404, 405].includes(response.status) && !detail) throw new Error(NO_ZHIPU_RELAY)
+        if (response.status === 429) throw new HttpError('接口返回 429，免费模型现在繁忙或达到限速，过一会儿再试', 429, code)
+        if (response.status === 401) throw new HttpError('接口返回 401，智谱 API Key 不对或已失效，到「设置 → 解析方式」检查一下', 401, code)
+      }
+      if ([404, 405].includes(response.status) && route.url.startsWith('/') && !isJson) throw new Error(NO_RELAY)
+      throw new HttpError(detail ? `接口返回 ${response.status}，${detail.slice(0, 80)}` : `接口返回 ${response.status}`, response.status, code)
     }
-    if (!isJson) throw new Error(route.url.startsWith('/') ? '这个页面没有本机转发，请用 npm run dev 或 npm run preview 打开' : '接口返回的不是 JSON')
+    if (!isJson) throw new Error(route.zhipu ? NO_ZHIPU_RELAY : route.url.startsWith('/') ? NO_RELAY : '接口返回的不是 JSON')
     const payload = await response.json() as { choices?: Array<{ message?: { content?: unknown; reasoning_content?: unknown } }> }
     const message = payload?.choices?.[0]?.message
-    const content = phrase(message?.content) || (body.response_format ? misplacedJson(message?.reasoning_content) : '')
+    const content = phrase(message?.content) || (wantsJson ? misplacedJson(message?.reasoning_content) : '')
     if (!content) throw new Error('接口没有返回内容')
     return content
   } catch (error) {
@@ -108,11 +161,11 @@ async function chat(route: Route, body: Record<string, unknown>, timeoutMs = rou
 export async function testAIConnection(config: AIConfig, mode = modeOf(config)): Promise<{ ok: boolean; message: string }> {
   if (mode === 'rules') return { ok: true, message: '本地规则不用联网，随时可用。' }
   const route = routeFor(config, mode)
-  if (!route) return { ok: false, message: mode === 'local' ? '请先填写地址和模型名' : '请先填写接口地址、模型和 API Key' }
+  if (!route) return { ok: false, message: mode === 'zhipu' ? '请先填写智谱 API Key' : mode === 'local' ? '请先填写地址和模型名' : '请先填写接口地址、模型和 API Key' }
   const started = Date.now()
   try {
     await chat(route, { messages: [{ role: 'user', content: '只回复 ok' }] })
-    return { ok: true, message: `连接正常，用时 ${((Date.now() - started) / 1000).toFixed(1)} 秒。` }
+    return { ok: true, message: `连接正常${route.zhipu ? `（测的是文字模型 ${route.model}）` : ''}，用时 ${((Date.now() - started) / 1000).toFixed(1)} 秒。` }
   } catch (error) {
     return { ok: false, message: `没有连上：${error instanceof Error ? error.message : '原因不明'}。识别会继续用本地规则。` }
   }
@@ -266,15 +319,17 @@ async function dataUrl(blob: Blob): Promise<string> {
  * 失败就抛出能直接给人看的原因；本地规则看不了图片，所以没有兜底结果。
  */
 export async function readImages(images: Blob[], note: string, config: AIConfig | undefined, context: NLPContext = {}, timeoutMs?: number): Promise<ParseResult> {
-  const route = routeFor(config)
-  if (!route) throw new Error('先到「设置 → 解析方式」选好接口，并把地址、模型和 Key 填完整')
+  const route = routeFor(config, modeOf(config), true)
+  if (!route) throw new Error(modeOf(config) === 'zhipu' ? '读图需要智谱 API Key，请到「设置 → 解析方式」填写' : '先到「设置 → 解析方式」选好接口，并把地址、模型和 Key 填完整')
   if (!images.length) throw new Error('先附上图片')
   if (images.length > IMAGE_MAX_COUNT) throw new Error(`一次最多读 ${IMAGE_MAX_COUNT} 张图片，现在有 ${images.length} 张，去掉几张再读`)
-  const bytes = images.reduce((total, item) => total + item.size, 0)
+  // 智谱只认 jpg/png，WebP 先转 JPEG，大小按真正要发的字节算
+  const sendable = route.zhipu ? await Promise.all(images.map((item) => toJpeg(item))).catch(() => { throw new Error('图片转成 JPEG 失败，换一张再试') }) : images
+  const bytes = sendable.reduce((total, item) => total + item.size, 0)
   if (bytes > IMAGE_MAX_BYTES) throw new Error(`图片合计 ${(bytes / 1024 / 1024).toFixed(1)} MB，超过了 ${IMAGE_MAX_BYTES / 1024 / 1024} MB，去掉几张再读`)
   const parts = [
     { type: 'text', text: note ? `补充说明：${note}` : '读出图片里的账目。' },
-    ...await Promise.all(images.map(async (item) => ({ type: 'image_url', image_url: { url: await dataUrl(item) } })))
+    ...await Promise.all(sendable.map(async (item) => ({ type: 'image_url', image_url: { url: await dataUrl(item) } })))
   ]
   let value: unknown
   try {
@@ -282,7 +337,7 @@ export async function readImages(images: Blob[], note: string, config: AIConfig 
   } catch (error) {
     if (error instanceof SyntaxError) throw new Error('接口返回的 JSON 不完整')
     if (error instanceof HttpError && error.status === 413) throw new Error(`${error.message}。图片太大了，少选几张再试`)
-    if (error instanceof HttpError && [400, 415, 422].includes(error.status)) throw new Error(`${error.message}。这个模型或接口可能不支持图片，需要换支持图片的模型`)
+    if (error instanceof HttpError && [400, 415, 422].includes(error.status) && error.code !== '1301') throw new Error(`${error.message}。这个模型或接口可能不支持图片，需要换支持图片的模型`)
     throw error
   }
   if (record(value)?.kind !== 'entry') throw new Error('返回格式不对，模型没有按记账结果回答')

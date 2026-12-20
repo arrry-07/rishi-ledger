@@ -1,0 +1,70 @@
+const BEARER_PATTERN = /^Bearer\s+([\x21-\x7e]{1,512})$/i
+
+// vite.local-api 的 node 项目没有全局 HeadersInit，从构造函数取类型两边都通用
+export type HeadersArg = ConstructorParameters<typeof Headers>[0]
+
+export function baseHeaders(extra?: HeadersArg): Headers {
+  const headers = new Headers(extra)
+  headers.set('Cache-Control', 'no-store')
+  headers.set('X-Content-Type-Options', 'nosniff')
+  headers.set('X-Frame-Options', 'DENY')
+  headers.set('Referrer-Policy', 'no-referrer')
+  headers.set('X-Robots-Tag', 'noindex')
+  headers.set('X-Server-Time', String(Date.now()))
+  return headers
+}
+
+export function jsonResponse(status: number, body: Record<string, unknown>, extraHeaders?: HeadersArg): Response {
+  const headers = baseHeaders(extraHeaders)
+  headers.set('Content-Type', 'application/json; charset=utf-8')
+  return new Response(JSON.stringify(body), { status, headers })
+}
+
+export function parseBearerToken(header: string | null): string | null {
+  if (!header) return null
+  const match = BEARER_PATTERN.exec(header.trim())
+  return match ? match[1] : null
+}
+
+export type BodyFailure = { status: 400 | 413; code: 'invalid_content_length' | 'payload_too_large' | 'empty_body' | 'invalid_body' }
+
+/** 先看 Content-Length，再边读边数；调用方按 code 决定错误长什么样。 */
+export async function readBoundedBody(request: Request, limit: number): Promise<{ ok: true; bytes: Uint8Array } | ({ ok: false } & BodyFailure)> {
+  const contentLength = request.headers.get('Content-Length')
+  if (contentLength !== null) {
+    const parsed = Number(contentLength)
+    if (!Number.isFinite(parsed) || parsed < 0) return { ok: false, status: 400, code: 'invalid_content_length' }
+    if (parsed > limit) return { ok: false, status: 413, code: 'payload_too_large' }
+  }
+
+  if (!request.body) return { ok: false, status: 400, code: 'empty_body' }
+
+  const reader = request.body.getReader()
+  const chunks: Uint8Array[] = []
+  let total = 0
+  try {
+    while (true) {
+      const { done, value } = await reader.read()
+      if (done) break
+      if (!value || value.byteLength === 0) continue
+      total += value.byteLength
+      if (total > limit) {
+        await reader.cancel().catch(() => undefined)
+        return { ok: false, status: 413, code: 'payload_too_large' }
+      }
+      chunks.push(value)
+    }
+  } catch {
+    return { ok: false, status: 400, code: 'invalid_body' }
+  }
+
+  if (total === 0) return { ok: false, status: 400, code: 'empty_body' }
+
+  const merged = new Uint8Array(total)
+  let offset = 0
+  for (const chunk of chunks) {
+    merged.set(chunk, offset)
+    offset += chunk.byteLength
+  }
+  return { ok: true, bytes: merged }
+}

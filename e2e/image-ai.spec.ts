@@ -99,11 +99,12 @@ test.describe('读取图片', () => {
     await expect(app.locator('.composer .ph > div')).toHaveCount(1)
   })
 
-  test('本地规则模式只提示去设置，附图也不发任何请求', async ({ app }) => {
+  test('没填智谱 Key 时只提示去设置，附图也不发任何请求', async ({ app }) => {
     const requests: string[] = []
     app.on('request', (request) => { if (request.method() === 'POST') requests.push(request.url()) })
     await attach(app, 'teal')
     await expect(app.locator('.composer')).toContainText('设置 → 解析方式')
+    await expect(app.locator('.composer')).toContainText('智谱 API Key')
     await expect(app.getByRole('button', { name: '读取图片' })).toHaveCount(0)
     await app.click('.crow .btn.pri')
     await expect(app.locator('.review')).toBeVisible()

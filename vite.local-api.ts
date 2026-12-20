@@ -1,9 +1,12 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { request } from 'node:http'
+import { Readable } from 'node:stream'
 import type { Connect, Plugin } from 'vite'
+import { relayAI } from './worker/aiRelay'
 
 /** 页面请求的固定路径；真正的接口地址放在请求头里，这样设置页改了地址不用重启服务。 */
 const PATH = '/local-api/chat/completions'
+const AI_PATH = '/api/ai/chat'
 const LOOPBACK = new Set(['127.0.0.1', 'localhost', '[::1]'])
 
 function fail(response: ServerResponse, status: number, message: string): void {
@@ -35,8 +38,65 @@ export function forward(incoming: IncomingMessage, response: ServerResponse): vo
   incoming.pipe(upstream)
 }
 
+/** 把 Node 请求交给线上 Worker 用的同一份转发实现，再把结果流式写回。 */
+export async function relay(incoming: IncomingMessage, response: ServerResponse, send: typeof fetch = fetch): Promise<void> {
+  const { host } = incoming.headers
+  if (!host) return fail(response, 400, '请求不完整')
+  const aborter = new AbortController()
+  // 自己包一层带背压的流：被取消或提前结束后，剩余数据直接丢弃而不是卡住连接
+  let skipping = false
+  const skipRest = () => { skipping = true; incoming.resume() }
+  const body = new ReadableStream<Uint8Array>({
+    start(controller) {
+      incoming.on('data', (chunk: Buffer) => {
+        if (skipping) return
+        controller.enqueue(new Uint8Array(chunk))
+        if ((controller.desiredSize ?? 1) <= 0) incoming.pause()
+      })
+      incoming.on('end', () => { if (!skipping) controller.close() })
+      incoming.on('error', (error) => { if (!skipping) controller.error(error) })
+    },
+    pull: () => { incoming.resume() },
+    cancel: skipRest
+  })
+  response.on('close', () => { if (!response.writableEnded) aborter.abort() })
+  try {
+    const headers = new Headers()
+    for (const [name, value] of Object.entries(incoming.headers)) {
+      // 逐跳头不能带进标准请求；长度头保留，让上限检查能提前生效
+      if (value === undefined || name === 'transfer-encoding' || name === 'connection') continue
+      headers.set(name, Array.isArray(value) ? value.join(', ') : value)
+    }
+    const hasBody = incoming.method !== 'GET' && incoming.method !== 'HEAD'
+    const result = await relayAI(new Request(`http://${host}${AI_PATH}`, {
+      method: incoming.method,
+      headers,
+      signal: aborter.signal,
+      ...(hasBody ? { body, duplex: 'half' } : {})
+    } as RequestInit), send)
+    const out: Record<string, string> = {}
+    result.headers.forEach((value, name) => {
+      // fetch 已经解压过正文，长度和编码头不再有效
+      if (!['content-encoding', 'content-length', 'transfer-encoding', 'connection'].includes(name)) out[name] = value
+    })
+    // 提前拒绝（如 413）时请求体还没读完，剩下的丢掉，客户端才收得到响应、连接也不会卡住
+    skipRest()
+    response.writeHead(result.status, out)
+    if (!result.body) return void response.end()
+    const stream = Readable.fromWeb(result.body as Parameters<typeof Readable.fromWeb>[0])
+    stream.on('error', () => response.destroy())
+    stream.pipe(response)
+  } catch {
+    if (response.headersSent) response.destroy()
+    else fail(response, 500, '转发出错了')
+  }
+}
+
 export function localApiProxy(): Plugin {
-  const use = (middlewares: Connect.Server) => { middlewares.use(PATH, forward) }
+  const use = (middlewares: Connect.Server) => {
+    middlewares.use(PATH, forward)
+    middlewares.use(AI_PATH, (incoming, response) => { void relay(incoming, response) })
+  }
   return {
     name: 'rishi-local-api',
     configureServer: (server) => use(server.middlewares),
