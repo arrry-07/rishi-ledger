@@ -1,0 +1,92 @@
+/* 三套主题的全部色值都在这里，组件里只允许用 var(--xx)。
+   相比预览稿：墨色、次要文字、收支色整体加深，保证正文和数字清楚。 */
+:root {
+  --rs: 1;
+  --fs: 1;
+  --gap: 1;
+}
+
+:root,
+[data-look='paper'] {
+  color-scheme: light;
+  --bg: #f3efe6;
+  --sf: #fbf9f4;
+  --sf2: #ebe4d5;
+  --ink: #16130e;
+  --mu: #4d473c;
+  --ln: #d6ccb8;
+  --ac: #2b3d70;
+  --acx: #ffffff;
+  --in: #245f3f;
+  --out: #a03821;
+  --heat: 1;
+  --disp: 'LXGW WenKai', 'Noto Serif SC', 'Songti SC', serif;
+  --disp-w: 500;
+  --num: 'Newsreader Variable', 'Noto Serif SC', Georgia, serif;
+  --num-w: 550;
+  --body: 'Noto Sans SC Variable', 'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif;
+  --rad: 14px;
+  --sh: 0 1px 0 rgba(70, 50, 20, 0.05), 0 10px 28px -18px rgba(70, 50, 20, 0.22);
+  --k1: #33467a;
+  --k2: #b0472f;
+  --k3: #3b7351;
+  --k4: #b8892e;
+  --k5: #7a5a8c;
+  --k6: #4e8a8f;
+  --k7: #9c6b4e;
+  --k8: #8a8577;
+}
+
+[data-look='swiss'] {
+  color-scheme: light;
+  --bg: #ffffff;
+  --sf: #ffffff;
+  --sf2: #efefef;
+  --ink: #000000;
+  --mu: #404040;
+  --ln: #d6d6d6;
+  --ac: #000000;
+  --acx: #ffffff;
+  --in: #00704b;
+  --out: #cc1b13;
+  --heat: 0.9;
+  --disp: 'Inter Tight Variable', 'Noto Sans SC Variable', system-ui, sans-serif;
+  --disp-w: 700;
+  --num: 'Inter Tight Variable', system-ui, sans-serif;
+  --num-w: 600;
+  --body: 'Inter Tight Variable', 'Noto Sans SC Variable', 'PingFang SC', system-ui, sans-serif;
+  --rad: 3px;
+  --sh: none;
+  --k1: #000000;
+  --k2: #e3241b;
+  --k3: #00875a;
+  --k4: #2f5bea;
+  --k5: #f2a900;
+  --k6: #7c7c7c;
+  --k7: #a8a8a8;
+  --k8: #c8c8c8;
+}
+
+[data-look='night'] {
+  color-scheme: dark;
+  --bg: #14130f;
+  --sf: #1c1a15;
+  --sf2: #2a271f;
+  --ink: #f6f0e3;
+  --mu: #c4baa6;
+  --ln: #3b362c;
+  --ac: #b4c9df;
+  --acx: #14130f;
+  --in: #9ad2a7;
+  --out: #f09b7d;
+  --heat: 0.7;
+  --sh: 0 12px 30px -18px rgba(0, 0, 0, 0.7);
+  --k1: #a9bfd6;
+  --k2: #e58a6c;
+  --k3: #8cc49a;
+  --k4: #e0be6e;
+  --k5: #c3a3d6;
+  --k6: #7ec2c6;
+  --k7: #c99a7e;
+  --k8: #8f8876;
+}
