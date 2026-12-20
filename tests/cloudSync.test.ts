@@ -1,0 +1,506 @@
+import 'fake-indexeddb/auto'
+import { readdirSync, readFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
+import { resolve } from 'node:path'
+import type { D1Database } from '@cloudflare/workers-types'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { LedgerRepository, UndoStack } from '../src/db/repository'
+import { FolioDB } from '../src/db/schema'
+import { decryptLedgerSnapshot, deriveSyncCredentials, generateSyncCode, MAX_CLOUD_PAYLOAD_BYTES } from '../src/domain/sync/cloudCrypto'
+import { CLOCK_SKEW_WARN_MS, CloudSyncClient } from '../src/domain/sync/cloudSync'
+import type { LedgerSnapshot, MediaAsset, SavingsGoal, Transaction } from '../src/domain/types'
+import { buildIndex } from '../src/lib/ledger'
+import { handleRequest, type Env } from '../worker/index'
+
+const SETUP_CODE = 'cloud-sync-setup-code-2026'
+
+type SQLInputValue = string | number | bigint | Uint8Array | null
+interface SqliteDatabase {
+  exec(sql: string): void
+  prepare(sql: string): {
+    get(...params: SQLInputValue[]): Record<string, unknown> | undefined
+    all(...params: SQLInputValue[]): Array<Record<string, unknown>>
+    run(...params: SQLInputValue[]): { changes: number | bigint; lastInsertRowid: number | bigint }
+  }
+}
+const { DatabaseSync } = createRequire(import.meta.url)('node:sqlite') as { DatabaseSync: new (path: string) => SqliteDatabase }
+
+function toD1Value(value: unknown): unknown {
+  return value instanceof Uint8Array ? Array.from(value) : value
+}
+
+function normalizeSqlInput(param: unknown): SQLInputValue {
+  if (param instanceof ArrayBuffer) return new Uint8Array(param)
+  if (ArrayBuffer.isView(param)) return new Uint8Array(param.buffer, param.byteOffset, param.byteLength)
+  return param as SQLInputValue
+}
+
+function createServer() {
+  const raw = new DatabaseSync(':memory:')
+  const migrationsDir = resolve(process.cwd(), 'migrations')
+  for (const file of readdirSync(migrationsDir).filter((name) => name.endsWith('.sql')).sort()) {
+    raw.exec(readFileSync(resolve(migrationsDir, file), 'utf8'))
+  }
+  const makeStatement = (sql: string, params: unknown[] = []) => ({
+    bind: (...next: unknown[]) => makeStatement(sql, next),
+    first: async <T = unknown>(): Promise<T | null> => {
+      const row = raw.prepare(sql).get(...params.map(normalizeSqlInput))
+      if (!row) return null
+      const out: Record<string, unknown> = {}
+      for (const [k, v] of Object.entries(row)) out[k] = toD1Value(v)
+      return out as T
+    },
+    run: async () => {
+      const info = raw.prepare(sql).run(...params.map(normalizeSqlInput))
+      return { success: true, results: [], meta: { changes: Number(info.changes) } }
+    }
+  })
+  const env: Env = {
+    DB: { prepare: (sql: string) => makeStatement(sql) } as unknown as D1Database,
+    SETUP_CODE
+  }
+  const fetchFn: typeof globalThis.fetch = async (input, init) => {
+    const req = input instanceof Request ? input : new Request(String(input), init)
+    return handleRequest(req, env)
+  }
+  return { raw, env, fetch: fetchFn }
+}
+
+const makeTx = (id: string, note: string, updatedAt: number, deletedAt: number | null = null, assetIds?: string[]): Transaction => ({
+  id,
+  date: '2026-12-20',
+  time: '12:00',
+  type: 'expense',
+  amountCents: 1800,
+  categoryId: 'cat-food',
+  accountId: 'account-wechat',
+  note,
+  tags: [],
+  worthy: false,
+  assetIds,
+  source: 'manual',
+  updatedAt,
+  deletedAt
+})
+
+const makeGoal = (id: string, patch: Partial<SavingsGoal> = {}): SavingsGoal => ({
+  id,
+  name: '降噪耳机',
+  targetCents: 100_000,
+  currentCents: 2_000,
+  deadline: '2027-01-31',
+  deposits: [{ id: 'dep-1', date: '2026-12-20', amountCents: 2_000, updatedAt: 100, deletedAt: null }],
+  updatedAt: 100,
+  deletedAt: null,
+  ...patch
+})
+
+const makeAsset = (id: string, sha256: string, updatedAt = 100): MediaAsset => {
+  const blob = new Blob([`image-${id}`], { type: 'image/webp' })
+  return { id, sha256, mimeType: 'image/webp', blob, thumbBlob: blob, width: 10, height: 10, sizeBytes: blob.size, createdAt: updatedAt, updatedAt, deletedAt: null }
+}
+
+const liveTxIds = (snap: LedgerSnapshot) => snap.transactions.filter((i) => !i.deletedAt).map((i) => i.id).sort()
+const delay = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
+
+describe('CloudSyncClient', () => {
+  let dbCounter = 0
+  const cleanup: Array<() => Promise<void>> = []
+
+  function createDevice(fetchFn: typeof globalThis.fetch, options: {
+    now?: () => number
+    isOnline?: () => boolean
+    debounceMs?: number
+  } = {}) {
+    dbCounter += 1
+    const database = new FolioDB(`folio-sync-${Date.now()}-${dbCounter}`)
+    const stack = new UndoStack()
+    const repo = new LedgerRepository(database, stack)
+    const sync = new CloudSyncClient({
+      repository: repo,
+      fetch: fetchFn,
+      endpoint: 'https://rishi-ledger.example/api/ledger',
+      now: options.now,
+      isOnline: options.isOnline,
+      debounceMs: options.debounceMs ?? 20
+    })
+    cleanup.push(async () => {
+      sync.dispose()
+      database.close()
+      await database.delete()
+    })
+    return { database, stack, repo, sync }
+  }
+
+  beforeEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  afterEach(async () => {
+    while (cleanup.length) await cleanup.pop()!()
+  })
+
+  it('两台设备同时新增账目并向同一攒钱目标各自存入，同步后全部保留', async () => {
+    const server = createServer()
+    const a = createDevice(server.fetch)
+    const b = createDevice(server.fetch)
+    const base = Date.now()
+
+    await a.repo.putTransaction(makeTx('tx-a1', '设备A初始', base))
+    await a.repo.putSavingsGoal(makeGoal('g-1', { updatedAt: base }))
+    const enabled = await a.sync.enableNew(SETUP_CODE)
+    expect(enabled.enabled).toBe(true)
+    expect(enabled.phase).toBe('idle')
+    expect(enabled.revision).toBe(1)
+
+    const connected = await b.sync.connectExisting(enabled.syncCode!)
+    expect(connected.enabled).toBe(true)
+    expect(connected.phase).toBe('idle')
+    expect(liveTxIds(await b.repo.snapshot())).toEqual(['tx-a1'])
+
+    // 两端各自离线写入
+    const t2 = base + 100
+    await a.repo.putTransaction(makeTx('tx-a2', '设备A新增', t2))
+    const gA = (await a.repo.snapshot()).savingsGoals.find((i) => i.id === 'g-1')!
+    await a.repo.putSavingsGoal({
+      ...gA,
+      currentCents: gA.currentCents + 3_000,
+      deposits: [...gA.deposits, { id: 'dep-a', date: '2026-12-20', amountCents: 3_000, updatedAt: t2, deletedAt: null }],
+      updatedAt: t2
+    })
+
+    const t3 = base + 120
+    await b.repo.putTransaction(makeTx('tx-b1', '设备B新增', t3))
+    const gB = (await b.repo.snapshot()).savingsGoals.find((i) => i.id === 'g-1')!
+    await b.repo.putSavingsGoal({
+      ...gB,
+      currentCents: gB.currentCents + 4_000,
+      deposits: [...gB.deposits, { id: 'dep-b', date: '2026-12-20', amountCents: 4_000, updatedAt: t3, deletedAt: null }],
+      updatedAt: t3
+    })
+
+    await a.sync.syncNow()
+    await b.sync.syncNow()
+    await a.sync.syncNow()
+
+    const snapA = await a.repo.snapshot()
+    const snapB = await b.repo.snapshot()
+    expect(liveTxIds(snapA)).toEqual(['tx-a1', 'tx-a2', 'tx-b1'])
+    expect(liveTxIds(snapB)).toEqual(['tx-a1', 'tx-a2', 'tx-b1'])
+
+    const goalA = snapA.savingsGoals.find((i) => i.id === 'g-1')!
+    const goalB = snapB.savingsGoals.find((i) => i.id === 'g-1')!
+    expect(goalA.currentCents).toBe(9_000)
+    expect(goalB.currentCents).toBe(9_000)
+    expect(goalA.deposits.map((d) => d.id).sort()).toEqual(['dep-1', 'dep-a', 'dep-b'])
+    expect(goalB.deposits.map((d) => d.id).sort()).toEqual(['dep-1', 'dep-a', 'dep-b'])
+  })
+
+  it('一台编辑一台删除，取 updatedAt 较新的结果', async () => {
+    const server = createServer()
+    const a = createDevice(server.fetch)
+    const b = createDevice(server.fetch)
+    const base = Date.now()
+
+    await a.repo.putTransaction(makeTx('tx-1', '初始', base))
+    const enabled = await a.sync.enableNew(SETUP_CODE)
+    await b.sync.connectExisting(enabled.syncCode!)
+
+    await a.repo.putTransaction(makeTx('tx-1', '较新编辑', base + 200))
+    await b.repo.putTransaction(makeTx('tx-1', '较旧删除', base + 100, base + 100))
+    await a.sync.syncNow()
+    await b.sync.syncNow()
+    await a.sync.syncNow()
+    expect((await b.repo.snapshot()).transactions.find((i) => i.id === 'tx-1')).toMatchObject({ note: '较新编辑', deletedAt: null })
+
+    await b.repo.putTransaction(makeTx('tx-1', '较新删除', base + 500, base + 500))
+    await b.sync.syncNow()
+    await a.sync.syncNow()
+    expect((await a.repo.snapshot()).transactions.find((i) => i.id === 'tx-1')?.deletedAt).toBe(base + 500)
+  })
+
+  it('撤销与清空在云同步下不复活，只清这台会断开同步且不影响云端', async () => {
+    const server = createServer()
+    const a = createDevice(server.fetch)
+    const b = createDevice(server.fetch)
+    const base = Date.now()
+
+    await a.repo.putTransaction(makeTx('tx-undo', '待撤销', base))
+    const enabled = await a.sync.enableNew(SETUP_CODE)
+    await b.sync.connectExisting(enabled.syncCode!)
+
+    // A 撤销后同步 -> B 同步，两端都不复活
+    await a.stack.pop()
+    await a.sync.syncNow()
+    await b.sync.syncNow()
+    expect((await a.repo.snapshot()).transactions.find((i) => i.id === 'tx-undo')?.deletedAt).toBeTruthy()
+    expect((await b.repo.snapshot()).transactions.find((i) => i.id === 'tx-undo')?.deletedAt).toBeTruthy()
+
+    // B 新增一条，A 执行「只清这台并断开」
+    await a.repo.putTransaction(makeTx('tx-keep-cloud', '云端保留', base + 100))
+    await a.sync.syncNow()
+    await b.sync.syncNow()
+    await a.sync.clearLocalAndDisconnect()
+    expect(a.sync.getState().enabled).toBe(false)
+    expect(liveTxIds(await a.repo.snapshot())).toEqual([])
+    expect(liveTxIds(await b.repo.snapshot())).toEqual(['tx-keep-cloud'])
+
+    // B 执行「云端也清」并同步 -> 另一台连入也看不到旧记录
+    const c = createDevice(server.fetch)
+    await b.sync.clearLocalAndCloud()
+    await c.sync.connectExisting(enabled.syncCode!)
+    expect(liveTxIds(await b.repo.snapshot())).toEqual([])
+    expect(liveTxIds(await c.repo.snapshot())).toEqual([])
+  })
+
+  it('遇到 412 冲突会自动重试并保留双方数据，连续 3 次 412 后停下报错', async () => {
+    const server = createServer()
+    const a = createDevice(server.fetch)
+    const b = createDevice(server.fetch)
+    const base = Date.now()
+
+    await a.repo.putTransaction(makeTx('tx-init', '初始', base))
+    const enabled = await a.sync.enableNew(SETUP_CODE)
+    await b.sync.connectExisting(enabled.syncCode!)
+
+    // 拦截 A 的前 2 次 PUT，抢先让 B 写入以制造真实的 412
+    let injected = 0
+    const racingFetch: typeof globalThis.fetch = async (input, init) => {
+      const req = input instanceof Request ? input : new Request(String(input), init)
+      if (req.method === 'PUT' && injected < 2) {
+        injected += 1
+        await b.repo.putTransaction(makeTx(`tx-b-race-${injected}`, `抢先写入 ${injected}`, base + 50 * injected))
+        await b.sync.syncNow()
+      }
+      return server.fetch(req)
+    }
+    const aRace = createDevice(racingFetch)
+    await aRace.sync.connectExisting(enabled.syncCode!)
+    await aRace.repo.putTransaction(makeTx('tx-a-race', 'A 的改动', base + 200))
+    const res = await aRace.sync.syncNow()
+    expect(injected).toBe(2)
+    expect(res.phase).toBe('idle')
+    expect(liveTxIds(await aRace.repo.snapshot())).toEqual(['tx-a-race', 'tx-b-race-1', 'tx-b-race-2', 'tx-init'])
+
+    // 连续 3 次都返回 412 -> 停下报错并保留 pendingChanges
+    let putCount = 0
+    const always412Fetch: typeof globalThis.fetch = async (input, init) => {
+      const req = input instanceof Request ? input : new Request(String(input), init)
+      if (req.method === 'PUT') {
+        putCount += 1
+        return new Response(JSON.stringify({ error: 'precondition_failed' }), { status: 412, headers: { 'Content-Type': 'application/json' } })
+      }
+      return server.fetch(req)
+    }
+    const aFail = createDevice(always412Fetch)
+    await aFail.sync.connectExisting(enabled.syncCode!)
+    await aFail.repo.putTransaction(makeTx('tx-conflict', '一直冲突', base + 500))
+    const failed = await aFail.sync.syncNow()
+    expect(putCount).toBe(3)
+    expect(failed.phase).toBe('error')
+    expect(failed.pendingChanges).toBe(true)
+  })
+
+  it('单飞同步：同步中并发记账不丢失、不污染撤销栈，且会补跑上传', async () => {
+    const server = createServer()
+    let releaseFirstGet!: () => void
+    let getCount = 0
+    let blockedOnce = false
+    const pausedFetch: typeof globalThis.fetch = async (input, init) => {
+      const req = input instanceof Request ? input : new Request(String(input), init)
+      if (req.method === 'GET') {
+        getCount += 1
+        if (blockedOnce) {
+          blockedOnce = false
+          await new Promise<void>((resolve) => { releaseFirstGet = resolve })
+        }
+      }
+      return server.fetch(req)
+    }
+    const a = createDevice(pausedFetch)
+    const b = createDevice(server.fetch)
+    const base = Date.now()
+
+    await a.repo.putTransaction(makeTx('tx-1', '初始', base))
+    const enabled = await a.sync.enableNew(SETUP_CODE)
+    await b.sync.connectExisting(enabled.syncCode!)
+
+    getCount = 0
+    blockedOnce = true
+    const p1 = a.sync.syncNow()
+    const p2 = a.sync.syncNow()
+    await delay(10)
+    await a.repo.putTransaction(makeTx('tx-mid', '同步中记账', base + 100), '用户记了一笔')
+    releaseFirstGet()
+    await Promise.all([p1, p2])
+
+    expect(a.stack.peek()?.label).toBe('用户记了一笔')
+    expect(getCount).toBeLessThanOrEqual(2)
+    await b.sync.syncNow()
+    expect(liveTxIds(await b.repo.snapshot())).toEqual(['tx-1', 'tx-mid'])
+  })
+
+  it('断网时照常记账并显示「还没同步」，恢复联网后自动同步', async () => {
+    const server = createServer()
+    let online = true
+    const flakyFetch: typeof globalThis.fetch = async (input, init) => {
+      if (!online) throw new TypeError('Failed to fetch')
+      return server.fetch(input, init)
+    }
+    const a = createDevice(flakyFetch, { isOnline: () => online })
+    const b = createDevice(server.fetch)
+
+    await a.repo.putTransaction(makeTx('tx-1', '联网时', Date.now()))
+    const enabled = await a.sync.enableNew(SETUP_CODE)
+    await b.sync.connectExisting(enabled.syncCode!)
+
+    online = false
+    await a.repo.putTransaction(makeTx('tx-off', '断网记账', Date.now() + 50))
+    const offlineState = await a.sync.syncNow()
+    expect(offlineState.phase).toBe('offline')
+    expect(offlineState.statusText).toContain('还没同步')
+    expect(offlineState.pendingChanges).toBe(true)
+
+    online = true
+    const recovered = await a.sync.syncNow()
+    expect(recovered.phase).toBe('idle')
+    expect(recovered.pendingChanges).toBe(false)
+    await b.sync.syncNow()
+    expect(liveTxIds(await b.repo.snapshot())).toEqual(['tx-1', 'tx-off'])
+  })
+
+  it('防抖合并多次改动为一次上传，且自动合并远端不会触发死循环上传', async () => {
+    const server = createServer()
+    let putCount = 0
+    const countingFetch: typeof globalThis.fetch = async (input, init) => {
+      const req = input instanceof Request ? input : new Request(String(input), init)
+      if (req.method === 'PUT') putCount += 1
+      return server.fetch(req)
+    }
+    const a = createDevice(countingFetch, { debounceMs: 30 })
+    const b = createDevice(server.fetch, { debounceMs: 30 })
+    const enabled = await a.sync.enableNew(SETUP_CODE)
+    await b.sync.connectExisting(enabled.syncCode!)
+
+    putCount = 0
+    await a.repo.putTransaction(makeTx('d1', '第1笔', Date.now()))
+    await a.repo.putTransaction(makeTx('d2', '第2笔', Date.now() + 1))
+    await a.repo.putTransaction(makeTx('d3', '第3笔', Date.now() + 2))
+    await delay(100)
+    expect(putCount).toBe(1)
+
+    // B 写入新账目，A 拉取合并后不应触发多余的 PUT
+    await b.repo.putTransaction(makeTx('from-b', '来自B', Date.now() + 50))
+    await b.sync.syncNow()
+    putCount = 0
+    await a.sync.syncNow()
+    await delay(80)
+    expect(putCount).toBe(0)
+    expect(liveTxIds(await a.repo.snapshot())).toContain('from-b')
+  })
+
+  it('开启或接入同步前，demoMode 为 loaded 时先清掉演示数据，绝不混入云端', async () => {
+    const server = createServer()
+    const a = createDevice(server.fetch)
+    const b = createDevice(server.fetch)
+
+    await a.repo.seedDemo()
+    expect(await a.repo.getMeta('demoMode')).toBe('loaded')
+    const enabled = await a.sync.enableNew(SETUP_CODE)
+    expect(enabled.phase).toBe('idle')
+    expect(await a.repo.getMeta('demoMode')).toBe('cleared')
+    expect(liveTxIds(await a.repo.snapshot())).toEqual([])
+
+    await a.repo.putTransaction(makeTx('real-1', '真账', Date.now() + 100))
+    await a.sync.syncNow()
+
+    await b.repo.seedDemo()
+    expect(await b.repo.getMeta('demoMode')).toBe('loaded')
+    await b.sync.connectExisting(enabled.syncCode!)
+    expect(await b.repo.getMeta('demoMode')).toBe('cleared')
+    expect(liveTxIds(await b.repo.snapshot())).toEqual(['real-1'])
+  })
+
+  it('本机时钟与服务器偏差超过 5 分钟时给出提醒，4 分钟内不提醒', async () => {
+    const server = createServer()
+    const skewed = createDevice(server.fetch, { now: () => Date.now() + CLOCK_SKEW_WARN_MS + 60_000 })
+    const s1 = await skewed.sync.enableNew(SETUP_CODE)
+    expect(s1.clockSkewWarning).toContain('5 分钟')
+
+    const normal = createDevice(server.fetch, { now: () => Date.now() + 4 * 60_000 })
+    const s2 = await normal.sync.enableNew(SETUP_CODE)
+    expect(s2.clockSkewWarning).toBeNull()
+  })
+
+  it('不同步图片二进制时，本地图片与两端 assetIds 都保留且缺图不报错', async () => {
+    const server = createServer()
+    const a = createDevice(server.fetch)
+    const b = createDevice(server.fetch)
+    const t = Date.now()
+
+    await a.repo.saveTransaction(makeTx('tx-pic', '带图账目', t, null, ['asset-1']), [makeAsset('asset-1', 'sha-pic', t)], [])
+    const enabled = await a.sync.enableNew(SETUP_CODE)
+
+    // 检查云端密文里确实不含 assets 二进制，但保留 assetIds
+    const creds = await deriveSyncCredentials(enabled.syncCode!)
+    const rawRes = await server.fetch(new Request('https://rishi-ledger.example/api/ledger', {
+      headers: { Authorization: `Bearer ${creds.accessToken}` }
+    }))
+    const cloudDecrypted = await decryptLedgerSnapshot(new Uint8Array(await rawRes.arrayBuffer()), creds.encryptionKey)
+    expect(cloudDecrypted.assets).toEqual([])
+    expect(cloudDecrypted.transactions?.[0].assetIds).toEqual(['asset-1'])
+
+    // A 再次同步后本地图片仍在
+    await a.sync.syncNow()
+    const snapA = await a.repo.snapshot()
+    expect(snapA.assets.filter((i) => !i.deletedAt)).toHaveLength(1)
+    expect(snapA.transactions.find((i) => i.id === 'tx-pic')?.assetIds).toEqual(['asset-1'])
+
+    // B 同步后无图但保留 assetIds，buildIndex 正常不报错
+    await b.sync.connectExisting(enabled.syncCode!)
+    const snapB = await b.repo.snapshot()
+    expect(snapB.transactions.find((i) => i.id === 'tx-pic')?.assetIds).toEqual(['asset-1'])
+    const ixB = buildIndex(snapB)
+    expect(ixB.assets).toEqual([])
+    expect(ixB.asset('asset-1')).toBeUndefined()
+  })
+
+  it('错误 setupCode、不存在同步码、删除云端和超 1.8 MB 都有明确报错', async () => {
+    const server = createServer()
+    const a = createDevice(server.fetch)
+
+    const badSetup = await a.sync.enableNew('wrong-setup-code')
+    expect(badSetup.phase).toBe('error')
+    expect(badSetup.enabled).toBe(false)
+
+    const notFound = await a.sync.connectExisting(generateSyncCode())
+    expect(notFound.phase).toBe('error')
+    expect(notFound.enabled).toBe(false)
+
+    const enabled = await a.sync.enableNew(SETUP_CODE)
+    expect(enabled.enabled).toBe(true)
+
+    // 超 1.8 MB 明确报错，不会悄悄关闭同步
+    const chunks: string[] = []
+    let bytes = 0
+    while (bytes < MAX_CLOUD_PAYLOAD_BYTES + 150_000) {
+      const buf = crypto.getRandomValues(new Uint8Array(32_768))
+      let bin = ''
+      for (let i = 0; i < buf.length; i += 1) bin += String.fromCharCode(buf[i])
+      chunks.push(btoa(bin))
+      bytes += 32_768
+    }
+    await a.repo.putTransaction(makeTx('tx-huge', chunks.join(''), Date.now()))
+    const tooBig = await a.sync.syncNow()
+    expect(tooBig.phase).toBe('error')
+    expect(tooBig.error).toContain('1.8 MB')
+    expect(tooBig.enabled).toBe(true)
+
+    // 删除云端并断开
+    const deleted = await a.sync.deleteCloudAndDisconnect()
+    expect(deleted.enabled).toBe(false)
+    expect(deleted.phase).toBe('disabled')
+    const b = createDevice(server.fetch)
+    expect((await b.sync.connectExisting(enabled.syncCode!)).phase).toBe('error')
+  })
+})
