@@ -21,6 +21,7 @@
     "dexie": "^4.0.11",
     "fflate": "^0.8.2",
     "lxgw-wenkai-webfont": "^1.7.0",
+    "qr": "^0.7.2",
     "qrcode": "^1.5.4",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
