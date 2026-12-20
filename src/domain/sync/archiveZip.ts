@@ -1,7 +1,7 @@
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate'
 import type { LedgerSnapshot } from '../types'
 
-const PRIVATE_META = new Set(['aiConfig', 'pinAuth'])
+const PRIVATE_META = new Set(['aiConfig', 'pinAuth', 'cloudSync'])
 
 /** 离开本机的数据不带 API Key 和 PIN 记录。 */
 export function withoutSecrets(snapshot: LedgerSnapshot): LedgerSnapshot {

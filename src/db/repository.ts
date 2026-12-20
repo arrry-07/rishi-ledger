@@ -13,6 +13,11 @@ export interface MergeSnapshotOptions {
   recordUndo?: boolean
 }
 
+export interface SetMetaOptions {
+  /** 是否记入撤销栈并触发变更通知；同步状态等本机元信息传 false。 */
+  recordUndo?: boolean
+}
+
 export type ClearLedgerMode = 'local' | 'tombstone'
 
 export interface ClearLedgerOptions {
@@ -59,7 +64,7 @@ function nextStamp(...timestamps: Array<number | null | undefined>): number {
   return Math.max(Date.now(), floor + 1)
 }
 
-const PRIVATE_META_KEYS = new Set(['aiConfig', 'pinAuth'])
+const PRIVATE_META_KEYS = new Set(['aiConfig', 'pinAuth', 'cloudSync'])
 
 function isSyncedMetaKey(key: string): boolean {
   return key.startsWith(DAY_PREFIX) || key === 'monthlyBudgetCents'
@@ -208,7 +213,19 @@ function restoreAssetsAsNewChanges(current: MediaAsset[], target: MediaAsset[], 
 }
 
 export class LedgerRepository {
+  private listeners = new Set<() => void>()
+
   constructor(private readonly database: FolioDB = db, private readonly stack: UndoStack = undoStack) {}
+
+  /** 订阅会同步的本地账本变更；自动合并和本机私有元信息写入不会触发。 */
+  onChange(listener: () => void): () => void {
+    this.listeners.add(listener)
+    return () => { this.listeners.delete(listener) }
+  }
+
+  private notifyChanged(): void {
+    for (const listener of this.listeners) listener()
+  }
 
   async ready(): Promise<void> { await openDatabase(this.database) }
 
@@ -280,6 +297,7 @@ export class LedgerRepository {
         meta: restoreMetaAsNewChanges(current.meta, target.meta, baseStamp)
       })
     })
+    this.notifyChanged()
   }
 
   private async ensureBasicsInTx(): Promise<void> {
@@ -308,8 +326,10 @@ export class LedgerRepository {
           if (previous) await table.put({ ...previous, updatedAt: stamp })
           else await table.put({ ...(current ?? record), deletedAt: stamp, updatedAt: stamp })
         })
+        this.notifyChanged()
       }
     })
+    this.notifyChanged()
   }
 
   private async softDeleteRecord<T extends SyncFields>(table: Table<T, string>, id: string, label: string): Promise<void> {
@@ -330,8 +350,10 @@ export class LedgerRepository {
           const undoStamp = nextStamp(current?.updatedAt, result.deleteStamp, result.previous.updatedAt)
           await table.put({ ...result.previous, updatedAt: undoStamp })
         })
+        this.notifyChanged()
       }
     })
+    this.notifyChanged()
   }
 
   async snapshot(): Promise<LedgerSnapshot> {
@@ -437,6 +459,7 @@ export class LedgerRepository {
       await options.disconnectSync()
     }
     this.stack.push({ label: '本地账本已清空', undo: async () => { await this.restoreSnapshotAsNewChanges(previous) } })
+    this.notifyChanged()
   }
 
   async mergeSnapshot(remote: Partial<LedgerSnapshot>, options: MergeSnapshotOptions = {}): Promise<void> {
@@ -450,6 +473,7 @@ export class LedgerRepository {
     })
     if (options.recordUndo !== false) {
       this.stack.push({ label: '同步合并已完成', undo: async () => { await this.restoreSnapshotAsNewChanges(local) } })
+      this.notifyChanged()
     }
   }
 
@@ -525,8 +549,10 @@ export class LedgerRepository {
             updatedAt: stamp
           })
         })
+        this.notifyChanged()
       }
     })
+    this.notifyChanged()
   }
 
   /** 买到了：记一笔支出，同时把目标收起来，撤销时一起还原。 */
@@ -560,8 +586,10 @@ export class LedgerRepository {
             updatedAt: stamp
           })
         })
+        this.notifyChanged()
       }
     })
+    this.notifyChanged()
   }
 
   async putRecurringRule(rule: RecurringRule): Promise<void> {
@@ -604,8 +632,10 @@ export class LedgerRepository {
           else await this.database.transactions.put({ ...(currentTx ?? transaction), deletedAt: stamp, updatedAt: stamp })
           await this.database.recurringRules.put({ ...previousRule, updatedAt: stamp })
         })
+        this.notifyChanged()
       }
     })
+    this.notifyChanged()
   }
 
   async skipRecurringRule(rule: RecurringRule, today: string): Promise<void> {
@@ -624,8 +654,10 @@ export class LedgerRepository {
           const undoStamp = nextStamp(current?.updatedAt, skipStamp, previous.updatedAt)
           await this.database.recurringRules.put({ ...previous, updatedAt: undoStamp })
         })
+        this.notifyChanged()
       }
     })
+    this.notifyChanged()
   }
 
   /** 保存一条记录以及它新增、移除的照片，撤销时一起还原。 */
@@ -667,8 +699,10 @@ export class LedgerRepository {
             ...freshAdded.map((item) => ({ ...(currentById.get(item.id) ?? item), deletedAt: stamp, updatedAt: stamp }))
           ])
         })
+        this.notifyChanged()
       }
     })
+    this.notifyChanged()
   }
 
   async saveTransaction(record: Transaction, added: MediaAsset[] = [], removedIds: string[] = []): Promise<void> {
@@ -732,8 +766,10 @@ export class LedgerRepository {
           }))
           await this.database.assets.bulkPut(fresh.map((item, idx) => ({ ...(curAssets[idx] ?? item), deletedAt: stamp, updatedAt: stamp })))
         })
+        this.notifyChanged()
       }
     })
+    this.notifyChanged()
   }
 
   async revertImportBatch(batchId: string): Promise<void> {
@@ -768,8 +804,10 @@ export class LedgerRepository {
           await this.database.transactions.bulkPut(reverted.previousTransactions.map((item) => ({ ...item, updatedAt: undoStamp })))
           await this.database.journalEntries.bulkPut(reverted.previousJournals.map((item) => ({ ...item, updatedAt: undoStamp })))
         })
+        this.notifyChanged()
       }
     })
+    this.notifyChanged()
   }
 
   async softDeleteTransaction(id: string): Promise<void> {
@@ -795,8 +833,10 @@ export class LedgerRepository {
           if (previous) await this.database.meta.put({ ...previous, updatedAt: undoStamp })
           else await this.database.meta.put({ key, value: { mood: 0, line: '' }, updatedAt: undoStamp })
         })
+        this.notifyChanged()
       }
     })
+    this.notifyChanged()
   }
 
   async getMeta<T>(key: string): Promise<T | undefined> {
@@ -804,7 +844,12 @@ export class LedgerRepository {
     return (await this.database.meta.get(key))?.value as T | undefined
   }
 
-  async setMeta(key: string, value: unknown): Promise<void> {
+  async deleteMeta(key: string): Promise<void> {
+    await this.ready()
+    await this.database.meta.delete(key)
+  }
+
+  async setMeta(key: string, value: unknown, options: SetMetaOptions = {}): Promise<void> {
     await this.ready()
     const { previous, writeStamp } = await this.database.transaction('rw', this.database.meta, async () => {
       const existing = await this.database.meta.get(key)
@@ -812,6 +857,7 @@ export class LedgerRepository {
       await this.database.meta.put({ key, value, updatedAt: stamp })
       return { previous: existing, writeStamp: stamp }
     })
+    if (options.recordUndo === false) return
     this.stack.push({
       label: '设置已更新',
       undo: async () => {
@@ -822,8 +868,10 @@ export class LedgerRepository {
           else if (isSyncedMetaKey(key)) await this.database.meta.put({ key, value: clearedMetaValue(key), updatedAt: undoStamp })
           else await this.database.meta.delete(key)
         })
+        if (isSyncedMetaKey(key)) this.notifyChanged()
       }
     })
+    if (isSyncedMetaKey(key)) this.notifyChanged()
   }
 }
 
