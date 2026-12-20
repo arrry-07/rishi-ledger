@@ -1,0 +1,300 @@
+import { expect, fakeModel, go, picture, record, test, undo } from './app'
+
+test.describe('记账', () => {
+  test('一段话拆成多笔，确认后入账，刷新还在', async ({ app }) => {
+    await app.fill('#cin', '午餐 26.37 元，用支付宝付的。晚上和朋友吃砂锅 68.41 元，聊到很开心。下午收到助教工资 203.19 元')
+    await app.click('.crow .btn.pri')
+    await expect(app.locator('.review h2')).toContainText('认出 3 笔账')
+    await app.locator('.review').getByRole('button', { name: '确认入账' }).click()
+    const rows = app.locator('.day .tx')
+    const all = [['午餐', '26.37'], ['砂锅', '68.41'], ['助教工资', '203.19']] as const
+    for (const [note, amount] of all) await expect(rows.filter({ hasText: note }).filter({ hasText: amount })).toHaveCount(1)
+    await app.reload()
+    for (const [note, amount] of all) await expect(rows.filter({ hasText: note }).filter({ hasText: amount })).toHaveCount(1)
+  })
+
+  test('手动记一笔', async ({ app }) => {
+    await app.getByRole('group', { name: '记录方式' }).getByRole('button', { name: '手动' }).click()
+    await app.fill('.manual input.num', '18.8')
+    await app.getByLabel('备注').fill('手动测试')
+    await app.click('.crow .btn.pri')
+    await expect(app.locator('.day .tx', { hasText: '手动测试' })).toContainText('18.8')
+  })
+
+  test('编辑和删除都能撤销，撤销删除不影响后来选的心情', async ({ app }) => {
+    await record(app, '午餐 31 元，用现金付')
+    const day = app.locator('.day')
+    const rows = day.locator('.tx')
+    await rows.filter({ hasText: '31' }).click()
+    await app.fill('.drw input.num', '33.5')
+    await app.click('.drw button[type=submit]')
+    await expect(day).toContainText('33.5')
+    await undo(app)
+    await expect(day).not.toContainText('33.5')
+
+    const before = await rows.count()
+    await rows.filter({ hasText: '31' }).click()
+    await app.locator('.drw').getByRole('button', { name: '删除' }).click()
+    await expect(rows).toHaveCount(before - 1)
+    const mood = app.locator('.moods button').nth(1)
+    await mood.click()
+    await expect(mood).toHaveAttribute('aria-pressed', 'true')
+    await undo(app)
+    await expect(rows).toHaveCount(before)
+    await expect(mood).toHaveAttribute('aria-pressed', 'true')
+  })
+
+  test('账户间转账不算收支', async ({ app }) => {
+    const balance = app.locator('.fig.lead b')
+    await record(app, '午餐 31 元')
+    await app.clock.runFor(2000)
+    const before = await balance.innerText()
+    await app.fill('#cin', '银行卡转到支付宝 300 元')
+    await app.click('.crow .btn.pri')
+    await expect(app.locator('.review .tt.transfer')).toBeVisible()
+    await app.locator('.review').getByRole('button', { name: '确认入账' }).click()
+    await expect(app.locator('.day')).toContainText('300')
+    await app.clock.runFor(2000)
+    await expect(balance).toHaveText(before)
+  })
+
+  test('直接用话查账', async ({ app }) => {
+    const ask = async () => {
+      await app.fill('#cin', '今天餐饮花了多少')
+      await app.click('.crow .btn.pri')
+      await expect(app.locator('.answer h3')).toContainText('餐饮')
+      return Number((await app.locator('.answer .big').innerText()).replace(/[^\d.]/g, ''))
+    }
+    const before = await ask()
+    await app.getByRole('button', { name: '关闭查账结果' }).click()
+    await record(app, '午餐 26.5 元')
+    expect(await ask() - before).toBeCloseTo(26.5)
+  })
+
+  test('固定收支到期提醒，点一下入账', async ({ app }) => {
+    await go(app, 'settings')
+    const form = app.locator('#set-recurring')
+    await form.getByLabel('名称').fill('话费')
+    await form.getByLabel('金额').fill('29')
+    await form.getByLabel('周期').selectOption('daily')
+    await form.getByRole('button', { name: '添加规则' }).click()
+    await go(app, 'today')
+    await app.locator('.notice', { hasText: '话费' }).getByRole('button', { name: '入账' }).click()
+    await expect(app.locator('.day')).toContainText('话费')
+  })
+})
+
+test.describe('大模型（模拟接口）', () => {
+  const entry = JSON.stringify({ kind: 'entry', date: '2026-12-20', transactions: [{ type: 'expense', amount: 60, category: '餐饮', account: '微信', targetAccount: null, note: '火锅', worthy: false }], journals: [] })
+
+  test('经本机转发拿到识别结果', async ({ app }) => {
+    const model = await fakeModel(() => ({ content: entry }))
+    try {
+      await go(app, 'settings')
+      const card = app.locator('#set-ai')
+      await card.getByRole('button', { name: '本机 API' }).click()
+      await card.getByRole('button', { name: '本地模型' }).click()
+      await card.getByLabel('接口地址').fill(model.url)
+      await card.getByLabel('模型', { exact: true }).fill('fake-model')
+      await card.getByRole('button', { name: '测试连接' }).click()
+      await expect(card.getByRole('status')).toContainText('连接正常')
+      await card.getByRole('button', { name: '保存' }).click()
+      await expect(card.getByRole('status')).toContainText('已保存')
+
+      await go(app, 'today')
+      await app.fill('#cin', '和室友吃火锅 AA 了 120 我出一半')
+      await app.click('.crow .btn.pri')
+      await expect(app.locator('.review')).toContainText('这次用大模型识别')
+      await expect(app.locator('.review').getByLabel('金额')).toHaveValue(/^60(\.00)?$/)
+      expect(model.requests.map((item) => [item.path, item.body.model])).toEqual([['/v1/chat/completions', 'fake-model'], ['/v1/chat/completions', 'fake-model']])
+    } finally { await model.close() }
+  })
+
+  test('接口报错时退回本地规则，照样能记', async ({ app }) => {
+    const model = await fakeModel(() => ({ status: 500 }))
+    try {
+      await go(app, 'settings')
+      const card = app.locator('#set-ai')
+      await card.getByRole('button', { name: '本机 API' }).click()
+      await card.getByRole('button', { name: '本地模型' }).click()
+      await card.getByLabel('接口地址').fill(model.url)
+      await card.getByLabel('模型', { exact: true }).fill('fake-model')
+      await card.getByRole('button', { name: '保存' }).click()
+      await expect(card.getByRole('status')).toContainText('已保存')
+      await go(app, 'today')
+      await app.fill('#cin', '打车 22 元')
+      await app.click('.crow .btn.pri')
+      await expect(app.locator('.review h2')).toContainText('认出 1 笔账')
+      await expect(app.locator('.review')).not.toContainText('这次用大模型识别')
+      expect(model.requests).toHaveLength(1)
+    } finally { await model.close() }
+  })
+})
+
+test.describe('回看', () => {
+  test('记事配图：加图、看大图、移除、撤销', async ({ app }) => {
+    await app.locator('.composer input[type=file]').setInputFiles([await picture(app, 'teal'), await picture(app, 'orange')])
+    await expect(app.locator('.composer .ph img')).toHaveCount(2)
+    await record(app, '傍晚沿着江边走了很久，风很舒服')
+    await go(app, 'review')
+    const photos = app.locator('.tl .jr', { hasText: '江边' }).first().locator('.ph img')
+    await expect(photos).toHaveCount(2)
+    await photos.first().click()
+    await expect(app.locator('.lb img')).toBeVisible()
+    await app.getByRole('button', { name: '移除这张图片' }).click()
+    await app.keyboard.press('Escape')
+    await expect(photos).toHaveCount(1)
+    await undo(app)
+    await expect(photos).toHaveCount(2)
+  })
+
+  test('搜索只留下匹配的日子', async ({ app }) => {
+    await record(app, '晚上看了流星雨，特别难忘')
+    await go(app, 'review')
+    await app.fill('.searchbox input', '流星雨')
+    await expect(app.locator('.tday')).toHaveCount(1)
+  })
+
+  test('月历上补记过去的日子', async ({ app }) => {
+    await go(app, 'calendar')
+    await app.click('.vh .btn.pri')
+    const drawer = app.locator('.drw')
+    await app.fill('#compose-date', '2026-12-10')
+    await app.fill('#cin-drawer', '和室友去山顶看日出，特别难忘')
+    await drawer.locator('.crow .btn.pri').click()
+    await drawer.getByRole('button', { name: '确认入账' }).click()
+    await expect(app.locator('.toast')).toBeVisible()
+    if (await drawer.count()) await app.keyboard.press('Escape')
+    await app.click('.cc[aria-label^="12月10日"]')
+    await expect(drawer).toContainText('日出')
+  })
+
+  test('洞察页导出报告图片', async ({ app }) => {
+    await go(app, 'insights')
+    const download = app.waitForEvent('download')
+    await app.getByRole('button', { name: '导出图片' }).click()
+    expect((await download).suggestedFilename()).toMatch(/\.png$/)
+  })
+
+  test('命令面板搜索跳转，T 回到今天', async ({ app }) => {
+    await go(app, 'calendar')
+    await app.click('.vh .btn.pri')
+    await app.fill('#compose-date', '2026-12-10')
+    await app.fill('#cin-drawer', '打车去天文馆 22 元')
+    await app.locator('.drw .crow .btn.pri').click()
+    await app.locator('.drw').getByRole('button', { name: '确认入账' }).click()
+    await expect(app.locator('.toast')).toBeVisible()
+    if (await app.locator('.drw').count()) await app.keyboard.press('Escape')
+    await go(app, 'today')
+    await app.keyboard.press('Control+k')
+    await app.keyboard.type('天文馆')
+    await expect(app.getByRole('dialog')).toContainText('天文馆')
+    await app.keyboard.press('Enter')
+    await expect(app.locator('h1')).toHaveText('12月10日')
+    await app.keyboard.press('t')
+    await expect(app.locator('h1')).toHaveText('12月20日')
+  })
+})
+
+test.describe('数据', () => {
+  test('导出、清空、再恢复，账目、心情和图片都回来', async ({ app }, info) => {
+    await app.locator('.composer input[type=file]').setInputFiles(await picture(app, 'teal'))
+    await expect(app.locator('.composer .ph img')).toHaveCount(1)
+    await record(app, '看了流星雨，门票 45 元')
+    const mood = app.locator('.moods button').nth(1)
+    await mood.click()
+    await expect(mood).toHaveAttribute('aria-pressed', 'true')
+
+    await go(app, 'settings')
+    const save = async (button: string, file: string) => {
+      const download = app.waitForEvent('download')
+      await app.getByRole('button', { name: button }).click()
+      await (await download).saveAs(info.outputPath(file))
+      return info.outputPath(file)
+    }
+    const zip = await save('导出 ZIP', 'backup.zip')
+    const json = await save('导出 JSON', 'backup.json')
+    await app.getByRole('button', { name: '清空全部' }).click()
+    await expect(app.locator('#set-data')).toContainText('有 0 笔账')
+
+    const restore = app.locator('#set-backup input[type=file]')
+    await restore.setInputFiles(json)
+    await expect(app.locator('#set-data')).not.toContainText('有 0 笔账')
+    await restore.setInputFiles(zip)
+    await expect(app.locator('#set-data')).toContainText('1 张图片')
+    await go(app, 'today')
+    await expect(app.locator('.day')).toContainText('45')
+    await expect(mood).toHaveAttribute('aria-pressed', 'true')
+    await go(app, 'review')
+    await expect(app.locator('.tl .ph img')).toHaveCount(1)
+  })
+
+  test('清空后还能正常记账归类', async ({ app }) => {
+    await go(app, 'settings')
+    await app.getByRole('button', { name: '清空全部' }).click()
+    await expect(app.locator('#set-data')).toContainText('有 0 笔账')
+    await go(app, 'today')
+    await record(app, '打车 22 元')
+    await expect(app.locator('.day')).toContainText('交通出行')
+  })
+
+  test('微信账单导入，再导一次全部去重', async ({ app }) => {
+    await go(app, 'settings')
+    const card = app.locator('#set-import')
+    const bill = { name: 'wx.csv', mimeType: 'text/csv', buffer: Buffer.from('\ufeff微信支付账单明细\n交易时间,交易类型,交易对方,商品,收/支,金额(元),支付方式,当前状态,交易单号,商户单号,备注\n2026-12-18 12:01:02,商户消费,食堂,午饭,支出,¥15.50,零钱,支付成功,1000001,2001,/\n2026-12-18 18:01:02,商户消费,食堂,晚饭,支出,¥17.00,零钱,支付成功,1000002,2002,/\n') }
+    await card.locator('input[type=file]').setInputFiles(bill)
+    await expect(card).toContainText('新增 2 笔')
+    await card.getByRole('button', { name: '确认导入' }).click()
+    await expect(app.locator('.toast')).toBeVisible()
+    await card.locator('input[type=file]').setInputFiles(bill)
+    await expect(card).toContainText('重复 2 笔')
+  })
+
+  test('生成同步二维码', async ({ app }) => {
+    await go(app, 'settings')
+    await app.fill('#qr-pass', 'abc')
+    await app.getByRole('button', { name: '生成二维码' }).click()
+    await expect(app.locator('.qr img')).toBeVisible()
+    await expect(app.locator('#set-backup')).toContainText('已加密')
+  })
+
+  test('PIN 锁：刷新后要解锁，输错进不去', async ({ app }) => {
+    await go(app, 'settings')
+    await app.fill('#pin', '2468')
+    await app.getByLabel('再输一次 PIN').fill('2468')
+    await app.getByRole('button', { name: '保存 PIN' }).click()
+    await expect(app.locator('.toast')).toContainText('隐私锁已设好')
+    await app.reload()
+    const lock = app.locator('.lock')
+    await lock.locator('input').fill('1111')
+    await app.keyboard.press('Enter')
+    await expect(lock).toContainText('不对')
+    await lock.locator('input').fill('2468')
+    await app.keyboard.press('Enter')
+    await expect(lock).toHaveCount(0)
+  })
+})
+
+// body 用了 overflow-x: clip，页面滚动宽度看不出溢出，只能逐个元素量
+function overflowing() {
+  const width = document.documentElement.clientWidth
+  return [...document.querySelectorAll('main *, .top *, .tab *')].flatMap((element) => {
+    const box = element.getBoundingClientRect()
+    return box.width && (box.right > width + 1 || box.left < -1) ? [`${element.tagName}.${element.getAttribute('class')} ${Math.round(box.left)}~${Math.round(box.right)}`] : []
+  })
+}
+
+test.describe('布局', () => {
+  for (const skin of ['paper', 'swiss', 'night']) for (const [width, height] of [[1440, 900], [390, 844]] as const) {
+    test(`${skin} ${width} 宽，五个页面都不横向溢出`, async ({ app }) => {
+      await app.setViewportSize({ width, height })
+      await app.evaluate((value) => localStorage.setItem('rishi-look', JSON.stringify({ ...JSON.parse(localStorage.getItem('rishi-look') ?? '{}'), skin: value })), skin)
+      await app.reload()
+      await expect(app.locator('html')).toHaveAttribute('data-look', skin)
+      for (const route of ['today', 'calendar', 'insights', 'review', 'settings'] as const) {
+        await go(app, route)
+        await expect.poll(() => app.evaluate(overflowing), { message: `${route} 页横向溢出` }).toEqual([])
+      }
+    })
+  }
+})

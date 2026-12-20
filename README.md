@@ -1,5 +1,7 @@
 # 日拾
 
+[![CI](https://github.com/arrry-07/rishi-ledger/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/arrry-07/rishi-ledger/actions/workflows/ci.yml)
+
 把日子记下来，也把花费想明白。
 
 日拾是一个本地优先的记账和日记网站。随手写一段话，比如「午餐 26 元，用微信付，和同学聊到很开心」，它会拆成一笔账和一条记事，你确认后才入账。数据只存在你的浏览器里，没有账号，也没有自建后端。
@@ -82,10 +84,13 @@ DeepSeek 在云端运行，识别时那段话会经 Magpie 发出去。
 ## 开发
 
 ```bash
-npm test
+npm test            # 单元测试
 npm run typecheck
 npm run build
+npm run test:e2e    # 浏览器回归，先 build，用电脑上已装的 Chrome
 ```
+
+每次推送和 PR，GitHub Actions 会把这四项都跑一遍（[ci.yml](.github/workflows/ci.yml)），Node 版本取自 `.nvmrc`。不需要密钥，大模型由测试里的模拟接口代替，测试不会访问外网。
 
 `PARSER_REPORT=1 npm test` 会另外打印解析器的通过率。PowerShell 里先执行 `$env:PARSER_REPORT=1`。
 
@@ -96,6 +101,7 @@ npm run build
 | `src/features/` | 今日、月历、洞察、回顾、设置五个页面 |
 | `src/components/`、`src/styles/` | 共用组件和三套主题 |
 | `vite.local-api.ts` | 本机接口转发 |
+| `e2e/` | 浏览器回归 |
 | `tests/parserCorpus.ts` | 解析器的测试句和期望结果 |
 
 技术栈：React 19、TypeScript、Vite、Dexie、Tailwind CSS。更多背景见 [解析器问题与修复记录](docs/parser-issues.md) 和 [改版计划](docs/ui-revamp-plan.md)。
