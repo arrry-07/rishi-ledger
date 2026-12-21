@@ -1,0 +1,235 @@
+import { createServer, request as httpRequest, type Server } from 'node:http'
+import type { AddressInfo } from 'node:net'
+import type { D1Database } from '@cloudflare/workers-types'
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
+import { relay } from '../vite.local-api'
+import { MAX_RELAY_BYTES, relayAI } from '../worker/aiRelay'
+import { handleRequest, type Env } from '../worker/index'
+
+const UPSTREAM = 'https://open.bigmodel.cn/api/paas/v4/chat/completions'
+const KEY = 'zhipu-secret-key.abc123'
+const ORIGIN = 'https://app.example'
+const URL_ = `${ORIGIN}/api/ai/chat`
+const BODY = '{"model":"glm-4v","messages":[]}'
+
+const okSend = () => vi.fn<typeof fetch>(async () => new Response('{"ok":true}', { status: 200, headers: { 'Content-Type': 'application/json' } }))
+const make = (headers: Record<string, string> = {}, body: BodyInit | null = BODY, method = 'POST', url = URL_) =>
+  new Request(url, { method, body: method === 'GET' ? null : body, headers: { Origin: ORIGIN, Authorization: `Bearer ${KEY}`, 'Content-Type': 'application/json', ...headers } })
+const errorMessage = async (response: Response) => ((await response.json()) as { error: { message: string } }).error.message
+
+describe('智谱转发规则', () => {
+  it('只收 POST，其余 405 并声明 Allow', async () => {
+    const send = okSend()
+    for (const method of ['GET', 'PUT', 'DELETE']) {
+      const response = await relayAI(make({}, null, method), send)
+      expect(response.status).toBe(405)
+      expect(response.headers.get('Allow')).toBe('POST')
+    }
+    expect(send).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['没有 Origin', { Origin: '' }],
+    ['Origin 是别的网站', { Origin: 'https://evil.example' }],
+    ['Origin 端口不同', { Origin: 'https://app.example:8443' }],
+    ['Origin 协议不同', { Origin: 'http://app.example' }]
+  ])('%s返回 403', async (_, headers) => {
+    const send = okSend()
+    const request = make(headers)
+    if (!headers.Origin) request.headers.delete('Origin')
+    expect((await relayAI(request, send)).status).toBe(403)
+    expect(send).not.toHaveBeenCalled()
+  })
+
+  it.each([['缺少 Authorization', ''], ['不是 Bearer', 'Basic abc'], ['Bearer 后面是空的', 'Bearer ']])('%s返回 401', async (_, auth) => {
+    const send = okSend()
+    const request = make()
+    if (auth) request.headers.set('Authorization', auth)
+    else request.headers.delete('Authorization')
+    expect((await relayAI(request, send)).status).toBe(401)
+    expect(send).not.toHaveBeenCalled()
+  })
+
+  it.each(['text/plain', 'application/x-www-form-urlencoded', 'application/jsonx'])('Content-Type 为 %s 返回 415', async (type) => {
+    const send = okSend()
+    expect((await relayAI(make({ 'Content-Type': type }), send)).status).toBe(415)
+    expect(send).not.toHaveBeenCalled()
+  })
+
+  it('application/json 允许带 charset', async () => {
+    const send = okSend()
+    expect((await relayAI(make({ 'Content-Type': 'application/json; charset=utf-8' }), send)).status).toBe(200)
+  })
+
+  it('Content-Length 超限直接 413，不读正文', async () => {
+    const send = okSend()
+    const request = make({ 'Content-Length': String(MAX_RELAY_BYTES + 1) })
+    expect((await relayAI(request, send)).status).toBe(413)
+    expect(send).not.toHaveBeenCalled()
+  })
+
+  it('没有 Content-Length 但实际读超限也是 413', async () => {
+    const send = okSend()
+    const chunk = new Uint8Array(1024 * 1024)
+    let sent = 0
+    const stream = new ReadableStream<Uint8Array>({ pull(controller) { if (sent++ > 9) return controller.close(); controller.enqueue(chunk) } })
+    const request = new Request(URL_, { method: 'POST', body: stream, duplex: 'half', headers: { Origin: ORIGIN, Authorization: `Bearer ${KEY}`, 'Content-Type': 'application/json' } } as RequestInit)
+    expect(request.headers.get('Content-Length')).toBeNull()
+    const response = await relayAI(request, send)
+    expect(response.status).toBe(413)
+    expect(await errorMessage(response)).toBeTruthy()
+    expect(send).not.toHaveBeenCalled()
+  })
+
+  it('空正文返回 400', async () => {
+    const send = okSend()
+    expect((await relayAI(make({}, ''), send)).status).toBe(400)
+    expect(send).not.toHaveBeenCalled()
+  })
+
+  it('目标写死，上游只收到 Authorization 和 Content-Type，且不跟随跳转', async () => {
+    const send = okSend()
+    const request = make({ Cookie: 'sid=1', 'X-Forwarded-For': '1.2.3.4', 'X-Target': 'https://evil.example' }, BODY, 'POST', `${URL_}?url=https://evil.example&x=1`)
+    await relayAI(request, send)
+    expect(send).toHaveBeenCalledTimes(1)
+    const [url, init] = send.mock.calls[0]
+    expect(url).toBe(UPSTREAM)
+    expect(init?.method).toBe('POST')
+    expect(init?.redirect).toBe('manual')
+    expect(init?.signal).toBe(request.signal)
+    expect(Object.fromEntries(new Headers(init?.headers).entries())).toEqual({ authorization: `Bearer ${KEY}`, 'content-type': 'application/json' })
+    expect(new TextDecoder().decode(init?.body as Uint8Array)).toBe(BODY)
+  })
+
+  it('上游 3xx 按 502 处理，不带出跳转地址', async () => {
+    const send = vi.fn<typeof fetch>(async () => new Response(null, { status: 302, headers: { Location: 'https://evil.example/steal' } }))
+    const response = await relayAI(make(), send)
+    expect(response.status).toBe(502)
+    expect(response.headers.get('Location')).toBeNull()
+    expect(JSON.stringify(await response.json())).not.toContain('evil')
+  })
+
+  it('透传状态码、正文和 Content-Type，丢弃 Set-Cookie 等其他头', async () => {
+    const send = vi.fn<typeof fetch>(async () => new Response('{"error":{"code":"1302","message":"rate"}}', {
+      status: 429,
+      headers: { 'Content-Type': 'application/json; charset=utf-8', 'Set-Cookie': 'a=b', 'X-Upstream': '1', 'Content-Encoding': 'gzip' }
+    }))
+    const response = await relayAI(make(), send)
+    expect(response.status).toBe(429)
+    expect(await response.text()).toBe('{"error":{"code":"1302","message":"rate"}}')
+    expect(response.headers.get('Content-Type')).toBe('application/json; charset=utf-8')
+    expect(response.headers.get('Set-Cookie')).toBeNull()
+    expect(response.headers.get('X-Upstream')).toBeNull()
+    expect(response.headers.get('Content-Encoding')).toBeNull()
+    expect(response.headers.get('Cache-Control')).toBe('no-store')
+    expect(response.headers.get('X-Content-Type-Options')).toBe('nosniff')
+  })
+
+  it('401 同样原样透传', async () => {
+    const send = vi.fn<typeof fetch>(async () => new Response('{"error":{"message":"bad key"}}', { status: 401, headers: { 'Content-Type': 'application/json' } }))
+    const response = await relayAI(make(), send)
+    expect(response.status).toBe(401)
+    expect(await response.json()).toEqual({ error: { message: 'bad key' } })
+  })
+
+  it('连不上上游返回 502，不泄漏 Key 和异常文字', async () => {
+    const send = vi.fn<typeof fetch>(async () => { throw new TypeError(`connect ECONNREFUSED with ${KEY}`) })
+    const response = await relayAI(make(), send)
+    expect(response.status).toBe(502)
+    const text = await response.text()
+    expect(text).not.toContain(KEY)
+    expect(text).not.toContain('ECONNREFUSED')
+    expect(JSON.parse(text)).toEqual({ error: { message: expect.any(String) } })
+  })
+
+  it('自己产生的错误都不含 Key 和请求正文', async () => {
+    const response = await relayAI(make({ 'Content-Type': 'text/plain' }), okSend())
+    const text = await response.text()
+    expect(text).not.toContain(KEY)
+    expect(text).not.toContain('glm-4v')
+  })
+})
+
+describe('经 Worker 入口路由', () => {
+  const env = { DB: new Proxy({}, { get() { throw new Error('不应访问 DB') } }) as unknown as D1Database } as Env
+
+  it('/api/ai/chat 不要账本令牌，不碰 DB，并使用注入的 send', async () => {
+    const send = okSend()
+    const response = await handleRequest(make(), env, send)
+    expect(response.status).toBe(200)
+    expect(send).toHaveBeenCalledTimes(1)
+  })
+
+  it('账本接口仍要令牌', async () => {
+    const response = await handleRequest(new Request(`${ORIGIN}/api/ledger`, { method: 'GET' }), env)
+    expect(response.status).toBe(401)
+  })
+})
+
+describe('Vite 中间件适配', () => {
+  let server: Server
+  let port = 0
+  let send = okSend()
+  beforeAll(async () => {
+    server = createServer((incoming, response) => { void relay(incoming, response, (...args) => send(...args)) })
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+    port = (server.address() as AddressInfo).port
+  })
+  afterAll(() => { server.close() })
+
+  const post = (body: Buffer | string, headers: Record<string, string> = {}) => new Promise<{ status?: number; headers: Record<string, string | string[] | undefined>; body: string }>((resolve, reject) => {
+    const outgoing = httpRequest({ host: '127.0.0.1', port, method: 'POST', path: '/api/ai/chat', headers: { Origin: `http://127.0.0.1:${port}`, Authorization: `Bearer ${KEY}`, 'Content-Type': 'application/json', ...headers } }, (response) => {
+      let text = ''
+      response.on('data', (chunk) => { text += chunk })
+      response.on('end', () => resolve({ status: response.statusCode, headers: response.headers, body: text }))
+    })
+    outgoing.on('error', reject)
+    outgoing.end(body)
+  })
+
+  it('大正文完整到达，响应原样写回', async () => {
+    let received = 0
+    let first = ''
+    send = vi.fn<typeof fetch>(async (_url, init) => {
+      const bytes = init?.body as Uint8Array
+      received = bytes.byteLength
+      first = new TextDecoder().decode(bytes.subarray(0, 11))
+      return new Response('{"ok":true}', { status: 200, headers: { 'Content-Type': 'application/json', 'Set-Cookie': 'a=b' } })
+    })
+    const big = Buffer.from(`{"image":"${'A'.repeat(2.5 * 1024 * 1024)}"}`)
+    const result = await post(big)
+    expect(result.status).toBe(200)
+    expect(result.body).toBe('{"ok":true}')
+    expect(result.headers['set-cookie']).toBeUndefined()
+    expect(result.headers['cache-control']).toBe('no-store')
+    expect(received).toBe(big.byteLength)
+    expect(first).toBe('{"image":"A')
+    expect(vi.mocked(send).mock.calls[0][0]).toBe(UPSTREAM)
+  })
+
+  it('上游 429 的状态和正文原样到达，正文仍是同源判定', async () => {
+    send = vi.fn<typeof fetch>(async () => new Response('{"error":{"message":"slow"}}', { status: 429, headers: { 'Content-Type': 'application/json' } }))
+    const result = await post(BODY)
+    expect(result.status).toBe(429)
+    expect(result.body).toBe('{"error":{"message":"slow"}}')
+  })
+
+  it('别的网站的 Origin 被拒，上游不会被调用', async () => {
+    send = okSend()
+    expect((await post(BODY, { Origin: 'https://evil.example' })).status).toBe(403)
+    expect(send).not.toHaveBeenCalled()
+  })
+
+  it('超过 8 MB 返回 413', async () => {
+    send = okSend()
+    expect((await post(Buffer.alloc(MAX_RELAY_BYTES + 1, 97))).status).toBe(413)
+    expect(send).not.toHaveBeenCalled()
+  })
+
+  it('上游连不上返回 502，服务不崩溃', async () => {
+    send = vi.fn<typeof fetch>(async () => { throw new TypeError('boom') })
+    expect((await post(BODY)).status).toBe(502)
+    send = okSend()
+    expect((await post(BODY)).status).toBe(200)
+  })
+})

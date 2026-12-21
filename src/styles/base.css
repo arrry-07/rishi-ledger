@@ -51,7 +51,7 @@ kbd { font: 500 .75rem/1 var(--body); border: 1px solid color-mix(in oklab, curr
 [data-look='swiss'] .card { border: 0; border-top: 2px solid var(--ink); border-radius: 0; box-shadow: none; padding-left: 0; padding-right: 0; background: none; }
 .card > h3 { margin-bottom: 12px; }
 .ch { min-height: 40px; display: flex; align-items: center; justify-content: space-between; gap: 8px 14px; flex-wrap: wrap; margin-bottom: 12px; }
-.seg { display: inline-flex; border: 1px solid var(--ln); border-radius: calc(var(--rad) * var(--rs) * .7); padding: 3px; gap: 3px; }
+.seg { display: inline-flex; flex-wrap: wrap; max-width: 100%; border: 1px solid var(--ln); border-radius: calc(var(--rad) * var(--rs) * .7); padding: 3px; gap: 3px; }
 .seg button { height: 32px; padding: 0 13px; border-radius: calc(var(--rad) * var(--rs) * .5); font-size: .875rem; color: var(--mu); white-space: nowrap; }
 .seg button[aria-pressed='true'] { background: var(--ink); color: var(--bg); font-weight: 500; }
 .star { width: 36px; height: 36px; display: grid; place-items: center; flex: none; color: var(--mu); border-radius: 8px; }

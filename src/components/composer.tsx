@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { useApp } from '../app-context'
 import { repository } from '../db/repository'
-import { modeOf, parseWithAIFallback, readImages, type AIConfig, type ParseMode } from '../domain/nlp/aiAdapter'
+import { isReady, modeOf, parseWithAIFallback, readImages, type AIConfig, type ParseMode } from '../domain/nlp/aiAdapter'
 import { parseNaturalLanguage } from '../domain/nlp/localParser'
 import { queryTransactions, type QueryResult } from '../domain/nlp/queryEngine'
 import type { QueryDSL } from '../domain/nlp/types'
@@ -46,6 +46,7 @@ export function useComposer(date: string, onSaved: (saved: Saved) => void) {
   const [manual, setManual] = useState({ type: 'expense' as 'expense' | 'income', amount: '', category: '', account: '', note: '', worthy: false })
 
   const [parseMode, setParseMode] = useState<ParseMode>()
+  const [canRead, setCanRead] = useState(false)
   const [imageRead, setImageRead] = useState<{ of: Shown; error?: string } | null>(null)
   const asked = useRef<Shown | null>(null)
   const shown = useRef<Shown | null>(null)
@@ -56,7 +57,7 @@ export function useComposer(date: string, onSaved: (saved: Saved) => void) {
   useEffect(() => {
     if (!hasPhotos) return
     let alive = true
-    void repository.getMeta<AIConfig>('aiConfig').then((config) => { if (alive) setParseMode(modeOf(config)) })
+    void repository.getMeta<AIConfig>('aiConfig').then((config) => { if (alive) { setParseMode(modeOf(config)); setCanRead(isReady(config)) } })
     return () => { alive = false }
   }, [hasPhotos])
 
@@ -162,7 +163,7 @@ export function useComposer(date: string, onSaved: (saved: Saved) => void) {
   const imageError = sameAsRead ? imageRead?.error : undefined
   const imageDropped = Boolean(imageRead && !imageRead.error && !sameAsRead)
 
-  return { date, mode, setMode, input, setInput, busy, listening, listen, live, draft, setDraft, answer, setAnswer, photos, setPhotos, addFiles, recognize, commit, manual, setManual, saveManual, parseMode, readPhotos, reading, imageError, imageDropped }
+  return { date, mode, setMode, input, setInput, busy, listening, listen, live, draft, setDraft, answer, setAnswer, photos, setPhotos, addFiles, recognize, commit, manual, setManual, saveManual, parseMode, canRead, readPhotos, reading, imageError, imageDropped }
 }
 
 export type Composer = ReturnType<typeof useComposer>
@@ -196,11 +197,11 @@ export function ComposerCard({ c, bare, title }: { c: Composer; bare?: boolean; 
         <label className="check"><input type="checkbox" checked={c.manual.worthy} onChange={(event) => set({ worthy: event.target.checked })} />值得的花费</label>
       </div></div>}
     <PendingPhotos assets={c.photos} onRemove={(id) => c.setPhotos((current) => current.filter((item) => item.id !== id))} />
-    {c.mode === 'natural' && c.photos.length > 0 && c.parseMode && (c.parseMode === 'rules'
-      ? <p className="imread">想从图片里读账目，先到「设置 → 解析方式」选本机 API 或自带 Key。</p>
+    {c.mode === 'natural' && c.photos.length > 0 && c.parseMode && (!c.canRead
+      ? <p className="imread">{{ zhipu: '想从图片里读账目，先到「设置 → 解析方式」填智谱 API Key。', rules: '想从图片里读账目，先到「设置 → 解析方式」选智谱或其他能读图的接口。', local: '想从图片里读账目，先到「设置 → 解析方式」把接口信息填完整。', custom: '想从图片里读账目，先到「设置 → 解析方式」把接口信息填完整。' }[c.parseMode]}</p>
       : <div className="imread">
         <button type="button" className="btn small" disabled={c.reading || c.busy} onClick={() => void c.readPhotos()}>{c.reading ? '读取中' : '读取图片'}</button>
-        <span>点了才会把图片和输入框里的文字发给你配置的接口，需要支持图片的模型。</span>
+        <span>{c.parseMode === 'zhipu' ? '点了才会把图片和输入框里的文字发给智谱，由本站转发，不保存。' : '点了才会把图片和输入框里的文字发给你配置的接口，需要支持图片的模型。'}</span>
       </div>)}
     {c.imageDropped && c.photos.length > 0 && <p className="imread" role="status">内容改过了，刚才那次读取的结果不会使用。</p>}
     {c.imageError && c.photos.length > 0 && <p className="notice-line" role="alert">没读出来：{c.imageError}。图片和文字都还在。</p>}
