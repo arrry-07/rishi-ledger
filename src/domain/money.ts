@@ -4,14 +4,14 @@ const WHOLE = new Intl.NumberFormat('zh-CN')
 const FRACTIONAL = new Intl.NumberFormat('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 
 export function toCents(value: string | number): number {
-  if (typeof value === 'number') {
-    if (!Number.isFinite(value)) return 0
-    return Math.round(value * 100)
-  }
-  const cleaned = value.replace(/[¥￥,\s元块钱]/g, '').trim()
-  if (!cleaned) return 0
-  const parsed = Number(cleaned)
-  return Number.isFinite(parsed) ? Math.round(parsed * 100) : 0
+  const cleaned = String(value).replace(/[¥￥,\s元块钱]/g, '')
+  const match = /^([+-]?)(\d*)(?:\.(\d*))?$/.exec(cleaned)
+  if (!match) return 0
+  // 直接取十进制数字，避免 1.005 * 100 的二进制舍入误差。
+  const fraction = (match[3] ?? '').padEnd(3, '0')
+  const cents = Number(match[2] + fraction.slice(0, 2)) + Number(fraction[2] >= '5')
+  if (!Number.isSafeInteger(cents) || !cents) return 0
+  return match[1] === '-' ? -cents : cents
 }
 
 export function fromCents(cents: number): number {
@@ -58,21 +58,20 @@ export function calculateAccountBalances(accounts: Account[], transactions: Tran
   }
   for (const transaction of transactions.filter((item) => !item.deletedAt)) {
     const from = byAccount.get(transaction.accountId)
-    if (!from) continue
-    if (transaction.type === 'income') {
-      from.balanceCents += transaction.amountCents
-      from.inflowCents += transaction.amountCents
-    } else if (transaction.type === 'expense') {
-      from.balanceCents -= transaction.amountCents
-      from.outflowCents += transaction.amountCents
-    } else {
-      from.balanceCents -= transaction.amountCents
-      from.outflowCents += transaction.amountCents
-      const target = transaction.targetAccountId ? byAccount.get(transaction.targetAccountId) : undefined
+    if (transaction.type === 'transfer' && transaction.targetAccountId) {
+      const target = byAccount.get(transaction.targetAccountId)
       if (target) {
         target.balanceCents += transaction.amountCents
         target.inflowCents += transaction.amountCents
       }
+    }
+    if (!from) continue
+    if (transaction.type === 'income') {
+      from.balanceCents += transaction.amountCents
+      from.inflowCents += transaction.amountCents
+    } else {
+      from.balanceCents -= transaction.amountCents
+      from.outflowCents += transaction.amountCents
     }
   }
   return [...byAccount.values()]

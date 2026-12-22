@@ -23,4 +23,17 @@ describe('money invariants', () => {
     expect(balances.find((item) => item.accountId === 'bank')?.balanceCents).toBe(22000)
     expect(netWorthCents(accounts, transactions)).toBe(34200)
   })
+
+  it('十进制半分按金额四舍五入，超过安全整数的分值无效', () => {
+    expect.soft(toCents('1.005')).toBe(101)
+    expect.soft(toCents(2.675)).toBe(268)
+    expect.soft(toCents('-1.005')).toBe(-101)
+    expect(toCents('999999999999999.99')).toBe(0)
+  })
+
+  it('转出账户删除后仍计入有效接收账户', () => {
+    const balances = calculateAccountBalances(accounts.filter((a) => a.id === 'bank'), [tx('move', 'transfer', 500, 'wechat', 'bank')])
+    expect(balances[0].balanceCents).toBe(20500)
+  })
+
 })
