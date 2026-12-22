@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { AppContext, ROUTE_NAMES, ROUTES, type AppContextValue, type Layer, type Route } from './app-context'
-import { Duo, Icon, Logo, type IconName } from './components/icons'
+import { Icon, Logo, type IconName } from './components/icons'
 import { Button, still, Tool } from './components/kit'
 import { Lightbox } from './components/photos'
 import { JournalEditor, TxEditor } from './components/records'
@@ -28,7 +28,6 @@ import { dismissed, type Notice } from './lib/notice'
 import { readPlace } from './lib/route'
 import { NARROW, settleDetail } from './lib/settingsHistory'
 
-const NAV_COLORS: Record<Route, string> = { today: 'var(--i-gold)', calendar: 'var(--i-rose)', insights: 'var(--i-teal)', review: 'var(--i-violet)', savings: 'var(--i-green)', settings: 'var(--i-grey)' }
 const CYCLE = SKINS.filter((item) => item.id !== 'auto')
 
 export default function App() {
@@ -192,7 +191,7 @@ export default function App() {
   if (locked && pin) return <LockScreen record={pin} onUnlock={() => setLocked(false)} />
 
   const here = (item: Route) => route === item ? 'page' as const : undefined
-  const mark = (item: Route) => <Duo name={item as IconName} color={NAV_COLORS[item]} />
+  const mark = (item: Route) => <Icon name={item as IconName} />
   const link = (item: Route) => <a key={item} href={`#${item}`} title={ROUTE_NAMES[item]} aria-current={here(item)}>{mark(item)}<span>{ROUTE_NAMES[item]}</span></a>
   const tab = (item: Route) => <a key={item} href={`#${item}`} aria-current={here(item)}>{mark(item)}{ROUTE_NAMES[item]}</a>
   const corner = (item: Route) => <a className="tool" href={`#${item}`} aria-label={ROUTE_NAMES[item]} aria-current={here(item)}>{mark(item)}</a>
@@ -204,8 +203,8 @@ export default function App() {
         <div className="brand"><Logo /><span className="word">日拾</span><Tool label={slim} onClick={() => setLook({ slim: !look.slim })}><Icon name="rail" /></Tool></div>
         <nav className="nav" aria-label="主导航">{ROUTES.map(link)}</nav>
         <div className="foot">
-          <a href="#settings/backup" title={backup}><Duo name="backup" color="var(--i-gold)" /><span>{backup}</span></a>
-          {pin && <button type="button" title="锁住日拾" onClick={lock}><Duo name="lock" color="var(--i-violet)" /><span>锁住日拾</span></button>}
+          <a href="#settings/backup" title={backup}><Icon name="backup" /><span>{backup}</span></a>
+          {pin && <button type="button" title="锁住日拾" onClick={lock}><Icon name="lock" /><span>锁住日拾</span></button>}
           <button type="button" title="搜索和命令" onClick={() => setPalette(true)}><Icon name="search" /><span>搜索</span><kbd>Ctrl K</kbd></button>
           <Seg label="风格" value={look.skin} options={CYCLE.map((item) => [item.id, item.name] as const)} onChange={(skin) => setLook({ skin })} />
         </div>

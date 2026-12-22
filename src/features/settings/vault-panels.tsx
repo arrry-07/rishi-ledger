@@ -96,7 +96,7 @@ export function BinPanel() {
     {rows.map((item) => {
       const bill = 'amountCents' in item
       const when = new Date(item.deletedAt!)
-      return <Row key={item.id} badge={bill ? ix.badge(item.categoryId, item.type === 'transfer' ? 'transfer' : undefined) : { icon: 'review', color: 'var(--i-violet)' }} title={bill ? `${item.note}　${listAmount(item.amountCents, item.type === 'income')}` : item.title} hint={`${dayLabel(item.date)}的${bill ? '账' : '记事'}，${dayLabel(toISO(when))}删除`} below={item.assetIds?.length ? <PhotoStrip ids={item.assetIds} /> : undefined}>
+      return <Row key={item.id} badge={bill ? ix.badge(item.categoryId, item.type === 'transfer' ? 'transfer' : undefined) : { icon: 'review', color: 'var(--ac)' }} title={bill ? `${item.note}　${listAmount(item.amountCents, item.type === 'income')}` : item.title} hint={`${dayLabel(item.date)}的${bill ? '账' : '记事'}，${dayLabel(toISO(when))}删除`} below={item.assetIds?.length ? <PhotoStrip ids={item.assetIds} /> : undefined}>
         <Button small disabled={saving} onClick={() => void restore([item])}>找回</Button>
       </Row>
     })}

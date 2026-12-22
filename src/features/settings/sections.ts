@@ -12,25 +12,25 @@ import { SKINS, type Look } from '../../lib/look'
 export type SectionId = 'budget' | 'accounts' | 'repeat' | 'read' | 'backup' | 'bin' | 'sync' | 'move' | 'import' | 'look' | 'lock' | 'keys' | 'reset'
 export interface Section { id: SectionId; name: string; hint: string; icon: IconName; color: string }
 
-/** 设置目录：分组、顺序、图标。id 就是地址 #settings/<id>，改了旧链接会失效。 */
+/** 设置目录：分组、顺序、图标。颜色按组走：记账赭、数据黛青、外观和隐私酱紫。id 就是地址 #settings/<id>，改了旧链接会失效。 */
 export const GROUPS: Array<{ name: string; items: Section[] }> = [
   { name: '记账', items: [
     { id: 'budget', name: '预算', hint: '改完点别处就会保存。总预算没单独填时，按各分类相加。', icon: 'budget', color: 'var(--i-gold)' },
-    { id: 'accounts', name: '账户', hint: '记账时按付款方式归到这里，账户之间转账不算支出。', icon: 'wallet', color: 'var(--i-teal)' },
-    { id: 'repeat', name: '固定收支', hint: '生活费、话费、订阅这类。到了日子在今日页问你，也可以自动记上。', icon: 'repeat', color: 'var(--i-violet)' },
-    { id: 'read', name: '识别方式', hint: '你写的一段话怎样变成账目。接口出问题会自动改用本地规则，结果都要你确认才入账。', icon: 'read', color: 'var(--i-rose)' }
+    { id: 'accounts', name: '账户', hint: '记账时按付款方式归到这里，账户之间转账不算支出。', icon: 'wallet', color: 'var(--i-gold)' },
+    { id: 'repeat', name: '固定收支', hint: '生活费、话费、订阅这类。到了日子在今日页问你，也可以自动记上。', icon: 'repeat', color: 'var(--i-gold)' },
+    { id: 'read', name: '识别方式', hint: '你写的一段话怎样变成账目。接口出问题会自动改用本地规则，结果都要你确认才入账。', icon: 'read', color: 'var(--i-gold)' }
   ] },
   { name: '数据', items: [
-    { id: 'backup', name: '备份', hint: '账本只在这个浏览器里，清除网站数据会一起删掉。', icon: 'backup', color: 'var(--i-gold)' },
-    { id: 'bin', name: '最近删除', hint: '删掉的账目和记事先放在这里，30 天内都能找回。照片只能从保存过原图的设备找回。', icon: 'bin', color: 'var(--i-grey)' },
+    { id: 'backup', name: '备份', hint: '账本只在这个浏览器里，清除网站数据会一起删掉。', icon: 'backup', color: 'var(--i-teal)' },
+    { id: 'bin', name: '最近删除', hint: '删掉的账目和记事先放在这里，30 天内都能找回。照片只能从保存过原图的设备找回。', icon: 'bin', color: 'var(--i-teal)' },
     { id: 'sync', name: '云同步', hint: '手机和电脑自动保持一致。内容先加密再上传，照片不同步。', icon: 'sync', color: 'var(--i-teal)' },
-    { id: 'move', name: '换设备', hint: '不用联网，把账本搬到另一台设备。照片请用 ZIP 搬。', icon: 'swap', color: 'var(--i-violet)' },
-    { id: 'import', name: '导入账单', hint: '选好文件会先列出每一笔，确认后才写入，重复的自动跳过。', icon: 'bill', color: 'var(--i-green)' }
+    { id: 'move', name: '换设备', hint: '不用联网，把账本搬到另一台设备。照片请用 ZIP 搬。', icon: 'swap', color: 'var(--i-teal)' },
+    { id: 'import', name: '导入账单', hint: '选好文件会先列出每一笔，确认后才写入，重复的自动跳过。', icon: 'bill', color: 'var(--i-teal)' }
   ] },
   { name: '外观和隐私', items: [
     { id: 'look', name: '外观', hint: '随时可以换，不影响数据。', icon: 'look', color: 'var(--i-plum)' },
-    { id: 'lock', name: '隐私锁', hint: '离开页面再回来要输 PIN。只存加盐哈希，忘了没法找回，请先备份。', icon: 'lock', color: 'var(--i-violet)' },
-    { id: 'keys', name: '快捷键', hint: '打字的时候不会触发。按问号随时打开这张表。', icon: 'keys', color: 'var(--i-grey)' }
+    { id: 'lock', name: '隐私锁', hint: '离开页面再回来要输 PIN。只存加盐哈希，忘了没法找回，请先备份。', icon: 'lock', color: 'var(--i-plum)' },
+    { id: 'keys', name: '快捷键', hint: '打字的时候不会触发。按问号随时打开这张表。', icon: 'keys', color: 'var(--i-plum)' }
   ] },
   { name: '', items: [
     { id: 'reset', name: '重新开始', hint: '', icon: 'reset', color: 'var(--bad)' }

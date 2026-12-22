@@ -35,7 +35,7 @@ export function MoodPicker({ value, onChange }: { value: number; onChange: (valu
 }
 
 export function Star({ on, onClick, label, className = '' }: { on: boolean; onClick: () => void; label: string; className?: string }) {
-  return <button type="button" className={`star ${on ? 'on' : ''} ${className}`} aria-pressed={on} aria-label={label} title={label} onClick={onClick}><Icon name="star" /></button>
+  return <button type="button" className={`star ${on ? 'on' : ''} ${className}`} aria-pressed={on} aria-label={label} title={label} onClick={onClick}><Icon name={on ? 'star' : 'staroff'} /></button>
 }
 
 /** 弹层栈：Esc 只关最上面一层；有弹层时全局单键快捷键停用。 */

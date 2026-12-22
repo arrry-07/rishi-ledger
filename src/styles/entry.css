@@ -74,7 +74,7 @@
 .list > h2 + .rows { border-top: 0; }
 .tx { display: grid; grid-template-columns: 34px minmax(0, 1fr) auto; gap: 0 14px; align-items: center; width: 100%; padding: calc(10px * var(--gap)) 0; }
 .tx .nt { display: block; font-weight: 500; font-size: 1rem; line-height: 1.4; overflow-wrap: anywhere; }
-.tx .nt .icon { width: 14px; height: 14px; fill: var(--ac); color: var(--ac); display: inline-block; vertical-align: -2px; margin-left: 6px; }
+.tx .nt .icon { width: 14px; height: 14px; color: var(--ac); display: inline-block; vertical-align: -2px; margin-left: 6px; }
 .tx .meta { display: block; font-size: .82rem; color: var(--mu); }
 .amt { font: var(--num-w) 1.12rem/1.4 var(--num); text-align: right; white-space: nowrap; }
 .fresh { animation: fresh 1.6s ease; }
@@ -85,7 +85,6 @@
 [data-look='swiss'] .jr .bd { font: 400 1rem/1.7 var(--body); }
 .jr .meta { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 0 10px; font-size: .82rem; color: var(--mu); margin-top: 2px; }
 .mini { display: inline-flex; align-items: center; gap: 4px; color: var(--mu); min-height: 32px; font-size: .82rem; }
-.mini .icon { width: 16px; height: 16px; }
 @media (hover: hover) { .tx:hover .nt, .jr .ttl:hover, .mini:hover { color: var(--deep); } }
 
 /* 查账结果 */

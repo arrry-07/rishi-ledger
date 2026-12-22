@@ -28,9 +28,9 @@ function Notices({ isToday, drafts, onDraft }: { isToday: boolean; drafts: strin
   if (!due.length && !sync && !backup && !drafts.length) return null
   return <Card className="notices" label="提醒">
     {drafts.length > 0 && <div className="notice"><Icon name="form" /><span>其他日期还有未入账的草稿</span><span className="do">{drafts.map((day) => <Button small key={day} onClick={() => onDraft(day)}>{day.slice(0, 4) === today.slice(0, 4) ? '' : `${day.slice(0, 4)}年`}{dayLabel(day)}的草稿</Button>)}</span></div>}
-    {due.map((rule) => <div className="notice" key={rule.id}><Duo name="repeat" color="var(--i-violet)" /><span><b>{rule.title}</b> {yuan(rule.amountCents)}，今天要记入吗？</span><span className="do"><Button small onClick={() => void skip(rule)}>跳过</Button><Button small kind="pri" onClick={() => void post(rule)}>入账</Button></span></div>)}
+    {due.map((rule) => <div className="notice" key={rule.id}><Duo name="repeat" color="var(--i-gold)" /><span><b>{rule.title}</b> {yuan(rule.amountCents)}，今天要记入吗？</span><span className="do"><Button small onClick={() => void skip(rule)}>跳过</Button><Button small kind="pri" onClick={() => void post(rule)}>入账</Button></span></div>)}
     {sync && <div className="notice"><Duo name="sync" color="var(--i-teal)" /><span>{sync}</span><span className="do"><Button small onClick={() => go('settings', 'sync')}>查看</Button></span></div>}
-    {backup && <div className="notice"><Duo name="backup" color="var(--i-gold)" /><span>{backup}</span><span className="do"><Button small onClick={() => go('settings', 'backup')}>去备份</Button></span></div>}
+    {backup && <div className="notice"><Duo name="backup" color="var(--i-teal)" /><span>{backup}</span><span className="do"><Button small onClick={() => go('settings', 'backup')}>去备份</Button></span></div>}
   </Card>
 }
 

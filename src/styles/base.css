@@ -36,12 +36,14 @@ h3 { font-size: .94rem; line-height: 1.4; font-weight: 600; }
 .sp { flex: 1; }
 kbd { font: 500 .75rem/1.5 var(--body); border: 1px solid var(--edge); border-radius: 6px; padding: 1px 6px; color: var(--mu); background: var(--sf); white-space: nowrap; }
 
-/* 图标 */
-.icon { width: 20px; height: 20px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
-.duo { color: color-mix(in oklab, var(--c) 84%, var(--ink)); }
-.duo .fl { fill: color-mix(in oklab, var(--c) 26%, transparent); }
-.tile { width: 34px; height: 34px; flex: none; display: grid; place-items: center; border-radius: calc(10px * var(--rs)); background: color-mix(in oklab, var(--c) 15%, var(--sf)); }
-.tile .icon { stroke-width: 1.7; }
+/* 图标：剪影实心，ln 是保留线条的那几个。列表 24，导航 21，设置详情标题 30，行内 16 */
+.icon { width: 20px; height: 20px; flex: none; fill: currentColor; fill-rule: evenodd; }
+.icon.ln { fill: none; stroke: currentColor; stroke-width: 1.9; stroke-miterlimit: 10; }
+.icon.small { width: 16px; height: 16px; }
+.duo { color: var(--c); }
+[data-look='swiss'] .duo { color: var(--ink); }
+.tile { width: 34px; height: 34px; flex: none; display: grid; align-items: center; }
+.tile .icon { width: 24px; height: 24px; }
 
 /* 按钮与基础件 */
 .btn, .tool, .ib, .tab a, .tx { transition: background .15s, transform .12s; }
@@ -75,7 +77,6 @@ kbd { font: 500 .75rem/1.5 var(--body); border: 1px solid var(--edge); border-ra
 .star { width: 40px; height: 40px; display: grid; place-items: center; flex: none; color: var(--mu); border-radius: 8px; }
 .star .icon { width: 18px; height: 18px; }
 .star.on { color: var(--ac); }
-.star.on .icon { fill: currentColor; }
 .empty { padding: 26px 8px; text-align: center; color: var(--mu); }
 .empty b { display: block; font-family: var(--disp); font-weight: var(--disp-w); color: var(--ink); font-size: 1.15rem; margin-bottom: 4px; }
 input[type='text'], input[type='search'], input[type='password'], input[type='url'], input[type='number'], input[type='date'], input[type='time'], select, textarea.box { height: 40px; width: 100%; border: 1px solid var(--ctl); border-radius: var(--r-ctl); background: var(--sf); padding: 0 12px; }
@@ -119,7 +120,8 @@ input.num::placeholder { font: .875rem var(--body); }
 .nav { display: grid; gap: 2px; }
 .nav a { display: flex; align-items: center; gap: 11px; min-height: 42px; padding: 0 10px; border-radius: var(--r-ctl); text-decoration: none; transition: background .15s; }
 .nav a[aria-current] { background: var(--wash); color: var(--deep); font-weight: 600; }
-[aria-current] > .duo { --c: var(--ac) !important; }
+.nav a > .icon { width: 21px; height: 21px; color: var(--mu); }
+:is(.nav a, .tab a, .tool)[aria-current] > .icon { color: var(--ac); }
 .rail .foot { margin-top: auto; padding-top: 16px; display: grid; gap: 2px; font-size: .875rem; color: var(--mu); }
 .rail .foot > a, .rail .foot > button { display: flex; align-items: center; gap: 10px; min-height: 38px; padding: 0 10px; border-radius: var(--r-ctl); text-decoration: none; transition: background .15s; white-space: nowrap; }
 .rail .foot kbd { margin-left: auto; }
@@ -214,10 +216,11 @@ body:has([aria-modal='true'], .review) .toast:not(:has(button)) { display: none;
   .top { display: flex; align-items: center; justify-content: space-between; min-height: 52px; margin: 0 -14px 4px; padding: env(safe-area-inset-top, 0px) 6px 0 16px; position: sticky; top: 0; z-index: 20; background: var(--bg); }
   .top .brand { font-size: 1.3rem; }
   .top .acts { gap: 0; flex-wrap: nowrap; }
+  .top a .icon { width: 21px; height: 21px; }
   .top a[aria-current] { background: var(--wash); }
   .tab { display: grid; grid-template-columns: repeat(5, 1fr); align-items: center; position: fixed; left: 0; right: 0; bottom: 0; z-index: 30; background: var(--sf); border-top: 1px solid var(--ln); padding: 5px 4px calc(7px + env(safe-area-inset-bottom, 0px)); }
   .tab a { display: grid; justify-items: center; align-content: center; gap: 1px; font-size: .75rem; color: var(--mu); text-decoration: none; min-height: 48px; }
-  .tab a .icon { box-sizing: content-box; width: 22px; height: 22px; padding: 3px 13px; border-radius: 99px; }
+  .tab a .icon { box-sizing: content-box; width: 21px; height: 21px; padding: 3px 13px; border-radius: 99px; }
   .tab a[aria-current] { color: var(--deep); font-weight: 600; }
   .tab a[aria-current] .icon { background: var(--wash); }
   .tab .rec { justify-self: center; width: 48px; min-height: 48px; padding: 0; border-radius: calc(16px * var(--rs)); }
