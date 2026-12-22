@@ -58,7 +58,7 @@ test('受控页面打开 API 根路径也不会拿到离线首页', async ({ pag
   expect(response?.fromServiceWorker()).toBe(false)
 })
 
-test('升级接管保留编辑内容，旧页仍能首次扫码，刷新进入新版', async ({ page, baseURL }) => {
+test('升级接管保留编辑内容，旧页仍能首次扫码，刷新进入新版', async ({ page, baseURL, browserName }) => {
   // 独立源模拟两次发布，第二版换掉 JS 路径，并且不再提供第一版文件。
   let version = 1
   const missing: string[] = []
@@ -98,22 +98,26 @@ test('升级接管保留编辑内容，旧页仍能首次扫码，刷新进入�
     await expect(page.locator('#cin')).toHaveValue('未写完的日记')
     expect(await page.evaluate(async url => Boolean(await caches.match(url!)), oldScript)).toBe(false)
 
-    // 模拟无原生识别的浏览器，用合成的二维码作为相机画面。
-    await page.evaluate(async source => {
-      location.hash = 'settings/move'
-      Reflect.deleteProperty(window, 'BarcodeDetector')
-      const image = new Image()
-      image.src = source
-      await image.decode()
-      navigator.mediaDevices.getUserMedia = async () => {
-        const canvas = Object.assign(document.createElement('canvas'), { width: 480, height: 480 })
-        const stream = canvas.captureStream(10)
-        canvas.getContext('2d')!.drawImage(image, 0, 0)
-        return stream
-      }
-    }, await QRCode.toDataURL('offline-test', { width: 480 }))
-    await page.getByRole('button', { name: '相机扫码' }).click()
-    await expect(page.locator('#qr-paste')).toHaveValue('offline-test')
+    await page.evaluate(() => { location.hash = 'settings/move' })
+    await expect(page.locator('#set-move')).toBeVisible()
+    // Playwright WebKit 没有 navigator.mediaDevices，不能用画布模拟相机。其余升级断言照常执行。
+    if (browserName !== 'webkit') {
+      // 模拟无原生识别的浏览器，用合成的二维码作为相机画面。
+      await page.evaluate(async source => {
+        Reflect.deleteProperty(window, 'BarcodeDetector')
+        const image = new Image()
+        image.src = source
+        await image.decode()
+        navigator.mediaDevices.getUserMedia = async () => {
+          const canvas = Object.assign(document.createElement('canvas'), { width: 480, height: 480 })
+          const stream = canvas.captureStream(10)
+          canvas.getContext('2d')!.drawImage(image, 0, 0)
+          return stream
+        }
+      }, await QRCode.toDataURL('offline-test', { width: 480 }))
+      await page.getByRole('button', { name: '相机扫码' }).click()
+      await expect(page.locator('#qr-paste')).toHaveValue('offline-test')
+    }
     expect(missing).toEqual([])
     const refreshed = await page.reload()
     expect(refreshed?.fromServiceWorker()).toBe(true)

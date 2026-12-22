@@ -21,13 +21,16 @@ export default defineConfig({
           tag: 'script', attrs: { type: 'module' },
           children: `
             if ('serviceWorker' in navigator && !navigator.serviceWorker.controller) {
-              navigator.serviceWorker.ready.then(async ({ active }) => {
-                await document.fonts.ready
-                const urlsToCache = performance.getEntriesByType('resource')
-                  .map(entry => new URL(entry.name))
-                  .filter(url => url.origin === location.origin && url.pathname.startsWith('/assets/') && url.pathname.endsWith('.woff2'))
-                  .map(url => [url.href, { cache: 'force-cache' }])
-                active.postMessage({ type: 'CACHE_URLS', payload: { urlsToCache } })
+              navigator.serviceWorker.ready.then(registration => {
+                // 初始加载页的 fonts.ready 可能早于账本渲染。补发已经完成和后续完成的字体请求。
+                const observer = new PerformanceObserver(list => {
+                  const urlsToCache = list.getEntries()
+                    .map(entry => new URL(entry.name))
+                    .filter(url => url.origin === location.origin && url.pathname.startsWith('/assets/') && url.pathname.endsWith('.woff2'))
+                    .map(url => [url.href, { cache: 'force-cache' }])
+                  if (urlsToCache.length) registration.active.postMessage({ type: 'CACHE_URLS', payload: { urlsToCache } })
+                })
+                observer.observe({ type: 'resource', buffered: true })
               })
             }
           `
