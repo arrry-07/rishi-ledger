@@ -1,12 +1,12 @@
 {
   // 部署到 Cloudflare Workers（静态前端 + /api/* 云同步接口）。步骤见 docs/deploy.md 与 docs/backend-handoff.md
   "name": "rishi-ledger",
-  "main": "./worker/index.ts",
+  "main": "./worker/entry.ts",
   "compatibility_date": "2026-12-20",
   "assets": {
     "directory": "./dist",
     "binding": "ASSETS",
-    "run_worker_first": ["/api/*"]
+    "run_worker_first": ["/api", "/api/*"]
   },
   // D1 数据库与 ledgers 表已创建；首次部署 Worker 后需在 Cloudflare 后台填写 SETUP_CODE 密钥（不提交密钥到仓库）。
   "d1_databases": [

@@ -110,6 +110,50 @@ describe('本地模型预设', () => {
 describe('模型结果的校验', () => {
   const parse = async (text: string, content: unknown) => { mock(() => reply(content)); return (await parseWithAIFallback(text, local, context)).result }
 
+  it('十进制金额按半分进位，拒绝非十进制和不安全分值', async () => {
+    const amounts = [1.005, '10.075', '1.0049', '0.01', '0x10', '2e3', 1e308, '90071992547409.92']
+    const result = await parse('午餐', { kind: 'entry', transactions: amounts.map(amount => ({ amount, note: '午餐' })) })
+    expect(result.transactions.map(item => item.amountCents)).toEqual([101, 1008, 100, 1, 0, 0, 0, 0])
+    expect(result.transactions.slice(4).every(item => item.check)).toBe(true)
+  })
+
+  it('不存在的日历日期不能进入账目、日记和查询，保留闰日', async () => {
+    const result = await parse('午餐', {
+      kind: 'entry', date: '2025-02-29', journals: [{ title: '散步', date: '2025-04-31' }],
+      transactions: [{ amount: 1 }, { amount: 2, date: '2024-02-29' }]
+    })
+    expect.soft(result.transactions.map(item => item.date)).toEqual([context.date, '2024-02-29'])
+    expect.soft(result.journals[0].date).toBe(context.date)
+    const answer = await parse('昨天花了多少', { kind: 'query', query: { dateRange: { from: '2025-02-29', to: '2025-03-01' } } })
+    expect(answer.query?.dateRange).toEqual({ from: '2026-12-19', to: '2026-12-19' })
+  })
+
+  it('非对象查询不能把记账请求变成查账', async () => {
+    mock(() => reply({ kind: 'query', query: 'oops' }))
+    const result = await parseWithAIFallback('午餐26元', local, context)
+    expect(result.usedFallback).toBe(true)
+    expect(result.result.transactions[0].amountCents).toBe(2600)
+  })
+
+  it('上游坏 JSON 不把解析器截取的原文展示出来', async () => {
+    mock(() => new Response('private-payload', { headers: { 'Content-Type': 'application/json' } }))
+    const result = await parseWithAIFallback('午餐26元', local, context)
+    expect(result.error).not.toContain('private-payload')
+    expect(result.error).toContain('JSON')
+  })
+
+  it('重试前释放前一个响应的流', async () => {
+    const cancel = vi.fn()
+    let first = true
+    mock(() => {
+      if (!first) return reply({ kind: 'entry', transactions: [{ amount: 26 }] })
+      first = false
+      return new Response(new ReadableStream({ cancel }), { status: 400 })
+    })
+    await parseWithAIFallback('午餐26元', { ...local, preset: 'model', offline: MAGPIE }, context)
+    expect(cancel).toHaveBeenCalledOnce()
+  })
+
   it('算出来的金额要核对，没有实付金额就留空', async () => {
     const result = await parse('AA了120我出一半，满100减20买了洗发水', { kind: 'entry', transactions: [{ type: 'expense', amount: 60, note: 'AA' }, { type: 'expense', amount: null, note: '洗发水' }] })
     expect(result.transactions.map((item) => [item.amountCents, Boolean(item.check)])).toEqual([[6000, true], [0, true]])

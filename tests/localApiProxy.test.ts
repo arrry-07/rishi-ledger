@@ -33,6 +33,22 @@ function send(headers: Record<string, string>): Promise<{ status?: number; body:
 const own = () => ({ Origin: `http://127.0.0.1:${proxyPort}`, 'X-Local-Api-Base': `http://127.0.0.1:${apiPort}/v1` })
 
 describe('本机接口转发', () => {
+  it('拒绝含内嵌凭据或查询参数的接口地址', async () => {
+    const base = own()['X-Local-Api-Base']
+    for (const target of [base.replace('://', '://test@'), base + '?q=1', base + '#x']) {
+      expect((await send({ ...own(), 'X-Local-Api-Base': target })).status).toBe(400)
+      expect(seen).toBeUndefined()
+    }
+  })
+
+  it('本机转发也拒绝超过 8 MiB 的请求', async () => {
+    const result = await fetch(`http://127.0.0.1:${proxyPort}`, {
+      method: 'POST', headers: own(), body: new Uint8Array(8 * 1024 * 1024 + 1)
+    })
+    expect(result.status).toBe(413)
+    expect(result.headers.get('Cache-Control')).toBe('no-store')
+    expect(seen).toBeUndefined()
+  })
   it('原样转给本机接口，Key 只在填了的时候带上', async () => {
     expect(await send(own())).toEqual({ status: 200, body: '{"ok":true}' })
     expect(seen).toEqual({ url: '/v1/chat/completions', authorization: undefined, body: '{"model":"m"}' })

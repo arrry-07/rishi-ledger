@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto'
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { resolve } from 'node:path'
+import { pathToFileURL } from 'node:url'
 import type { D1Database, Fetcher } from '@cloudflare/workers-types'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { handleRequest, MAX_LEDGER_BYTES, type Env } from '../worker/index'
@@ -382,6 +383,65 @@ describe('Cloudflare Worker /api/ledger', () => {
     expect(resStatic.status).toBe(200)
     expect(await resStatic.text()).toBe('static-ok')
     expect(assetsFetch).toHaveBeenCalledTimes(1)
+  })
+
+  it('并发更新只有一个成功，过期或畸形条件不能删除新版本', async () => {
+    const call = (method: string, options = {}) => handleRequest(apiRequest(method, undefined, { token: TOKEN_A, ...options }), env)
+    await call('PUT', { ifNoneMatch: '*', setupCode: SETUP_CODE, body: 'first' })
+    const writes = await Promise.all(['one', 'two'].map(body => call('PUT', { ifMatch: '"1"', body })))
+    expect(writes.map(r => r.status).sort()).toEqual([200, 412])
+    expect((await call('DELETE', { ifMatch: '"1"' })).status).toBe(412)
+    expect((await call('DELETE', { ifMatch: 'W/"2"' })).status).toBe(400)
+    expect((await call('DELETE', { ifNoneMatch: '*' })).status).toBe(400)
+    expect((await call('GET')).headers.get('ETag')).toBe('"2"')
+    expect((await call('DELETE', { ifMatch: '"2"' })).status).toBe(204)
+    expect((await call('DELETE', { ifMatch: '"2"' })).status).toBe(412)
+  })
+
+  it('条件读取支持弱标签、列表和通配符，If-Match 先做强比较', async () => {
+    const token = TOKEN_A
+    await handleRequest(apiRequest('PUT', undefined, { token, ifNoneMatch: '*', setupCode: SETUP_CODE, body: 'first' }), env)
+    for (const ifNoneMatch of ['W/"1"', '"2", "1"', '*']) {
+      const res = await handleRequest(apiRequest('GET', undefined, { token, ifNoneMatch }), env)
+      expect(res.status).toBe(304)
+      expect(res.body).toBeNull()
+      expect(res.headers.get('Cache-Control')).toBe('no-store')
+    }
+    for (const ifMatch of ['W/"1"', '"2"']) {
+      expect((await handleRequest(apiRequest('GET', undefined, { token, ifMatch, ifNoneMatch: '*' }), env)).status).toBe(412)
+    }
+  })
+
+  it.each(['1.5', '0x1', '2', '1e0'])('不写入长度头异常或截断的正文 %s', async length => {
+    const req = apiRequest('PUT', undefined, {
+      token: TOKEN_A, ifNoneMatch: '*', setupCode: SETUP_CODE, body: 'a', headers: { 'Content-Length': length }
+    })
+    expect((await handleRequest(req, env)).status).toBe(400)
+    expect((await handleRequest(apiRequest('GET', undefined, { token: TOKEN_A }), env)).status).toBe(404)
+  })
+
+  it('拒绝拼接的 Bearer 和空白开启口令配置', async () => {
+    expect.soft((await handleRequest(apiRequest('GET', undefined, { authHeader: 'Bearer abc,def' }), env)).status).toBe(401)
+    const req = apiRequest('PUT', undefined, { token: TOKEN_A, ifNoneMatch: '*', setupCode: SETUP_CODE, body: 'a' })
+    expect((await handleRequest(req, { ...env, SETUP_CODE: '  ' })).status).toBe(503)
+  })
+
+  it('API 根路径也不能落到静态站，HEAD 和 OPTIONS 不开放跨域', async () => {
+    expect((await handleRequest(apiRequest('GET', '/api?x=1'), env)).status).toBe(404)
+    expect(assetsFetch).not.toHaveBeenCalled()
+    for (const method of ['HEAD', 'OPTIONS']) {
+      const res = await handleRequest(apiRequest(method), env)
+      expect(res.status).toBe(405)
+      expect(res.headers.get('Access-Control-Allow-Origin')).toBeNull()
+      expect(res.headers.get('Cache-Control')).toBe('no-store')
+    }
+  })
+
+  it('部署入口只导出 Worker 处理器，避免 workerd 把常量当处理器加载', async () => {
+    const { main } = parseJsonc(readFileSync('wrangler.jsonc', 'utf8')) as { main: string }
+    const entry = await import(pathToFileURL(resolve(main)).href)
+    expect(Object.keys(entry)).toEqual(['default'])
+    expect(entry.default.fetch).toBeTypeOf('function')
   })
 
   it('wrangler.jsonc 与迁移目录配置正确', () => {
