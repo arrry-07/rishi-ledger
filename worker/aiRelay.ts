@@ -1,4 +1,4 @@
-import { baseHeaders, type HeadersArg, parseBearerToken, readBoundedBody } from './http'
+import { baseHeaders, type HeadersArg, readBoundedBody } from './http'
 
 /** 目标写死，请求方改不了；Key 由调用者自己带，这里不保存也不记录。 */
 const UPSTREAM_URL = 'https://open.bigmodel.cn/api/paas/v4/chat/completions'
@@ -44,7 +44,8 @@ export async function relayAI(request: Request, send?: typeof fetch): Promise<Re
   // 只认本站页面发来的请求，别的网站借不到这个转发
   const origin = request.headers.get('Origin')
   if (!origin || origin !== new URL(request.url).origin) return fail(403, '只接受本站页面的请求')
-  const token = parseBearerToken(request.headers.get('Authorization'))
+  // 智谱沿用原有可见字符范围，不套用账本令牌格式。
+  const token = /^Bearer\s+([\x21-\x7e]{1,512})$/i.exec(request.headers.get('Authorization') ?? '')?.[1]
   if (!token) return fail(401, '缺少智谱 Key')
   if (!/^application\/json\s*(;|$)/i.test(request.headers.get('Content-Type') ?? '')) return fail(415, '请求必须是 JSON')
 
@@ -78,14 +79,17 @@ export async function postChat(request: Request, target: string, token: string |
     return fail(502, local ? '本机接口没有响应，请确认 Magpie 或本地模型服务已经打开' : '连不上智谱服务，请稍后再试')
   }
   if (upstream.status >= 300 && upstream.status < 400) {
-    await upstream.body?.cancel()
+    // 已经拒绝跳转，清理断流失败也按同一个上游错误响应。
+    await upstream.body?.cancel().catch(() => undefined)
     return fail(502, '模型服务返回了异常跳转')
   }
 
   // 不让上游决定同源响应能执行什么，也不带回 Cookie 等头。
   const headers = baseHeaders()
-  const type = upstream.headers.get('Content-Type') ?? ''
-  headers.set('Content-Type', /^(application\/json|text\/event-stream)(;\s*charset=utf-8)?$/i.test(type) ? type : 'text/plain; charset=utf-8')
-  const stream = upstream.body && token ? redact(upstream.body, token) : upstream.body
+  const type = upstream.headers.get('Content-Type')?.split(';', 1)[0].trim().toLowerCase() ?? ''
+  const allowed = type === 'text/event-stream' || /^application\/(?:[\w!#$%&'*+.^_\x60|~-]+\+)?json$/.test(type)
+  headers.set('Content-Type', (allowed ? type : 'text/plain') + '; charset=utf-8')
+  // 短 Key 也可能是 JSON 中的普通值。只在智谱报错时遮蔽回显。
+  const stream = !local && !upstream.ok && upstream.body && token ? redact(upstream.body, token) : upstream.body
   return new Response(stream, { status: upstream.status, headers })
 }

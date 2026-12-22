@@ -2,6 +2,7 @@ import { createServer, request, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { forward } from '../vite.local-api'
+import { postChat } from '../worker/aiRelay'
 
 const listen = (server: Server) => new Promise<number>((resolve) => { server.listen(0, '127.0.0.1', () => resolve((server.address() as AddressInfo).port)) })
 let upstream: Server
@@ -33,6 +34,27 @@ function send(headers: Record<string, string>): Promise<{ status?: number; body:
 const own = () => ({ Origin: `http://127.0.0.1:${proxyPort}`, 'X-Local-Api-Base': `http://127.0.0.1:${apiPort}/v1` })
 
 describe('本机接口转发', () => {
+  it('本机接口短 Key 不改变成功和失败的正文', async () => {
+    const result = await send({ ...own(), Authorization: 'Bearer k' })
+    expect.soft(result.body).toBe('{"ok":true}')
+    const res = await postChat(new Request('http://localhost/', { method: 'POST', body: '{}' }),
+      'http://localhost/v1/chat/completions', 'null', async () => new Response('{"detail":null}', { status: 400 }))
+    expect(await res.text()).toBe('{"detail":null}')
+  })
+
+  it.each(['demo:id=value', 'demo with spaces', 'a'.repeat(513), '\tdemo:id\t'])('本机 Key 只排除控制字符 #%#', async key => {
+    const result = await send({ ...own(), Authorization: 'Bearer  ' + key + '  ' })
+    expect(result.status).toBe(200)
+    expect(seen?.authorization).toBe('Bearer ' + key.trim())
+  })
+
+  it('空白本机 Key 不转发，内部控制字符拒绝', async () => {
+    expect((await send({ ...own(), Authorization: 'Bearer  ' })).status).toBe(200)
+    expect(seen?.authorization).toBeUndefined()
+    expect((await send({ ...own(), Authorization: 'Bearer a\tb' })).status).toBe(401)
+    expect(seen).toBeUndefined()
+  })
+
   it('拒绝含内嵌凭据或查询参数的接口地址', async () => {
     const base = own()['X-Local-Api-Base']
     for (const target of [base.replace('://', '://test@'), base + '?q=1', base + '#x']) {

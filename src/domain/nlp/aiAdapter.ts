@@ -78,7 +78,8 @@ function routeFor(config: AIConfig | undefined, mode = modeOf(config), image = f
   const trimmed = point.baseUrl.trim().replace(/\/+$/, '')
   const base = /\/v\d+$/.test(trimmed) ? trimmed : `${trimmed}/v1`
   const headers: Record<string, string> = { 'Content-Type': 'application/json' }
-  if (point.apiKey) headers.Authorization = `Bearer ${point.apiKey}`
+  const key = mode === 'local' ? point.apiKey.trim() : point.apiKey
+  if (key) headers.Authorization = `Bearer ${key}`
   // 本机接口没有 CORS 头，交给 vite.local-api.ts 转发。本地模型第一次要先载入，多等一会儿
   if (mode === 'local') return { url: '/local-api/chat/completions', headers: { ...headers, 'X-Local-Api-Base': base }, model: point.model.trim(), timeoutMs: config?.preset === 'model' ? 90_000 : 30_000, effort: point.effort || undefined, plain: config?.preset === 'model' }
   return { url: `${base}/chat/completions`, headers, model: point.model.trim(), timeoutMs: 20_000 }
@@ -132,7 +133,8 @@ async function chat(route: Route, body: Record<string, unknown>, timeoutMs = rou
       await response.body?.cancel()
       response = await send({ ...body, response_format: undefined })
     }
-    const isJson = response.headers.get('content-type')?.includes('json')
+    const mediaType = response.headers.get('content-type')?.split(';', 1)[0].trim() ?? ''
+    const isJson = /^application\/(?:[^/\s]+\+)?json$/i.test(mediaType)
     if (!response.ok) {
       // error 多数是对象；旧版 Worker 的 not_found 是字符串
       const info = record(isJson ? (await response.json().catch(() => null) as { error?: unknown } | null)?.error : undefined)
