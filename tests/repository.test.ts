@@ -728,4 +728,64 @@ describe('LedgerRepository 同步边界', () => {
     await repo.revertImportBatch('again')
     expect((await repo.snapshot()).transactions[0].deletedAt).toBeTruthy()
   })
+
+  it('撤销恢复只回退本机自动入账，保留同步来的流水和规则修改', async () => {
+    const day = '2026-12-20'
+    const local = { ...makeRule('local', '房租'), autoPost: true }
+    const remote = { ...makeRule('remote', '电话'), autoPost: true }
+    await repo.mergeSnapshot({ recurringRules: [local, remote] })
+    const restore = stack.peek()!
+    await repo.postRecurringRule(local, { ...makeTx('local-tx', '房租'), source: 'recurring' }, day)
+    const changed = { ...remote, title: '已改话费', amountCents: 4500, lastTriggeredDate: day, updatedAt: 200 }
+    const posted = { ...makeTx(`recurring-remote-${day}`, '已改话费', 200), amountCents: 4500, source: 'recurring' as const }
+    await repo.mergeSnapshot({ recurringRules: [changed], transactions: [posted] }, { recordUndo: false })
+    await stack.undo(restore)
+    const book = await repo.snapshot()
+    expect.soft(book.transactions.filter((row) => !row.deletedAt)).toMatchObject([posted])
+    expect(book.recurringRules.filter((row) => !row.deletedAt)).toEqual([changed])
+  })
+
+  it('演示载入已含默认分类，撤销保留改名和删除的默认项', async () => {
+    await repo.ensureBasics()
+    await database.categories.update('cat-fun', { name: '游乐', updatedAt: 50 })
+    await database.categories.update('cat-other', { deletedAt: 70, updatedAt: 70 })
+    await repo.seedDemo(true)
+    expect.soft((await database.categories.get('cat-fun'))?.name).toBe('娱乐')
+    await repo.ensureBasics()
+    await stack.pop()
+    expect.soft((await database.categories.get('cat-fun'))?.name).toBe('游乐')
+    expect((await database.categories.get('cat-other'))?.deletedAt).toBe(70)
+  })
+
+  it('补清后撤销不回滚补清之后的编辑，补清信息只留本机', async () => {
+    await repo.setMeta('cloudSync', { syncCode: 'test' }, { recordUndo: false })
+    await repo.clearLedger({ mode: 'tombstone', pendingCloudClearAt: 1000 })
+    const clear = stack.peek()!
+    const options = { recordUndo: false, expectedSyncCode: 'test' }
+    const key = 'day:2026-12-20'
+    await repo.mergeSnapshot({
+      transactions: [makeTx('remote', '原值')],
+      meta: [{ key, value: { mood: 2, line: '补清原文' }, updatedAt: 40 }]
+    }, options)
+    expect(serializeLedger(await repo.snapshot())).not.toMatch(/cloudClearUndo|补清原文/)
+    await repo.mergeSnapshot({
+      transactions: [makeTx('remote', '后来改的', 1200)],
+      meta: [{ key, value: { mood: 5, line: '后来写的' }, updatedAt: 1200 }]
+    }, options)
+    await stack.undo(clear)
+    expect((await repo.snapshot()).transactions[0].note).toBe('后来改的')
+    expect(await repo.getMeta(key)).toEqual({ mood: 5, line: '后来写的' })
+    expect(await repo.getMeta('cloudClearUndo')).toBeUndefined()
+  })
+
+  it('补清后撤销期间的手动恢复不应重置清空标记或恢复已清账目', async () => {
+    await repo.setMeta('cloudSync', { syncCode: 'test' }, { recordUndo: false })
+    await repo.clearLedger({ mode: 'tombstone', pendingCloudClearAt: 1000 })
+    await repo.mergeSnapshot({ transactions: [makeTx('manual', '手动恢复')] })
+    const restore = stack.peek()!
+    await repo.mergeSnapshot({ transactions: [makeTx('remote', '应补清')] }, { recordUndo: false, expectedSyncCode: 'test' })
+    await stack.undo(restore)
+    expect.soft((await database.transactions.get('remote'))?.deletedAt).toBeTruthy()
+    expect(await repo.getMeta('pendingCloudClearAt')).toBeUndefined()
+  })
 })

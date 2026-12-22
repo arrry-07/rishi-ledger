@@ -182,7 +182,7 @@ export function ResetPanel() {
       : '载入演示账本会替换这个浏览器里的全部记录，几秒后就不能撤销了。还没备份的请先备份，继续吗？'
     if (!window.confirm(prompt)) return
     if (syncState.enabled) await cloudSync.disconnect()
-    await repository.seedDemo(true); await repository.ensureBasics()
+    await repository.seedDemo(true)
     await refresh(); toast('演示账本已载入', true)
   }
   const clearHere = async () => {

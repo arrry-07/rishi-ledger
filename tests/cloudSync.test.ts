@@ -851,4 +851,75 @@ describe('CloudSyncClient', () => {
     expect((await a.sync.syncNow()).error).toContain('账本内容')
     expect(writes).toBe(1)
   })
+
+  it.each(['create', 'join'])('旧连接离线全清后另一标签 %s 新云端不会误删旧账', async (mode) => {
+    const server = createServer()
+    let online = true
+    const a = createDevice(server.fetch, { isOnline: () => online })
+    const b = createDevice(server.fetch, { debounceMs: 60000 })
+    const shared = new LedgerRepository(a.database, new UndoStack())
+    const tab = new CloudSyncClient({ repository: shared, fetch: server.fetch, endpoint: 'https://rishi-ledger.example/api/ledger' })
+    cleanup.push(async () => tab.dispose())
+    await a.sync.enableNew(SETUP_CODE)
+    online = false
+    await a.sync.clearLocalAndCloud()
+    expect(await shared.getMeta('pendingCloudClearAt')).toBeTypeOf('number')
+    if (mode === 'create') await b.sync.connectExisting((await tab.enableNew(SETUP_CODE)).syncCode!)
+    else {
+      await b.sync.enableNew(SETUP_CODE)
+      await shared.commitCloudConnection({ key: 'cloudSync', value: await b.repo.getMeta('cloudSync'), updatedAt: Date.now() }, await b.repo.snapshot())
+      expect.soft(await shared.getMeta('pendingCloudClearAt')).toBeUndefined()
+      expect((await tab.init()).phase).toBe('idle')
+    }
+    expect.soft(await shared.getMeta('pendingCloudClearAt')).toBeUndefined()
+    await b.repo.putTransaction(makeTx('old', '新云端的历史账', 1))
+    await b.sync.syncNow()
+    await tab.syncNow()
+    await b.sync.syncNow()
+    expect(liveTxIds(await b.repo.snapshot())).toEqual(['old'])
+  })
+
+  it.each([false, true])('离线全清联网补清后撤销（另一标签先同步 %s），未见流水、目标、心情和月预算同步还原', async (otherFirst) => {
+    const server = createServer()
+    let online = true
+    const a = createDevice(server.fetch, { isOnline: () => online, debounceMs: 60000 })
+    const b = createDevice(server.fetch, { debounceMs: 60000 })
+    await a.repo.putTransaction(makeTx('mine', '本地', 1))
+    await b.sync.connectExisting((await a.sync.enableNew(SETUP_CODE)).syncCode!)
+    const day = 'day:2026-12-20'
+    const note = { mood: 4, line: '晚霞' }
+    await b.repo.putTransaction(makeTx('other', '远端', 2))
+    await b.repo.putSavingsGoal(makeGoal('goal'))
+    await b.repo.setMeta(day, note)
+    await b.repo.setMeta('monthlyBudgetCents', 120000)
+    await b.sync.syncNow()
+    online = false
+    await a.sync.clearLocalAndCloud()
+    const clear = a.stack.peek()!
+    online = true
+    if (otherFirst) {
+      const repo = new LedgerRepository(a.database, new UndoStack())
+      const tab = new CloudSyncClient({ repository: repo, fetch: server.fetch, endpoint: 'https://rishi-ledger.example/api/ledger' })
+      cleanup.push(async () => tab.dispose())
+      expect((await tab.init()).phase).toBe('idle')
+    }
+    expect((await a.sync.syncNow()).phase).toBe('idle')
+    await b.sync.syncNow()
+    expect(liveTxIds(await b.repo.snapshot())).toEqual([])
+    expect(await b.repo.getMeta(day)).toEqual({ mood: 0, line: '' })
+    expect(await b.repo.getMeta('monthlyBudgetCents')).toBeNull()
+    await b.repo.putTransaction(makeTx('later', '后来新增', Date.now()))
+    await b.sync.syncNow()
+    await a.sync.syncNow()
+    expect(await a.stack.undo(clear)).toBe(true)
+    await a.sync.syncNow()
+    await b.sync.syncNow()
+    for (const device of [a, b]) {
+      const book = await device.repo.snapshot()
+      expect.soft(liveTxIds(book)).toEqual(['later', 'mine', 'other'])
+      expect.soft(book.savingsGoals[0]).toMatchObject({ deletedAt: null, currentCents: 2000 })
+      expect.soft(await device.repo.getMeta(day)).toEqual(note)
+      expect.soft(await device.repo.getMeta('monthlyBudgetCents')).toBe(120000)
+    }
+  })
 })
