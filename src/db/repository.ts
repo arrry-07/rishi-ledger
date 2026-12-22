@@ -1,6 +1,6 @@
 import type { Table } from 'dexie'
 import { db, openDatabase } from './database'
-import { createDemoLedger } from './demoSeed'
+import { createDemoLedger, withoutUnchangedDemo } from './demoSeed'
 import { SCHEMA_VERSION, type FolioDB } from './schema'
 import { mergeLedgers } from '../domain/sync/mergeEngine'
 import type { Account, AppMetaRecord, Category, JournalEntry, LedgerSnapshot, MediaAsset, RecurringRule, SavingsDeposit, SavingsGoal, SyncFields, Transaction } from '../domain/types'
@@ -27,8 +27,6 @@ export interface SetMetaOptions {
 export type ClearLedgerMode = 'local' | 'tombstone'
 
 export interface ClearLedgerOptions {
-  /** 只有接入同步时自动清除演示数据才保留本机草稿且不创建撤销点。 */
-  automaticDemoCleanup?: boolean
   /** 'local'（默认）：清表并可断开同步，兼容离线恢复旧备份；'tombstone'：保留墓碑与新时间戳，防止旧远端复活。 */
   mode?: ClearLedgerMode
   /** 「只清这台」时用于断开同步状态/定时器的钩子。 */
@@ -389,7 +387,7 @@ export class LedgerRepository {
       const before = await this.readAllTables()
       if (force) {
         await this.writeAllTables({ ...demo, assets: [], meta: [
-          { key: 'demoMode', value: 'loaded', updatedAt: nextStamp() },
+          { key: 'demoMode', value: 'loaded', updatedAt: demo.accounts[0].updatedAt },
           { key: 'schemaVersion', value: SCHEMA_VERSION, updatedAt: nextStamp() }
         ] })
         return before
@@ -401,7 +399,7 @@ export class LedgerRepository {
         this.database.journalEntries.bulkPut(demo.journalEntries),
         this.database.recurringRules.bulkPut(demo.recurringRules),
         this.database.savingsGoals.bulkPut(demo.savingsGoals),
-        this.database.meta.put({ key: 'demoMode', value: 'loaded', updatedAt: nextStamp() })
+        this.database.meta.put({ key: 'demoMode', value: 'loaded', updatedAt: demo.accounts[0].updatedAt })
       ])
       return before
     })
@@ -428,8 +426,7 @@ export class LedgerRepository {
     await this.database.transaction('rw', this.database.tables, async () => {
       previous = await this.readAllTables()
       if (mode === 'local') {
-        const tables = this.database.tables.filter((table) => !options.automaticDemoCleanup || table.name !== 'drafts')
-        await Promise.all(tables.map((table) => table.clear()))
+        await Promise.all(this.database.tables.map((table) => table.clear()))
         await this.database.meta.put({ key: 'demoMode', value: 'cleared', updatedAt: nextStamp() })
         await this.database.meta.put({ key: 'schemaVersion', value: SCHEMA_VERSION, updatedAt: nextStamp() })
         await this.ensureBasicsInTx()
@@ -486,9 +483,23 @@ export class LedgerRepository {
     if (mode === 'local' && options.disconnectSync) {
       await options.disconnectSync()
     }
-    if (options.automaticDemoCleanup) this.stack.clear()
-    else this.rememberUndo('本地账本已清空', previous)
+    this.rememberUndo('本地账本已清空', previous)
     this.notifyChanged()
+  }
+
+  /** 仅在远端创建成功或接入解密成功之后执行。读、筛选、合并和配置落盘共用事务。 */
+  async commitCloudConnection(config: AppMetaRecord, remote?: Partial<LedgerSnapshot>): Promise<LedgerSnapshot> {
+    await this.ready()
+    const result = await this.database.transaction('rw', this.database.tables, async () => {
+      const latest = await this.readAllTables()
+      const local = withoutUnchangedDemo(latest)
+      const merged = remote ? mergeLedgers(local, this.normalizeRemote(remote)).snapshot : local
+      if (merged !== latest) await this.writeAllTables(merged)
+      await this.database.meta.put(config)
+      return { merged, removedDemo: local !== latest }
+    })
+    if (result.removedDemo) this.stack.clear()
+    return result.merged
   }
 
   async mergeSnapshot(remote: Partial<LedgerSnapshot>, options: MergeSnapshotOptions = {}): Promise<void> {

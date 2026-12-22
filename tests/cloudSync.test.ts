@@ -423,6 +423,70 @@ describe('CloudSyncClient', () => {
     expect(liveTxIds(await b.repo.snapshot())).toEqual(['real-1'])
   })
 
+  it('创建被拒、断网、接入失败或无法解密时本机演示和真账原样保留', async () => {
+    const server = createServer()
+    const source = await createDevice(server.fetch).sync.enableNew(SETUP_CODE)
+    for (const response of [403, 0, 404, 200]) {
+      const a = createDevice(async () => {
+        if (!response) throw new TypeError('offline')
+        return new Response('invalid', { status: response })
+      })
+      await a.repo.seedDemo()
+      await a.repo.putTransaction(makeTx('mine', '我的账', Date.now()))
+      const before = await a.repo.snapshot()
+      const result = response === 403 || !response ? await a.sync.enableNew('invalid') : await a.sync.connectExisting(source.syncCode!)
+      expect(result.enabled).toBe(false)
+      expect(await a.repo.snapshot()).toEqual(before)
+    }
+  })
+
+  it('创建与接入只排除未修改的演示内容，保留个人修改、照片、设置和并发新增', async () => {
+    const server = createServer()
+    let waiting = false
+    const a = createDevice(async (url, init) => {
+      if (!waiting && init?.method === 'PUT') {
+        waiting = true
+        await a.repo.putTransaction(makeTx('during', '上传期间新增', Date.now()))
+      }
+      return server.fetch(url, init)
+    })
+    await a.repo.seedDemo()
+    const demo = await a.repo.snapshot()
+    // 旧版演示标记晚于实际生成时刻。
+    await a.database.meta.update('demoMode', { updatedAt: Date.now() + 1234 })
+    const tx = demo.transactions[0]
+    await a.repo.saveTransaction({ ...tx, note: '改过原账', assetIds: ['photo'], updatedAt: Date.now() }, [makeAsset('photo', 'pic')])
+    await a.repo.putTransaction(makeTx('mine', '自己新增', Date.now()))
+    await a.repo.setMeta('localSetting', 'keep')
+    await a.database.accounts.update('account-bank', { initialBalanceCents: 12345, updatedAt: Date.now() })
+    await a.database.categories.update('cat-food', { monthlyBudgetCents: 4321, updatedAt: Date.now() })
+    await a.database.recurringRules.update('rule-living', { title: '改过规则', updatedAt: Date.now() })
+    await a.database.savingsGoals.update('goal-trip', { name: '改过目标', updatedAt: Date.now() })
+    const enabled = await a.sync.enableNew(SETUP_CODE)
+    expect(enabled.phase).toBe('idle')
+    const local = await a.repo.snapshot()
+    expect(liveTxIds(local)).toEqual([tx.id, 'during', 'mine'].sort())
+    expect(local.assets).toHaveLength(1)
+    expect(await a.repo.getMeta('localSetting')).toBe('keep')
+    const b = createDevice(server.fetch)
+    await b.repo.seedDemo()
+    await b.database.journalEntries.update('demo-journal-1', { title: '接入前改过', updatedAt: Date.now() })
+    await b.repo.putTransaction(makeTx('before-connect', '接入前新增', Date.now()))
+    await b.sync.connectExisting(enabled.syncCode!)
+    const c = createDevice(server.fetch)
+    await c.sync.connectExisting(enabled.syncCode!)
+    const cloud = await c.repo.snapshot()
+    expect(liveTxIds(cloud)).toEqual([tx.id, 'before-connect', 'during', 'mine'].sort())
+    expect(cloud.journalEntries.map((item) => item.title)).toEqual(['接入前改过'])
+    expect(cloud.recurringRules.map((item) => item.title)).toEqual(['改过规则'])
+    expect(cloud.savingsGoals.map((item) => item.name)).toEqual(['改过目标'])
+    expect(cloud.accounts.find((item) => item.id === 'account-bank')?.initialBalanceCents).toBe(12345)
+    expect(cloud.accounts.find((item) => item.id === 'account-cash')?.initialBalanceCents).toBe(0)
+    expect(cloud.categories.find((item) => item.id === 'cat-food')?.monthlyBudgetCents).toBe(4321)
+    expect(cloud.categories.find((item) => item.id === 'cat-social')?.monthlyBudgetCents).toBeNull()
+    expect(cloud.assets).toHaveLength(0)
+  })
+
   it('版本号兼容弱 ETag，其他写法一律不认', () => {
     expect(parseRevisionEtag('"3"')).toBe(3)
     expect(parseRevisionEtag('W/"3"')).toBe(3)

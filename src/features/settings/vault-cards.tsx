@@ -214,7 +214,7 @@ export function CloudSyncCard() {
       <div className="row"><span className="lb2">开启方式</span><Seg label="开启方式" value={tab} options={[['new', '首次开启'], ['join', '接入已有同步码']]} onChange={(value) => { setTab(value); setMessage('') }} /></div>
       {tab === 'new' ? <>
         <div className="row"><label className="lb2" htmlFor="cloud-setup">初始化口令</label><input id="cloud-setup" type="password" autoComplete="off" placeholder="部署时填写的 SETUP_CODE" value={setupCode} onChange={(event) => setSetupCode(event.target.value)} /></div>
-        <div className="row"><span className="lb2" /><button type="button" className="btn pri" disabled={busy || !setupCode.trim()} onClick={() => void enableNew()}>生成同步码并开启</button><span className="mu sm">若当前是演示账本，开启前会自动清掉演示数据，不会上传。</span></div>
+        <div className="row"><span className="lb2" /><button type="button" className="btn pri" disabled={busy || !setupCode.trim()} onClick={() => void enableNew()}>生成同步码并开启</button><span className="mu sm">只排除未修改的演示内容，开启成功后才清理本机演示数据。</span></div>
       </> : <>
         <div className="row"><label className="lb2" htmlFor="cloud-code-in">同步码</label><input id="cloud-code-in" type="password" autoComplete="off" placeholder="粘贴另一台设备的同步码" value={joinCode} onChange={(event) => setJoinCode(event.target.value)} /></div>
         <div className="row"><span className="lb2" /><button type="button" className="btn pri" disabled={busy || !joinCode.trim()} onClick={() => void connectExisting()}>连接并同步</button><button type="button" className="btn" onClick={() => setScanOpen(true)}>相机扫码</button></div>
