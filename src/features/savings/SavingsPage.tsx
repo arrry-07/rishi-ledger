@@ -1,7 +1,8 @@
-import { useState, type FormEvent } from 'react'
+import { useState } from 'react'
 import { useApp } from '../../app-context'
 import { useSaveLock } from '../../components/useLocalDraft'
-import { Icon } from '../../components/icons'
+import { Icon, Tile } from '../../components/icons'
+import { Button, Card, Meter, submit } from '../../components/kit'
 import { Drawer, Empty, Field, PageHead, Seg } from '../../components/ui'
 import { repository } from '../../db/repository'
 import { inputCents, toCents } from '../../domain/money'
@@ -12,7 +13,6 @@ import { percent, uid, yuan } from '../../lib/format'
 import { accountFor, categoryFor, pickable } from '../../lib/ledger'
 
 const fullDate = (date: string, today: string) => `${date.slice(0, 4) === today.slice(0, 4) ? '' : `${date.slice(0, 4)}年`}${dayLabel(date)}`
-const submit = (run: () => Promise<void>) => (event: FormEvent) => { event.preventDefault(); void run() }
 
 /** 存入或取出，今日页和攒钱页共用。 */
 function useDeposit() {
@@ -34,14 +34,13 @@ export function TodaySavings() {
   const today = todayISO()
   const goals = openGoals(snapshot.savingsGoals).map((goal) => ({ goal, plan: savingsPlan(goal, today) }))
   if (!goals.length) return null
-  const total = goals.reduce((sum, { plan }) => sum + plan.dueTodayCents, 0)
-  return <div className="card" id="today-savings">
-    <div className="ch"><h3>今天的攒钱计划</h3><button type="button" className="link sm" onClick={() => go('savings')}>全部</button></div>
-    <p className="sm mu" style={{ marginBottom: 10 }}>{total ? `照计划今天还要存 ${yuan(total)}。` : '今天没有要存的了。'}</p>
-    {goals.map(({ goal, plan }) => <div className="li" key={goal.id}><div>{goal.name}<small>{plan.status === 'done' ? '已经攒够了' : plan.status === 'overdue' ? `过了计划日期，还差 ${yuan(plan.leftCents)}` : `还差 ${yuan(plan.leftCents)}，剩 ${plan.daysLeft} 天`}</small></div>
-      {plan.dueTodayCents > 0 ? <button type="button" className="btn small" onClick={() => void deposit(goal, plan.dueTodayCents)}>存 {yuan(plan.dueTodayCents)}</button>
-        : <span className="sm mu">{plan.status === 'done' ? '可以买了' : plan.status === 'overdue' ? '' : '今天已存够'}</span>}</div>)}
-  </div>
+  return <Card id="today-savings" title="攒钱" extra={<button type="button" className="link sm" onClick={() => go('savings')}>全部</button>}>
+    {goals.map(({ goal, plan }) => <div key={goal.id}>
+      <div className="pot-row"><Tile name="savings" color="var(--i-green)" /><b>{goal.name}</b>{plan.dueTodayCents > 0 ? <Button small onClick={() => void deposit(goal, plan.dueTodayCents)}>存 {yuan(plan.dueTodayCents)}</Button> : <span className="sm mu">{plan.status === 'done' ? '可以买了' : plan.status === 'overdue' ? '' : '今天已存够'}</span>}</div>
+      <Meter value={goal.currentCents / Math.max(1, goal.targetCents) * 100} color="var(--i-green)" />
+      <p className="mu">{plan.status === 'done' ? '已经攒够了' : plan.status === 'overdue' ? `过了计划日期，还差 ${yuan(plan.leftCents)}` : `还差 ${yuan(plan.leftCents)}，剩 ${plan.daysLeft} 天`}</p>
+    </div>)}
+  </Card>
 }
 
 function outlook(goal: SavingsGoal, plan: SavingsPlan, today: string): string {

@@ -2,28 +2,27 @@ import { useRef, useState } from 'react'
 import { useLocalDraft, useSaveLock } from './useLocalDraft'
 import { useApp } from '../app-context'
 import { repository } from '../db/repository'
-import { inputCents, toCents, transactionNetCents } from '../domain/money'
+import { inputCents, toCents } from '../domain/money'
 import type { JournalEntry, MediaAsset, Transaction } from '../domain/types'
-import { cssVars } from '../lib/css'
 import { dayLabel } from '../lib/date'
-import { signed, splitTags, yuan } from '../lib/format'
+import { listAmount, splitTags } from '../lib/format'
 import { MOODS, pickable } from '../lib/ledger'
 import { filesToAssets } from '../lib/photos'
-import { Icon } from './icons'
+import { Icon, Tile } from './icons'
 import { AddPhotos, PendingPhotos, PhotoInput, PhotoStrip, type PhotoOwner } from './photos'
 import { Drawer, Field, Seg, Star } from './ui'
 
-export function TxRow({ item, fresh, photos, gallery }: { item: Transaction; fresh?: boolean; photos?: boolean; gallery?: string[] }) {
+export function TxRow({ item, fresh, photos, gallery, dated }: { item: Transaction; fresh?: boolean; photos?: boolean; gallery?: string[]; dated?: boolean }) {
   const { ix, open } = useApp()
   const account = ix.account(item.accountId)?.name ?? '账户'
-  const where = item.type === 'transfer' ? `${account} 转到 ${ix.account(item.targetAccountId ?? '')?.name ?? '其他账户'}` : `${ix.category(item.categoryId)?.name ?? '其他'}，${account}`
-  const tone = item.type === 'income' ? 'in' : item.type === 'expense' ? 'out' : ''
+  const move = item.type === 'transfer'
+  const badge = ix.badge(item.categoryId, move ? 'transfer' : undefined)
+  const where = [dated && dayLabel(item.date), move ? `${account} 转到 ${ix.account(item.targetAccountId ?? '')?.name ?? '其他账户'}` : `${ix.category(item.categoryId)?.name ?? '其他'}，${account}`, item.time].filter(Boolean).join('，')
   return <div>
     <button type="button" className={`tx ${fresh ? 'fresh' : ''}`} onClick={() => open({ kind: 'tx', record: item })} title="编辑这笔">
-      <i className="dot" style={cssVars({ '--c': item.type === 'transfer' ? 'var(--mu)' : ix.badge(item.categoryId).color })} />
-      <span className="nt">{item.note}{item.worthy && <Icon name="star" />}</span>
-      <span className={`amt num ${tone}`}>{item.type === 'transfer' ? yuan(item.amountCents) : signed(transactionNetCents(item))}</span>
-      <span className="meta">{item.time && <span className="num">{item.time}　</span>}{where}{item.tags.map((tag) => <span key={tag} className="tagc"> #{tag}</span>)}</span>
+      <Tile name={badge.icon} color={badge.color} />
+      <span><span className="nt">{item.note}{item.worthy && <Icon name="star" />}</span><span className="meta">{where}{item.tags.map((tag) => ` #${tag}`)}</span></span>
+      <span className={`amt ${item.type === 'income' ? 'in' : move ? 'mu' : ''}`}>{listAmount(Math.abs(item.amountCents), item.type === 'income')}</span>
     </button>
     {photos && <PhotoStrip ids={item.assetIds ?? []} gallery={gallery} />}
   </div>
@@ -40,7 +39,7 @@ export function JournalRow({ item, fresh, large, gallery, linked = [] }: { item:
     <Star on={item.highlight} label={item.highlight ? '取消「有意义」' : '标为有意义'} onClick={() => void toggle()} />
     {!repeated && body && <p className="bd">{body}</p>}
     <PhotoStrip ids={item.assetIds} large={large} gallery={gallery} />
-    <div className="meta">{item.mood && <span>{item.mood}</span>}{linked.map((entry) => <button key={entry.id} type="button" className="mini" title="编辑这笔账" onClick={() => open({ kind: 'tx', record: entry })}><span className="num out">{signed(transactionNetCents(entry))}</span></button>)}{item.tags.map((tag) => <span key={tag} className="tagc">#{tag}</span>)}<AddPhotos owner={{ kind: 'journal', record: item }} /></div>
+    <div className="meta">{item.mood && <span>{item.mood}</span>}{linked.map((entry) => <button key={entry.id} type="button" className="mini" title="编辑这笔账" onClick={() => open({ kind: 'tx', record: entry })}><span className={`num ${entry.type === 'income' ? 'in' : ''}`}>{listAmount(Math.abs(entry.amountCents), entry.type === 'income')}</span></button>)}{item.tags.map((tag) => <span key={tag}>#{tag}</span>)}<AddPhotos owner={{ kind: 'journal', record: item }} /></div>
   </article>
 }
 

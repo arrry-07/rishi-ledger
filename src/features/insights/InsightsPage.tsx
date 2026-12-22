@@ -81,8 +81,8 @@ function Report({ month }: { month: string }) {
   const poster = async () => {
     try {
       const sample = `日拾${full.closing}${full.topCategories.map((item) => item.name).join('')}${full.highlights.map((item) => item.title).join('')}支出落在这些地方值得记住这一段的净结余`
-      // 海报用粗体文楷，界面用常规体，所以导出时才载入
-      await import('lxgw-wenkai-webfont/lxgwwenkai-bold.css')
+      // 海报保留原来的字体（粗体文楷、带视觉尺寸的数字），界面用不到，导出时才载入
+      await Promise.all([import('lxgw-wenkai-webfont/lxgwwenkai-bold.css'), import('@fontsource-variable/newsreader/opsz.css')])
       await Promise.all(['700 42px "LXGW WenKai"', '400 17px "Noto Sans SC Variable"', '500 64px "Newsreader Variable"'].map((font) => document.fonts.load(font, `${sample}¥0123456789`)))
       downloadBlob(await renderReportPoster(full, { theme }), `日拾-${from}-${to}.png`); toast('图片已导出')
     } catch (error) { toast(error instanceof Error ? error.message : '图片没有导出来') }

@@ -1,23 +1,25 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
+import { useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { useApp } from '../app-context'
 import { repository } from '../db/repository'
 import { isReady, modeOf, parseWithAIFallback, readImages, type AIConfig, type ParseMode } from '../domain/nlp/aiAdapter'
+import { findAmounts } from '../domain/nlp/amount'
 import { parseNaturalLanguage } from '../domain/nlp/localParser'
 import { queryTransactions, type QueryResult } from '../domain/nlp/queryEngine'
-import type { QueryDSL } from '../domain/nlp/types'
-import { sumCents, toCents } from '../domain/money'
+import type { JournalDraft, ParseResult, QueryDSL } from '../domain/nlp/types'
+import { toCents } from '../domain/money'
 import type { MediaAsset } from '../domain/types'
 import { cssVars } from '../lib/css'
-import { dayLabel, nowHM, todayISO } from '../lib/date'
-import { toDraft, toRecords, type Draft, type DraftJournal, type DraftTx } from '../lib/draft'
+import { dayLabel, nowHM, rangeLabel, todayISO } from '../lib/date'
+import { countRecords, liveDraft, needsCheck, toDraft, toRecords, withoutRow, type Draft, type DraftJournal, type DraftTx } from '../lib/draft'
 import { uid, yuan } from '../lib/format'
 import { accountFor, categoryFor, pickable } from '../lib/ledger'
 import { filesToAssets } from '../lib/photos'
 import { useLocalDraft, useSaveLock } from './useLocalDraft'
-import { Icon } from './icons'
+import { Icon, Tile } from './icons'
+import { Button, Card, Tool } from './kit'
 import { PendingPhotos, PhotoInput, Shot } from './photos'
 import { TxRow } from './records'
-import { Field, InlineFeedback, Seg, Star } from './ui'
+import { Field, InlineFeedback, Star } from './ui'
 
 interface SpeechResultEvent { results: ArrayLike<ArrayLike<{ transcript: string }>> }
 interface SpeechRecognitionLike { lang: string; start: () => void; onresult: ((event: SpeechResultEvent) => void) | null; onend: (() => void) | null; onerror: (() => void) | null }
@@ -74,24 +76,32 @@ export function useComposer(initial: string, onSaved: (saved: Saved) => void, dr
     return () => { request.current?.abort(); asked.current = null }
   }, [initial])
 
-  const [parseMode, setParseMode] = useState<ParseMode>()
-  const [canRead, setCanRead] = useState(false)
+  // 只有用户自己配齐了接口才会外发；否则全程本地规则，可以边写边列
+  const config = snapshot.meta.find((item) => item.key === 'aiConfig')?.value as AIConfig | undefined
+  const parseMode: ParseMode = modeOf(config)
+  const canRead = isReady(config)
   const [imageRead, setImageRead] = useState<{ of: Shown; error?: string } | null>(null)
   const asked = useRef<Shown | null>(null)
   const shown = useRef<Shown | null>(null)
   const now: Shown = { input, photos, date, mode, draft }
   // 离开页面或关掉抽屉后 shown 是 null，晚到的结果没有地方可写
   useLayoutEffect(() => { shown.current = now; return () => { shown.current = null } })
-  const hasPhotos = photos.length > 0
-  useEffect(() => {
-    if (!hasPhotos) return
-    let alive = true
-    void repository.getMeta<AIConfig>('aiConfig').then((config) => { if (alive) { setParseMode(modeOf(config)); setCanRead(isReady(config)) } })
-    return () => { alive = false }
-  }, [hasPhotos])
-
   const context = useMemo(() => ({ date, accounts: ix.accounts.map((item) => item.name), categories: ix.categories.map((item) => item.name) }), [date, ix])
   const live = useMemo(() => { const { text } = takeTags(input); return text ? parseNaturalLanguage(text, context) : null }, [input, context])
+
+  /** 只有照片没有文字时，记成一条「某月某日的照片」。 */
+  const photoNote = (tags: string[]): JournalDraft => ({ id: '', date, title: `${dayLabel(date)}的照片`, body: '', tags, highlight: false, linkedTransactionIndexes: [], source: 'local' })
+  const relist = (previous: Draft | null) => {
+    const { text, tags } = takeTags(input)
+    const read: ParseResult = text ? parseNaturalLanguage(text, context) : { kind: 'entry', source: 'local', rawText: '', transactions: [], journals: photos.length ? [photoNote(tags)] : [] }
+    return read.kind === 'query' ? null : liveDraft(previous, read, snapshot, date, tags)
+  }
+  // 边写边列：文字、照片或日期一变就重新列。大模型列出来的不动
+  useLayoutEffect(() => {
+    if (!local.ready || canRead || mode !== 'natural' || draft && !draft.live) return
+    const next = relist(draft)
+    if (JSON.stringify(next) !== JSON.stringify(draft)) setDraft(next)
+  }, [local.ready, canRead, mode, input, photos.length > 0, date])
 
   const cancel = () => {
     request.current?.abort()
@@ -123,9 +133,11 @@ export function useComposer(initial: string, onSaved: (saved: Saved) => void, dr
     if (!text) {
       if (!photos.length) return
       setAnswer(null)
-      setDraft({ date, source: 'local', tx: [], journals: [{ id: uid('journal'), title: `${dayLabel(date)}的照片`, body: '', tags, highlight: false }] })
+      setDraft(canRead ? toDraft({ kind: 'entry', source: 'local', rawText: '', transactions: [], journals: [photoNote(tags)] }, snapshot, date, []) : relist(null))
       return
     }
+    // 取消过清单、文字没变，再点一次就重新列出来
+    if (!canRead && live?.kind !== 'query') { setAnswer(null); setDraft(relist(null)); return }
     const controller = new AbortController()
     request.current = controller
     setBusy(true)
@@ -137,7 +149,7 @@ export function useComposer(initial: string, onSaved: (saved: Saved) => void, dr
       if (controller.signal.aborted || !shown.current || !unchanged(now, shown.current)) return
       if (error) toast(`这次用了本地规则：${error}`)
       if (result.kind === 'query' && result.query) { setDraft(null); setAnswer({ query: result.query, result: queryTransactions(ix.tx, result.query, snapshot.categories, snapshot.accounts), notices: result.notices }) }
-      else { setAnswer(null); setDraft(toDraft(result, snapshot, date, tags)) }
+      else { setAnswer(null); setDraft({ ...toDraft(result, snapshot, date, tags), from: input }) }
     } finally { if (request.current === controller) { request.current = null; setBusy(false) } }
   }
 
@@ -158,7 +170,7 @@ export function useComposer(initial: string, onSaved: (saved: Saved) => void, dr
       const result = await readImages(of.photos.map((item) => item.blob), text, config, context, undefined, controller.signal)
       if (!current()) return
       setAnswer(null)
-      setDraft({ ...toDraft(result, snapshot, date, tags), fromImage: true })
+      setDraft({ ...toDraft(result, snapshot, date, tags), fromImage: true, from: input })
     } catch (error) {
       if (current()) setImageRead({ of, error: error instanceof Error ? error.message : '原因不明' })
     } finally {
@@ -170,6 +182,7 @@ export function useComposer(initial: string, onSaved: (saved: Saved) => void, dr
 
   const commit = () => run(async () => {
     if (!draft || busy || reading) return
+    if (needsCheck(draft)) { toast('先核对标红的金额'); return }
     const { transactions, journals } = toRecords(draft, snapshot, photos.map((item) => item.id), draft.date === todayISO())
     if (!transactions.length && !journals.length) { toast('还没有可以入账的内容'); return }
     const keepManual = manual.amount || manual.note || manual.worthy || manual.category || manual.account || manual.type !== 'expense'
@@ -221,117 +234,166 @@ export function useComposer(initial: string, onSaved: (saved: Saved) => void, dr
 
 export type Composer = ReturnType<typeof useComposer>
 
-function Detected({ c }: { c: Composer }) {
-  if (!c.live) return <span className="hint">{c.photos.length ? '可以直接保存图片，也可以再写几句' : '写完按 Ctrl + 回车，或点识别'}</span>
-  if (c.live.kind === 'query') return <span className="chip"><i style={cssVars({ '--c': 'var(--ac)' })} />这是在查账，点查账看结果</span>
-  const part = (type: string) => c.live?.transactions.filter((item) => item.type === type) ?? []
-  const chips = ([['expense', '支出', 'var(--bad)'], ['income', '收入', 'var(--in)'], ['transfer', '转账', 'var(--mu)']] as const).flatMap(([type, name, color]) => {
-    const items = part(type)
-    return items.length ? [<span key={type} className="chip"><i style={cssVars({ '--c': color })} />{name} {items.length} 笔，{yuan(sumCents(items.map((item) => item.amountCents)))}</span>] : []
-  })
-  const unsure = c.live.transactions.some((item) => item.check)
-  return <>{chips}{unsure && <span className="chip"><i style={cssVars({ '--c': 'var(--bad)' })} />有金额请核对</span>}{c.live.journals.length > 0 && <span className="chip"><i style={cssVars({ '--c': 'var(--ac)' })} />记事 {c.live.journals.length} 条</span>}</>
+/** 把认出来的金额描一层底色，垫在输入框文字下面，也用它撑开高度。 */
+function Mirror({ text }: { text: string }) {
+  const parts: ReactNode[] = []
+  let at = 0
+  for (const hit of findAmounts(text)) { parts.push(text.slice(at, hit.start), <mark key={hit.start}>{text.slice(hit.start, hit.end)}</mark>); at = hit.end }
+  return <div className="mirror" aria-hidden="true">{parts}{text.slice(at)}{' '}</div>
 }
 
-export function ComposerCard({ c, bare, title }: { c: Composer; bare?: boolean; title?: string; placeholder?: string }) {
+const NO_READ: Record<ParseMode, string> = {
+  zhipu: '想从图片里读账目，先到「设置 → 识别方式」填智谱 API Key。',
+  rules: '想从图片里读账目，先到「设置 → 识别方式」选智谱或其他能读图的接口。',
+  local: '想从图片里读账目，先到「设置 → 识别方式」把接口信息填完整。',
+  custom: '想从图片里读账目，先到「设置 → 识别方式」把接口信息填完整。'
+}
+const RECEIVER: Record<ParseMode, string> = { zhipu: '智谱', rules: '', local: '本机接口', custom: '你配置的接口' }
+
+function Photos({ c }: { c: Composer }) {
+  if (!c.photos.length) return null
+  return <div className="pics">
+    <PendingPhotos assets={c.photos} onRemove={(id) => c.setPhotos((current) => current.filter((item) => item.id !== id))} />
+    {c.mode === 'natural' && (c.canRead
+      ? <div className="hintline"><p>{c.parseMode === 'zhipu' ? '点「读取图片」才会把图片和文字发给智谱，由本站转发，不保存。' : '点「读取图片」才会把图片和文字发给你配置的接口，需要支持图片的模型。'}不读也可以直接把图存下来。</p><Button small disabled={c.reading || c.busy} onClick={() => void c.readPhotos()}>{c.reading ? '读取中' : '读取图片'}</Button></div>
+      : <p className="hintline">{NO_READ[c.parseMode]}</p>)}
+    {c.imageDropped && <p className="hintline" role="status">内容改过了，刚才那次读取的结果不会使用。</p>}
+    {c.imageError && <p className="hintline bad" role="alert">没读出来：{c.imageError}。图片和文字都还在。</p>}
+  </div>
+}
+
+function Manual({ c, bare }: { c: Composer; bare?: boolean }) {
   const { ix } = useApp()
+  const { manual } = c
+  const set = (patch: Partial<Composer['manual']>) => c.setManual((current) => ({ ...current, ...patch }))
+  return <div className="manual">
+    <Field label="类型"><select value={manual.type} onChange={(event) => set({ type: event.target.value as 'expense' | 'income', category: '' })}><option value="expense">支出</option><option value="income">收入</option></select></Field>
+    <Field label="金额（元）"><input type="text" id={bare ? 'cin-drawer' : 'cin'} data-autofocus className="num" inputMode="decimal" placeholder="0.00" value={manual.amount} onChange={(event) => set({ amount: event.target.value })} /></Field>
+    <Field label="分类"><select value={manual.category} onChange={(event) => set({ category: event.target.value })}>{pickable(ix.categories, manual.type).map((item, index) => <option key={item.id} value={index === 0 ? '' : item.name}>{item.name}</option>)}</select></Field>
+    <Field label="账户"><select value={manual.account || accountFor(ix.accounts, '')?.name} onChange={(event) => set({ account: event.target.value })}>{ix.accounts.map((item) => <option key={item.id} value={item.name}>{item.name}</option>)}</select></Field>
+    <div className="broad"><Field label="备注"><input type="text" placeholder="这笔钱去了哪里" value={manual.note} onChange={(event) => set({ note: event.target.value })} /></Field></div>
+    <label className="check"><input type="checkbox" checked={manual.worthy} onChange={(event) => set({ worthy: event.target.checked })} />值得的花费</label>
+  </div>
+}
+
+export function ComposerCard({ c, bare, placeholder }: { c: Composer; bare?: boolean; placeholder: string }) {
+  const id = bare ? 'cin-drawer' : 'cin'
   useLayoutEffect(() => {
     if (bare && c.ready) document.getElementById('cin-drawer')?.focus({ preventScroll: true })
   }, [bare, c.ready])
   if (!c.ready) return null
-  const onKey = (event: KeyboardEvent) => { if ((event.metaKey || event.ctrlKey) && event.key === 'Enter') { event.preventDefault(); event.stopPropagation(); if (c.saving || c.busy || c.reading || event.repeat) return; void (c.mode === 'manual' ? c.saveManual() : c.draft ? c.commit() : c.recognize()) } }
-  const set = (patch: Partial<Composer['manual']>) => c.setManual((current) => ({ ...current, ...patch }))
-  return <section className={`composer ${bare ? 'bare' : 'card'}`} aria-label="记一笔" inert={c.saving} onKeyDown={onKey}>
-    <div className="ch"><label htmlFor={bare ? 'cin-drawer' : 'cin'} className="cq">{title}</label><Seg label="记录方式" value={c.mode} options={[['natural', '一段话'], ['manual', '手动']]} onChange={c.setMode} /></div>
-    {c.mode === 'natural'
-      ? <textarea id={bare ? 'cin-drawer' : 'cin'} data-autofocus className="cin" rows={3} value={c.input} onChange={(event) => c.setInput(event.target.value)} placeholder="随便说一段，比如：午餐 26 元，用微信付，和同学聊到很开心。也可以问：本月餐饮花了多少" />
-      : <div className="manual"><div className="fgrid">
-        <Field label="类型"><select value={c.manual.type} onChange={(event) => set({ type: event.target.value as 'expense' | 'income', category: '' })}><option value="expense">支出</option><option value="income">收入</option></select></Field>
-        <Field label="金额（元）"><input type="text" id={bare ? 'cin-drawer' : 'cin'} className="num" inputMode="decimal" placeholder="0.00" value={c.manual.amount} onChange={(event) => set({ amount: event.target.value })} /></Field>
-        <Field label="分类"><select value={c.manual.category} onChange={(event) => set({ category: event.target.value })}>{pickable(ix.categories, c.manual.type).map((item, index) => <option key={item.id} value={index === 0 ? '' : item.name}>{item.name}</option>)}</select></Field>
-        <Field label="账户"><select value={c.manual.account || accountFor(ix.accounts, '')?.name} onChange={(event) => set({ account: event.target.value })}>{ix.accounts.map((item) => <option key={item.id} value={item.name}>{item.name}</option>)}</select></Field>
-        <div className="wide"><Field label="备注"><input type="text" placeholder="这笔钱去了哪里" value={c.manual.note} onChange={(event) => set({ note: event.target.value })} /></Field></div>
-        <label className="check"><input type="checkbox" checked={c.manual.worthy} onChange={(event) => set({ worthy: event.target.checked })} />值得的花费</label>
-      </div></div>}
-    <PendingPhotos assets={c.photos} onRemove={(id) => c.setPhotos((current) => current.filter((item) => item.id !== id))} />
-    {c.mode === 'natural' && c.photos.length > 0 && c.parseMode && (!c.canRead
-      ? <p className="imread">{{ zhipu: '想从图片里读账目，先到「设置 → 解析方式」填智谱 API Key。', rules: '想从图片里读账目，先到「设置 → 解析方式」选智谱或其他能读图的接口。', local: '想从图片里读账目，先到「设置 → 解析方式」把接口信息填完整。', custom: '想从图片里读账目，先到「设置 → 解析方式」把接口信息填完整。' }[c.parseMode]}</p>
-      : <div className="imread">
-        <button type="button" className="btn small" disabled={c.reading || c.busy} onClick={() => void c.readPhotos()}>{c.reading ? '读取中' : '读取图片'}</button>
-        <span>{c.parseMode === 'zhipu' ? '点了才会把图片和输入框里的文字发给智谱，由本站转发，不保存。' : '点了才会把图片和输入框里的文字发给你配置的接口，需要支持图片的模型。'}</span>
-      </div>)}
-    {c.imageDropped && c.photos.length > 0 && <p className="imread" role="status">内容改过了，刚才那次读取的结果不会使用。</p>}
-    {c.imageError && c.photos.length > 0 && <p className="notice-line" role="alert">没读出来：{c.imageError}。图片和文字都还在。</p>}
-    {(c.busy || c.reading) && <div className="imread">
-      <progress aria-label="正在识别" style={{ height: 4, maxWidth: '25%' }} />
-      <button type="button" className="btn small" onClick={c.cancel}>取消识别</button>
-      {c.live && <button type="button" className="btn small" onClick={() => void c.recognize(true)}>先用本地结果</button>}
-    </div>}
-    {c.dirty && <button type="button" className="link sm" onClick={c.reset}>清空草稿</button>}
-    <div className="crow">
-      <div className="det" aria-live="polite">{c.mode === 'natural' ? <Detected c={c} /> : <span>记到 {dayLabel(c.date)}</span>}</div>
-      <PhotoInput className="ib" onFiles={(files) => void c.addFiles(files)}><Icon name="photo" /></PhotoInput>
-      {c.mode === 'natural' && <button type="button" className={`ib ${c.listening ? 'live' : ''}`} aria-label="语音输入" title="语音输入" onClick={c.listen}><Icon name="mic" /></button>}
-      {c.mode === 'manual' ? <button type="button" className="btn pri" disabled={c.saving} onClick={() => void c.saveManual()}>保存</button>
-        : <button type="button" className="btn pri" disabled={c.busy || c.saving} onClick={() => void c.recognize()}>{c.busy ? '识别中' : c.live?.kind === 'query' ? '查账' : '识别'}<kbd>Ctrl ↵</kbd></button>}
+  const manual = c.mode === 'manual'
+  const listed = !manual && c.draft !== null
+  const asking = c.live?.kind === 'query'
+  const main = () => {
+    if (manual) return void c.saveManual()
+    if (!c.input.trim() && !c.photos.length) return document.getElementById(id)?.focus()
+    void c.recognize()
+  }
+  const onKey = (event: KeyboardEvent) => {
+    if (!(event.metaKey || event.ctrlKey) || event.key !== 'Enter') return
+    event.preventDefault()
+    event.stopPropagation()
+    if (c.saving || c.busy || c.reading || event.repeat) return
+    void (manual ? c.saveManual() : c.draft ? c.commit() : c.recognize())
+  }
+  const sends = c.canRead && !manual && !listed && !c.busy && c.live !== null
+  return <section className={`say composer ${bare ? 'bare' : 'card'}`} aria-label="记一笔" inert={c.saving} onKeyDown={onKey}>
+    {manual ? <Manual c={c} bare={bare} /> : <div className="paper"><Mirror text={c.input} /><textarea id={id} data-autofocus aria-label="写一段话" rows={2} value={c.input} onChange={(event) => c.setInput(event.target.value)} placeholder={placeholder} /></div>}
+    <Photos c={c} />
+    {(c.busy || c.reading) && <div className="hintline" role="status"><span>{c.reading ? '正在读图片，要等一会儿' : '正在识别'}</span><Button small onClick={c.cancel}>取消识别</Button>{c.live && <Button small onClick={() => void c.recognize(true)}>先用本地结果</Button>}</div>}
+    {sends && <p className="hintline">点「{asking ? '查账' : '记下'}」会把这段话发给{RECEIVER[c.parseMode]}{asking ? '' : '识别，列出来再确认一次'}。</p>}
+    <div className="bar">
+      <PhotoInput className="tool" onFiles={(files) => void c.addFiles(files)}><Icon name="photo" /><span>加图</span></PhotoInput>
+      {!manual && <Tool label="语音输入" className={c.listening ? 'live' : ''} onClick={c.listen}><Icon name="mic" /><span>{c.listening ? '在听' : '说话'}</span></Tool>}
+      <Tool className="words" onClick={() => c.setMode(manual ? 'natural' : 'manual')}><Icon name="form" /><span>{manual ? '写一段话' : '逐项填'}</span></Tool>
+      {c.dirty && !listed && <button type="button" className="quiet" onClick={c.reset}>清空草稿</button>}
+      {!listed && <Button kind="pri" disabled={c.busy || c.saving} title="Ctrl + 回车" onClick={main}>{c.busy ? '识别中' : asking && !manual ? '查账' : '记下'}</Button>}
     </div>
+    {listed && <DraftReview c={c} bare={bare} />}
   </section>
 }
 
-export function DraftReview({ c, bare }: { c: Composer; bare?: boolean }) {
+/** 文字大约占几个字宽，给不支持 field-sizing 的浏览器定输入框宽度。 */
+const width = (text: string) => cssVars({ '--n': Math.max(1, [...text].reduce((sum, char) => sum + (char.charCodeAt(0) > 255 ? 1 : .58), 0)) })
+const Choice = ({ label, value, options, onChange }: { label: string; value?: string; options: string[]; onChange: (value: string) => void }) =>
+  <select className="ed" aria-label={label} value={value} style={width(value ?? '')} onChange={(event) => onChange(event.target.value)}>{options.map((item) => <option key={item}>{item}</option>)}</select>
+const Remove = ({ label, onClick }: { label: string; onClick: () => void }) => <button type="button" className="x" aria-label={label} title={label} onClick={onClick}><Icon name="close" /></button>
+
+/** 会记成这样：每一项看着是带虚线的文字，点进去就能改。 */
+function DraftReview({ c, bare }: { c: Composer; bare?: boolean }) {
   const { ix } = useApp()
-  const draft = c.mode === 'natural' ? c.draft : null
+  const draft = c.draft
   if (!draft) return null
   const setTx = (id: string, patch: Partial<DraftTx>) => c.setDraft({ ...draft, tx: draft.tx.map((item) => item.id === id ? { ...item, ...patch } : item) })
   const setJournal = (id: string, patch: Partial<DraftJournal>) => c.setDraft({ ...draft, journals: draft.journals.map((item) => item.id === id ? { ...item, ...patch } : item) })
   const flip = (item: DraftTx) => { const type = item.type === 'income' ? 'expense' : 'income'; setTx(item.id, { type, category: pickable(ix.categories, type)[0]?.name ?? '' }) }
-  const accounts = ix.accounts.map((item) => <option key={item.id}>{item.name}</option>)
+  const accounts = ix.accounts.map((item) => item.name)
   const addTx = () => c.setDraft({ ...draft, tx: [...draft.tx, { id: uid('tx'), type: 'expense', amount: '', category: pickable(ix.categories, 'expense')[0]?.name ?? '', account: accountFor(ix.accounts, '')?.name ?? '', note: '', tags: [], worthy: false, time: nowHM() }] })
   const addJournal = () => c.setDraft({ ...draft, journals: [...draft.journals, { id: uid('journal'), title: '', body: '', tags: [], highlight: false }] })
   const tags = [...new Set([...draft.tx, ...draft.journals].flatMap((item) => item.tags))]
-  return <section className={`review ${bare ? 'bare' : 'card'}`} aria-label="确认入账" inert={c.saving} ref={(node) => { if (node && !node.dataset.seen) { node.dataset.seen = '1'; node.scrollIntoView({ block: 'nearest', behavior: 'smooth' }) } }} onKeyDown={(event) => {
-    if ((event.metaKey || event.ctrlKey) && event.key === 'Enter') { event.preventDefault(); if (!event.repeat && !c.saving) void c.commit() }
-  }}>
-    <div className="rvh"><h2>认出 {draft.tx.length} 笔账、{draft.journals.length} 条记事</h2>{(!bare || draft.date !== c.date) && <label>记到<input type="date" value={draft.date} onChange={(event) => { if (event.target.value) c.setDraft({ ...draft, date: event.target.value }) }} /></label>}</div>
+  const count = countRecords(draft)
+  const checking = needsCheck(draft)
+  const stale = !draft.live && draft.from !== undefined && draft.from !== c.input
+  return <section className="review" aria-label="等你确认" ref={(node) => { if (node && !node.dataset.seen) { node.dataset.seen = '1'; if (!draft.live) node.scrollIntoView({ block: 'nearest', behavior: 'smooth' }) } }}>
+    <h2>会记成这样<small>{draft.source === 'ai' ? '这次用大模型识别，' : ''}带虚线的可以点开改</small><button type="button" className="quiet" onClick={c.reset}>清空草稿</button></h2>
     {!bare && <InlineFeedback />}
-    <p className="rnote">{draft.source === 'ai' ? '这次用大模型识别，' : ''}检查一下，都可以直接改。确认后才会入账。</p>
-    {draft.notices?.map((text) => <p className="notice-line" key={text} role="status">{text}</p>)}
+    {draft.notices?.map((text) => <p className="hintline bad" key={text} role="status">{text}</p>)}
+    {stale && <div className="hintline"><span>文字后来改过，下面还是按原来那段列的。</span><Button small disabled={c.busy || c.reading} onClick={() => void c.recognize()}>重新识别</Button></div>}
     {draft.fromImage && c.photos.length > 0 && <details className="shots"><summary>看原图，对照金额</summary><div>{c.photos.map((item) => <Shot key={item.id} asset={item} />)}</div></details>}
-    {draft.tx.map((item) => <div className={`rr ${item.check ? 'chk' : ''}`} key={item.id}>
-      <button type="button" className={`tt ${item.type}`} disabled={item.type === 'transfer'} title="切换收入 / 支出" onClick={() => flip(item)}>{item.type === 'income' ? '收入' : item.type === 'transfer' ? '转账' : '支出'}</button>
-      <input type="text" className="num" inputMode="decimal" aria-label="金额" aria-describedby={item.check ? `chk-${item.id}` : undefined} value={item.amount} onChange={(event) => setTx(item.id, { amount: event.target.value, check: undefined })} />
-      {item.type === 'transfer'
-        ? <select className="r-cat" aria-label="转入账户" value={item.targetAccount} onChange={(event) => setTx(item.id, { targetAccount: event.target.value })}>{accounts}</select>
-        : <select className="r-cat" aria-label="分类" value={item.category} onChange={(event) => setTx(item.id, { category: event.target.value })}>{pickable(ix.categories, item.type).map((entry) => <option key={entry.id}>{entry.name}</option>)}</select>}
-      <select className="r-acc" aria-label={item.type === 'transfer' ? '转出账户' : '账户'} value={item.account} onChange={(event) => setTx(item.id, { account: event.target.value })}>{accounts}</select>
-      <input type="text" className="r-note" aria-label="备注" placeholder="备注" value={item.note} onChange={(event) => setTx(item.id, { note: event.target.value })} />
-      <Star className="r-star" on={item.worthy} label="值得的花费" onClick={() => setTx(item.id, { worthy: !item.worthy })} />
-      <button type="button" className="ib r-del" aria-label="去掉这笔" onClick={() => c.setDraft({ ...draft, tx: draft.tx.filter((entry) => entry.id !== item.id) })}><Icon name="close" /></button>
-      {item.check && <p className="r-chk" id={`chk-${item.id}`}><b>请核对</b>{item.check}<button type="button" className="link" onClick={() => setTx(item.id, { check: undefined })}>没问题</button></p>}
+    {draft.tx.map((item) => {
+      const badge = ix.badge(categoryFor(ix.categories, item.category, item.type === 'income' ? 'income' : 'expense')?.id ?? '', item.type)
+      return <div className={`line ${item.check ? 'chk' : ''}`} key={item.id}>
+        <Tile name={badge.icon} color={badge.color} />
+        <div className="what">
+          <input type="text" className="ed name" aria-label="备注" placeholder={item.category || '备注'} style={width(item.note || item.category)} value={item.note} onChange={(event) => setTx(item.id, { note: event.target.value })} />
+          {item.type === 'transfer' ? <><span>转账</span><span className="pairs">从<Choice label="转出账户" value={item.account} options={accounts} onChange={(account) => setTx(item.id, { account })} /></span><span className="pairs">到<Choice label="转入账户" value={item.targetAccount} options={accounts} onChange={(targetAccount) => setTx(item.id, { targetAccount })} /></span></>
+            : <><button type="button" className="ed" title="切换收入 / 支出" style={width('支出')} onClick={() => flip(item)}>{item.type === 'income' ? '收入' : '支出'}</button>
+              <Choice label="分类" value={item.category} options={pickable(ix.categories, item.type).map((entry) => entry.name)} onChange={(category) => setTx(item.id, { category })} />
+              <Choice label="账户" value={item.account} options={accounts} onChange={(account) => setTx(item.id, { account })} /></>}
+        </div>
+        <div className="sum-in"><input type="text" className="ed amt" inputMode="decimal" aria-label="金额" placeholder="填金额" aria-describedby={item.check ? `chk-${item.id}` : undefined} style={width(item.amount)} value={item.amount} onChange={(event) => setTx(item.id, { amount: event.target.value, check: undefined })} /></div>
+        <Star on={item.worthy} label="值得的花费" onClick={() => setTx(item.id, { worthy: !item.worthy })} />
+        <Remove label="去掉这笔" onClick={() => c.setDraft(withoutRow(draft, item.id))} />
+        {item.check && <p className="warn" id={`chk-${item.id}`}><Icon name="warn" /><span>请核对：{item.check}</span><button type="button" onClick={() => setTx(item.id, { check: undefined })}>没问题</button></p>}
+      </div>
+    })}
+    {draft.journals.map((item) => <div className="line" key={item.id}>
+      <Tile name="review" color="var(--ac)" />
+      <div className="what">
+        <input type="text" className="ed own" aria-label="记事标题" placeholder="标题" style={width(item.title)} value={item.title} onChange={(event) => setJournal(item.id, { title: event.target.value })} />
+        <span>记事</span>
+        <input type="text" className="ed" aria-label="记事正文" placeholder="正文，可以不写" style={width(item.body || '正文，可以不写')} value={item.body} onChange={(event) => setJournal(item.id, { body: event.target.value })} />
+      </div>
+      <span />
+      <Star on={item.highlight} label="有意义的事" onClick={() => setJournal(item.id, { highlight: !item.highlight })} />
+      <Remove label="去掉这条" onClick={() => c.setDraft(withoutRow(draft, item.id))} />
     </div>)}
-    {draft.journals.map((item) => <div className="rr nt" key={item.id}>
-      <Star className="r-star" on={item.highlight} label="有意义的事" onClick={() => setJournal(item.id, { highlight: !item.highlight })} />
-      <input type="text" aria-label="记事标题" placeholder="标题" value={item.title} onChange={(event) => setJournal(item.id, { title: event.target.value })} />
-      <input type="text" className="r-body" aria-label="记事正文" placeholder="正文（可以不写）" value={item.body} onChange={(event) => setJournal(item.id, { body: event.target.value })} />
-      <button type="button" className="ib r-del" aria-label="去掉这条" onClick={() => c.setDraft({ ...draft, journals: draft.journals.filter((entry) => entry.id !== item.id) })}><Icon name="close" /></button>
-    </div>)}
-    {(tags.length > 0 || c.photos.length > 0) && <p className="rnote" style={{ margin: '10px 0 0' }}>{tags.length > 0 && `标签：${tags.map((tag) => `#${tag}`).join(' ')}　`}{c.photos.length > 0 && `${c.photos.length} 张图片会挂在${draft.journals.length ? '第一条记事' : '第一笔账'}上`}</p>}
-    <div className="rva"><button type="button" className="btn ghost small" onClick={addTx}>加一笔</button><button type="button" className="btn ghost small" onClick={addJournal}>加一条记事</button><span className="sp" /><button type="button" className="btn" onClick={() => c.setDraft(null)}>取消</button><button type="button" className="btn pri" disabled={c.saving || c.busy || c.reading} onClick={() => void c.commit()}>确认入账</button></div>
+    {(tags.length > 0 || c.photos.length > 0) && <p className="belong">{tags.length > 0 && `标签：${tags.map((tag) => `#${tag}`).join(' ')}　`}{c.photos.length > 0 && `${c.photos.length} 张图片会挂在${draft.journals.length ? '第一条记事' : '第一笔账'}上`}</p>}
+    <footer>
+      <Button small onClick={addTx}>加一笔</Button><Button small onClick={addJournal}>加记事</Button>
+      {(!bare || draft.date !== c.date) && <label className="whenpick">记到<b>{draft.date.slice(0, 4) === todayISO().slice(0, 4) ? '' : `${draft.date.slice(0, 4)}年`}{dayLabel(draft.date)}</b><input type="date" aria-label="记到哪一天" value={draft.date} onClick={(event) => { try { event.currentTarget.showPicker() } catch { /* 不支持就用键盘改 */ } }} onChange={(event) => { if (event.target.value) c.setDraft({ ...draft, date: event.target.value }) }} /></label>}
+      <span className="sp" />
+      <Button onClick={() => c.setDraft(null)}>取消</Button>
+      <Button kind="pri" disabled={!count || checking || c.saving || c.busy || c.reading} title={checking ? '先核对标红的金额' : 'Ctrl + 回车'} onClick={() => void c.commit()}>记下{count > 0 && `这 ${count} 条`}</Button>
+    </footer>
   </section>
 }
 
 export function QueryAnswer({ c }: { c: Composer }) {
   if (!c.answer) return null
   const { query, result, notices } = c.answer
-  const range = query.dateRange && (query.dateRange.from === query.dateRange.to ? dayLabel(query.dateRange.from) : `${dayLabel(query.dateRange.from)}到${dayLabel(query.dateRange.to)}`)
+  const range = query.dateRange && rangeLabel(query.dateRange.from, query.dateRange.to, todayISO())
   const name = { income: '收入', expense: '支出', transfer: '转账', net: '结余' }[query.flow ?? 'expense']
   const main = query.aggregation === 'count' ? `${result.count} 笔` : yuan(query.aggregation === 'avg' ? result.averageCents : result.totalCents)
-  return <section className="answer card" aria-label="查账结果" aria-live="polite">
-    <div className="rvh"><h3>{range}的{query.accountNames ? `${query.accountNames.join('、')}` : ''}{query.worthyOnly ? '值得的' : ''}{query.categoryNames?.join('、')}{name}{query.aggregation === 'avg' ? query.perDay ? '，平均每天' : '，平均每笔' : ''}</h3><button type="button" className="ib" aria-label="关闭查账结果" onClick={() => c.setAnswer(null)}><Icon name="close" /></button></div>
-    <p className="num big">{main}</p>
-    {notices?.map((text) => <p className="notice-line" key={text}>{text}</p>)}
-    <p className="mu">{query.aggregation === 'count' ? `合计 ${yuan(result.totalCents)}` : `共 ${result.count} 笔`}{result.compareTotalCents !== undefined && `，前一段 ${yuan(result.compareTotalCents)}，${(result.deltaCents ?? 0) >= 0 ? '多' : '少'} ${yuan(Math.abs(result.deltaCents ?? 0))}`}</p>
-    <div className="rows">{result.matches.slice(-5).reverse().map(({ transaction }) => <TxRow key={transaction.id} item={transaction} />)}</div>
+  const title = `${range}的${query.accountNames ? `${query.accountNames.join('、')}` : ''}${query.worthyOnly ? '值得的' : ''}${query.categoryNames?.join('、') ?? ''}${name}${query.aggregation === 'avg' ? query.perDay ? '，平均每天' : '，平均每笔' : ''}`
+  return <Card className="list answer" label="查账结果" title={title} extra={<Tool label="关闭查账结果" onClick={() => c.setAnswer(null)}><Icon name="close" /></Tool>}>
+    <div aria-live="polite">
+      <p className="num big">{main}</p>
+      {notices?.map((text) => <p className="hintline bad" key={text}>{text}</p>)}
+      <p className="mu sm">{query.aggregation === 'count' ? `合计 ${yuan(result.totalCents)}` : `共 ${result.count} 笔`}{result.compareTotalCents !== undefined && `，前一段 ${yuan(result.compareTotalCents)}，${(result.deltaCents ?? 0) >= 0 ? '多' : '少'} ${yuan(Math.abs(result.deltaCents ?? 0))}`}</p>
+    </div>
+    <div className="rows">{result.matches.slice(-5).reverse().map(({ transaction }) => <TxRow key={transaction.id} item={transaction} dated />)}</div>
     {result.matches.length > 5 && <p className="foot-note">还有 {result.matches.length - 5} 笔没有列出</p>}
-  </section>
+  </Card>
 }

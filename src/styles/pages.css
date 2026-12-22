@@ -98,6 +98,10 @@
 .wall { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 
 /* 抽屉和卡片里的一行 */
+.sh { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; margin-bottom: 6px; }
+.sh > span { font-size: .875rem; color: var(--mu); white-space: nowrap; }
+.bbig { font-size: 1.5rem; line-height: 1.3; }
+.bbig .mu { font-size: 1rem; }
 .row { display: flex; align-items: center; gap: 10px 14px; flex-wrap: wrap; padding: 12px 0; border-top: 1px solid var(--ln); }
 .row > .lb2 { width: 108px; font-size: .94rem; flex: none; }
 .row input[type='range'] { flex: 1; max-width: 280px; }

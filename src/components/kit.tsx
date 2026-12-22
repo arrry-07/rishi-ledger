@@ -1,19 +1,19 @@
-import { useEffect, useLayoutEffect, useRef, type ButtonHTMLAttributes, type FormEvent, type ReactNode, type RefObject } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type ComponentProps, type FormEvent, type ReactNode, type RefObject } from 'react'
 import { useLocalText } from './useLocalText'
 import { cssVars } from '../lib/css'
-import { inputCents, toCents } from '../domain/money'
+import { formatCents, inputCents, toCents } from '../domain/money'
 import type { Badge } from '../lib/categoryLook'
 import { Tile } from './icons'
 
 /** 共用小件：按钮、卡片、设置行、进度条、单选列表、金额输入、弹层退场。样式都在 base.css。 */
 
-type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & { kind?: 'pri' | 'danger' | 'ghost'; small?: boolean }
+type ButtonProps = ComponentProps<'button'> & { kind?: 'pri' | 'danger' | 'ghost'; small?: boolean }
 export function Button({ kind, small, className = '', type = 'button', ...rest }: ButtonProps) {
   return <button type={type} className={['btn', kind, small && 'small', className].filter(Boolean).join(' ')} {...rest} />
 }
 
 /** 带文字或只有图标的安静按钮，label 在只剩图标时给读屏用。 */
-export function Tool({ label, className = '', type = 'button', ...rest }: ButtonHTMLAttributes<HTMLButtonElement> & { label?: string }) {
+export function Tool({ label, className = '', type = 'button', ...rest }: ComponentProps<'button'> & { label?: string }) {
   return <button type={type} className={`tool ${className}`} aria-label={label} title={label} {...rest} />
 }
 
@@ -37,11 +37,12 @@ export function Pick<T extends string>({ name, label, value, options, onChange }
   return <div className="pick" role="radiogroup" aria-label={label}>{options.map(([id, text, hint]) => <label key={id}><input type="radio" name={name} value={id} checked={value === id} onChange={() => onChange(id)} aria-describedby={`${name}-${id}`} aria-label={text} /><span>{text}</span><small id={`${name}-${id}`}>{hint}</small></label>)}</div>
 }
 
-/** 失焦或回车时保存的金额输入。 */
-export function MoneyInput({ id, label, cents, onSave, placeholder, className = '' }: { id?: string; label?: string; cents: number | null; onSave: (cents: number) => void; placeholder: string; className?: string }) {
+/** 失焦或回车时保存的金额输入。grouped：没在打字时带千分位显示。 */
+export function MoneyInput({ id, label, cents, onSave, placeholder, grouped }: { id?: string; label?: string; cents: number | null; onSave: (cents: number) => void; placeholder: string; grouped?: boolean }) {
   const initial = cents ? inputCents(cents) : ''
   const [text, setText] = useLocalText(initial)
-  return <input id={id} type="text" className={`num ${className}`} inputMode="decimal" aria-label={label} placeholder={placeholder} value={text} onChange={(event) => setText(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') event.currentTarget.blur() }} onBlur={() => { if (text !== initial) { const next = toCents(text); if (next >= 0) onSave(next) } }} />
+  const [typing, setTyping] = useState(false)
+  return <input id={id} type="text" className="num" inputMode="decimal" aria-label={label} placeholder={placeholder} value={grouped && !typing && cents ? formatCents(cents, false, '') : text} onFocus={() => setTyping(true)} onChange={(event) => setText(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') event.currentTarget.blur() }} onBlur={() => { setTyping(false); if (text !== initial) { const next = toCents(text); if (next >= 0) onSave(next) } }} />
 }
 
 export const submit = (run: () => Promise<void>) => (event: FormEvent) => { event.preventDefault(); void run() }
