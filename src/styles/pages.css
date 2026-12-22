@@ -308,10 +308,13 @@ button.echo:hover { background: color-mix(in oklab, var(--sf2) 55%, transparent)
   [data-look='swiss'] .day .cols > section { padding-inline: 0; }
   .manual .fgrid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .manual .wide { grid-column: 1 / -1; }
-  .fig b { font-size: 1.4rem; }
+  .figs, .trio { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .fig.lead, .trio > div:last-child { grid-column: 1 / -1; }
+  .fig b, .trio b { font-size: min(1.4rem, 6vw); white-space: nowrap; }
   .fig.lead b { font-size: 1.9rem; }
   .board { grid-template-columns: repeat(6, minmax(0, 1fr)); }
-  .board > div { grid-column: span 2; padding: 10px; }
+  .board > div { grid-column: span 3; padding: 10px; }
+  .board > div:nth-child(3) { grid-column: 1 / -1; border-left: 0; padding-left: 2px; }
   .board > div:nth-child(n + 4) { grid-column: span 3; border-top: 1px solid var(--ln); }
   .board > div:nth-child(4) { border-left: 0; padding-left: 2px; }
   .board b { font-size: 1.3rem; }

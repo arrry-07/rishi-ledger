@@ -1,7 +1,7 @@
 import { useLocalDraft, useSaveLock } from './useLocalDraft'
 import { useApp } from '../app-context'
 import { repository } from '../db/repository'
-import { toCents, transactionNetCents } from '../domain/money'
+import { inputCents, toCents, transactionNetCents } from '../domain/money'
 import type { JournalEntry, MediaAsset, Transaction } from '../domain/types'
 import { dayLabel } from '../lib/date'
 import { signed, splitTags, yuan } from '../lib/format'
@@ -73,7 +73,7 @@ function EditorActions({ onDelete, onClose, saving, clear }: { saving: boolean; 
 
 export function TxEditor({ record, onClose }: { record: Transaction; onClose: () => void }) {
   const { ix, refresh, toast } = useApp()
-  const photos = useEditor({ kind: 'tx', record }, { ...record, amount: String(record.amountCents / 100), tagText: record.tags.join(' ') })
+  const photos = useEditor({ kind: 'tx', record }, { ...record, amount: inputCents(record.amountCents), tagText: record.tags.join(' ') })
   const { form, set } = photos
   if (!photos.ready) return null
   const choices = form.type === 'transfer' ? ix.categories.filter((item) => item.id === form.categoryId) : pickable(ix.categories, form.type)

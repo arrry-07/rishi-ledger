@@ -3,7 +3,7 @@ import { useApp } from '../../app-context'
 import { Icon } from '../../components/icons'
 import { Drawer, Empty, Field, PageHead, Seg } from '../../components/ui'
 import { repository } from '../../db/repository'
-import { toCents } from '../../domain/money'
+import { inputCents, toCents } from '../../domain/money'
 import { deadlineFor, openGoals, savingsPlan, type SavingsPlan } from '../../domain/savings/plan'
 import type { SavingsGoal } from '../../domain/types'
 import { addDays, dayLabel, daysBetween, nowHM, todayISO } from '../../lib/date'
@@ -92,7 +92,7 @@ function GoalCard({ goal, onEdit, onBuy }: { goal: SavingsGoal; onEdit: () => vo
 function GoalEditor({ goal, onClose }: { goal?: SavingsGoal; onClose: () => void }) {
   const { refresh, toast } = useApp()
   const today = todayISO()
-  const [form, setForm] = useState({ name: goal?.name ?? '', target: goal ? String(goal.targetCents / 100) : '', saved: '', by: 'date' as 'date' | 'daily', deadline: goal?.deadline ?? addDays(today, 90), daily: '' })
+  const [form, setForm] = useState({ name: goal?.name ?? '', target: goal ? inputCents(goal.targetCents) : '', saved: '', by: 'date' as 'date' | 'daily', deadline: goal?.deadline ?? addDays(today, 90), daily: '' })
   const set = (patch: Partial<typeof form>) => setForm((current) => ({ ...current, ...patch }))
   const targetCents = toCents(form.target)
   const savedCents = goal?.currentCents ?? Math.max(0, toCents(form.saved))
@@ -132,7 +132,7 @@ function GoalEditor({ goal, onClose }: { goal?: SavingsGoal; onClose: () => void
 
 function BuyDrawer({ goal, onClose }: { goal: SavingsGoal; onClose: () => void }) {
   const { snapshot, ix, refresh, toast } = useApp()
-  const [form, setForm] = useState({ amount: String(goal.targetCents / 100), categoryId: categoryFor(snapshot.categories, '购物').id, accountId: accountFor(snapshot.accounts, '').id })
+  const [form, setForm] = useState({ amount: inputCents(goal.targetCents), categoryId: categoryFor(snapshot.categories, '购物').id, accountId: accountFor(snapshot.accounts, '').id })
   const set = (patch: Partial<typeof form>) => setForm((current) => ({ ...current, ...patch }))
   const buy = async () => {
     const amountCents = toCents(form.amount)

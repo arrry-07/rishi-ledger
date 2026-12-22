@@ -42,7 +42,7 @@ test.describe('读取图片', () => {
 
       await button.click()
       const review = app.locator('.review')
-      await expect(review.getByLabel('金额')).toHaveValue('87.5')
+      await expect(review.getByLabel('金额')).toHaveValue('87.50')
       await expect(review).toContainText('请对照图片核对')
       await review.getByText('看原图，对照金额').click()
       await expect(review.getByRole('img', { name: '附上的原图' })).toBeVisible()
@@ -114,6 +114,11 @@ test.describe('读取图片', () => {
 
 test('取消或先用本地结果后丢弃晚到的识别', async ({ app }) => {
   await useModel(app, 'http://127.0.0.1:11434/v1')
+  // 模拟无法中止的传输，确保旧响应真的送达浏览器。
+  await app.evaluate(() => {
+    const send = window.fetch
+    window.fetch = (url, options) => send(url, { ...options, signal: undefined })
+  })
   const held: Route[] = []
   await app.route('**/local-api/chat/completions', (route) => { held.push(route) })
   await app.fill('#cin', '午餐 26 元')
@@ -125,7 +130,11 @@ test('取消或先用本地结果后丢弃晚到的识别', async ({ app }) => {
   const amount = app.locator('.review').getByLabel('金额')
   await expect(amount).toHaveValue('26')
   await amount.fill('29')
-  for (const route of held.reverse()) await route.fulfill({ json: { choices: [{ message: { content: bill } }] } })
+  for (const route of held.reverse()) {
+    const response = app.waitForResponse('**/local-api/chat/completions')
+    await route.fulfill({ json: { choices: [{ message: { content: bill } }] } })
+    await (await response).finished()
+  }
   await app.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))))
   await expect(amount).toHaveValue('29')
 })

@@ -119,6 +119,9 @@ main { padding: clamp(20px, 3.2vw, 44px) clamp(16px, 3.6vw, 52px) 80px; max-widt
 .ink span { display: inline-block; white-space: pre; animation: ink .3s cubic-bezier(.2, .7, .2, 1) both; }
 @keyframes ink { from { opacity: 0; transform: translateY(6px); filter: blur(4px); } }
 .vh { display: flex; align-items: flex-end; justify-content: space-between; gap: 14px 20px; flex-wrap: wrap; margin-bottom: calc(26px * var(--gap)); }
+@media (min-width: 1081px) {
+  .vh.long .acts { align-self: flex-start; }
+}
 .vh .sub { color: var(--mu); margin-bottom: 6px; }
 .vh > div:first-child { flex: 1 1 320px; }
 .acts { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }

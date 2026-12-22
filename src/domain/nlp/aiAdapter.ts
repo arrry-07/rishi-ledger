@@ -363,7 +363,7 @@ export async function polishReportClosing(summary: { periodLabel: string; income
   const route = routeFor(config)
   if (!route) return { text: local, usedFallback: true }
   try {
-    const text = await chat(route, { temperature: 0.4, messages: [{ role: 'system', content: '你是一个克制的中文编辑，只写一句温暖、具体、不夸张的周报结语，不出现任何 API、AI、模型或营销话术。' }, { role: 'user', content: JSON.stringify(summary) }] }, timeoutMs)
+    const text = await chat(route, { temperature: 0.4, messages: [{ role: 'system', content: '你是一个克制的中文编辑，只写一句温暖、具体、不夸张的报告结语，紧扣给定时段，净结余为负表示支出超过收入，不能当作总支出，不出现任何 API、AI、模型或营销话术。' }, { role: 'user', content: JSON.stringify(summary) }] }, timeoutMs)
     return { text, usedFallback: false }
   } catch {
     return { text: local, usedFallback: true }

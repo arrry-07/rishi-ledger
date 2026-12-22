@@ -9,7 +9,7 @@ import { dueRecurringRules, recurringToTransaction } from '../../domain/recurrin
 import { findHistoricalEcho } from '../../domain/report/echoes'
 import type { RecurringRule } from '../../domain/types'
 import { addDays, dayLabel, daysInMonth, longWeekday, todayISO, WEEKDAYS, weekday } from '../../lib/date'
-import { yuan, yuanRound } from '../../lib/format'
+import { yuan } from '../../lib/format'
 import { flow, net } from '../../lib/ledger'
 import { TodaySavings } from '../savings/SavingsPage'
 
@@ -75,9 +75,9 @@ function Budget({ date }: { date: string }) {
     {total ? <>
       <p className="num bbig">{yuan(spent)} <span className="mu">/ {yuan(total)}</span></p>
       <div className="meter" title="竖线是按日期应走到的位置"><i className={left < 0 ? 'over' : ''} style={{ width: `${Math.min(100, spent / total * 100)}%` }} />{passed > 0 && <em style={{ left: `${passed / length * 100}%` }} />}</div>
-      <p className="sm">{left >= 0 ? `还剩 ${yuan(left)}${daily ? `，接下来每天大约可以花 ${yuanRound(daily)}` : ''}。${quick ? '比日期进度快了一些。' : '节奏正常。'}` : `已经超出 ${yuan(-left)}。`}</p>
+      <p className="sm">{left >= 0 ? `还剩 ${yuan(left)}${daily ? `，接下来每天大约可以花 ${yuan(daily)}` : ''}。${quick ? '比日期进度快了一些。' : '节奏正常。'}` : `已经超出 ${yuan(-left)}。`}</p>
     </> : <p className="mu">还没有定预算。<button type="button" className="link" onClick={() => go('settings')}>去设置里填一个</button></p>}
-    {byCategory.length > 0 && <div className="cbl">{byCategory.map(({ item, used, budget }) => <div className="hb" key={item.id}><span>{item.name}</span><span className="t"><i style={{ width: `${Math.min(100, used / budget * 100)}%`, ...cssVars({ '--c': used > budget ? 'var(--out)' : ix.color(item.id) }) }} /></span><span className="v num">{yuanRound(used)}<small>/ {yuanRound(budget)}</small></span></div>)}</div>}
+    {byCategory.length > 0 && <div className="cbl">{byCategory.map(({ item, used, budget }) => <div className="hb" key={item.id}><span>{item.name}</span><span className="t"><i style={{ width: `${Math.min(100, used / budget * 100)}%`, ...cssVars({ '--c': used > budget ? 'var(--out)' : ix.color(item.id) }) }} /></span><span className="v num">{yuan(used)}<small>/ {yuan(budget)}</small></span></div>)}</div>}
   </div>
 }
 

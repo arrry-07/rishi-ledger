@@ -41,7 +41,7 @@ describe('draft to records', () => {
   it('accepts partial model output with amounts in yuan', () => {
     const result = { kind: 'entry', source: 'ai', rawText: '', transactions: [{ type: 'expense', amount: 12.5, note: '咖啡' }], journals: [{ title: '考完了' }] } as unknown as ParseResult
     const draft = toDraft(result, snapshot(), '2026-12-10', [])
-    expect(draft.tx[0]).toMatchObject({ amount: '12.5', note: '咖啡', tags: [] })
+    expect(draft.tx[0]).toMatchObject({ amount: '12.50', note: '咖啡', tags: [] })
     expect(draft.journals[0]).toMatchObject({ title: '考完了', body: '' })
   })
 })

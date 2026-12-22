@@ -1,4 +1,4 @@
-import { toCents } from '../domain/money'
+import { inputCents, toCents } from '../domain/money'
 import type { JournalEntry, LedgerSnapshot, Transaction } from '../domain/types'
 import type { ParseResult } from '../domain/nlp/types'
 import { accountFor, categoryFor } from './ledger'
@@ -23,7 +23,7 @@ export function toDraft(result: ParseResult, snapshot: LedgerSnapshot, date: str
     const loose = item as unknown as { amount?: number | string }
     const cents = Number.isFinite(item.amountCents) ? item.amountCents : toCents(loose.amount ?? 0)
     return {
-      id: uid('tx'), type, amount: cents ? String(cents / 100) : '',
+      id: uid('tx'), type, amount: cents ? inputCents(cents) : '',
       category: categoryFor(snapshot.categories, text(item.category), type === 'income' ? 'income' : 'expense')?.name ?? '',
       account: accountFor(snapshot.accounts, text(item.account))?.name ?? '',
       targetAccount: type === 'transfer' ? accountFor(snapshot.accounts, text(item.targetAccount)).name : undefined,

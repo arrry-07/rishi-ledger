@@ -17,7 +17,8 @@ export function CalendarPage({ month, setMonth }: { month: string; setMonth: (mo
   const length = daysInMonth(month)
   const cells = Array.from({ length: Math.ceil((lead + length) / 7) * 7 }, (_, index) => toISO(new Date(year, mon - 1, 1 - lead + index)))
   const nets = cells.map((date) => net(ix.txOn(date)))
-  const max = Math.max(1, ...nets.map(Math.abs))
+  const maxIn = Math.max(1, ...nets)
+  const maxOut = Math.max(1, ...nets.map((value) => -value))
   const items = ix.txIn(month)
   const before = ix.txIn(shiftMonth(month, -1))
   const journals = ix.journals.filter((item) => item.date.startsWith(month))
@@ -44,8 +45,9 @@ export function CalendarPage({ month, setMonth }: { month: string; setMonth: (mo
       <div className="cg">{cells.map((date, index) => {
         const has = ix.txOn(date).some((item) => item.type !== 'transfer')
         const marks = ix.journalsOn(date).length
-        const heat = has ? Math.round(10 + 36 * Math.sqrt(Math.abs(nets[index]) / max)) : 0
-        return <button key={date} type="button" className={`cc ${date.startsWith(month) ? '' : 'off'} ${date === today ? 'tdy' : ''}`} style={cssVars({ '--p': heat, '--tone': nets[index] >= 0 ? 'var(--in)' : 'var(--out)' })}
+        const max = nets[index] >= 0 ? maxIn : maxOut
+        const heat = has ? Math.round(10 + 36 * Math.sqrt(Math.abs(nets[index]) / max)) : 6
+        return <button key={date} type="button" className={`cc ${date.startsWith(month) ? '' : 'off'} ${date === today ? 'tdy' : ''}`} style={cssVars({ '--p': heat, '--tone': !has ? 'var(--mu)' : nets[index] >= 0 ? 'var(--in)' : 'var(--out)' })}
           aria-label={`${dayLabel(date)}${has ? `，结余 ${yuan(nets[index])}` : ''}${marks ? `，${marks} 条记事` : ''}`} onClick={() => open({ kind: 'day', date })}>
           <span className="d num">{Number(date.slice(8))}</span>
           {marks > 0 && <span className="dots">{Array.from({ length: Math.min(3, marks) }, (_, dot) => <i key={dot} />)}</span>}

@@ -1,12 +1,10 @@
-const FORMAT = new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 2 })
+import { formatCents } from '../domain/money'
 
-/** 界面金额：千分位、去掉末尾 0、负号用 U+2212。 */
-export function yuan(cents: number): string { return `${cents < 0 ? '−' : ''}¥${FORMAT.format(Math.abs(cents) / 100)}` }
-export function yuanRound(cents: number): string { return yuan(Math.round(cents / 100) * 100) }
-export function signed(cents: number): string { return `${cents < 0 ? '−' : '+'}${FORMAT.format(Math.abs(cents) / 100)}` }
+export const yuan = (cents: number) => formatCents(cents)
+export const signed = (cents: number) => formatCents(cents, true, '')
 export function signedShort(cents: number): string {
   const value = Math.round(Math.abs(cents) / 100)
-  return `${cents < 0 ? '−' : '+'}${value >= 10000 ? `${(value / 10000).toFixed(1)}万` : value}`
+  return `${cents < 0 ? '−' : '+'}${value >= 10000 ? `${formatCents(value / 100, false, '')}万` : value}`
 }
 export function percent(part: number, total: number): number { return total ? Math.round(part / total * 100) : 0 }
 

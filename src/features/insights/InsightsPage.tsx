@@ -9,15 +9,21 @@ import { renderReportPoster } from '../../domain/report/posterRenderer'
 import { openGoals, savingsPlan } from '../../domain/savings/plan'
 import type { Transaction } from '../../domain/types'
 import { addDays, dayLabel, daysInMonth, monthLabel, shiftMonth, todayISO, weekday } from '../../lib/date'
-import { downloadBlob, percent, yuan, yuanRound } from '../../lib/format'
+import { downloadBlob, percent, yuan } from '../../lib/format'
 import { flow, net } from '../../lib/ledger'
 import { DailyChart, MonthsChart, type DayPoint } from './charts'
 
-function Delta({ now, before, good }: { now: number; before: number; good: 'up' | 'down' }) {
-  if (!before) return <span className="delta">上月无数据</span>
-  const change = Math.round((now - before) / Math.abs(before) * 100)
-  const tone = change === 0 ? '' : (change > 0) === (good === 'up') ? 'in' : 'out'
-  return <span className="delta"><span className={tone}>{change === 0 ? '持平' : `${change > 0 ? '多' : '少'} ${Math.abs(change)}%`}，</span><span>上月 {yuanRound(before)}</span></span>
+function comparison(now: number, before: number) {
+  const diff = Math.round(now) - Math.round(before)
+  if (!diff) return '持平'
+  const percentChange = before ? Math.round(Math.abs(diff / before) * 100) : Infinity
+  const amount = percentChange >= 100 || !percentChange ? yuan(Math.abs(diff)) : `${percentChange}%`
+  return `${diff > 0 ? '多' : '少'} ${amount}`
+}
+
+function Delta({ now, before, good, label }: { now: number; before: number; good: 'up' | 'down'; label: string }) {
+  const tone = now === before ? '' : (now > before) === (good === 'up') ? 'in' : 'out'
+  return <span className="delta"><span className={tone}>{comparison(now, before)}，</span><span>{label} {yuan(before)}</span></span>
 }
 
 interface Slice { id: string; name: string; now: number; before: number; color: string; note?: string }
@@ -29,8 +35,8 @@ function slices(current: Transaction[], previous: Transaction[], key: (item: Tra
   return [...total].map(([id, value]) => ({ id, ...value, ...describe(id) })).sort((a, b) => b.now - a.now || b.before - a.before)
 }
 
-/** 一张卡看两种拆法：钱花在哪类事情上，从哪个渠道出去。竖线是上月的位置。 */
-function Where({ current, previous }: { current: Transaction[]; previous: Transaction[] }) {
+/** 一张卡看两种拆法：钱花在哪类事情上，从哪个渠道出去。竖线表示上月对照值。 */
+function Where({ current, previous, label }: { label: string; current: Transaction[]; previous: Transaction[] }) {
   const { snapshot, ix } = useApp()
   const [by, setBy] = useState<'category' | 'channel'>('category')
   const balances = new Map(calculateAccountBalances(snapshot.accounts, snapshot.transactions).map((item) => [item.accountId, item.balanceCents]))
@@ -44,10 +50,10 @@ function Where({ current, previous }: { current: Transaction[]; previous: Transa
     <div className="ch"><h3>钱花在哪里</h3><Seg label="统计方式" value={by} options={[['category', '分类'], ['channel', '渠道']]} onChange={setBy} /></div>
     {rows.length ? rows.map((item) => <div className="hb" key={item.id}>
       <span>{item.name}</span>
-      <span className="t"><i key={by} style={{ width: `${item.now / max * 100}%`, ...cssVars({ '--c': item.color }) }} />{item.before > 0 && <em style={{ left: `${Math.min(99.5, item.before / max * 100)}%` }} title={`上月 ${yuan(item.before)}`} />}</span>
-      <span className="v num">{yuanRound(item.now)}<small>{percent(item.now, total)}%</small><span className="x">{item.note ?? (item.before ? `上月 ${yuanRound(item.before)}` : '上月没有')}</span></span>
+      <span className="t"><i key={by} style={{ width: `${item.now / max * 100}%`, ...cssVars({ '--c': item.color }) }} />{item.before > 0 && <em style={{ left: `${Math.min(99.5, item.before / max * 100)}%` }} title={`${label} ${yuan(item.before)}`} />}</span>
+      <span className="v num">{yuan(item.now)}<small>{percent(item.now, total)}%</small><span className="x">{item.note ?? (item.before ? `${label} ${yuan(item.before)}` : `${label}没有`)}</span></span>
     </div>) : <p className="mu">这个月还没有支出</p>}
-    <p className="foot-note">{by === 'category' ? `总支出比上月${difference >= 0 ? '多' : '少'} ${yuan(Math.abs(difference))}，竖线是上月的位置。` : `账户里一共 ${yuan(netWorthCents(snapshot.accounts, snapshot.transactions))}，转账不算支出。`}</p>
+    <p className="foot-note">{by === 'category' ? `总支出比${label}${difference >= 0 ? '多' : '少'} ${yuan(Math.abs(difference))}，竖线是${label}的位置。` : `账户里一共 ${yuan(netWorthCents(snapshot.accounts, snapshot.transactions))}，转账不算支出。`}</p>
   </section>
 }
 
@@ -62,11 +68,11 @@ function Report({ month }: { month: string }) {
   const report = aggregateReport(snapshot.transactions, snapshot.journalEntries, snapshot.categories, from, to, period === 'week' ? '周报' : '月报')
   const [closing, setClosing] = useState(report.closing)
   const [busy, setBusy] = useState(false)
-  useEffect(() => setClosing(report.closing), [report.closing])
+  useEffect(() => setClosing(report.closing), [report.closing, from, to])
   const full = { ...report, closing }
   const polish = async () => {
     setBusy(true)
-    const result = await polishReportClosing({ periodLabel: `${dayLabel(from)}到${dayLabel(to)}`, incomeCents: report.incomeCents, expenseCents: report.expenseCents, netCents: report.netCents, highlights: report.highlights.map((item) => item.title) }, await repository.getMeta<AIConfig>('aiConfig'))
+    const result = await polishReportClosing({ periodLabel: `${dayLabel(from)}到${dayLabel(to)}`, incomeCents: report.incomeCents, expenseCents: report.expenseCents, netCents: report.netCents, highlights: report.highlights.slice(0, 5).map((item) => item.title) }, await repository.getMeta<AIConfig>('aiConfig'))
     setClosing(result.text); setBusy(false)
     toast(result.usedFallback ? '没有可用的大模型，换了一句本地结语' : '结语改好了')
   }
@@ -93,28 +99,31 @@ export function InsightsPage({ month, setMonth }: { month: string; setMonth: (mo
   const today = todayISO()
   const isCurrent = month === today.slice(0, 7)
   const previousMonth = shiftMonth(month, -1)
-  const items = ix.txIn(month)
-  const previous = ix.txIn(previousMonth)
+  const label = isCurrent ? '上月同期' : '上月'
+  const throughToday = (item: Transaction) => !isCurrent || item.date.slice(8) <= today.slice(8)
+  const items = ix.txIn(month).filter(throughToday)
+  const previous = ix.txIn(previousMonth).filter(throughToday)
   const income = flow(items, 'income')
   const expense = flow(items, 'expense')
   const length = daysInMonth(month)
   const passed = isCurrent ? Number(today.slice(8)) : length
-  const average = expense / passed
-  const averageBefore = flow(previous, 'expense') / daysInMonth(previousMonth)
-  const change = averageBefore ? Math.round((average - averageBefore) / averageBefore * 100) : null
+  const previousDays = isCurrent ? Math.min(passed, daysInMonth(previousMonth)) : daysInMonth(previousMonth)
+  const average = Math.round(expense / passed)
+  const averageBefore = Math.round(flow(previous, 'expense') / previousDays)
   const byCategory = slices(items, [], (item) => item.categoryId, (id) => ({ name: ix.category(id)?.name ?? '其他', color: ix.color(id) }))
-  const title = !expense ? '这个月还没有支出' : `日均花了 ${yuanRound(average)}，${change === null ? '' : change === 0 ? '和上月持平，' : change >= 200 ? `是上月的 ${Math.round(change / 100 + 1)} 倍，` : `比上月${change < 0 ? '少' : '多'} ${Math.abs(change)}%，`}${byCategory[0].name}占 ${percent(byCategory[0].now, expense)}%`
+  const title = !expense ? '这个月还没有支出' : `日均花了 ${yuan(average)}，${average === averageBefore ? '与' : '比'}${label}${comparison(average, averageBefore)}，${byCategory[0].name}占 ${percent(byCategory[0].now, expense)}%`
 
   const worth = netWorthCents(snapshot.accounts, snapshot.transactions)
   const points: DayPoint[] = Array.from({ length }, (_, index) => {
     const date = `${month}-${String(index + 1).padStart(2, '0')}`
-    const list = ix.txOn(date)
+    const list = isCurrent && date > today ? [] : ix.txOn(date)
     return { day: index + 1, income: flow(list, 'income'), expense: flow(list, 'expense'), balance: 0, past: date <= today, today: date === today }
   })
-  let running = worth - net(ix.tx.filter((item) => item.date > `${month}-${String(length).padStart(2, '0')}`))
+  const end = isCurrent ? today : `${month}-${String(length).padStart(2, '0')}`
+  let running = worth - net(ix.tx.filter((item) => item.date > end))
   for (const point of [...points].reverse()) { point.balance = running; running -= point.income - point.expense }
 
-  const months = Array.from({ length: 6 }, (_, index) => shiftMonth(month, index - 5)).map((key) => ({ month: key, income: flow(ix.txIn(key), 'income'), expense: flow(ix.txIn(key), 'expense') }))
+  const months = Array.from({ length: 6 }, (_, index) => shiftMonth(month, index - 5)).map((key) => ({ month: key, income: flow(key === month ? items : ix.txIn(key), 'income'), expense: flow(key === month ? items : ix.txIn(key), 'expense') }))
   const week = Array.from({ length: 7 }, () => ({ sum: 0, days: 0 }))
   for (const point of points.slice(0, passed)) { const slot = week[(weekday(`${month}-${String(point.day).padStart(2, '0')}`) + 6) % 7]; slot.sum += point.expense; slot.days += 1 }
   const weekAverage = week.map((item) => item.days ? item.sum / item.days : 0)
@@ -126,18 +135,18 @@ export function InsightsPage({ month, setMonth }: { month: string; setMonth: (mo
   return <div className="view">
     <PageHead sub={`${monthLabel(month)}${isCurrent ? '，截至今天' : ''}`} long title={title}><Stepper unit="月" label="本月" showReset={!isCurrent} onStep={(amount) => setMonth(shiftMonth(month, amount))} onReset={() => setMonth(today.slice(0, 7))} /></PageHead>
     <div className="sfig">
-      <div className="card"><span>收入</span><Rolling cents={income} className="in" /><Delta now={income} before={flow(previous, 'income')} good="up" /></div>
-      <div className="card"><span>支出</span><Rolling cents={expense} className="out" /><Delta now={expense} before={flow(previous, 'expense')} good="down" /></div>
-      <div className="card"><span>结余</span><Rolling cents={income - expense} /><Delta now={income - expense} before={net(previous)} good="up" /></div>
-      <div className="card"><span>日均支出</span><Rolling cents={Math.round(average)} /><Delta now={average} before={averageBefore} good="down" /></div>
+      <div className="card"><span>收入</span><Rolling cents={income} className="in" /><Delta label={label} now={income} before={flow(previous, 'income')} good="up" /></div>
+      <div className="card"><span>支出</span><Rolling cents={expense} className="out" /><Delta label={label} now={expense} before={flow(previous, 'expense')} good="down" /></div>
+      <div className="card"><span>结余</span><Rolling cents={income - expense} /><Delta label={label} now={income - expense} before={net(previous)} good="up" /></div>
+      <div className="card"><span>日均支出</span><Rolling cents={Math.round(average)} /><Delta label={label} now={average} before={averageBefore} good="down" /></div>
     </div>
     <div className="sg">
       <section className="card wide"><div className="ch" style={{ marginBottom: 2 }}><h3>{mode === 'spend' ? '每天花了多少' : '账户里还有多少'}</h3><Seg label="日图内容" value={mode} options={[['spend', '每天支出'], ['balance', '累计结余']]} onChange={setMode} /></div><DailyChart points={points} mode={mode} month={Number(month.slice(5))} /></section>
-      <Where current={items} previous={previous} />
+      <Where label={label} current={items} previous={previous} />
       <section className="card"><div className="ch"><h3>近六个月的收入和支出</h3></div><MonthsChart data={months} current={month} /></section>
-      <section className="card"><h3>一周里哪天花得多（日均）</h3>{weekAverage.map((value, index) => <div className="hb" key={index}><span>周{'一二三四五六日'[index]}</span><span className="t"><i style={{ width: `${value / weekMax * 100}%`, ...cssVars({ '--c': value === weekMax ? 'var(--out)' : 'color-mix(in oklab, var(--out) 50%, var(--sf2))' }) }} /></span><span className="v num">{yuanRound(value)}</span></div>)}</section>
+      <section className="card"><h3>一周里哪天花得多（日均）</h3>{weekAverage.map((value, index) => <div className="hb" key={index}><span>周{'一二三四五六日'[index]}</span><span className="t"><i style={{ width: `${value / weekMax * 100}%`, ...cssVars({ '--c': value === weekMax ? 'var(--out)' : 'color-mix(in oklab, var(--out) 50%, var(--sf2))' }) }} /></span><span className="v num">{yuan(value)}</span></div>)}</section>
       <section className="card"><h3>这个月最大的五笔</h3>{largest.length ? <ol className="top5">{largest.map((item) => <li key={item.id}><div>{item.note}<span>{ix.category(item.categoryId)?.name ?? '其他'}，{ix.account(item.accountId)?.name}，{dayLabel(item.date)}</span></div><b className="num out">{yuan(item.amountCents)}</b></li>)}</ol> : <p className="mu">这个月还没有支出</p>}</section>
-      <section className="card"><h3>分类预算</h3>{budgets.length ? budgets.map((item) => { const used = flow(items.filter((entry) => entry.categoryId === item.id), 'expense'); const budget = item.monthlyBudgetCents ?? 1; return <div className="hb" key={item.id}><span>{item.name}</span><span className="t"><i style={{ width: `${Math.min(100, used / budget * 100)}%`, ...cssVars({ '--c': used > budget ? 'var(--out)' : ix.color(item.id) }) }} /></span><span className="v num">{yuanRound(used)}<small>/ {yuanRound(budget)}</small></span></div> }) : <p className="mu">还没有给分类定预算。<button type="button" className="link" onClick={() => go('settings')}>去设置</button></p>}</section>
+      <section className="card"><h3>分类预算</h3>{budgets.length ? budgets.map((item) => { const used = flow(items.filter((entry) => entry.categoryId === item.id), 'expense'); const budget = item.monthlyBudgetCents ?? 1; return <div className="hb" key={item.id}><span>{item.name}</span><span className="t"><i style={{ width: `${Math.min(100, used / budget * 100)}%`, ...cssVars({ '--c': used > budget ? 'var(--out)' : ix.color(item.id) }) }} /></span><span className="v num">{yuan(used)}<small>/ {yuan(budget)}</small></span></div> }) : <p className="mu">还没有给分类定预算。<button type="button" className="link" onClick={() => go('settings')}>去设置</button></p>}</section>
       <section className="card"><div className="ch"><h3>攒钱</h3><button type="button" className="link sm" onClick={() => go('savings')}>{goals.length ? '去存一笔' : '去定一个目标'}</button></div>{goals.length ? goals.map((goal) => { const plan = savingsPlan(goal, today); return <div className="goal" key={goal.id}><div className="sh"><h2 style={{ fontSize: '1.2rem' }}>{goal.name}</h2><span>{plan.status === 'done' ? '攒够了' : plan.daysLeft ? `还有 ${plan.daysLeft} 天` : '已到期'}</span></div><div className="meter"><i style={{ width: `${Math.min(100, goal.currentCents / Math.max(1, goal.targetCents) * 100)}%` }} /></div><p className="num">{yuan(goal.currentCents)} <span className="mu">/ {yuan(goal.targetCents)}，{percent(goal.currentCents, goal.targetCents)}%</span></p></div> }) : <p className="mu">还没有想攒的东西。</p>}</section>
       <Report month={month} />
     </div>
