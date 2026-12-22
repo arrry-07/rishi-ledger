@@ -21,6 +21,8 @@ import { addDays, shiftMonth, todayISO } from './lib/date'
 import { buildIndex } from './lib/ledger'
 import { SKINS, useLook } from './lib/look'
 
+interface Notice { id: number; message: string; action?: UndoAction; after?: Notice }
+
 const readRoute = (): Route => ROUTES.find((item) => item === location.hash.slice(1)) ?? 'today'
 const CYCLE = SKINS.filter((item) => item.id !== 'auto')
 
@@ -33,7 +35,7 @@ export default function App() {
   const [insightMonth, setInsightMonth] = useState(() => todayISO().slice(0, 7))
   const [layers, setLayers] = useState<Layer[]>([])
   const [palette, setPalette] = useState(false)
-  const [notice, setNotice] = useState<{ id: number; message: string; action?: UndoAction } | null>(null)
+  const [notice, setNotice] = useState<Notice | null>(null)
   const noticeRef = useRef<HTMLDivElement>(null)
   useLayoutEffect(() => {
     const node = noticeRef.current
@@ -57,12 +59,15 @@ export default function App() {
   const [syncState, setSyncState] = useState<CloudSyncState>(() => cloudSync.getState())
 
   const refresh = useCallback(async () => setSnapshot(await repository.snapshot()), [])
-  const toast = useCallback((message: string, undoable = false) => {
+  const toast = useCallback((message: string, undoable = false, automatic = false) => {
     const next = { id: Date.now(), message, action: undoable ? undoStack.peek() : undefined }
-    // 整本撤销仅在这条提示里可用，自动入账等后续消息不能抢走它。
-    setNotice((current) => current?.action?.scope === 'ledger' && next.action?.scope !== 'ledger' ? current : next)
+    setNotice((current) => automatic && current?.action?.scope === 'ledger' ? { ...current, after: next } : next)
   }, [])
-  useEffect(() => { if (!notice) return; const timer = window.setTimeout(() => setNotice(null), 5200); return () => window.clearTimeout(timer) }, [notice])
+  useEffect(() => {
+    if (!notice) return
+    const timer = window.setTimeout(() => setNotice((current) => current?.after ?? null), 5200)
+    return () => window.clearTimeout(timer)
+  }, [notice?.id])
 
   useEffect(() => {
     let prevPhase = cloudSync.getState().phase
@@ -105,7 +110,7 @@ export default function App() {
     const due = dueRecurringRules(snapshot.recurringRules, today).filter((rule) => rule.autoPost && !posted.current.has(rule.id))
     if (!due.length) return
     due.forEach((rule) => posted.current.add(rule.id))
-    void Promise.all(due.map((rule) => repository.postRecurringRule(rule, recurringToTransaction(rule, today), today))).then(refresh).then(() => toast(`${due.length} 条固定收支已自动入账`, due.length === 1))
+    void Promise.all(due.map((rule) => repository.postRecurringRule(rule, recurringToTransaction(rule, today), today))).then(refresh).then(() => toast(`${due.length} 条固定收支已自动入账`, due.length === 1, true))
   }, [snapshot, refresh, toast])
 
   useEffect(() => {

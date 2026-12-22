@@ -42,13 +42,45 @@ test('只有未来支出时总额保留，日均和分类为零且脚注解释',
   await expect(card.locator('.foot-note')).toContainText('¥80')
 })
 
-test('恢复备份后自动入账不覆盖整本撤销提示', async ({ app }) => {
+async function restoreWithRule(app: import('@playwright/test').Page) {
   await go(app, 'settings')
   const data = { transactions: [], recurringRules: [{ id: 'auto', title: '恢复自动支出', type: 'expense', amountCents: 100, categoryId: 'cat-food', accountId: 'account-wechat', cadence: 'daily', dayOfPeriod: 1, autoPost: true, enabled: true, lastTriggeredDate: null, updatedAt: Date.now(), deletedAt: null }] }
   await app.locator('#set-backup input[type=file]').setInputFiles({ name: 'backup.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(data)) })
   await expect(app.locator('#set-data')).toContainText('18 笔账')
   await expect(app.locator('.toast')).toContainText('备份已合并')
+}
+
+test('恢复备份后自动入账不覆盖整本撤销提示', async ({ app }) => {
+  await restoreWithRule(app)
   await undo(app)
   await expect(app.locator('#set-data')).toContainText('17 笔账')
   await expect(app.locator('#set-recurring')).not.toContainText('恢复自动支出')
+  await app.keyboard.press('Control+k')
+  await expect(app.locator('.pall')).toBeVisible()
+  await expect(app.locator('.pall')).not.toContainText('撤销上一步')
+})
+
+test('整本提示到期后显示自动入账通知', async ({ app }) => {
+  await restoreWithRule(app)
+  await app.clock.fastForward(5300)
+  await expect(app.locator('.toast')).toContainText('固定收支已自动入账')
+})
+
+test('清空后立即记账只撤销新记的一笔', async ({ app }) => {
+  await app.click('.demo button')
+  await expect(app.locator('.toast')).toContainText('已经清空')
+  await record(app, '午餐 33 元')
+  await expect(app.locator('.toast')).toContainText('记下了')
+  await undo(app)
+  await expect(app.locator('.toast')).toContainText('已撤销')
+  await expect(app.locator('.day .tx, .demo')).toHaveCount(0)
+})
+
+test('正常备份后立刻恢复坏备份会显示错误', async ({ app }) => {
+  await go(app, 'settings')
+  const pick = (body: string) => app.locator('#set-backup input[type=file]').setInputFiles({ name: 'test.json', mimeType: 'application/json', buffer: Buffer.from(body) })
+  await pick('{"transactions":[]}')
+  await expect(app.locator('.toast')).toContainText('备份已合并')
+  await pick('broken')
+  await expect(app.locator('.toast')).toContainText('这不是日拾导出的备份')
 })

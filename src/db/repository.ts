@@ -50,15 +50,15 @@ export class UndoStack {
 
   async pop(): Promise<UndoAction | undefined> {
     const action = this.actions.at(-1)
-    if (action) this.actions = this.actions.slice(0, -1)
-    if (action) await action.undo()
+    if (action) await this.undo(action)
     return action
   }
 
   /** 撤销指定的那一步，即使后面又有别的改动。 */
   async undo(action: UndoAction): Promise<boolean> {
     if (!this.actions.includes(action)) return false
-    this.actions = this.actions.filter((item) => item !== action)
+    if (action.scope === 'ledger') this.clear()
+    else this.actions = this.actions.filter((item) => item !== action)
     await action.undo()
     return true
   }
