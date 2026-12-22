@@ -18,6 +18,12 @@ interface LedgerRow {
 
 const REVISION_TAG_PATTERN = /^"([1-9]\d*)"$/
 
+function writeRevision(header: string): number | undefined {
+  const match = REVISION_TAG_PATTERN.exec(header.trim())
+  const revision = Number(match?.[1])
+  return Number.isSafeInteger(revision) ? revision : undefined
+}
+
 function emptyResponse(status: number, extraHeaders?: HeadersArg): Response {
   return new Response(null, { status, headers: baseHeaders(extraHeaders) })
 }
@@ -60,8 +66,12 @@ async function handleGet(request: Request, env: Env, ledgerId: string): Promise<
   if (!row) return jsonResponse(404, { error: 'not_found' })
 
   const etag = `"${row.revision}"`
+  const ifMatch = request.headers.get('If-Match')
+  if (ifMatch !== null && ifMatch !== '*' && !ifMatch.split(',').some(tag => tag.trim() === etag)) {
+    return jsonResponse(412, { error: 'precondition_failed' })
+  }
   const ifNoneMatch = request.headers.get('If-None-Match')
-  if (ifNoneMatch !== null && ifNoneMatch.trim() === etag) {
+  if (ifNoneMatch === '*' || ifNoneMatch?.split(',').some(tag => tag.trim().replace(/^W\//, '') === etag)) {
     return emptyResponse(304, { ETag: etag })
   }
 
@@ -90,7 +100,7 @@ async function handlePut(request: Request, env: Env, ledgerId: string): Promise<
       return jsonResponse(400, { error: 'invalid_precondition' })
     }
     const expectedCode = env.SETUP_CODE ?? ''
-    if (!expectedCode) {
+    if (!expectedCode.trim()) {
       return jsonResponse(503, { error: 'setup_code_unconfigured' })
     }
     const providedCode = request.headers.get('X-Setup-Code')
@@ -111,12 +121,8 @@ async function handlePut(request: Request, env: Env, ledgerId: string): Promise<
     return jsonResponse(201, { revision: 1, updatedAt }, { ETag: '"1"' })
   }
 
-  const match = REVISION_TAG_PATTERN.exec(ifMatch!.trim())
-  if (!match) {
-    return jsonResponse(400, { error: 'invalid_if_match' })
-  }
-  const expectedRevision = Number(match[1])
-  if (!Number.isSafeInteger(expectedRevision)) {
+  const expectedRevision = writeRevision(ifMatch!)
+  if (expectedRevision === undefined) {
     return jsonResponse(400, { error: 'invalid_if_match' })
   }
 
@@ -135,14 +141,24 @@ async function handlePut(request: Request, env: Env, ledgerId: string): Promise<
   return jsonResponse(200, { revision: nextRevision, updatedAt }, { ETag: `"${nextRevision}"` })
 }
 
-async function handleDelete(env: Env, ledgerId: string): Promise<Response> {
-  await env.DB.prepare('DELETE FROM ledgers WHERE id = ?').bind(ledgerId).run()
+async function handleDelete(request: Request, env: Env, ledgerId: string): Promise<Response> {
+  if (request.headers.has('If-None-Match')) return jsonResponse(400, { error: 'invalid_precondition' })
+  const ifMatch = request.headers.get('If-Match')
+  if (ifMatch === null) {
+    // 已发布的客户端使用无条件幂等删除。
+    await env.DB.prepare('DELETE FROM ledgers WHERE id = ?').bind(ledgerId).run()
+    return emptyResponse(204)
+  }
+  const revision = writeRevision(ifMatch)
+  if (revision === undefined) return jsonResponse(400, { error: 'invalid_if_match' })
+  const result = await env.DB.prepare('DELETE FROM ledgers WHERE id = ? AND revision = ?').bind(ledgerId, revision).run()
+  if (!result.meta.changes) return jsonResponse(412, { error: 'precondition_failed' })
   return emptyResponse(204)
 }
 
 export async function handleRequest(request: Request, env: Env, send: typeof fetch = fetch): Promise<Response> {
   const url = new URL(request.url)
-  if (!url.pathname.startsWith('/api/')) {
+  if (url.pathname !== '/api' && !url.pathname.startsWith('/api/')) {
     if (!env.ASSETS) return jsonResponse(404, { error: 'not_found' })
     return env.ASSETS.fetch(request as unknown as Parameters<Fetcher['fetch']>[0]) as unknown as Promise<Response>
   }
@@ -168,7 +184,7 @@ export async function handleRequest(request: Request, env: Env, send: typeof fet
     const ledgerId = await sha256Hex(token)
     if (method === 'GET') return await handleGet(request, env, ledgerId)
     if (method === 'PUT') return await handlePut(request, env, ledgerId)
-    return await handleDelete(env, ledgerId)
+    return await handleDelete(request, env, ledgerId)
   } catch {
     return jsonResponse(500, { error: 'internal_error' })
   }

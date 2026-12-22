@@ -1,4 +1,4 @@
-const BEARER_PATTERN = /^Bearer\s+([\x21-\x7e]{1,512})$/i
+const BEARER_PATTERN = /^Bearer +([a-z0-9._~+/-]+=*)$/i
 
 // vite.local-api 的 node 项目没有全局 HeadersInit，从构造函数取类型两边都通用
 export type HeadersArg = ConstructorParameters<typeof Headers>[0]
@@ -23,7 +23,7 @@ export function jsonResponse(status: number, body: Record<string, unknown>, extr
 export function parseBearerToken(header: string | null): string | null {
   if (!header) return null
   const match = BEARER_PATTERN.exec(header.trim())
-  return match ? match[1] : null
+  return match && match[1].length <= 512 ? match[1] : null
 }
 
 export type BodyFailure = { status: 400 | 413; code: 'invalid_content_length' | 'payload_too_large' | 'empty_body' | 'invalid_body' }
@@ -32,9 +32,8 @@ export type BodyFailure = { status: 400 | 413; code: 'invalid_content_length' | 
 export async function readBoundedBody(request: Request, limit: number): Promise<{ ok: true; bytes: Uint8Array } | ({ ok: false } & BodyFailure)> {
   const contentLength = request.headers.get('Content-Length')
   if (contentLength !== null) {
-    const parsed = Number(contentLength)
-    if (!Number.isFinite(parsed) || parsed < 0) return { ok: false, status: 400, code: 'invalid_content_length' }
-    if (parsed > limit) return { ok: false, status: 413, code: 'payload_too_large' }
+    if (!/^\d+$/.test(contentLength)) return { ok: false, status: 400, code: 'invalid_content_length' }
+    if (Number(contentLength) > limit) return { ok: false, status: 413, code: 'payload_too_large' }
   }
 
   if (!request.body) return { ok: false, status: 400, code: 'empty_body' }
@@ -59,6 +58,7 @@ export async function readBoundedBody(request: Request, limit: number): Promise<
   }
 
   if (total === 0) return { ok: false, status: 400, code: 'empty_body' }
+  if (contentLength !== null && total !== Number(contentLength)) return { ok: false, status: 400, code: 'invalid_content_length' }
 
   const merged = new Uint8Array(total)
   let offset = 0
