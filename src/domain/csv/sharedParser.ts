@@ -21,24 +21,31 @@ export interface CsvParseOptions {
 }
 
 function indexOfColumn(header: string[], names: string[]): number {
-  return header.findIndex((cell) => names.some((name) => cell.replace(/\s/g, '').includes(name)))
+  const cells = header.map((cell) => cell.replace(/\s/g, ''))
+  for (const name of names) {
+    const exact = cells.indexOf(name)
+    if (exact >= 0) return exact
+  }
+  return cells.findIndex((cell) => names.some((name) => cell.includes(name)))
 }
 
-function parseDateTime(value: string): { date: string; time: string } | null {
+function parseDateTime(value: string): { date: string; time: string; seconds: string } | null {
   const normalized = value.replace(/[.]/g, '-').replace(/年|月/g, '-').replace(/日/g, ' ').trim()
-  const match = normalized.match(/(\d{4})[-/](\d{1,2})[-/](\d{1,2})\s*(\d{1,2})?:?(\d{2})?/) 
-  if (!match) return null
+  const match = normalized.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})(?:\s+(\d{1,2}):(\d{2})(?::(\d{2}))?)?$/)
+  if (!match || Number(match[4]) > 23 || Number(match[5]) > 59 || Number(match[6]) > 59) return null
   const date = `${match[1]}-${match[2].padStart(2, '0')}-${match[3].padStart(2, '0')}`
   const parsed = new Date(date)
   if (!Number.isFinite(parsed.getTime()) || !parsed.toISOString().startsWith(date)) return null
   return {
     date,
+    seconds: match[6] ?? '00',
     time: `${(match[4] ?? '12').padStart(2, '0')}:${(match[5] ?? '00').padStart(2, '0')}`
   }
 }
 
 function inferType(typeValue: string, note: string): ImportedTransaction['type'] {
-  if (/转账|提现|充值|还款|余额宝|信用卡|花呗/.test(`${typeValue}${note}`)) return 'transfer'
+  if (/退款/.test(typeValue)) return 'income'
+  if (/零钱(?:提现|充值)|余额宝|(?:信用卡|花呗)还款|内部转账/.test(note) || /转账|提现|充值/.test(typeValue)) return 'transfer'
   return /收入|收款|退款|转入/.test(typeValue) ? 'income' : 'expense'
 }
 
@@ -68,6 +75,7 @@ export async function parseCsvWithOptions(input: string | ArrayBuffer | Uint8Arr
     type: indexOfColumn(header, options.columns.type),
     amount: indexOfColumn(header, options.columns.amount),
     note: indexOfColumn(header, options.columns.note),
+    kind: indexOfColumn(header, ['交易类型', '交易分类']),
     counterparty: indexOfColumn(header, options.columns.counterparty),
     orderNo: indexOfColumn(header, options.columns.orderNo),
     status: indexOfColumn(header, options.columns.status)
@@ -81,22 +89,35 @@ export async function parseCsvWithOptions(input: string | ArrayBuffer | Uint8Arr
     const status = row[indexes.status] ?? ''
     const typeValue = row[indexes.type] ?? ''
     if (!dateValue || !amountValue || /交易关闭|已全额退款|不计收支|失败|撤销/.test(`${status}${typeValue}`)) continue
+    const kind = row[indexes.kind] ?? ''
+    if (!typeValue || typeValue === '/' || typeValue === '-') continue
     const dateTime = parseDateTime(indexes.time >= 0 && indexes.time !== indexes.date ? `${dateValue} ${row[indexes.time] ?? ''}` : dateValue)
     const numericAmount = amountValue.replace(/[¥￥,\s元]/g, '')
-    if (!Number.isFinite(Number(numericAmount)) || Number(numericAmount) <= 0) continue
+    if (!/^\d+(?:\.\d{1,2})?$/.test(numericAmount)) throw new Error('交易金额无效，请检查账单的金额列。')
+    const amountCents = toCents(numericAmount)
+    if (!amountCents) {
+      if (Number(numericAmount) > 0) throw new Error('交易金额过大。')
+      continue
+    }
     if (!dateTime) throw new Error('交易日期无效，请检查账单的交易时间列。')
     const note = [row[indexes.note] ?? '', row[indexes.counterparty] ?? ''].filter(Boolean).join(' · ')
-    const type = inferType(typeValue, note)
+    const refund = /退款/.test(typeValue) || (typeValue === '收入' && /退款/.test(kind + status))
+    const type = refund ? 'income' : inferType(typeValue, kind + note)
     const counterparty = row[indexes.counterparty] ?? ''
     const orderNo = indexes.orderNo >= 0 ? row[indexes.orderNo] : undefined
-    const fingerprint = await transactionFingerprint({ platform: options.platform, orderNo, date: dateTime.date, time: dateTime.time, amountCents: toCents(numericAmount), counterparty, note })
+    const original = { platform: options.platform, orderNo, date: dateTime.date, time: dateTime.time, amountCents, counterparty, note }
+    const preciseTime = dateTime.seconds === '00' ? dateTime.time : `${dateTime.time}:${dateTime.seconds}`
+    const fingerprint = await transactionFingerprint({
+      ...original, time: preciseTime, platform: refund ? `${options.platform}:refund` : options.platform
+    })
+    const legacyFingerprint = refund || (!orderNo && preciseTime !== dateTime.time) ? await transactionFingerprint(original) : undefined
     output.push({
       id: `import-${fingerprint.slice(0, 16)}`,
       platform: options.platform,
       date: dateTime.date,
       time: dateTime.time,
       type,
-      amountCents: toCents(numericAmount),
+      amountCents,
       category: inferCategory(note, type),
       account: options.account,
       targetAccount: type === 'transfer' ? (options.account === '微信' ? '银行卡' : '微信') : undefined,
@@ -104,6 +125,7 @@ export async function parseCsvWithOptions(input: string | ArrayBuffer | Uint8Arr
       counterparty,
       status,
       fingerprint,
+      legacyFingerprint,
       source: options.source
     })
   }

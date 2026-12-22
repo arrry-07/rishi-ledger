@@ -886,14 +886,18 @@ export class LedgerRepository {
     await this.softDeleteRecord(this.database.journalEntries, id, '记事已删除')
   }
 
-  async putBatch(transactions: Transaction[], journals: JournalEntry[], batchId: string, assets: MediaAsset[] = [], draftKey?: string, remainingDraft?: unknown): Promise<void> {
+  async putBatch(transactions: Transaction[], journals: JournalEntry[], batchId: string, assets: MediaAsset[] = [], draftKey?: string, remainingDraft?: unknown): Promise<number> {
     await this.ready()
-    const { prevTx, prevJournals, fresh } = await this.database.transaction('rw', [this.database.transactions, this.database.journalEntries, this.database.assets, this.database.meta, this.database.drafts], async () => {
+    const result = await this.database.transaction('rw', [this.database.transactions, this.database.journalEntries, this.database.assets, this.database.meta, this.database.drafts], async () => {
       if (draftKey) {
         if (remainingDraft === undefined) await this.database.drafts.delete(draftKey)
         else await this.database.drafts.put({ key: draftKey, value: remainingDraft })
       }
       const existingTx = await this.database.transactions.bulkGet(transactions.map((item) => item.id))
+      // 导入预览期间别的标签可能已保存甚至编辑同一笔。
+      const keep = transactions.map((item, index) => !item.fingerprint || !existingTx[index])
+      transactions = transactions.filter((_, index) => keep[index])
+      if (!transactions.length && !journals.length) return
       const existingJournals = await this.database.journalEntries.bulkGet(journals.map((item) => item.id))
       const existingAssets = await this.database.assets.bulkGet(assets.map((item) => item.id))
       const freshAssets = assets.flatMap((item, index) => {
@@ -909,8 +913,10 @@ export class LedgerRepository {
         value: { transactionIds: transactions.map((item) => item.id), journalIds: journals.map((item) => item.id), createdAt: Date.now() },
         updatedAt: nextStamp()
       })
-      return { prevTx: existingTx, prevJournals: existingJournals, fresh: freshAssets }
+      return { prevTx: existingTx.filter((_, index) => keep[index]), prevJournals: existingJournals, fresh: freshAssets }
     })
+    if (!result) return 0
+    const { prevTx, prevJournals, fresh } = result
     this.stack.push({
       label: `${transactions.length + journals.length} 条记录已保存`,
       undo: async () => {
@@ -942,6 +948,7 @@ export class LedgerRepository {
       }
     })
     this.notifyChanged()
+    return transactions.length + journals.length
   }
 
   async revertImportBatch(batchId: string): Promise<void> {

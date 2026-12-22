@@ -14,6 +14,7 @@ export interface ImportedTransaction {
   counterparty: string
   status: string
   fingerprint: string
+  legacyFingerprint?: string
   source: 'csv_wechat' | 'csv_alipay'
 }
 
@@ -64,13 +65,19 @@ export async function transactionFingerprint(input: {
   return sha256Hex(raw)
 }
 
-export function deduplicateTransactions(items: ImportedTransaction[], existingFingerprints: Iterable<string>): DeduplicationResult {
-  const existing = new Set(existingFingerprints)
+export function deduplicateTransactions(items: ImportedTransaction[], existingFingerprints: Iterable<string | { fingerprint?: string; type: FlowType }>): DeduplicationResult {
+  const existing = new Map<string, FlowType | undefined>()
+  for (const row of existingFingerprints) {
+    if (typeof row === 'string') existing.set(row, undefined)
+    else if (row.fingerprint) existing.set(row.fingerprint, row.type)
+  }
   const seen = new Set<string>()
   const added: ImportedTransaction[] = []
   const duplicates: ImportedTransaction[] = []
   for (const item of items) {
-    if (existing.has(item.fingerprint) || seen.has(item.fingerprint)) duplicates.push(item)
+    const old = item.legacyFingerprint
+    const previous = old && existing.has(old) && (!existing.get(old) || existing.get(old) === item.type)
+    if (previous || existing.has(item.fingerprint) || seen.has(item.fingerprint)) duplicates.push(item)
     else {
       added.push(item)
       seen.add(item.fingerprint)

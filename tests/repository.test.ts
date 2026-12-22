@@ -627,4 +627,13 @@ describe('LedgerRepository 同步边界', () => {
     expect(await repo.getMeta('pinAuth')).toEqual({ marker: true })
   })
 
+
+  it('CSV 预览后另一标签已写入并编辑，确认时不覆盖、不抢批次', async () => {
+    const first = { ...makeTx('import-same', '原始'), fingerprint: 'same', importBatchId: 'first' }
+    await repo.putBatch([first], [], 'first')
+    await repo.putTransaction({ ...first, note: '修改' })
+    await repo.putBatch([{ ...first, importBatchId: 'second' }], [], 'second')
+    expect((await repo.snapshot()).transactions[0]).toMatchObject({ note: '修改', importBatchId: 'first' })
+  })
+
 })

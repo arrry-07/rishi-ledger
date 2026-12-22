@@ -36,4 +36,35 @@ describe('bill CSV import', () => {
     expect(result.added).toHaveLength(0)
     expect(result.duplicates).toHaveLength(2)
   })
+
+  it('微信中性行不算支出，有原单和退款时各计一次，话费充值按支出', async () => {
+    const csv = [
+      '交易时间,交易类型,商品,收/支,金额(元),当前状态,交易单号',
+      '2026-12-01,商户消费,话费充值,支出,100,已部分退款,order1',
+      '2026-12-02,退款,话费充值,收入,30,退款成功,order1',
+      '2026-12-02,商户消费,午饭,支出,55,已全额退款,order5',
+      '2026-12-02,其他,其他,/,12,已完成,order2',
+      '2026-12-02,其他,其他,不计收支,12,已完成,order3',
+      '2026-12-02,商户消费,话费充值,支出,30,支付成功,order4'
+    ].join('\n')
+    const rows = (await parseWechatCsv(csv)).rows
+    expect(deduplicateTransactions(rows, []).added.map((item) => [item.type, item.amountCents])).toEqual([
+      ['expense', 10000], ['income', 3000], ['expense', 3000]
+    ])
+  })
+
+  it('支付宝按交易订单号去重，不能把相同的商户订单号当交易号', async () => {
+    const csv = '交易时间,收/支,金额,商户订单号,交易订单号\n2026-12-02,支出,100,same,A\n2026-12-02,支出,100,same,B'
+    expect(deduplicateTransactions((await parseAlipayCsv(csv)).rows, []).added).toHaveLength(2)
+  })
+
+  it('无订单号区分同分钟不同秒，拒绝错误时间、无效金额和未闭合引号', async () => {
+    const header = '交易时间,收/支,金额,商品\n'
+    const rows = (await parseWechatCsv(header + '2026-12-01 10:10:10,支出,5,早餐\n2026-12-01 10:10:11,支出,5,早餐')).rows
+    expect.soft(deduplicateTransactions(rows, []).added).toHaveLength(2)
+    await expect.soft(parseWechatCsv(header + '2026-12-01 27:99,支出,5,早餐')).rejects.toThrow('日期')
+    await expect.soft(parseWechatCsv(header + '2026-12-01,支出,1e5,早餐')).rejects.toThrow('金额')
+    await expect(parseWechatCsv(header + '2026-12-01,支出,1,"早餐')).rejects.toThrow('引号')
+  })
+
 })

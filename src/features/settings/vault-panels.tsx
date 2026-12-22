@@ -125,7 +125,7 @@ export function ImportPanel() {
       if (!/\.csv$/i.test(file.name)) throw new Error('请选择 CSV 文件，压缩包需要先解压。')
       const buffer = await file.arrayBuffer()
       const parsed = platform === 'wechat' ? await parseWechatCsv(buffer) : await parseAlipayCsv(buffer)
-      const { added, duplicates } = deduplicateTransactions(parsed.rows, snapshot.transactions.map((item) => item.fingerprint).filter((item): item is string => Boolean(item)))
+      const { added, duplicates } = deduplicateTransactions(parsed.rows, snapshot.transactions)
       if (request.current === id) setPreview({ platform, encoding: parsed.encoding, added, duplicates })
     } catch (error) { if (request.current === id) setProblem(reason(error, '这个文件读不出账单')) }
   }
@@ -136,8 +136,8 @@ export function ImportPanel() {
       id: item.id, date: item.date, time: item.time, type: item.type, amountCents: item.amountCents, categoryId: category(item).id, accountId: accountFor(snapshot.accounts, item.account).id,
       targetAccountId: item.targetAccount ? accountFor(snapshot.accounts, item.targetAccount).id : undefined, note: item.note, tags: ['账单导入'], worthy: false, source: item.source, fingerprint: item.fingerprint, importBatchId, updatedAt: Date.now() + index, deletedAt: null
     }))
-    await repository.putBatch(rows, [], importBatchId)
-    await refresh(); setPreview(null); toast(`导入了 ${rows.length} 笔，重复的已跳过`, true)
+    const count = await repository.putBatch(rows, [], importBatchId)
+    await refresh(); setPreview(null); toast(`导入了 ${count} 笔，重复的已跳过`, count > 0)
   }
   const liveIds = new Set([...ix.tx, ...ix.journals].map((item) => item.id))
   const batches = snapshot.meta.filter((item) => item.key.startsWith('batch:')).map((item) => ({ key: item.key, value: item.value as Batch }))
