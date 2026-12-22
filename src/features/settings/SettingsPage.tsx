@@ -1,63 +1,99 @@
+import { useEffect, useLayoutEffect, useRef, useState, type ComponentType } from 'react'
 import { useApp } from '../../app-context'
-import { PhotoStrip } from '../../components/photos'
-import { useSaveLock } from '../../components/useLocalDraft'
-import { recentlyDeleted, repository } from '../../db/repository'
-import { yuan } from '../../lib/format'
-import { cssVars, PageHead, Seg } from '../../components/ui'
-import { ACCENTS, resolveSkin, SKINS } from '../../lib/look'
-import { AccountsCard, BudgetCard, RecurringCard } from './ledger-cards'
-import { AiCard, BackupCard, CloudSyncCard, DataCard, ImportCard, PinCard } from './vault-cards'
+import { Icon, Tile } from '../../components/icons'
+import { play } from '../../components/kit'
+import { hasLayer, layerHistoryPending } from '../../components/ui'
+import { backToIndex, NARROW } from '../../lib/settingsHistory'
+import { AccountsPanel, BudgetPanel, RepeatPanel } from './ledger-panels'
+import { KeysPanel, LockPanel, LookPanel } from './look-panels'
+import { ReadPanel } from './read-panel'
+import { GROUPS, sectionOf, SECTIONS, statusOf, type SectionId } from './sections'
+import { SyncPanel } from './sync-panel'
+import { BackupPanel, BinPanel, ImportPanel, MovePanel, ResetPanel } from './vault-panels'
 
-const SECTIONS = [['look', '外观'], ['budget', '预算'], ['accounts', '账户'], ['recurring', '固定收支'], ['import', '账单导入'], ['cloud', '云同步'], ['backup', '备份与同步'], ['ai', '解析方式'], ['pin', '隐私锁'], ['deleted', '最近删除'], ['data', '数据'], ['keys', '快捷键']]
-const KEYS = [['N', '写一段话记账'], ['Ctrl ↵', '识别 / 确认入账'], ['Ctrl K 或 /', '搜索和命令'], ['1 到 6', '切换页面'], ['← →', '前后一天或一个月'], ['T', '回到今天'], ['S', '切换下一套风格'], ['?', '打开这张表'], ['Esc', '关闭弹层']]
-
-function LookCard() {
-  const { look, setLook } = useApp()
-  const night = resolveSkin(look.skin) === 'night'
-  return <div className="card" id="set-look"><h2>外观</h2><p className="mu">风格、颜色和疏密随时可以换，不影响数据。</p>
-    <div className="skg">{SKINS.map((item) => <button key={item.id} type="button" className="sk" aria-pressed={look.skin === item.id} onClick={() => setLook({ skin: item.id })}><span className="pv" data-look={resolveSkin(item.id)}><b>12月20日</b><i /><i /></span><span>{item.name}<small>{item.hint}</small></span></button>)}</div>
-    <div className="row"><span className="lb2">强调色</span><div className="sws">{ACCENTS.map((item, index) => <button key={item.name} type="button" title={item.name} aria-label={`强调色：${item.name}`} aria-pressed={look.accent === index} style={cssVars({ '--c': (night ? item.dark : item.light) || 'linear-gradient(135deg, var(--ink) 50%, var(--sf2) 50%)' })} onClick={() => setLook({ accent: index })} />)}</div></div>
-    <div className="row"><label className="lb2" htmlFor="rs">圆角</label><input id="rs" type="range" min="0" max="1.6" step="0.1" value={look.rs} onChange={(event) => setLook({ rs: Number(event.target.value) })} /></div>
-    <div className="row"><label className="lb2" htmlFor="fs">字号</label><input id="fs" type="range" min="0.9" max="1.15" step="0.05" value={look.fs} onChange={(event) => setLook({ fs: Number(event.target.value) })} /></div>
-    <div className="row"><span className="lb2">密度</span><Seg label="密度" value={look.gap < 1 ? 'tight' : 'loose'} options={[['loose', '舒展'], ['tight', '紧凑']]} onChange={(value) => setLook({ gap: value === 'tight' ? 0.8 : 1 })} /></div>
-  </div>
+const PANELS: Record<SectionId, ComponentType> = {
+  budget: BudgetPanel, accounts: AccountsPanel, repeat: RepeatPanel, read: ReadPanel,
+  backup: BackupPanel, bin: BinPanel, sync: SyncPanel, move: MovePanel, import: ImportPanel,
+  look: LookPanel, lock: LockPanel, keys: KeysPanel, reset: ResetPanel
 }
 
-function DeletedCard() {
-  const { snapshot, refresh, toast } = useApp()
-  const { saving, run } = useSaveLock()
-  const rows = [...snapshot.transactions, ...snapshot.journalEntries]
-    .filter((item) => recentlyDeleted(item))
-    .sort((a, b) => (b.deletedAt ?? 0) - (a.deletedAt ?? 0))
-  const restore = (items: typeof rows) => run(async () => {
-    await repository.restoreDeleted({
-      transactions: items.filter((item) => 'amountCents' in item).map((item) => item.id),
-      journals: items.filter((item) => 'title' in item).map((item) => item.id)
-    })
-    await refresh()
-    toast('已找回', true)
-  })
-  return <div className="card" id="set-deleted">
-    <div className="ch"><h2>最近删除</h2>{rows.length > 0 && <button type="button" className="btn small" disabled={saving} onClick={() => { if (window.confirm(`确定找回全部 ${rows.length} 条账目和记事吗？`)) void restore(rows) }}>全部找回</button>}</div>
-    <p className="mu">最近 30 天删除的账目和记事，共 {rows.length} 条。照片只能从保存过原图的设备找回。</p>
-    {rows.map((item) => <div className="li" key={item.id}>
-      <div>{'amountCents' in item ? `${item.note} · ${yuan(item.amountCents)}` : item.title}
-        <small>{item.date} · {new Date(item.deletedAt!).toLocaleDateString()} 删除</small>
-        <PhotoStrip ids={item.assetIds ?? []} />
-      </div>
-      <button type="button" className="btn small" disabled={saving} onClick={() => void restore([item])}>找回</button>
-    </div>)}
-  </div>
+function useNarrow() {
+  const [narrow, setNarrow] = useState(() => matchMedia(NARROW).matches)
+  useEffect(() => {
+    const media = matchMedia(NARROW)
+    const listener = () => setNarrow(media.matches)
+    media.addEventListener('change', listener)
+    return () => media.removeEventListener('change', listener)
+  }, [])
+  return narrow
 }
 
-export function SettingsPage() {
-  return <div className="view">
-    <PageHead sub="外观、预算、账户和数据都在这里" title="设置" />
-    <div className="jump" aria-label="跳到">{SECTIONS.map(([id, name]) => <button key={id} type="button" onClick={() => document.getElementById(`set-${id}`)?.scrollIntoView({ behavior: 'smooth' })}>{name}</button>)}</div>
-    <div className="set">
-      <div className="stack"><LookCard /><BudgetCard /><AccountsCard /><RecurringCard /></div>
-      <div className="stack"><ImportCard /><CloudSyncCard /><BackupCard /><AiCard /><PinCard /><DeletedCard /><DataCard />
-      <div className="card" id="set-keys"><h2>快捷键</h2><p className="mu">按问号随时打开这张表。打字时单键不会触发。</p><div className="krow">{KEYS.map(([key, text]) => <div key={key}><span>{text}</span><kbd>{key}</kbd></div>)}</div></div></div>
-    </div>
+/** 离开目录时的滚动位置和那一行，返回时用。 */
+let left: { top: number; id: SectionId } | undefined
+
+function Index({ current, onLeave }: { current?: SectionId; onLeave: (id: SectionId) => void }) {
+  const app = useApp()
+  return <nav className="idx" aria-label="设置目录"><h1>设置</h1>{GROUPS.map((group) => <div key={group.name}>
+    {group.name && <h2>{group.name}</h2>}
+    <div className={`card ${group.name ? '' : 'alone'}`}>{group.items.map((item) => {
+      const status = statusOf(item.id, app)
+      return <a key={item.id} id={`row-${item.id}`} className="ix" href={`#settings/${item.id}`} aria-current={current === item.id ? 'true' : undefined} onClick={() => onLeave(item.id)}>
+        <Tile name={item.icon} color={item.color} /><b>{item.name}</b><span className={`v ${status.bad ? 'bad' : ''}`}>{status.text}</span><Icon name="right" />
+      </a>
+    })}</div>
+  </div>)}</nav>
+}
+
+function Detail({ id, focus, up }: { id: SectionId; focus: boolean; up: boolean }) {
+  const section = SECTIONS.find((item) => item.id === id)!
+  const Panel = PANELS[id]
+  const title = useRef<HTMLHeadingElement>(null)
+  useEffect(() => {
+    if (!focus) return
+    // 从命令面板过来时，浏览器退栈会恢复滚动位置，等它结束再把标题露出来
+    let frame: number
+    const settle = () => {
+      if (layerHistoryPending() || hasLayer()) { frame = requestAnimationFrame(settle); return }
+      title.current?.focus({ preventScroll: true })
+      const box = title.current?.getBoundingClientRect()
+      if (box && (box.top < 0 || box.bottom > innerHeight)) title.current?.closest('.det')?.scrollIntoView({ block: 'start' })
+    }
+    frame = requestAnimationFrame(settle)
+    return () => cancelAnimationFrame(frame)
+  }, [focus])
+  return <section className="det" id={`set-${id}`} aria-label={section.name}>
+    {up && <button type="button" className="up" onClick={backToIndex}><Icon name="left" />设置</button>}
+    <header className="title"><Tile name={section.icon} color={section.color} /><div><h2 ref={title} tabIndex={-1}>{section.name}</h2>{section.hint && <p>{section.hint}</p>}</div></header>
+    <div className="body"><Panel /></div>
+  </section>
+}
+
+export function SettingsPage({ section }: { section?: string }) {
+  const narrow = useNarrow()
+  const chosen = sectionOf(section)?.id
+  const shown = chosen ?? (narrow ? undefined : 'budget')
+  // 离开设置就忘掉，下次进来从头看
+  useEffect(() => () => { left = undefined }, [])
+  // 回到目录：先回原来的位置，焦点落在刚才那一行
+  useLayoutEffect(() => {
+    if (chosen || !left) return
+    const { top, id } = left
+    left = undefined
+    if (narrow) window.scrollTo(0, top)
+    document.getElementById(`row-${id}`)?.focus({ preventScroll: true })
+  }, [chosen, narrow])
+  // 手机上进详情从右边推进来，返回从左边推回来；电脑上目录不动，只有详情淡入
+  const page = useRef<HTMLDivElement>(null)
+  const last = useRef(shown)
+  useLayoutEffect(() => {
+    const from = last.current
+    last.current = shown
+    if (from === shown) return
+    const by = !narrow || (from && shown) ? '0' : shown ? '30%' : '-30%'
+    play(page.current?.querySelector(shown ? '.det' : '.idx'), [{ transform: `translateX(${by})`, opacity: 0 }, { transform: 'none', opacity: 1 }], { name: 'push' })
+  }, [shown, narrow])
+  return <div className="view set" ref={page}>
+    {(!narrow || !chosen) && <Index current={shown} onLeave={(id) => { left = { top: window.scrollY, id } }} />}
+    {shown && <Detail key={shown} id={shown} focus={chosen !== undefined} up={narrow} />}
   </div>
 }

@@ -1,92 +1,157 @@
 /* 三套主题的全部色值都在这里，组件里只允许用 var(--xx)。
-   相比预览稿：墨色、次要文字、收支色整体加深，保证正文和数字清楚。 */
+   --bg 页面底，--sf 卡片，--sf2 凹下去的底，--ln 细线，--edge 重一点的线，--ctl 输入框边线
+   --ink 正文，--mu 次要文字，--ac 主色（可被用户的强调色替换），--deep 主色文字，--wash 选中底
+   --bad 只表示出了问题；--in 收入；支出用 --ink。
+   --chart / --chart2 图表固定色，不跟强调色变。
+   --c-* 分类色：只给账目、预算、图表，值用脚本算过，不要手调。
+   --i-* 设置图标按组用三色：gold 记账赭，teal 数据黛青，plum 外观和隐私酱紫，另有 grey 备用；导航用 --mu，不在这里。
+   --i-green 只剩攒钱页在用。 */
 :root {
   --rs: 1;
   --fs: 1;
   --gap: 1;
+  /* 跟系统走的正文字体，不下载 */
+  --sys: 'PingFang SC', 'HarmonyOS Sans SC', 'Noto Sans SC', 'Microsoft YaHei UI', system-ui, sans-serif;
 }
 
 :root,
 [data-look='paper'] {
   color-scheme: light;
-  --bg: #f3efe6;
-  --sf: #fbf9f4;
-  --sf2: #ebe4d5;
-  --ink: #16130e;
-  --mu: #4d473c;
-  --ln: #d6ccb8;
-  --ac: #2b3d70;
+  --bg: #f4f0e8;
+  --sf: #fdfbf7;
+  --sf2: #ece6da;
+  --ln: #e2dacb;
+  --edge: #cfc5b2;
+  --ctl: #8c816d;
+  --ink: #1b1813;
+  --mu: #5c5548;
+  --ac0: #2d62ba;
   --acx: #ffffff;
-  --in: #245f3f;
-  --out: #a03821;
+  --deep: #234f9a;
+  --wash: #dfe8f8;
+  --in: #1f6a43;
+  --bad: #b3261e;
+  --chart: #2d62ba;
+  --chart2: #a3bce6;
+  --c-food: #af7242;
+  --c-social: #8e4864;
+  --c-digital: #6b73b4;
+  --c-learn: #196c45;
+  --c-move: #1789a3;
+  --c-home: #7f5e09;
+  --c-fun: #7f4e83;
+  --c-other: #877c66;
+  --i-gold: #8a5a2b;
+  --i-teal: #2f6673;
+  --i-green: #287445;
+  --i-plum: #6d4a66;
+  --i-grey: #746c5d;
   --heat: 1;
-  --disp: 'LXGW WenKai', 'Noto Serif SC', 'Songti SC', serif;
-  --disp-w: 500;
-  --num: 'Newsreader Variable', 'Noto Serif SC', Georgia, serif;
-  --num-w: 550;
-  --body: 'Noto Sans SC Variable', 'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif;
+  --disp: 'LXGW WenKai', 'KaiTi', 'Songti SC', serif;
+  --disp-w: 400;
+  --num: 'Newsreader Variable', Georgia, 'Noto Serif SC', serif;
+  --num-w: 560;
+  --body: var(--sys);
   --rad: 14px;
-  --sh: 0 1px 0 rgba(70, 50, 20, 0.05), 0 10px 28px -18px rgba(70, 50, 20, 0.22);
-  --k1: #33467a;
-  --k2: #b0472f;
-  --k3: #3b7351;
-  --k4: #b8892e;
-  --k5: #7a5a8c;
-  --k6: #4e8a8f;
-  --k7: #9c6b4e;
-  --k8: #8a8577;
+  --rad-ctl: 10px;
+  --rad-say: 18px;
+  --lift: 0 1px 2px rgba(60, 45, 20, .05);
+  --float: 0 1px 2px rgba(60, 45, 20, .06), 0 8px 24px -14px rgba(60, 45, 20, .28);
 }
 
+/* 瑞士：界面只有黑白灰，颜色只出现在分类和图表里 */
 [data-look='swiss'] {
   color-scheme: light;
   --bg: #ffffff;
   --sf: #ffffff;
   --sf2: #efefef;
+  --ln: #d6d6d6;
+  --edge: #8a8a8a;
+  --ctl: #6f6f6f;
   --ink: #000000;
   --mu: #404040;
-  --ln: #d6d6d6;
-  --ac: #000000;
+  --ac0: #000000;
   --acx: #ffffff;
+  --deep: #000000;
+  --wash: #ebebeb;
   --in: #00704b;
-  --out: #cc1b13;
-  --heat: 0.9;
+  --bad: #cc1b13;
+  --chart: #1f5fd0;
+  --chart2: #a9c1f2;
+  --c-food: #8c330d;
+  --c-social: #db4494;
+  --c-digital: #694edf;
+  --c-learn: #15802d;
+  --c-move: #0097bf;
+  --c-home: #b28e09;
+  --c-fun: #cc65ea;
+  --c-other: #767676;
+  --i-gold: #1a1a1a;
+  --i-teal: #1a1a1a;
+  --i-green: #1a1a1a;
+  --i-plum: #1a1a1a;
+  --i-grey: #1a1a1a;
+  --heat: .9;
   --disp: 'Inter Tight Variable', 'Noto Sans SC Variable', system-ui, sans-serif;
   --disp-w: 700;
   --num: 'Inter Tight Variable', system-ui, sans-serif;
   --num-w: 600;
   --body: 'Inter Tight Variable', 'Noto Sans SC Variable', 'PingFang SC', system-ui, sans-serif;
   --rad: 3px;
-  --sh: none;
-  --k1: #000000;
-  --k2: #e3241b;
-  --k3: #00875a;
-  --k4: #2f5bea;
-  --k5: #f2a900;
-  --k6: #7c7c7c;
-  --k7: #a8a8a8;
-  --k8: #c8c8c8;
+  --rad-ctl: 3px;
+  --rad-say: 3px;
+  --lift: none;
+  --float: none;
 }
 
 [data-look='night'] {
   color-scheme: dark;
-  --bg: #14130f;
-  --sf: #1c1a15;
-  --sf2: #2a271f;
-  --ink: #f6f0e3;
-  --mu: #c4baa6;
-  --ln: #3b362c;
-  --ac: #b4c9df;
-  --acx: #14130f;
-  --in: #9ad2a7;
-  --out: #f09b7d;
-  --heat: 0.7;
-  --sh: 0 12px 30px -18px rgba(0, 0, 0, 0.7);
-  --k1: #a9bfd6;
-  --k2: #e58a6c;
-  --k3: #8cc49a;
-  --k4: #e0be6e;
-  --k5: #c3a3d6;
-  --k6: #7ec2c6;
-  --k7: #c99a7e;
-  --k8: #8f8876;
+  --bg: #171510;
+  --sf: #211e18;
+  --sf2: #2e2a22;
+  --ln: #37322a;
+  --edge: #524a3d;
+  --ctl: #827866;
+  --ink: #f3eddf;
+  --mu: #b8ae9b;
+  --ac0: #86acea;
+  --acx: #101a2b;
+  --deep: #a3c0f0;
+  --wash: #26344c;
+  --in: #93d0a4;
+  --bad: #f28b7a;
+  --chart: #86acea;
+  --chart2: #46699f;
+  --c-food: #ab6f3e;
+  --c-social: #a8467a;
+  --c-digital: #7178ba;
+  --c-learn: #5faa7e;
+  --c-move: #04829c;
+  --c-home: #b09d50;
+  --c-fun: #bd86bd;
+  --c-other: #897e6a;
+  --i-gold: #c4935f;
+  --i-teal: #72aab8;
+  --i-green: #4db27c;
+  --i-plum: #b890b0;
+  --i-grey: #a89e8b;
+  --heat: .7;
+  --lift: none;
+  --float: 0 10px 30px -16px rgba(0, 0, 0, .7);
+}
+
+/* 由基础变量算出来的一层：每个 data-look 元素各算各的，设置里的小样才不会串色 */
+:root,
+[data-look] {
+  --ac: var(--ac0);
+  --r-card: calc(var(--rad) * var(--rs));
+  --r-ctl: calc(var(--rad-ctl) * var(--rs));
+  --r-say: calc(var(--rad-say) * var(--rs));
+}
+
+/* 选了强调色：主色由 look.ts 写成 --pick，深浅两档跟着算 */
+:root[data-accent] {
+  --ac: var(--pick);
+  --deep: color-mix(in oklab, var(--pick) 82%, var(--ink));
+  --wash: color-mix(in oklab, var(--pick) 14%, var(--sf));
 }

@@ -2,7 +2,6 @@ import { expect, go, record, test, undo } from './app'
 
 test('保留确认卡时其他操作的撤销仍可点击', async ({ app }) => {
   await app.fill('#cin', '午饭 31 元')
-  await app.click('.crow .pri')
   await expect(app.locator('.review')).toBeVisible()
   await app.locator('.day .tx').first().click()
   const amount = app.locator('.drw input.num')
@@ -32,8 +31,8 @@ test('买到了重复提交只记一次支出', async ({ app }) => {
 
 test('载入演示只留一次提示条撤销，命令面板不能再清账', async ({ app }) => {
   await record(app, '原账单午饭 56 元')
-  await go(app, 'settings')
-  await app.getByRole('button', { name: '载入 30 天演示账本' }).click()
+  await go(app, 'settings', 'reset')
+  await app.getByRole('button', { name: '载入' }).click()
   await expect(app.locator('.toast')).toContainText('演示账本已载入')
   await undo(app)
   await expect(app.locator('.toast')).toContainText('已撤销')
@@ -46,7 +45,7 @@ test('载入演示只留一次提示条撤销，命令面板不能再清账', as
 })
 
 test('备份合并后另页新增五笔，命令面板不会撤整个账本', async ({ app }) => {
-  await go(app, 'settings')
+  await go(app, 'settings', 'backup')
   const file = { name: 'empty.json', mimeType: 'application/json', buffer: Buffer.from('{"transactions":[]}') }
   await app.locator('#set-backup input[type=file]').setInputFiles(file)
   await expect(app.locator('.toast')).toContainText('备份已合并')

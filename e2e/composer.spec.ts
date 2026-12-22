@@ -4,9 +4,8 @@ test('草稿跨切页、刷新和锁屏恢复，确认后清除', async ({ app }
   await app.fill('#cin', '午餐 28 元')
   await app.locator('.composer input[type=file]').setInputFiles(await picture(app, 'teal'))
   await expect(app.locator('.ph > div')).toHaveCount(1)
-  await app.click('.crow .btn.pri')
   await app.locator('.review').getByLabel('金额').fill('37')
-  await go(app, 'settings')
+  await go(app, 'settings', 'lock')
   await app.fill('#pin', '2468')
   await app.getByLabel('再输一次 PIN').fill('2468')
   await app.getByRole('button', { name: '保存 PIN' }).click()
@@ -30,7 +29,7 @@ test('补记手动表单和编辑抽屉关后重开可恢复和清空', async ({
   await go(app, 'calendar')
   const add = app.locator('.vh .pri')
   await add.click()
-  await app.getByRole('button', { name: '手动' }).click()
+  await app.getByRole('button', { name: '逐项填' }).click()
   await app.fill('#cin-drawer', '45')
   await app.keyboard.press('Escape')
   await add.click()
@@ -58,14 +57,13 @@ test('鼠标确认入账后继续打字', async ({ app }) => {
 
 for (const manual of [true, false]) test((manual ? '手动保存' : '确认入账') + '连点和快捷键只保存一次', async ({ app }) => {
   if (manual) {
-    await app.getByRole('button', { name: '手动' }).click()
+    await app.getByRole('button', { name: '逐项填' }).click()
     await app.fill('#cin', '19')
     await app.getByLabel('备注').fill('防重')
   } else {
     await app.fill('#cin', '防重午餐 19 元')
-    await app.click('.crow .btn.pri')
   }
-  const button = app.locator(manual ? '.crow .pri' : '.review .pri')
+  const button = app.locator(manual ? '.bar .pri' : '.review .pri')
   const disabled = await button.evaluate((node: HTMLButtonElement) => {
     node.click()
     node.click()

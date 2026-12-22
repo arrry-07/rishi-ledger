@@ -209,7 +209,7 @@ describe('读取图片', () => {
     await expect(read(Array.from({ length: IMAGE_MAX_COUNT + 1 }, () => image()))).rejects.toThrow(`一次最多读 ${IMAGE_MAX_COUNT} 张`)
     await expect(read([image(IMAGE_MAX_BYTES), image(1)])).rejects.toThrow('超过了 4 MB')
     await expect(read([])).rejects.toThrow('先附上图片')
-    await expect(read([image()], '', { ...local, mode: 'rules' })).rejects.toThrow('解析方式')
+    await expect(read([image()], '', { ...local, mode: 'rules' })).rejects.toThrow('识别方式')
     expect(spy).not.toHaveBeenCalled()
   })
 

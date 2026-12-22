@@ -26,3 +26,10 @@ export function daysInMonth(month: string): number { const [year, mon] = month.s
 export function dayLabel(value: string): string { return `${Number(value.slice(5, 7))}月${Number(value.slice(8, 10))}日` }
 export function monthLabel(month: string): string { return `${Number(month.slice(0, 4))}年${Number(month.slice(5, 7))}月` }
 export function longWeekday(value: string): string { return `星期${'日一二三四五六'[weekday(value)]}` }
+/** 一段日期的说法：整月，或从 1 号到今天，直接说「12月」。 */
+export function rangeLabel(from: string, to: string, today: string): string {
+  if (from === to) return dayLabel(from)
+  const month = from.slice(0, 7)
+  if (from.endsWith('-01') && to.startsWith(month) && (to === today || Number(to.slice(8)) === daysInMonth(month))) return `${month.slice(0, 4) === today.slice(0, 4) ? '' : `${month.slice(0, 4)}年`}${Number(month.slice(5))}月`
+  return `${dayLabel(from)}到${dayLabel(to)}`
+}

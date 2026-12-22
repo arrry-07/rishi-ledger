@@ -1,9 +1,12 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
 import { AppContext, ROUTE_NAMES, ROUTES, type AppContextValue, type Layer, type Route } from './app-context'
 import { Icon, Logo, type IconName } from './components/icons'
+import { Button, quiet, Tool, useGlide } from './components/kit'
 import { Lightbox } from './components/photos'
 import { JournalEditor, TxEditor } from './components/records'
-import { hasLayer, layerHistoryPending, navigate } from './components/ui'
+import { Toast } from './components/toast'
+import { hasLayer, layerHistoryPending, navigate, Seg } from './components/ui'
 import { repository, undoStack, type UndoAction } from './db/repository'
 import { dueRecurringRules, recurringToTransaction } from './domain/recurring/scheduler'
 import type { PinRecord } from './domain/security/pinLock'
@@ -17,18 +20,26 @@ import { SettingsPage } from './features/settings/SettingsPage'
 import { CommandPalette } from './features/shell/CommandPalette'
 import { LockScreen } from './features/shell/LockScreen'
 import { TodayPage } from './features/today/TodayPage'
+import { backupLabel, daysSinceBackup } from './lib/backup'
 import { addDays, shiftMonth, todayISO } from './lib/date'
 import { buildIndex } from './lib/ledger'
-import { SKINS, useLook } from './lib/look'
+import { SKINS, useLook, type Look } from './lib/look'
+import { dismissed, type Notice } from './lib/notice'
+import { readPlace } from './lib/route'
+import { NARROW, settleDetail } from './lib/settingsHistory'
 
-interface Notice { id: number; message: string; action?: UndoAction; after?: Notice }
-
-const readRoute = (): Route => ROUTES.find((item) => item === location.hash.slice(1)) ?? 'today'
 const CYCLE = SKINS.filter((item) => item.id !== 'auto')
 
 export default function App() {
-  const [route, setRoute] = useState<Route>(readRoute)
-  const [look, setLook] = useLook()
+  const [place, setPlace] = useState(() => readPlace(location.hash))
+  const route = place.page
+  const [look, applyLook] = useLook()
+  // 换主题时整页一起变，不让各处颜色先后跳
+  const setLook = useCallback((patch: Partial<Look>) => {
+    if (patch.skin === undefined || quiet() || !document.startViewTransition) applyLook(patch)
+    // 连着换时上一段会被打断，它的 ready 以失败告终，属于正常情况
+    else document.startViewTransition(() => flushSync(() => applyLook(patch))).ready.catch(() => {})
+  }, [applyLook])
   const [snapshot, setSnapshot] = useState<LedgerSnapshot | null>(null)
   const [date, setDate] = useState(todayISO)
   const [calendarMonth, setCalendarMonth] = useState(() => todayISO().slice(0, 7))
@@ -36,26 +47,10 @@ export default function App() {
   const [layers, setLayers] = useState<Layer[]>([])
   const [palette, setPalette] = useState(false)
   const [notice, setNotice] = useState<Notice | null>(null)
-  const noticeRef = useRef<HTMLDivElement>(null)
-  useLayoutEffect(() => {
-    const node = noticeRef.current
-    if (!notice?.action || !node) return
-    const position = () => {
-      const review = document.querySelector('.review')
-      node.classList.remove('above-review')
-      if (!review) return
-      const card = review.getBoundingClientRect()
-      const bar = node.getBoundingClientRect()
-      if (bar.top < card.bottom && bar.bottom > card.top && bar.left < card.right && bar.right > card.left) node.classList.add('above-review')
-    }
-    const observer = new ResizeObserver(position)
-    observer.observe(document.body)
-    position()
-    window.addEventListener('scroll', position, true)
-    return () => { observer.disconnect(); window.removeEventListener('scroll', position, true) }
-  }, [notice])
   const [locked, setLocked] = useState<boolean | null>(null)
   const [failure, setFailure] = useState('')
+  const rail = useGlide<HTMLElement>()
+  const bottom = useGlide<HTMLElement>()
   const [syncState, setSyncState] = useState<CloudSyncState>(() => cloudSync.getState())
 
   const refresh = useCallback(async () => setSnapshot(await repository.snapshot()), [])
@@ -63,11 +58,7 @@ export default function App() {
     const next = { id: Date.now(), message, action: undoable ? undoStack.peek() : undefined }
     setNotice((current) => automatic && current?.action?.scope === 'ledger' ? { ...current, after: next } : next)
   }, [])
-  useEffect(() => {
-    if (!notice) return
-    const timer = window.setTimeout(() => setNotice((current) => current?.after ?? null), 5200)
-    return () => window.clearTimeout(timer)
-  }, [notice?.id])
+  const expire = useCallback(() => setNotice((current) => current?.after ?? null), [])
 
   useEffect(() => {
     let prevPhase = cloudSync.getState().phase
@@ -114,8 +105,18 @@ export default function App() {
   }, [snapshot, refresh, toast])
 
   useEffect(() => {
-    const listener = () => { setRoute(readRoute()); setLayers([]); window.scrollTo(0, 0) }
-    const dismiss = () => setNotice(null)
+    let last = readPlace(location.hash)
+    settleDetail()
+    const listener = (event: HashChangeEvent) => {
+      const next = readPlace(location.hash)
+      setPlace(next)
+      setLayers([])
+      // 电脑上设置的目录和详情并排，换一项时目录不该跳走
+      if (next.page !== 'settings' || last.page !== 'settings' || matchMedia(NARROW).matches) window.scrollTo(0, 0)
+      last = next
+      if (event.newURL === location.href) settleDetail(new URL(event.oldURL).hash)
+    }
+    const dismiss = () => setNotice(dismissed)
     window.addEventListener('hashchange', listener)
     window.addEventListener('folio-layer-open', dismiss)
     return () => {
@@ -126,10 +127,12 @@ export default function App() {
 
   const [jump, setJump] = useState<{ page: Route; id: string }>()
   const go = useCallback((next: Route, target?: string) => {
+    const section = next === 'settings' ? target : undefined
+    const hash = section ? `${next}/${section}` : next
     setLayers([])
-    setJump(target ? { page: next, id: target } : undefined)
-    if (location.hash === `#${next}`) window.scrollTo(0, 0)
-    navigate(next)
+    setJump(target && !section ? { page: next, id: target } : undefined)
+    if (location.hash === `#${hash}`) window.scrollTo(0, 0)
+    navigate(hash)
   }, [])
   // 页面和本机草稿可能分两次挂载。只在目标就绪且弹层已关闭后操作。
   useEffect(() => {
@@ -165,17 +168,19 @@ export default function App() {
   useEffect(() => {
     const listener = (event: KeyboardEvent) => {
       if (locked) return
-      const typing = (event.target as HTMLElement).closest?.('input, textarea, select')
+      // 单选、勾选和滑块不是在打字，字母和数字键照常用；方向键留给它们自己
+      const field = (event.target as HTMLElement).closest?.('input, textarea, select')
+      const typing = field && !field.matches('[type=radio], [type=checkbox], [type=range]')
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') { event.preventDefault(); if (!hasLayer()) setPalette(true); return }
       if (typing || event.ctrlKey || event.metaKey || event.altKey || hasLayer()) return
-      const step = event.key === 'ArrowLeft' ? -1 : event.key === 'ArrowRight' ? 1 : 0
+      const step = field ? 0 : event.key === 'ArrowLeft' ? -1 : event.key === 'ArrowRight' ? 1 : 0
       const index = ROUTES.findIndex((_, at) => event.key === String(at + 1))
       if (index >= 0) go(ROUTES[index])
       else if (event.key === '/') { event.preventDefault(); setPalette(true) }
       else if (event.key.toLowerCase() === 'n') { event.preventDefault(); write() }
       else if (event.key.toLowerCase() === 's') nextSkin()
       else if (event.key.toLowerCase() === 't') { const today = todayISO(); setCalendarMonth(today.slice(0, 7)); setInsightMonth(today.slice(0, 7)); openDay(today) }
-      else if (event.key === '?') go('settings', 'set-keys')
+      else if (event.key === '?') go('settings', 'keys')
       else if (step && route === 'today') setDate((current) => addDays(current, step))
       else if (step && route === 'calendar') setCalendarMonth((current) => shiftMonth(current, step))
       else if (step && route === 'insights') setInsightMonth((current) => shiftMonth(current, step))
@@ -188,29 +193,35 @@ export default function App() {
   if (!context || locked === null) return <div className="loading">日拾正在翻开今天</div>
   if (locked && pin) return <LockScreen record={pin} onUnlock={() => setLocked(false)} />
 
-  const link = (item: Route) => <a key={item} href={`#${item}`} title={ROUTE_NAMES[item]} aria-current={route === item ? 'page' : undefined}><Icon name={item as IconName} /><span>{ROUTE_NAMES[item]}</span><kbd>{ROUTES.indexOf(item) + 1}</kbd></a>
-  const tab = (item: Route) => <a key={item} href={`#${item}`} aria-current={route === item ? 'page' : undefined}><Icon name={item as IconName} />{ROUTE_NAMES[item]}</a>
+  const here = (item: Route) => route === item ? 'page' as const : undefined
+  const mark = (item: Route) => <Icon name={item as IconName} />
+  const link = (item: Route) => <a key={item} href={`#${item}`} title={ROUTE_NAMES[item]} aria-current={here(item)}>{mark(item)}<span>{ROUTE_NAMES[item]}</span></a>
+  const tab = (item: Route) => <a key={item} href={`#${item}`} aria-current={here(item)}>{mark(item)}{ROUTE_NAMES[item]}</a>
+  const corner = (item: Route) => <a className="tool" href={`#${item}`} aria-label={ROUTE_NAMES[item]} aria-current={here(item)}>{mark(item)}</a>
+  const slim = look.slim ? '展开侧栏' : '收起侧栏'
+  const backup = backupLabel(daysSinceBackup(context.snapshot.meta))
   return <AppContext.Provider value={context}>
     <div className={`app ${look.slim ? 'slim' : ''}`}>
       <aside className="rail" aria-label="侧栏">
-        <div className="brand"><Logo /><span className="word">日拾</span><button type="button" className="ib" aria-label={look.slim ? '展开侧栏' : '收起侧栏'} title={look.slim ? '展开侧栏' : '收起侧栏'} onClick={() => setLook({ slim: !look.slim })}><Icon name="rail" /></button></div>
-        <nav className="nav" aria-label="主导航">{ROUTES.map(link)}</nav>
+        <div className="brand"><Logo /><span className="word">日拾</span><Tool label={slim} onClick={() => setLook({ slim: !look.slim })}><Icon name="rail" /></Tool></div>
+        <nav ref={rail} className="nav" aria-label="主导航">{ROUTES.map(link)}</nav>
         <div className="foot">
-          {pin && <button type="button" className="railbtn" title="锁住日拾" onClick={lock}><Icon name="lock" /><span>锁住日拾</span></button>}
-          <button type="button" className="railbtn framed" title="搜索和命令" onClick={() => setPalette(true)}><Icon name="search" /><span>搜索和命令</span><kbd>Ctrl K</kbd></button>
-          <div className="skins" role="group" aria-label="风格">{CYCLE.map((item) => <button key={item.id} type="button" aria-pressed={look.skin === item.id} onClick={() => setLook({ skin: item.id })}>{item.name}</button>)}</div>
+          <a href="#settings/backup" title={backup}><Icon name="backup" /><span>{backup}</span></a>
+          {pin && <button type="button" title="锁住日拾" onClick={lock}><Icon name="lock" /><span>锁住日拾</span></button>}
+          <button type="button" title="搜索和命令" onClick={() => setPalette(true)}><Icon name="search" /><span>搜索</span><kbd>Ctrl K</kbd></button>
+          <Seg label="风格" value={look.skin} options={CYCLE.map((item) => [item.id, item.name] as const)} onChange={(skin) => setLook({ skin })} />
         </div>
       </aside>
-      <header className="top"><div className="brand"><Logo />日拾</div><div className="acts"><button type="button" className="ib" aria-label="切换风格" onClick={nextSkin}><Icon name="skin" /></button><button type="button" className="ib" aria-label="搜索" onClick={() => setPalette(true)}><Icon name="search" /></button><a className="ib" href="#savings" aria-label="攒钱" aria-current={route === 'savings' ? 'page' : undefined}><Icon name="savings" /></a><a className="ib" href="#settings" aria-label="设置" aria-current={route === 'settings' ? 'page' : undefined}><Icon name="settings" /></a></div></header>
+      <header className="top"><div className="brand"><Logo />日拾</div><div className="acts"><Tool label="切换风格" onClick={nextSkin}><Icon name="skin" /></Tool><Tool label="搜索" onClick={() => setPalette(true)}><Icon name="search" /></Tool>{corner('savings')}{corner('settings')}</div></header>
       <main>
         {route === 'today' && <TodayPage date={date} setDate={setDate} />}
         {route === 'calendar' && <CalendarPage month={calendarMonth} setMonth={setCalendarMonth} />}
         {route === 'insights' && <InsightsPage month={insightMonth} setMonth={setInsightMonth} />}
         {route === 'review' && <ReviewPage />}
         {route === 'savings' && <SavingsPage />}
-        {route === 'settings' && <SettingsPage />}
+        {route === 'settings' && <SettingsPage section={place.section} />}
       </main>
-      <nav className="tab" aria-label="底部导航">{tab('today')}{tab('calendar')}<button type="button" className="rec" aria-label="记一笔" onClick={write}>记</button>{tab('insights')}{tab('review')}</nav>
+      <nav ref={bottom} className="tab" aria-label="底部导航">{tab('today')}{tab('calendar')}<Button kind="pri" className="rec" aria-label="记一笔" onClick={write}><Icon name="plus" /></Button>{tab('insights')}{tab('review')}</nav>
     </div>
     {layers.map((layer, index) => {
       const close = () => setLayers((current) => current.filter((item) => item !== layer))
@@ -225,6 +236,6 @@ export default function App() {
       if (last) void undo(last)
       else toast('没有可以撤销的操作')
     }} onClose={() => setPalette(false)} write={write} />}
-    {notice && <div ref={noticeRef} className="toast" role="status" key={notice.id}><span>{notice.message}</span>{notice.action && <button type="button" onClick={() => { if (notice.action) void undo(notice.action) }}>撤销</button>}</div>}
+    {notice && <Toast key={notice.id} notice={notice} onExpire={expire} onUndo={(action) => void undo(action)} />}
   </AppContext.Provider>
 }

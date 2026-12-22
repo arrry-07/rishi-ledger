@@ -1,0 +1,194 @@
+import { useRef, useState } from 'react'
+import { useApp } from '../../app-context'
+import { Button, Card, Grow, Row, Rows } from '../../components/kit'
+import { PhotoStrip } from '../../components/photos'
+import { useSaveLock } from '../../components/useLocalDraft'
+import { Seg } from '../../components/ui'
+import { recentlyDeleted, repository } from '../../db/repository'
+import { parseAlipayCsv } from '../../domain/csv/alipayParser'
+import { deduplicateTransactions, type ImportedTransaction } from '../../domain/csv/deduplicator'
+import { parseWechatCsv } from '../../domain/csv/wechatParser'
+import { cloudSync } from '../../domain/sync/cloudSync'
+import { bindDirectoryAndSync, supportsDirectorySync } from '../../domain/sync/fileSystemSync'
+import { decodeQrChunksWithPassword, encodeQrChunksWithPassword, parseQrPayloads, qrDataUrl, type QrChunk } from '../../domain/sync/qrTransfer'
+import type { LedgerSnapshot, Transaction } from '../../domain/types'
+import { dayLabel, todayISO, toISO } from '../../lib/date'
+import { downloadBlob, listAmount, uid, yuan } from '../../lib/format'
+import { accountFor, categoryFor } from '../../lib/ledger'
+import { Camera, FileButton, reason } from './shared'
+
+const archive = () => import('../../domain/sync/archiveZip')
+/** 同步文件和二维码都不带图片内容、API Key 和 PIN。 */
+const light = async (snapshot: LedgerSnapshot) => ({ ...(await archive()).withoutSecrets(snapshot), assets: [] })
+
+export function BackupPanel() {
+  const { snapshot, refresh, toast } = useApp()
+  const [message, setMessage] = useState('')
+  const last = snapshot.meta.find((item) => item.key === 'lastBackupAt')?.value
+  const backedUp = async () => { await repository.setMeta('lastBackupAt', Date.now()); await refresh() }
+  const exportJson = async () => { downloadBlob((await archive()).exportLedgerJson(snapshot), `日拾备份-${todayISO()}.json`); await backedUp(); toast('JSON 已导出，不含图片') }
+  const exportZip = async () => { try { downloadBlob(await (await archive()).exportLedgerZip(snapshot), `日拾备份-${todayISO()}.zip`); await backedUp(); toast('ZIP 已导出，图片在里面') } catch (error) { toast(reason(error, 'ZIP 没有导出来')) } }
+  const restore = async (file: File) => {
+    try {
+      const data = file.name.toLowerCase().endsWith('.zip') ? await (await archive()).importLedgerZip(await file.arrayBuffer()) : JSON.parse(await file.text()) as Partial<LedgerSnapshot>
+      if (!Array.isArray(data.transactions)) throw new Error('这不是日拾导出的备份，没有恢复')
+      await repository.mergeSnapshot(data); await refresh(); toast('备份已合并进来', true)
+    } catch (error) { toast(error instanceof SyntaxError ? '这不是日拾导出的备份，没有恢复' : reason(error, '备份文件读不出来')) }
+  }
+  const sync = async () => { try { const result = await bindDirectoryAndSync(await light(snapshot)); await repository.mergeSnapshot(result.snapshot); toast('同步文件夹已合并', true); setMessage(`${result.message}。图片请用 ZIP 搬。`); await backedUp() } catch (error) { if (!(error instanceof DOMException && error.name === 'AbortError')) setMessage(reason(error, '目录同步没有完成')) } }
+  return <>
+    <Card>
+      <Row title="存一份到电脑" hint={`账目、记事和照片都在里面。${typeof last === 'number' ? `上次备份：${dayLabel(toISO(new Date(last)))}` : '还没有备份过'}`}><Button kind="pri" onClick={() => void exportZip()}>下载 ZIP</Button></Row>
+      <Row title="只要文字" hint="不含照片，文件小"><Button onClick={() => void exportJson()}>下载 JSON</Button></Row>
+      <Row title="从备份恢复" hint="ZIP 或 JSON，按更新时间和现在的账本合并，删掉的不会回来"><FileButton accept=".json,.zip,application/json,application/zip" onFile={(file) => void restore(file)}>选择文件</FileButton></Row>
+      <Row title="同步文件夹" hint="选一个网盘文件夹，两台电脑都指向它"><Button disabled={!supportsDirectorySync()} onClick={() => void sync()}>{supportsDirectorySync() ? '选择文件夹' : '这个浏览器不支持'}</Button></Row>
+      {message && <p className="msg" role="status">{message}</p>}
+    </Card>
+  </>
+}
+
+export function MovePanel() {
+  const { snapshot, refresh, toast } = useApp()
+  const [sent, setSent] = useState('')
+  const [received, setReceived] = useState('')
+  const [password, setPassword] = useState('')
+  const [chunks, setChunks] = useState<QrChunk[]>([])
+  const [shown, setShown] = useState<{ chunk: QrChunk; url: string } | null>(null)
+  const [paste, setPaste] = useState('')
+  const [openPassword, setOpenPassword] = useState('')
+  const [camera, setCamera] = useState(false)
+  const show = async (list: QrChunk[], index: number) => { const chunk = list[index]; if (chunk) setShown({ chunk, url: await qrDataUrl(chunk) }) }
+  const makeQr = async () => { try { const list = await encodeQrChunksWithPassword(await light(snapshot), password); setChunks(list); await show(list, 0); setSent(password ? '已加密，另一台设备要输入同一个口令。' : '没有加密，建议先设一个口令。') } catch (error) { setSent(reason(error, '二维码没有生成')) } }
+  const merge = async () => { try { await repository.mergeSnapshot(await decodeQrChunksWithPassword(parseQrPayloads(paste), openPassword)); await refresh(); setPaste(''); setReceived(''); toast('另一台设备的账本已合并', true) } catch (error) { setReceived(reason(error, '口令没有读出来')) } }
+  return <>
+    <Card title="发给另一台">
+      <Row wide title="设个口令" hint="账本大时会分成几张，一张一张扫" htmlFor="qr-pass"><input id="qr-pass" type="password" autoComplete="new-password" placeholder="建议设置" value={password} onChange={(event) => setPassword(event.target.value)} /><Button kind="pri" onClick={() => void makeQr()}>生成二维码</Button></Row>
+      {shown && <div className="qr"><img src={shown.url} alt="日拾同步二维码" width="220" height="220" /><span className="mu sm">第 {shown.chunk.index + 1} / {shown.chunk.total} 张</span><div className="acts"><Button small disabled={shown.chunk.index === 0} onClick={() => void show(chunks, shown.chunk.index - 1)}>上一张</Button><Button small disabled={shown.chunk.index >= shown.chunk.total - 1} onClick={() => void show(chunks, shown.chunk.index + 1)}>下一张</Button><Button small onClick={() => void navigator.clipboard.writeText(chunks.map((item) => item.payload).join('\n')).then(() => toast('全部内容已复制'), () => toast('浏览器不让复制'))}>复制全部内容</Button></div></div>}
+      {sent && <p className="msg" role="status">{sent}</p>}
+    </Card>
+    <Card title="从另一台接收">
+      <textarea id="qr-paste" className="box" rows={3} aria-label="粘贴内容" placeholder="粘贴对方的内容，多张用换行分开" value={paste} onChange={(event) => setPaste(event.target.value)} />
+      <Row wide title="对方设的口令" htmlFor="qr-open"><input id="qr-open" type="password" autoComplete="off" placeholder="没设就不填" value={openPassword} onChange={(event) => setOpenPassword(event.target.value)} /></Row>
+      <div className="do-row"><Button kind="pri" disabled={!paste.trim()} onClick={() => void merge()}>合并进来</Button><Button onClick={() => setCamera(true)}>相机扫码</Button></div>
+      {received && <p className="msg" role="status">{received}</p>}
+    </Card>
+    {camera && <Camera onClose={() => setCamera(false)} onFail={(text) => { setReceived(text); setCamera(false) }} onFound={(value) => { setPaste((current) => current ? `${current}\n${value}` : value); setReceived('读到一张，可以继续扫下一张。'); setCamera(false) }} />}
+  </>
+}
+
+export function BinPanel() {
+  const { snapshot, refresh, toast } = useApp()
+  const { saving, run } = useSaveLock()
+  const rows = [...snapshot.transactions, ...snapshot.journalEntries]
+    .filter((item) => recentlyDeleted(item))
+    .sort((a, b) => (b.deletedAt ?? 0) - (a.deletedAt ?? 0))
+  const restore = (items: typeof rows) => run(async () => {
+    await repository.restoreDeleted({
+      transactions: items.filter((item) => 'amountCents' in item).map((item) => item.id),
+      journals: items.filter((item) => 'title' in item).map((item) => item.id)
+    })
+    await refresh()
+    toast('已找回', true)
+  })
+  const { ix } = useApp()
+  return <Card>
+    <Row title={rows.length ? `一共 ${rows.length} 条` : '这里还没有东西'} hint={rows.length ? undefined : '删掉一笔账后会出现在这里'}><Button disabled={saving || !rows.length} onClick={() => { if (window.confirm(`确定找回全部 ${rows.length} 条账目和记事吗？`)) void restore(rows) }}>全部找回</Button></Row>
+    <Rows>{rows.map((item) => {
+      const bill = 'amountCents' in item
+      const when = new Date(item.deletedAt!)
+      return <Grow key={item.id} id={item.id}><Row badge={bill ? ix.badge(item.categoryId, item.type === 'transfer' ? 'transfer' : undefined) : { icon: 'review', color: 'var(--ac)' }} title={bill ? `${item.note}　${listAmount(item.amountCents, item.type === 'income')}` : item.title} hint={`${dayLabel(item.date)}的${bill ? '账' : '记事'}，${dayLabel(toISO(when))}删除`} below={item.assetIds?.length ? <PhotoStrip ids={item.assetIds} /> : undefined}>
+        <Button small disabled={saving} onClick={() => void restore([item])}>找回</Button>
+      </Row></Grow>
+    })}</Rows>
+  </Card>
+}
+
+/** 预览最多列这么多笔，再多页面会卡。 */
+const LISTED = 200
+type Platform = 'wechat' | 'alipay'
+interface Preview { platform: Platform; encoding: string; added: ImportedTransaction[]; duplicates: ImportedTransaction[] }
+interface Batch { createdAt?: number; transactionIds?: string[]; journalIds?: string[] }
+
+export function ImportPanel() {
+  const { snapshot, ix, refresh, toast } = useApp()
+  const [platform, setPlatform] = useState<Platform>('wechat')
+  const [preview, setPreview] = useState<Preview | null>(null)
+  const [problem, setProblem] = useState('')
+  const request = useRef(0)
+  const { saving, run } = useSaveLock()
+  const category = (item: ImportedTransaction) => categoryFor(snapshot.categories, item.category, item.type === 'income' ? 'income' : 'expense')
+  const read = async (file: File) => {
+    const id = ++request.current
+    setProblem('')
+    setPreview(null)
+    try {
+      if (!/\.csv$/i.test(file.name)) throw new Error('请选择 CSV 文件，压缩包需要先解压。')
+      const buffer = await file.arrayBuffer()
+      const parsed = platform === 'wechat' ? await parseWechatCsv(buffer) : await parseAlipayCsv(buffer)
+      const { added, duplicates } = deduplicateTransactions(parsed.rows, snapshot.transactions.map((item) => item.fingerprint).filter((item): item is string => Boolean(item)))
+      if (request.current === id) setPreview({ platform, encoding: parsed.encoding, added, duplicates })
+    } catch (error) { if (request.current === id) setProblem(reason(error, '这个文件读不出账单')) }
+  }
+  const confirm = async () => {
+    if (!preview) return
+    const importBatchId = uid('import')
+    const rows = preview.added.map((item, index): Transaction => ({
+      id: item.id, date: item.date, time: item.time, type: item.type, amountCents: item.amountCents, categoryId: category(item).id, accountId: accountFor(snapshot.accounts, item.account).id,
+      targetAccountId: item.targetAccount ? accountFor(snapshot.accounts, item.targetAccount).id : undefined, note: item.note, tags: ['账单导入'], worthy: false, source: item.source, fingerprint: item.fingerprint, importBatchId, updatedAt: Date.now() + index, deletedAt: null
+    }))
+    await repository.putBatch(rows, [], importBatchId)
+    await refresh(); setPreview(null); toast(`导入了 ${rows.length} 笔，重复的已跳过`, true)
+  }
+  const liveIds = new Set([...ix.tx, ...ix.journals].map((item) => item.id))
+  const batches = snapshot.meta.filter((item) => item.key.startsWith('batch:')).map((item) => ({ key: item.key, value: item.value as Batch }))
+    .filter(({ value }) => [...value.transactionIds ?? [], ...value.journalIds ?? []].some((id) => liveIds.has(id))).sort((a, b) => (b.value.createdAt ?? 0) - (a.value.createdAt ?? 0)).slice(0, 5)
+  const revert = async (key: string) => { await repository.revertImportBatch(key.slice('batch:'.length)); await refresh(); toast('这一批已撤销', true) }
+  const list = preview?.added.slice(0, LISTED) ?? []
+  return <>
+    <Card>
+      <Row title="账单来源"><Seg label="账单来源" value={platform} options={[['wechat', '微信'], ['alipay', '支付宝']]} onChange={(value) => { request.current++; setPlatform(value); setPreview(null); setProblem('') }} /></Row>
+      <Row title="CSV 文件" hint="编码自动识别，压缩包要先解压"><FileButton kind={preview ? undefined : 'pri'} accept=".csv,text/csv" onFile={(file) => void read(file)}>选择文件</FileButton></Row>
+      {problem && <p className="msg" role="alert">{problem}</p>}
+    </Card>
+    {preview && <Card title="会写入这些">
+      <Row wide title={`新增 ${preview.added.length} 笔，重复 ${preview.duplicates.length} 笔会跳过`} hint={`${preview.platform === 'wechat' ? '微信' : '支付宝'}账单（${preview.encoding}），其中内部转账 ${preview.added.filter((item) => item.type === 'transfer').length} 笔`}><Button onClick={() => setPreview(null)}>取消</Button><Button kind="pri" disabled={saving || !preview.added.length} onClick={() => void run(confirm)}>确认导入</Button></Row>
+      {list.length > 0 && <div className="preview">{list.map((item) => <Row key={item.id} badge={ix.badge(category(item).id, item.type)} title={item.note} hint={`${item.date} ${item.time}，${item.type === 'transfer' ? '转账' : category(item).name}`}><span className={`num ${item.type === 'income' ? 'in' : ''}`}>{listAmount(item.amountCents, item.type === 'income')}</span></Row>)}{preview.added.length > LISTED && <p className="foot-note">还有 {preview.added.length - LISTED} 笔没有列出，会一起写入</p>}</div>}
+    </Card>}
+    {batches.length > 0 && <Card title="写入记录">{batches.map(({ key, value }) => <Row key={key} title={key.startsWith('batch:import-') ? '账单导入' : '记账'} hint={`${dayLabel(toISO(new Date(value.createdAt ?? 0)))}写入，${value.transactionIds?.length ?? 0} 笔账，${value.journalIds?.length ?? 0} 条记事`}><Button small onClick={() => void revert(key)}>撤销这一批</Button></Row>)}</Card>}
+  </>
+}
+
+export function ResetPanel() {
+  const { snapshot, ix, refresh, toast, syncState } = useApp()
+  const { saving, run } = useSaveLock()
+  const isDemo = snapshot.meta.find((item) => item.key === 'demoMode')?.value === 'loaded'
+  const demo = async () => {
+    const prompt = syncState.enabled
+      ? '载入演示账本会先断开云同步并替换本机记录，不会影响云端数据。几秒后就不能撤销了，继续吗？'
+      : '载入演示账本会替换这个浏览器里的全部记录，几秒后就不能撤销了。还没备份的请先备份，继续吗？'
+    if (!window.confirm(prompt)) return
+    if (syncState.enabled) await cloudSync.disconnect()
+    await repository.seedDemo(true); await repository.ensureBasics()
+    await refresh(); toast('演示账本已载入', true)
+  }
+  const clearHere = async () => {
+    if (!window.confirm(syncState.enabled ? '会清空这个浏览器里的全部记录和图片，并断开云同步。云端和其他设备不受影响，继续吗？' : '会清空这个浏览器里的全部记录和图片，继续吗？')) return
+    if (syncState.enabled) { await cloudSync.clearLocalAndDisconnect(); await refresh(); toast('已清空这台设备并断开同步', true); return }
+    await repository.clearLedger(); await refresh(); toast('已经清空', true)
+  }
+  const clearBoth = async () => {
+    if (!window.confirm('会清空本机并同步清空云端，其他设备同步后也会一起清空，继续吗？')) return
+    const next = await cloudSync.clearLocalAndCloud()
+    await refresh()
+    toast(next.phase === 'idle' ? '本地和云端都已清空' : '本地已清空，联网后会自动同步到云端', true)
+  }
+  return <>
+    <p className="aside">{isDemo ? '账本里有演示数据，连同你自己记的，' : ''}一共有 {ix.tx.length} 笔账、{ix.journals.length} 条记事、{ix.assets.length} 张图片。</p>
+    <Card><Row title="看演示账本" hint="载入 30 天的示例，会换掉现在的内容。只有刚载入那几秒能撤销，想留着就先备份"><Button disabled={saving} onClick={() => void run(demo)}>载入</Button></Row></Card>
+    <Card title="清空全部">
+      <Row title="只清这台" hint="这个浏览器里的都删掉。开着云同步时会先断开，云端和其他设备不受影响"><Button kind="danger" disabled={saving} onClick={() => void run(clearHere)}>清空这台…</Button></Row>
+      <Row title="云端也一起清" hint={syncState.enabled ? '其他设备同步后也会清空，旧数据不会复活' : '开了云同步才能选。其他设备同步后也会清空'}><Button kind="danger" disabled={saving || !syncState.enabled} onClick={() => void run(clearBoth)}>全部清空…</Button></Row>
+    </Card>
+    <p className="aside">点了之后都会再问一次。</p>
+  </>
+}

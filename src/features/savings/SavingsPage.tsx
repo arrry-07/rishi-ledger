@@ -1,7 +1,8 @@
-import { useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useApp } from '../../app-context'
 import { useSaveLock } from '../../components/useLocalDraft'
-import { Icon } from '../../components/icons'
+import { Icon, Tile } from '../../components/icons'
+import { Button, Card, Meter, still, submit } from '../../components/kit'
 import { Drawer, Empty, Field, PageHead, Seg } from '../../components/ui'
 import { repository } from '../../db/repository'
 import { inputCents, toCents } from '../../domain/money'
@@ -12,7 +13,6 @@ import { percent, uid, yuan } from '../../lib/format'
 import { accountFor, categoryFor, pickable } from '../../lib/ledger'
 
 const fullDate = (date: string, today: string) => `${date.slice(0, 4) === today.slice(0, 4) ? '' : `${date.slice(0, 4)}年`}${dayLabel(date)}`
-const submit = (run: () => Promise<void>) => (event: FormEvent) => { event.preventDefault(); void run() }
 
 /** 存入或取出，今日页和攒钱页共用。 */
 function useDeposit() {
@@ -34,14 +34,13 @@ export function TodaySavings() {
   const today = todayISO()
   const goals = openGoals(snapshot.savingsGoals).map((goal) => ({ goal, plan: savingsPlan(goal, today) }))
   if (!goals.length) return null
-  const total = goals.reduce((sum, { plan }) => sum + plan.dueTodayCents, 0)
-  return <div className="card" id="today-savings">
-    <div className="ch"><h3>今天的攒钱计划</h3><button type="button" className="link sm" onClick={() => go('savings')}>全部</button></div>
-    <p className="sm mu" style={{ marginBottom: 10 }}>{total ? `照计划今天还要存 ${yuan(total)}。` : '今天没有要存的了。'}</p>
-    {goals.map(({ goal, plan }) => <div className="li" key={goal.id}><div>{goal.name}<small>{plan.status === 'done' ? '已经攒够了' : plan.status === 'overdue' ? `过了计划日期，还差 ${yuan(plan.leftCents)}` : `还差 ${yuan(plan.leftCents)}，剩 ${plan.daysLeft} 天`}</small></div>
-      {plan.dueTodayCents > 0 ? <button type="button" className="btn small" onClick={() => void deposit(goal, plan.dueTodayCents)}>存 {yuan(plan.dueTodayCents)}</button>
-        : <span className="sm mu">{plan.status === 'done' ? '可以买了' : plan.status === 'overdue' ? '' : '今天已存够'}</span>}</div>)}
-  </div>
+  return <Card id="today-savings" title="攒钱" extra={<button type="button" className="link sm" onClick={() => go('savings')}>全部</button>}>
+    {goals.map(({ goal, plan }) => <div key={goal.id}>
+      <div className="pot-row"><Tile name="savings" color="var(--i-green)" /><b>{goal.name}</b>{plan.dueTodayCents > 0 ? <Button small onClick={() => void deposit(goal, plan.dueTodayCents)}>存 {yuan(plan.dueTodayCents)}</Button> : <span className="sm mu">{plan.status === 'done' ? '可以买了' : plan.status === 'overdue' ? '' : '今天已存够'}</span>}</div>
+      <Meter value={goal.currentCents / Math.max(1, goal.targetCents) * 100} color="var(--i-green)" />
+      <p className="mu">{plan.status === 'done' ? '已经攒够了' : plan.status === 'overdue' ? `过了计划日期，还差 ${yuan(plan.leftCents)}` : `还差 ${yuan(plan.leftCents)}，剩 ${plan.daysLeft} 天`}</p>
+    </div>)}
+  </Card>
 }
 
 function outlook(goal: SavingsGoal, plan: SavingsPlan, today: string): string {
@@ -53,10 +52,24 @@ function outlook(goal: SavingsGoal, plan: SavingsPlan, today: string): string {
   return `${eta}，${gap > 0 ? `比计划早 ${gap} 天` : gap < 0 ? `比计划晚 ${-gap} 天` : '和计划同一天'}。`
 }
 
+/** 钱存进来时陶罐轻轻一沉；进度条的增长在样式里。 */
+function useSink(cents: number) {
+  const ref = useRef<HTMLSpanElement>(null)
+  const before = useRef(cents)
+  useEffect(() => {
+    const from = before.current
+    before.current = cents
+    if (cents <= from || still()) return
+    ref.current?.animate([{ transform: 'none' }, { transform: 'translateY(4px) scale(1.04, .93)', offset: .4 }, { transform: 'none' }], { duration: 340, easing: 'cubic-bezier(.2, .7, .2, 1)' })
+  }, [cents])
+  return ref
+}
+
 function GoalCard({ goal, onEdit, onBuy }: { goal: SavingsGoal; onEdit: () => void; onBuy: () => void }) {
   const { toast } = useApp()
   const deposit = useDeposit()
   const [amount, setAmount] = useState('')
+  const jar = useSink(goal.currentCents)
   const today = todayISO()
   const plan = savingsPlan(goal, today)
   const done = plan.status === 'done'
@@ -68,25 +81,29 @@ function GoalCard({ goal, onEdit, onBuy }: { goal: SavingsGoal; onEdit: () => vo
   const progress = percent(goal.currentCents, goal.targetCents)
   const liveDeposits = goal.deposits.filter((item) => !item.deletedAt)
   return <article className="card pot" aria-label={goal.name}>
-    <div className="sh"><h2>{goal.name}</h2><button type="button" className="btn small ghost" onClick={onEdit}>修改</button></div>
-    <p className="sm mu">计划{fullDate(goal.deadline, today)}前攒够</p>
-    <p className="num bbig">{yuan(goal.currentCents)} <span className="mu">/ {yuan(goal.targetCents)}</span></p>
-    <div className="meter" role="progressbar" aria-label="攒钱进度" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.min(100, progress)}><i style={{ width: `${Math.min(100, progress)}%` }} /></div>
-    {!done && <dl className="facts">
-      <div><dt>还差</dt><dd className="num">{yuan(plan.leftCents)}</dd></div>
-      <div><dt>剩下</dt><dd className="num">{plan.daysLeft ? `${plan.daysLeft} 天` : '已到期'}</dd></div>
-      <div><dt>每天存</dt><dd className="num">{plan.perDayCents ? yuan(plan.perDayCents) : '—'}</dd></div>
-    </dl>}
-    <p className="sm">{outlook(goal, plan, today)}</p>
-    <form className="putin" onSubmit={submit(() => move(1))}>
-      <input type="text" className="num" inputMode="decimal" aria-label={`${goal.name}的金额`} placeholder={plan.dueTodayCents ? `今天还该存 ${yuan(plan.dueTodayCents)}` : '金额'} value={amount} onChange={(event) => setAmount(event.target.value)} />
-      <button type="submit" className={`btn ${done ? '' : 'pri'}`}>存入</button><button type="button" className="btn ghost" onClick={() => void move(-1)}>取出</button>
-      <button type="button" className={`btn ${done ? 'pri' : 'ghost'}`} onClick={onBuy}>买到了</button>
-    </form>
-    {liveDeposits.length > 0 && <details className="sm"><summary>存取记录，{liveDeposits.length} 笔</summary>
-      {liveDeposits.slice(-20).reverse().map((item) => <div className="li" key={item.id}><div>{fullDate(item.date, today)}{item.note && <small>{item.note}</small>}</div><span className={`num ${item.amountCents < 0 ? 'out' : 'in'}`}>{item.amountCents < 0 ? '取出' : '存入'} {yuan(Math.abs(item.amountCents))}</span></div>)}
-      {liveDeposits.length > 20 && <p className="mu">只列出最近 20 笔</p>}
-    </details>}
+    <div className="pot-state">
+      <header className="pot-head"><span className="jar" ref={jar}><Tile name="savings" color="var(--i-green)" /></span><h2>{goal.name}</h2><Button small kind="ghost" onClick={onEdit}>修改</Button></header>
+      <p className="sm mu">计划{fullDate(goal.deadline, today)}前攒够</p>
+      <p className="num saved"><span>{yuan(goal.currentCents)}</span> <span className="mu">/ {yuan(goal.targetCents)}</span></p>
+      <div role="progressbar" aria-label="攒钱进度" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.min(100, progress)}><Meter value={goal.currentCents / Math.max(1, goal.targetCents) * 100} color="var(--i-green)" /></div>
+      {!done && <dl className="facts">
+        <div><dt>还差</dt><dd className="num">{yuan(plan.leftCents)}</dd></div>
+        <div><dt>剩下</dt><dd className="num">{plan.daysLeft ? `${plan.daysLeft} 天` : '已到期'}</dd></div>
+        <div><dt>每天存</dt><dd className="num">{plan.perDayCents ? yuan(plan.perDayCents) : '—'}</dd></div>
+      </dl>}
+    </div>
+    <div className="pot-do">
+      <p className="sm">{outlook(goal, plan, today)}</p>
+      <form className="putin" onSubmit={submit(() => move(1))}>
+        <input type="text" className="num" inputMode="decimal" aria-label={`${goal.name}的金额`} placeholder={plan.dueTodayCents ? `今天还该存 ${yuan(plan.dueTodayCents)}` : '金额'} value={amount} onChange={(event) => setAmount(event.target.value)} />
+        <Button type="submit" kind={done ? undefined : 'pri'} className="in-pot">存入</Button><Button onClick={() => void move(-1)}>取出</Button>
+        <Button kind={done ? 'pri' : 'ghost'} className="buy" onClick={onBuy}>买到了</Button>
+      </form>
+      {liveDeposits.length > 0 && <details className="sm"><summary>存取记录，{liveDeposits.length} 笔</summary>
+        {liveDeposits.slice(-20).reverse().map((item) => <div className="li" key={item.id}><div>{fullDate(item.date, today)}{item.note && <small>{item.note}</small>}</div><span className={`num ${item.amountCents < 0 ? '' : 'in'}`}>{item.amountCents < 0 ? '取出' : '存入'} {yuan(Math.abs(item.amountCents))}</span></div>)}
+        {liveDeposits.length > 20 && <p className="mu">只列出最近 20 笔</p>}
+      </details>}
+    </div>
   </article>
 }
 
@@ -162,13 +179,13 @@ export function SavingsPage() {
   const saved = goals.reduce((sum, goal) => sum + goal.currentCents, 0)
   const left = plans.reduce((sum, plan) => sum + plan.leftCents, 0)
   const due = plans.reduce((sum, plan) => sum + plan.dueTodayCents, 0)
-  const add = <button type="button" className="btn pri" onClick={() => setEditing('new')}><Icon name="plus" />新目标</button>
+  const add = <Button kind="pri" onClick={() => setEditing('new')}><Icon name="plus" />新目标</Button>
   return <div className="view">
     <PageHead title="攒钱" sub={goals.length ? `存了 ${yuan(saved)}，还差 ${yuan(left)}，${due ? `今天还该存 ${yuan(due)}` : '今天没有要存的了'}` : '想买的东西，一天一天攒出来'}>{goals.length > 0 && add}</PageHead>
     {goals.length ? <div className="pots">{goals.map((goal) => <GoalCard key={goal.id} goal={goal} onEdit={() => setEditing(goal)} onBuy={() => setBuying(goal)} />)}</div>
-      : <div className="card"><Empty title="还没有想攒的东西">写下名字和价钱，这里会算出每天存多少、哪天能买。<p style={{ marginTop: 14 }}>{add}</p></Empty></div>}
+      : <div className="card"><Tile name="savings" color="var(--i-green)" className="none-yet" /><Empty title="还没有想攒的东西">写下名字和价钱，这里会算出每天存多少、哪天能买。<p style={{ marginTop: 14 }}>{add}</p></Empty></div>}
     <p className="foot-note">这里的存入和取出只是给钱做记号，不算收支，也不改变账户余额。点「买到了」才会记一笔支出。</p>
-    {bought.length > 0 && <section className="card" style={{ marginTop: 20 }}><h3>已经买到</h3>{bought.map((goal) => <div className="li" key={goal.id}><div>{goal.name}<small>{fullDate(goal.boughtAt ?? today, today)}</small></div><span className="num">{yuan(goal.targetCents)}</span></div>)}</section>}
+    {bought.length > 0 && <Card className="list bought" title="已经买到"><div className="rows">{bought.map((goal) => <div className="li" key={goal.id}><div>{goal.name}<small>{fullDate(goal.boughtAt ?? today, today)}</small></div><span className="num">{yuan(goal.targetCents)}</span></div>)}</div></Card>}
     {editing && <GoalEditor goal={editing === 'new' ? undefined : editing} onClose={() => setEditing(null)} />}
     {buying && <BuyDrawer goal={buying} onClose={() => setBuying(null)} />}
   </div>
