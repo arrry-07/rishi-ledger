@@ -25,13 +25,13 @@
 
 - 打开地址能看到今日页，刷新后刚记的账还在。
 - 手机浏览器打开同一地址，选「添加到主屏幕」，就能像应用一样用。
-- 设置 → 备份与同步，导出一次 ZIP 试试。
+- 设置 → 备份，下载一次 ZIP 试试。
 
 ## 先知道这几件事
 
-- **默认每个浏览器各有一份账本，已支持端到端加密云同步。** 线上地址和本机的 `127.0.0.1:4173` 是两份；搬数据可用「导出 ZIP」再「恢复」，或在线上「设置 → 云同步」填写 `SETUP_CODE` 开启并同步多设备（见 [backend-handoff.md](backend-handoff.md)）。
+- **默认每个浏览器各有一份账本，已支持端到端加密云同步。** 线上地址和本机的 `127.0.0.1:4173` 是两份；搬数据可用「下载 ZIP」再「从备份恢复」，或在线上「设置 → 云同步」填开启口令（部署时设的 `SETUP_CODE`）开启并同步多设备（见 [backend-handoff.md](backend-handoff.md)）。
 - **别人打开你的网址看不到你的账**，他们看到的是自己浏览器里的演示账本。网页本身是公开的。
-- **线上用不了「本机 API」**（Magpie、Ollama），它要靠 `npm run dev` 或 `npm run preview` 转发。线上默认用智谱：转发 `/api/ai/chat` 随 Worker 一起部署，**不用在 Cloudflare 填新密钥**，Key 由每台设备在「设置 → 解析方式」里自己填。没填 Key 就用本地规则。细节见 [llm-local-api.md](llm-local-api.md)。
+- **线上用不了「本机接口」**（Magpie、Ollama），它要靠 `npm run dev` 或 `npm run preview` 转发。线上默认用智谱：转发 `/api/ai/chat` 随 Worker 一起部署，**不用在 Cloudflare 填新密钥**，Key 由每台设备在「设置 → 解析方式」里自己填。没填 Key 就用本地规则。细节见 [llm-local-api.md](llm-local-api.md)。
 - **国内网络可能打不开 `workers.dev`。** 打不开时换网络或走代理。绑定自己的域名通常会好一些，但域名要花钱。
 
 ## 出问题时

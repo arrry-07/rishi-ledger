@@ -9,7 +9,7 @@ import type { JournalDraft, NLPContext, ParseResult, QueryDSL, TransactionDraft 
 
 /** zhipu 走同源转发调智谱免费模型（默认）；rules 只用本地规则；local 走本机接口；custom 用自己填的接口和 Key。 */
 export type ParseMode = 'zhipu' | 'rules' | 'local' | 'custom'
-/** 本机 API 的两个预设：Magpie 转接的云端 DeepSeek，或者真正在这台电脑上跑的模型。 */
+/** 本机接口的两个预设：Magpie 转接的云端 DeepSeek，或者真正在这台电脑上跑的模型。 */
 export type LocalPreset = 'magpie' | 'model'
 export interface Endpoint {
   baseUrl: string
@@ -22,7 +22,7 @@ export interface Endpoint {
 /** 智谱：文字和读图各一个模型，Key 由用户自己申请 */
 export interface ZhipuConfig { apiKey: string; model: string; imageModel: string }
 
-/** 存在 meta 表的 aiConfig 里，导出和同步都会去掉整条记录。顶层三项是「自带 Key」的接口，旧数据就是这个形状。 */
+/** 存在 meta 表的 aiConfig 里，导出和同步都会去掉整条记录。顶层三项是「自己的 Key」的接口，旧数据就是这个形状。 */
 export interface AIConfig extends Endpoint {
   enabled: boolean
   mode?: ParseMode
@@ -141,7 +141,7 @@ async function chat(route: Route, body: Record<string, unknown>, timeoutMs = rou
       if (route.zhipu) {
         if ([404, 405].includes(response.status) && !detail) throw new Error(NO_ZHIPU_RELAY)
         if (response.status === 429) throw new HttpError('接口返回 429，免费模型现在繁忙或达到限速，过一会儿再试', 429, code)
-        if (response.status === 401) throw new HttpError('接口返回 401，智谱 API Key 不对或已失效，到「设置 → 解析方式」检查一下', 401, code)
+        if (response.status === 401) throw new HttpError('接口返回 401，智谱 API Key 不对或已失效，到「设置 → 识别方式」检查一下', 401, code)
       }
       if ([404, 405].includes(response.status) && route.url.startsWith('/') && !isJson) throw new Error(NO_RELAY)
       throw new HttpError(detail ? `接口返回 ${response.status}，${detail.slice(0, 80)}` : `接口返回 ${response.status}`, response.status, code)
@@ -324,7 +324,7 @@ async function dataUrl(blob: Blob): Promise<string> {
  */
 export async function readImages(images: Blob[], note: string, config: AIConfig | undefined, context: NLPContext = {}, timeoutMs?: number, signal?: AbortSignal): Promise<ParseResult> {
   const route = routeFor(config, modeOf(config), true)
-  if (!route) throw new Error(modeOf(config) === 'zhipu' ? '读图需要智谱 API Key，请到「设置 → 解析方式」填写' : '先到「设置 → 解析方式」选好接口，并把地址、模型和 Key 填完整')
+  if (!route) throw new Error(modeOf(config) === 'zhipu' ? '读图需要智谱 API Key，请到「设置 → 识别方式」填写' : '先到「设置 → 识别方式」选好接口，并把地址、模型和 Key 填完整')
   if (!images.length) throw new Error('先附上图片')
   if (images.length > IMAGE_MAX_COUNT) throw new Error(`一次最多读 ${IMAGE_MAX_COUNT} 张图片，现在有 ${images.length} 张，去掉几张再读`)
   // 智谱只认 jpg/png，WebP 先转 JPEG，大小按真正要发的字节算

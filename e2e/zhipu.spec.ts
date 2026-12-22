@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test'
-import { expect, go, picture, test } from './app'
+import { confirm, expect, go, picture, test } from './app'
 
 const entry = JSON.stringify({ kind: 'entry', transactions: [{ type: 'expense', amount: 22, category: '交通', account: '微信', note: '打车' }], journals: [] })
 const bill = JSON.stringify({ kind: 'entry', transactions: [{ type: 'expense', amount: 87.5, category: '购物', account: '支付宝', note: '测试超市小票' }], journals: [] })
@@ -20,11 +20,11 @@ async function relay(page: Page, reply: (count: number, seen: Seen) => { status?
 }
 
 const isImage = (item: Seen) => item.body.messages.some((message) => Array.isArray(message.content))
-const card = (page: Page) => page.locator('#set-ai')
+const card = (page: Page) => page.locator('#set-read')
 
 async function saveKey(page: Page, key: string) {
-  await go(page, 'settings')
-  await card(page).getByLabel('API Key').fill(key)
+  await go(page, 'settings', 'read')
+  await card(page).getByLabel('智谱 Key').fill(key)
   await card(page).getByRole('button', { name: '保存' }).click()
   await expect(card(page).getByRole('status')).toContainText('已保存。之后先问智谱')
 }
@@ -38,8 +38,8 @@ test.describe('智谱', () => {
   test('全新浏览器默认选中智谱，没填 Key 时用本地规则且不发请求', async ({ app }) => {
     const requests: string[] = []
     app.on('request', (request) => { if (request.url().includes('/api/ai/')) requests.push(request.url()) })
-    await go(app, 'settings')
-    await expect(card(app).getByRole('button', { name: '智谱', exact: true })).toHaveAttribute('aria-pressed', 'true')
+    await go(app, 'settings', 'read')
+    await expect(card(app).getByRole('radio', { name: '智谱', exact: true })).toBeChecked()
     await expect(card(app).getByLabel('文字模型')).toHaveValue('glm-4.7-flash')
     await expect(card(app).getByLabel('图片模型')).toHaveValue('glm-4.6v-flash')
     await card(app).getByRole('button', { name: '保存' }).click()
@@ -47,8 +47,8 @@ test.describe('智谱', () => {
 
     await go(app, 'today')
     await app.fill('#cin', '打车 22 元')
-    await app.click('.crow .btn.pri')
-    await expect(app.locator('.review h2')).toContainText('认出 1 笔账')
+    await expect(app.locator('.review .line')).toHaveCount(1)
+    await expect(confirm(app)).toHaveText('记下这 1 条')
     await expect(app.locator('.review')).not.toContainText('这次用大模型识别')
     expect(requests).toEqual([])
   })
@@ -58,7 +58,7 @@ test.describe('智谱', () => {
     await saveKey(app, 'test-key')
     await go(app, 'today')
     await app.fill('#cin', '打车 22 元')
-    await app.click('.crow .btn.pri')
+    await app.click('.bar .btn.pri')
     await expect(app.locator('.review')).toContainText('这次用大模型识别')
     expect(seen.length).toBeGreaterThan(0)
     expect(seen.map((item) => item.body.model)).toEqual(seen.map(() => 'glm-4.7-flash'))
@@ -87,8 +87,8 @@ test.describe('智谱', () => {
     await saveKey(app, 'test-key')
     await go(app, 'today')
     await app.fill('#cin', '打车 22 元')
-    await app.click('.crow .btn.pri')
-    await expect(app.locator('.review h2')).toContainText('认出 1 笔账', { timeout: 15_000 })
+    await app.click('.bar .btn.pri')
+    await expect(confirm(app)).toHaveText('记下这 1 条', { timeout: 15_000 })
     await expect(app.locator('.review')).not.toContainText('这次用大模型识别')
     await expect(app.locator('.toast')).toContainText('这次用了本地规则')
     await expect(app.locator('.toast')).toContainText('429')
@@ -96,30 +96,31 @@ test.describe('智谱', () => {
   })
 
   test('切到别的方式再切回来，Key 和模型还在，两种 Key 不串', async ({ app }) => {
-    await go(app, 'settings')
-    await card(app).getByLabel('API Key').fill('zhipu-key')
+    await go(app, 'settings', 'read')
+    await card(app).getByLabel('智谱 Key').fill('zhipu-key')
+    await card(app).getByText('换模型').click()
     await card(app).getByLabel('文字模型').fill('glm-text-x')
-    await card(app).getByRole('button', { name: '自带 Key' }).click()
-    await expect(card(app).getByLabel('API Key')).toHaveValue('')
-    await card(app).getByLabel('API Key').fill('own-key')
-    await card(app).getByRole('button', { name: '智谱', exact: true }).click()
-    await expect(card(app).getByLabel('API Key')).toHaveValue('zhipu-key')
+    await card(app).getByRole('radio', { name: '自己的 Key' }).check()
+    await expect(card(app).getByLabel(/^Key/)).toHaveValue('')
+    await card(app).getByLabel(/^Key/).fill('own-key')
+    await card(app).getByRole('radio', { name: '智谱', exact: true }).check()
+    await expect(card(app).getByLabel('智谱 Key')).toHaveValue('zhipu-key')
     await expect(card(app).getByLabel('文字模型')).toHaveValue('glm-text-x')
-    await card(app).getByRole('button', { name: '自带 Key' }).click()
-    await expect(card(app).getByLabel('API Key')).toHaveValue('own-key')
+    await card(app).getByRole('radio', { name: '自己的 Key' }).check()
+    await expect(card(app).getByLabel(/^Key/)).toHaveValue('own-key')
 
-    await card(app).getByRole('button', { name: '智谱', exact: true }).click()
+    await card(app).getByRole('radio', { name: '智谱', exact: true }).check()
     await card(app).getByRole('button', { name: '恢复默认模型' }).click()
     await expect(card(app).getByLabel('文字模型')).toHaveValue('glm-4.7-flash')
     await expect(card(app).getByLabel('图片模型')).toHaveValue('glm-4.6v-flash')
-    await expect(card(app).getByLabel('API Key')).toHaveValue('zhipu-key')
+    await expect(card(app).getByLabel('智谱 Key')).toHaveValue('zhipu-key')
   })
 
   test('选本地规则：附图不发送，只提示换方式', async ({ app }) => {
     const requests: string[] = []
     app.on('request', (request) => { if (request.method() === 'POST') requests.push(request.url()) })
-    await go(app, 'settings')
-    await card(app).getByRole('button', { name: '本地规则' }).click()
+    await go(app, 'settings', 'read')
+    await card(app).getByRole('radio', { name: '本地规则' }).check()
     await card(app).getByRole('button', { name: '保存' }).click()
     await expect(card(app).getByRole('status')).toContainText('只用本地规则')
     await go(app, 'today')
@@ -131,13 +132,13 @@ test.describe('智谱', () => {
 
   test('375px 宽时设置页这张卡不横向溢出', async ({ app }) => {
     await app.setViewportSize({ width: 375, height: 812 })
-    await go(app, 'settings')
+    await go(app, 'settings', 'read')
     await card(app).scrollIntoViewIfNeeded()
-    for (const name of ['智谱', '本地规则', '本机 API', '自带 Key']) {
-      if (name !== '智谱') await card(app).getByRole('button', { name, exact: true }).click()
+    for (const name of ['智谱', '本地规则', '本机接口', '自己的 Key']) {
+      if (name !== '智谱') await card(app).getByRole('radio', { name, exact: true }).check()
       const wide = await app.evaluate(() => {
-        const box = document.querySelector('#set-ai')!.getBoundingClientRect()
-        const outside = [...document.querySelectorAll('#set-ai *')].filter((el) => el.getBoundingClientRect().right > box.right + 1)
+        const box = document.querySelector('#set-read')!.getBoundingClientRect()
+        const outside = [...document.querySelectorAll('#set-read *')].filter((el) => el.getBoundingClientRect().right > box.right + 1)
         return { page: document.documentElement.scrollWidth > window.innerWidth, outside: outside.map((el) => el.tagName + '.' + el.className) }
       })
       expect(wide, name).toEqual({ page: false, outside: [] })

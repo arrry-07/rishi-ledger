@@ -26,7 +26,6 @@ test('弹层及确认卡让提示条让位，命令面板能撤销上一步', as
   await expect(app.locator('.toast')).toBeHidden()
   await app.keyboard.press('Escape')
   await app.fill('#cin', '公交 2 元')
-  await app.click('.crow .pri')
   await expect(app.locator('.review')).toBeVisible()
   await expect(app.locator('.toast')).toBeHidden()
   await app.keyboard.press('Control+k')
@@ -44,8 +43,8 @@ test('最近删除逐条及全部找回账目、记事和图片', async ({ app }
     await expect(app.locator('.drw')).toHaveCount(0)
   }
   await app.clock.fastForward(6000)
-  await go(app, 'settings')
-  const card = app.locator('#set-deleted')
+  await go(app, 'settings', 'bin')
+  const card = app.locator('#set-bin')
   await expect(card.locator('img')).toHaveCount(1)
   const restore = card.getByRole('button', { name: '找回', exact: true })
   await expect(restore).toHaveCount(2)

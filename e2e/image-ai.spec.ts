@@ -1,16 +1,16 @@
 import type { Page, Route } from '@playwright/test'
-import { expect, fakeModel, go, picture, test } from './app'
+import { confirm, expect, fakeModel, go, picture, test } from './app'
 
 const bill = JSON.stringify({ kind: 'entry', transactions: [{ type: 'expense', amount: 87.5, category: '购物', account: '支付宝', note: '测试超市小票' }], journals: [] })
 
-/** 在设置页选本机 API · 本地模型，指向模拟接口。不会碰到这台电脑上真的模型服务。 */
+/** 在设置页选本机接口 · 本地模型，指向模拟接口。不会碰到这台电脑上真的模型服务。 */
 async function useModel(page: Page, url: string) {
-  await go(page, 'settings')
-  const card = page.locator('#set-ai')
-  await card.getByRole('button', { name: '本机 API' }).click()
+  await go(page, 'settings', 'read')
+  const card = page.locator('#set-read')
+  await card.getByRole('radio', { name: '本机接口' }).check()
   await card.getByRole('button', { name: '本地模型' }).click()
   await card.getByLabel('接口地址').fill(url)
-  await card.getByLabel('模型', { exact: true }).fill('fake-vision')
+  await card.getByLabel('模型名', { exact: true }).fill('fake-vision')
   await card.getByRole('button', { name: '保存' }).click()
   await expect(card.getByRole('status')).toContainText('已保存')
   await go(page, 'today')
@@ -27,7 +27,7 @@ test.describe('读取图片', () => {
     const sent = () => model.requests.map((item) => (item.body as { messages: Array<{ content: unknown }> }).messages[1]!.content)
     try {
       await useModel(app, model.url)
-      const day = app.locator('.card.day')
+      const day = app.locator('.day')
       await app.fill('#cin', '周末采购')
       await attach(app, 'teal')
       const button = app.getByRole('button', { name: '读取图片' })
@@ -35,7 +35,7 @@ test.describe('读取图片', () => {
       expect(model.requests).toHaveLength(0)
 
       // 文字识别只发文字
-      await app.click('.crow .btn.pri')
+      await app.click('.bar .btn.pri')
       await expect(app.locator('.review')).toBeVisible()
       expect(sent()).toEqual(['周末采购'])
       await app.locator('.review').getByRole('button', { name: '取消' }).click()
@@ -49,7 +49,10 @@ test.describe('读取图片', () => {
       expect(sent()[1]).toEqual([{ type: 'text', text: '补充说明：周末采购' }, { type: 'image_url', image_url: { url: expect.stringMatching(/^data:image\/(webp|jpeg);base64,/) } }])
       await expect(day).not.toContainText('测试超市小票')
 
-      await review.getByRole('button', { name: '确认入账' }).click()
+      // 读图的金额都标「请核对」，看过才能记
+      await expect(confirm(app)).toBeDisabled()
+      await review.getByRole('button', { name: '没问题' }).click()
+      await confirm(app).click()
       await expect(review).toHaveCount(0)
       const row = day.locator('.rows > *', { hasText: '测试超市小票' })
       await expect(row).toContainText('87.5')
@@ -103,11 +106,11 @@ test.describe('读取图片', () => {
     const requests: string[] = []
     app.on('request', (request) => { if (request.method() === 'POST') requests.push(request.url()) })
     await attach(app, 'teal')
-    await expect(app.locator('.composer')).toContainText('设置 → 解析方式')
+    await expect(app.locator('.composer')).toContainText('设置 → 识别方式')
     await expect(app.locator('.composer')).toContainText('智谱 API Key')
     await expect(app.getByRole('button', { name: '读取图片' })).toHaveCount(0)
-    await app.click('.crow .btn.pri')
     await expect(app.locator('.review')).toBeVisible()
+    await expect(app.locator('.review')).toContainText('1 张图片会挂在第一条记事上')
     expect(requests).toEqual([])
   })
 })
@@ -123,7 +126,7 @@ test('取消或先用本地结果后丢弃晚到的识别', async ({ app }) => {
   await app.route('**/local-api/chat/completions', (route) => { held.push(route) })
   await app.fill('#cin', '午餐 26 元')
   for (const [index, name] of ['取消识别', '先用本地结果'].entries()) {
-    await app.click('.crow .btn.pri')
+    await app.click('.bar .btn.pri')
     await expect.poll(() => held.length).toBe(index + 1)
     await app.getByRole('button', { name }).click({ timeout: 2000 })
   }

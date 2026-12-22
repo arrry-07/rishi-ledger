@@ -27,16 +27,19 @@ export const test = base.extend<{ app: Page }>({
 export { expect }
 
 const READY = { today: '#cin', calendar: '.cal', insights: '.rpt', review: '.tl', savings: '.pots', settings: '.set' }
-export async function go(page: Page, route: keyof typeof READY) {
-  await page.evaluate((hash) => { location.hash = hash }, route)
-  await expect(page.locator(READY[route])).toBeVisible()
+/** 设置每项有自己的地址，第三个参数就是 #settings/ 后面那段。 */
+export async function go(page: Page, route: keyof typeof READY, section?: string) {
+  await page.evaluate((hash) => { location.hash = hash }, section ? `${route}/${section}` : route)
+  await expect(page.locator(section ? `#set-${section}` : READY[route])).toBeVisible()
 }
 
-/** 写一段话，识别，确认入账。 */
+/** 清单底下的「记下这 N 条」。 */
+export const confirm = (page: Page) => page.locator('.review').getByRole('button', { name: /^记下/ })
+
+/** 只用本地规则：写一段话，边写边列，点一次「记下」入账。 */
 export async function record(page: Page, text: string) {
   await page.fill('#cin', text)
-  await page.click('.crow .btn.pri')
-  await page.locator('.review').getByRole('button', { name: '确认入账' }).click()
+  await confirm(page).click()
   await expect(page.locator('.review')).toHaveCount(0)
 }
 

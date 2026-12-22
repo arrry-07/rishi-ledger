@@ -37,7 +37,7 @@
 .srow .below { grid-column: 1 / -1; }
 .srow.has-tile .below { grid-column: 2 / -1; }
 .srow > .ctl { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; align-items: center; }
-.srow .ctl input:not([type='range']) { width: 220px; }
+.srow .ctl input:not([type='range'], [type='radio']) { width: 220px; }
 .srow .ctl input.num { width: 104px; }
 .srow .ctl input[type='range'] { width: 180px; }
 .srow .ctl .num { font-size: 1.12rem; }
@@ -48,8 +48,10 @@
 .do-row { display: flex; flex-wrap: wrap; gap: 8px; padding: 14px 0; border-top: 1px solid var(--ln); }
 .total { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 2px 16px; padding: 16px 0 6px; }
 .total label { grid-column: 1 / -1; color: var(--mu); }
-.total input.num { font: var(--num-w) 2.5rem/1.3 var(--num); letter-spacing: -.02em; border: 0; border-bottom: 1.5px solid var(--ctl); border-radius: 0; background: none; width: 100%; max-width: 190px; height: auto; padding: 0; text-align: left; }
-.total .yen { display: flex; align-items: baseline; gap: 2px; font: var(--num-w) 2.5rem/1.3 var(--num); }
+.total input.num { font: var(--num-w) 2.5rem/1.3 var(--num); letter-spacing: -.02em; border: 0; border-radius: 0; background: none; width: 100%; height: auto; padding: 0; text-align: left; }
+.total input:focus { outline: none; }
+.total .yen:focus-within { border-color: var(--ac); }
+.total .yen { display: flex; align-items: baseline; max-width: 200px; border-bottom: 1.5px solid var(--ctl); font: var(--num-w) 2.5rem/1.3 var(--num); }
 .total + .run { margin: 8px 0 18px; }
 .pick label { display: grid; grid-template-columns: 22px 1fr; gap: 0 12px; padding: calc(13px * var(--gap)) 0; font-weight: 500; cursor: pointer; }
 .pick label + label { border-top: 1px solid var(--ln); }
@@ -65,7 +67,7 @@
 .looks { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; padding: 8px 0 18px; }
 .looks label { position: relative; cursor: pointer; font-size: .875rem; font-weight: 500; }
 .looks small { display: block; font-weight: 400; color: var(--mu); font-size: .82rem; }
-.looks input, .dots input { position: absolute; opacity: 0; }
+.looks input[type='radio'], .dots input[type='radio'] { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
 .sample { display: grid; height: 88px; border-radius: 10px; border: 1px solid var(--edge); overflow: hidden; margin-bottom: 8px; }
 .sample > span { grid-area: 1 / 1; display: grid; grid-template-columns: 22% 1fr; background: var(--bg); }
 .sample > span + span { clip-path: polygon(58% 0, 100% 0, 100% 100%, 34% 100%); }
@@ -91,7 +93,7 @@
   .looks, .form .grid { grid-template-columns: 1fr 1fr; }
   .srow.wide { grid-template-columns: minmax(0, 1fr); }
   .srow.wide > .ctl { justify-content: flex-start; }
-  .srow.wide .ctl input:not([type='range']) { flex: 1 1 140px; width: auto; }
+  .srow.wide .ctl input:not([type='range'], [type='radio']) { flex: 1 1 140px; width: auto; }
   .srow .ctl input[type='range'] { height: 44px; }
   .total { grid-template-columns: minmax(0, 1fr); }
   .dots { gap: 0; }

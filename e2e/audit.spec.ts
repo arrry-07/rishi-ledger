@@ -7,13 +7,15 @@ for (const route of ['today', 'calendar', 'insights'] as const) test(route + ' �
   await app.evaluate(() => Promise.all(document.getAnimations().map((item) => item.finished.catch(() => {}))))
   const before = (await button.boundingBox())!
   await app.mouse.click(before.x + before.width / 2, before.y + before.height / 2)
-  await expect(app.locator('.vh .pill')).toBeVisible()
+  const reset = app.getByRole('button', { name: route === 'today' ? '回到今天' : '本月' })
+  await expect(reset).toBeVisible()
   const after = (await button.boundingBox())!
   expect(after.x).toBeCloseTo(before.x, 0)
   expect(after.y).toBeCloseTo(before.y, 0)
   await app.mouse.click(before.x + before.width / 2, before.y + before.height / 2)
-  await expect(app.locator('.vh .pill')).toBeVisible()
-  await expect(app.locator('.vh')).toContainText(route === 'today' ? '12月18日' : '10月')
+  await expect(reset).toBeVisible()
+  if (route === 'today') await expect(app.locator('h1')).toHaveAccessibleName(/12月18日/)
+  else await expect(app.locator('.vh')).toContainText('10月')
 })
 
 for (const width of [390, 360]) test(width + ' 宽今日和月历四位数带小数金额不换行不挤压', async ({ app }) => {
@@ -22,9 +24,9 @@ for (const width of [390, 360]) test(width + ' 宽今日和月历四位数带小
   await app.click('.demo button')
   await expect(app.locator('.demo')).toHaveCount(0)
   await record(app, '工资收入 2345.67 元。午餐 6789.12 元')
-  await expect(app.locator('.figs')).toContainText('6,789.12')
-  await expect(app.locator('.figs')).toContainText('2,345.67')
-  for (const selector of ['.fig b', '.board > div:nth-child(-n+3) b', '.trio b']) {
+  await expect(app.locator('.day .spent')).toHaveText('¥6,789.12')
+  await expect(app.locator('.day .sum')).toContainText('+2,345.67')
+  for (const selector of ['.day .spent, .day .sum b', '.board > div:nth-child(-n+3) b', '.trio b']) {
     if (selector.startsWith('.board')) await go(app, 'calendar')
     if (selector.startsWith('.trio')) await app.click('.cc.tdy')
     const values = app.locator(selector)
@@ -54,7 +56,7 @@ test('月历收支分别定深浅，空日有浅底', async ({ app }) => {
 })
 
 test('导入预览列明交易和分类，错文件说明原因并撤下确认', async ({ app }) => {
-  await go(app, 'settings')
+  await go(app, 'settings', 'import')
   const card = app.locator('#set-import')
   const choose = (body: string) => card.locator('input[type=file]').setInputFiles({ name: 'test.csv', mimeType: 'text/csv', buffer: Buffer.from(body) })
   await choose('交易时间,商品,收/支,金额(元)\n2026-12-18 11:00,午饭,支出,15.25\n2026-12-19 12:00,地铁,支出,2')
@@ -70,7 +72,6 @@ test('本月至今只比上月同期，大幅变化改报差额', async ({ app }
   await expect(app.locator('.demo')).toHaveCount(0)
   for (const [date, amount] of [['2026-11-20', '10'], ['2026-11-21', '200'], ['2026-12-20', '40'], ['2026-12-21', '80']]) {
     await app.fill('#cin', '午饭 ' + amount + ' 元')
-    await app.click('.crow .pri')
     await app.fill('.review input[type=date]', date)
     await app.click('.review .pri')
     await expect(app.locator('.review')).toHaveCount(0)

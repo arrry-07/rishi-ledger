@@ -124,9 +124,9 @@ function formatClockSkewWarning(skewMs: number): string | null {
 
 function errorMessageForStatus(status: number, context: 'create' | 'fetch' | 'update' | 'delete'): string {
   if (status === 401) return '同步令牌无效'
-  if (status === 403) return '初始化口令不正确，无法创建云端账本'
+  if (status === 403) return '开启口令不正确，无法创建云端账本'
   if (status === 404) return context === 'fetch' ? '云端没有找到这份同步码对应的账本' : '云端账本不存在'
-  if (status === 412) return context === 'create' ? '这个同步码已被使用，请改用「接入已有账本」或重新生成' : '云端数据刚刚有更新，重试 3 次后仍冲突，稍后再试'
+  if (status === 412) return context === 'create' ? '这个同步码已被使用，请改选「另一台已经开了」或重新生成' : '云端数据刚刚有更新，重试 3 次后仍冲突，稍后再试'
   if (status === 413) return '账本加密后超过 1.8 MB 上限，无法上传同步，请先导出备份'
   if (status === 428) return '同步请求缺少版本校验头'
   if (status === 503) return '服务器还没配置 SETUP_CODE 密钥'
@@ -290,7 +290,7 @@ export class CloudSyncClient {
   async enableNew(setupCode: string): Promise<CloudSyncState> {
     const trimmedSetup = setupCode.trim()
     if (!trimmedSetup) {
-      return this.setState({ phase: 'error', statusText: '请先填写初始化口令', error: '请先填写初始化口令' })
+      return this.setState({ phase: 'error', statusText: '请先填写开启口令', error: '请先填写开启口令' })
     }
     if (!this.isOnline()) {
       return this.setState({ phase: 'offline', statusText: '还没同步（当前离线）', error: '当前离线，无法创建云端账本' })
