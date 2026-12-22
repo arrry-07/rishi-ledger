@@ -48,6 +48,8 @@ export default function App() {
   const [palette, setPalette] = useState(false)
   const [notice, setNotice] = useState<Notice | null>(null)
   const [locked, setLocked] = useState<boolean | null>(null)
+  const [lockVersion, setLockVersion] = useState(0)
+  const [lockReadFailed, setLockReadFailed] = useState(false)
   const [failure, setFailure] = useState('')
   const rail = useGlide<HTMLElement>()
   const bottom = useGlide<HTMLElement>()
@@ -87,8 +89,9 @@ export default function App() {
   const pin = snapshot?.meta.find((item) => item.key === 'pinAuth')?.value as PinRecord | undefined
   useEffect(() => {
     const lockFromOtherTab = () => {
-      setLocked(null)
-      void refresh().then(() => setLocked(true))
+      setLocked(true)
+      setLockVersion((version) => version + 1)
+      void refresh().then(() => setLockReadFailed(false), () => setLockReadFailed(true))
     }
     lockChannel?.addEventListener('message', lockFromOtherTab)
     return () => lockChannel?.removeEventListener('message', lockFromOtherTab)
@@ -98,7 +101,7 @@ export default function App() {
   useEffect(() => {
     if (snapshot && !initialized.current) {
       initialized.current = true
-      setLocked(Boolean(pin))
+      setLocked((current) => current ?? Boolean(pin))
     }
   }, [snapshot, pin])
   useEffect(() => {
@@ -216,7 +219,10 @@ export default function App() {
 
   if (failure) return <div className="loading"><p>账本没有打开：{failure}</p></div>
   if (!context || locked === null) return <div className="loading">日拾正在翻开今天</div>
-  if (locked && pin) return <LockScreen record={pin} onUnlock={() => setLocked(false)} />
+  if (locked) return <LockScreen key={lockVersion} readFailed={lockReadFailed} refresh={refresh} onUnlock={() => {
+    setLockReadFailed(false)
+    setLocked(false)
+  }} />
 
   const here = (item: Route) => route === item ? 'page' as const : undefined
   const mark = (item: Route) => <Icon name={item as IconName} />

@@ -108,3 +108,56 @@ test('同一 CSV 撤销和撤销整批后均可重导，活动流水仍去重', 
   await pick()
   await expect(card).toContainText('新增 0 笔，重复 1 笔')
 })
+
+test('另一标签首次设锁时即使账本刷新失败也保持锁屏，重试可解锁', async ({ app }) => {
+  const other = await app.context().newPage()
+  await other.goto('/')
+  await go(other, 'settings', 'lock')
+  await app.evaluate(() => {
+    const read = IDBObjectStore.prototype.getAll
+    IDBObjectStore.prototype.getAll = function (...args) {
+      if (this.name === 'transactions') {
+        IDBObjectStore.prototype.getAll = read
+        throw new DOMException('模拟账本读取失败', 'UnknownError')
+      }
+      return read.apply(this, args)
+    }
+  })
+  await other.locator('#pin').fill('1357')
+  await other.locator('#pin-again').fill('1357')
+  await other.getByRole('button', { name: '保存 PIN' }).click()
+  await expect(other.locator('.toast')).toContainText('隐私锁已设好')
+  await expect(app.locator('.lock')).toBeVisible()
+  await expect(app.locator('#cin')).toHaveCount(0)
+  await expect(app.locator('.lock')).toContainText('读取失败')
+  await app.locator('.lock input').fill('1357')
+  await app.getByRole('button', { name: '解锁' }).click()
+  await expect(app.locator('#cin')).toBeVisible()
+  await other.close()
+})
+
+test('解锁校验途中另一标签再次上锁，旧校验结果不能解锁', async ({ app }) => {
+  const other = await app.context().newPage()
+  await other.goto('/')
+  await go(other, 'settings', 'lock')
+  await other.locator('#pin').fill('1357')
+  await other.locator('#pin-again').fill('1357')
+  await other.getByRole('button', { name: '保存 PIN' }).click()
+  await expect(app.locator('.lock')).toBeVisible()
+  await app.evaluate(() => {
+    const derive = crypto.subtle.deriveBits.bind(crypto.subtle)
+    crypto.subtle.deriveBits = async (...args) => {
+      await new Promise<void>((resume) => Object.assign(window, { finishCheck: resume }))
+      return derive(...args)
+    }
+  })
+  await app.locator('.lock input').fill('1357')
+  await app.getByRole('button', { name: '解锁' }).click()
+  await app.waitForFunction(() => 'finishCheck' in window)
+  await other.getByRole('button', { name: '立即上锁' }).click()
+  await expect(app.locator('.lock input')).toHaveValue('')
+  await app.evaluate(() => (window as unknown as { finishCheck: () => void }).finishCheck())
+  await app.waitForTimeout(300)
+  await expect(app.locator('.lock')).toBeVisible()
+  await other.close()
+})
