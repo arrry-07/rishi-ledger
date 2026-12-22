@@ -153,6 +153,9 @@
 .mlegend i { width: 12px; height: 12px; }
 .mlegend i.blank { margin-left: 8px; }
 .wall { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.recall b { display: block; font: var(--disp-w) 1.12rem/1.6 var(--disp); margin-top: 4px; overflow-wrap: anywhere; }
+.recall p { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; }
+.recall .rva { margin-top: 10px; }
 
 /* 抽屉和卡片里的一行 */
 .sh { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; margin-bottom: 6px; }

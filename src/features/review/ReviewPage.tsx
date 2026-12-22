@@ -85,7 +85,7 @@ function Echo() {
   const monthAgo = `${back}-${String(Math.min(Number(today.slice(8)), daysInMonth(back))).padStart(2, '0')}`
   const echo = findHistoricalEcho(ix.journals.filter((item) => item.date <= monthAgo), today)
   if (!echo) return <Card title="那年今日"><p className="mu">记满一个月后，这里会把过去的某一天翻出来给你看。</p></Card>
-  return <Card className="echo" title={echoTitle(echo, today)}>
+  return <Card className="recall" title={echoTitle(echo, today)}>
     <b>{echo.title}</b><p className="mu">{echoNote(echo, today)}</p>
     <div className="rva"><Button small onClick={() => openDay(echo.date)}>看看那天</Button></div>
   </Card>

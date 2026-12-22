@@ -259,3 +259,57 @@ test.describe('攒钱', () => {
     expect(await sinking(app)).toBe(0)
   })
 })
+
+const FOUR = ['calendar', 'insights', 'review', 'savings'] as const
+
+for (const width of [360, 390, 1440]) test(`${width} 宽，四页在七位数金额下也不横向溢出`, async ({ app }) => {
+  await app.setViewportSize({ width, height: 844 })
+  await record(app, '工资收入 2345678.91 元')
+  await record(app, '买设备 1234567.89 元')
+  await go(app, 'savings')
+  await app.getByRole('button', { name: '新目标' }).click()
+  await app.getByLabel('名称').fill('一套很长很长名字的房子首付款和装修钱')
+  await app.getByLabel('要多少钱（元）').fill('9876543.21')
+  await app.getByRole('button', { name: '开始攒' }).click()
+  await expect(app.locator('.pot')).toHaveCount(2)
+  // body 用了 overflow-x: clip，页面滚动宽度看不出溢出，只能逐个元素量
+  const overflowing = () => app.evaluate(() => {
+    const limit = document.documentElement.clientWidth
+    return [...document.querySelectorAll('main *')].filter((node) => { const box = node.getBoundingClientRect(); return box.width && (box.right > limit + 1 || box.left < -1) }).map((node) => `${node.tagName}.${node.getAttribute('class')}`)
+  })
+  for (const route of FOUR) {
+    await go(app, route)
+    await expect.poll(overflowing, { message: route }).toEqual([])
+  }
+  await go(app, 'insights')
+  const svg = app.locator('.chart svg').first()
+  await svg.scrollIntoViewIfNeeded()
+  const box = (await svg.boundingBox())!
+  await app.mouse.move(box.x + box.width * 19.5 / 31, box.y + box.height / 2)
+  await expect(app.locator('.chart-tip').first()).toContainText('1,234,567.89')
+  expect(await overflowing()).toEqual([])
+})
+
+test('减少动态效果时，四页没有任何动画和过渡在跑', async ({ app }) => {
+  await app.emulateMedia({ reducedMotion: 'reduce' })
+  const running = () => app.evaluate(() => document.getAnimations().length)
+  for (const route of FOUR) {
+    await go(app, route)
+    expect(await running(), route).toBe(0)
+  }
+  await go(app, 'calendar')
+  await app.getByRole('button', { name: '前一月' }).click()
+  expect(await running()).toBe(0)
+  await app.click('.cc[aria-label^="11月20日"]')
+  expect(await running()).toBe(0)
+  await app.keyboard.press('Escape')
+  await go(app, 'insights')
+  await app.getByRole('button', { name: '渠道' }).click()
+  await app.getByRole('button', { name: '累计结余' }).click()
+  expect(await running()).toBe(0)
+  await go(app, 'savings')
+  await app.locator('.pot').getByLabel(/的金额$/).fill('50')
+  await app.locator('.pot').getByRole('button', { name: '存入' }).click()
+  await expect(app.locator('.pot [role=progressbar]')).toHaveAttribute('aria-valuenow', '44')
+  expect(await app.evaluate(() => document.querySelector('main')!.getAnimations({ subtree: true }).length)).toBe(0)
+})
