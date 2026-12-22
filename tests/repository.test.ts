@@ -1,5 +1,6 @@
 import 'fake-indexeddb/auto'
 import { exportLedgerZip, importLedgerZip, serializeLedger } from '../src/domain/sync/archiveZip'
+import { decodeQrChunks, encodeQrChunks } from '../src/domain/sync/qrTransfer'
 import { prepareCloudSnapshot } from '../src/domain/sync/cloudCrypto'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { LedgerRepository, UndoStack } from '../src/db/repository'
@@ -121,6 +122,12 @@ describe('LedgerRepository 同步边界', () => {
   let repo: LedgerRepository
   let dbCounter = 0
 
+  it('入账事务同时移除已使用的草稿，其他入口不受影响', async () => {
+    await database.drafts.bulkPut([{ key: 'today', value: '午饭' }, { key: 'compose', value: '晚饭' }])
+    await repo.putBatch([makeTx('lunch', '午饭')], [], 'lunch', [], 'today')
+    expect(await database.drafts.toCollection().primaryKeys()).toEqual(['compose'])
+  })
+
   it('找回后双向合并不再删除，未找回和过期墓碑不复活', async () => {
     const now = Date.now()
     const old = now - 31 * 86400000
@@ -149,7 +156,8 @@ describe('LedgerRepository 同步边界', () => {
     const book = await repo.snapshot()
     const zip = await importLedgerZip(await (await exportLedgerZip(book)).arrayBuffer())
     expect(serializeLedger(book)).not.toMatch(/草稿/)
-    expect(JSON.stringify([zip, prepareCloudSnapshot(book)])).not.toMatch(/草稿/)
+    const qr = decodeQrChunks(encodeQrChunks(book))
+    expect(JSON.stringify([book, zip, qr, prepareCloudSnapshot(book)])).not.toMatch(/草稿/)
     expect(book.assets).toHaveLength(0)
     await repo.mergeSnapshot(empty())
     expect(await database.drafts.get('today')).toBeDefined()

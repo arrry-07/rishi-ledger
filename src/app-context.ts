@@ -21,6 +21,7 @@ export interface AppContextValue {
   look: Look
   setLook: (patch: Partial<Look>) => void
   refresh: () => Promise<void>
+  feedback?: string
   toast: (message: string, undoable?: boolean) => void
   go: (route: Route) => void
   /** 在今日页打开某一天 */

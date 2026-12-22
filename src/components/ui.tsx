@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import { useApp } from '../app-context'
 import { MOODS } from '../lib/ledger'
 import { yuan } from '../lib/format'
 import { Icon, Moon } from './icons'
@@ -118,12 +119,18 @@ export function useLayer(onClose: () => void, onKey?: (event: KeyboardEvent) => 
   return ref
 }
 
+export function InlineFeedback() {
+  const { feedback } = useApp()
+  return feedback ? <p className="msg" role="status">{feedback}</p> : null
+}
+
 export function Drawer({ title, sub, wide, onClose, children }: { title: string; sub?: ReactNode; wide?: boolean; onClose: () => void; children: ReactNode }) {
   const ref = useLayer(onClose)
   return <div className="scrim" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose() }}>
     <div ref={ref} className={`drw ${wide ? 'wide' : ''}`} role="dialog" aria-modal="true" aria-label={title} tabIndex={-1}>
       <div className="dh"><div>{sub && <p className="mu">{sub}</p>}<h2>{title}</h2></div><button type="button" className="ib" aria-label="关闭" onClick={onClose}><Icon name="close" /></button></div>
       {children}
+      <InlineFeedback />
     </div>
   </div>
 }
@@ -151,8 +158,8 @@ export function PageHead({ sub, title, long, children }: { sub: ReactNode; title
 
 export function Stepper({ unit, label, showReset, onStep, onReset }: { unit: string; label: string; showReset: boolean; onStep: (amount: number) => void; onReset: () => void }) {
   return <>
-    <button type="button" className="ib" aria-label={`前一${unit}`} onClick={() => onStep(-1)}><Icon name="left" /></button>
     {showReset && <button type="button" className="pill" onClick={onReset}>{label}</button>}
+    <button type="button" className="ib" aria-label={`前一${unit}`} onClick={() => onStep(-1)}><Icon name="left" /></button>
     <button type="button" className="ib" aria-label={`后一${unit}`} onClick={() => onStep(1)}><Icon name="right" /></button>
   </>
 }

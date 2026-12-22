@@ -764,9 +764,10 @@ export class LedgerRepository {
     await this.softDeleteRecord(this.database.journalEntries, id, '记事已删除')
   }
 
-  async putBatch(transactions: Transaction[], journals: JournalEntry[], batchId: string, assets: MediaAsset[] = []): Promise<void> {
+  async putBatch(transactions: Transaction[], journals: JournalEntry[], batchId: string, assets: MediaAsset[] = [], draftKey?: string): Promise<void> {
     await this.ready()
-    const { prevTx, prevJournals, fresh } = await this.database.transaction('rw', [this.database.transactions, this.database.journalEntries, this.database.assets, this.database.meta], async () => {
+    const { prevTx, prevJournals, fresh } = await this.database.transaction('rw', [this.database.transactions, this.database.journalEntries, this.database.assets, this.database.meta, this.database.drafts], async () => {
+      if (draftKey) await this.database.drafts.delete(draftKey)
       const existingTx = await this.database.transactions.bulkGet(transactions.map((item) => item.id))
       const existingJournals = await this.database.journalEntries.bulkGet(journals.map((item) => item.id))
       const existingAssets = await this.database.assets.bulkGet(assets.map((item) => item.id))

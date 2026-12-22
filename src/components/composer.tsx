@@ -16,7 +16,7 @@ import { useLocalDraft, useSaveLock } from './useLocalDraft'
 import { Icon } from './icons'
 import { PendingPhotos, PhotoInput, Shot } from './photos'
 import { TxRow } from './records'
-import { cssVars, Field, Seg, Star } from './ui'
+import { cssVars, Field, InlineFeedback, Seg, Star } from './ui'
 
 interface SpeechResultEvent { results: ArrayLike<ArrayLike<{ transcript: string }>> }
 interface SpeechRecognitionLike { lang: string; start: () => void; onresult: ((event: SpeechResultEvent) => void) | null; onend: (() => void) | null; onerror: (() => void) | null }
@@ -50,13 +50,18 @@ export function useComposer(initial: string, onSaved: (saved: Saved) => void, dr
   const { saving, run } = useSaveLock()
   const refocus = useRef(false)
   useLayoutEffect(() => {
-    if (!saving && refocus.current) { refocus.current = false; document.getElementById('cin')?.focus() }
-  }, [saving])
+    if (local.ready && !saving && refocus.current) { refocus.current = false; document.getElementById('cin')?.focus() }
+  }, [saving, local.ready])
   const [busy, setBusy] = useState(false)
   const [listening, setListening] = useState(false)
   const [answer, setAnswer] = useState<{ query: QueryDSL; result: QueryResult; notices?: string[] } | null>(null)
   const request = useRef<AbortController | null>(null)
-  useLayoutEffect(() => () => { request.current?.abort() }, [])
+  useLayoutEffect(() => {
+    setAnswer(null)
+    setBusy(false)
+    setImageRead(null)
+    return () => { request.current?.abort(); asked.current = null }
+  }, [initial])
 
   const [parseMode, setParseMode] = useState<ParseMode>()
   const [canRead, setCanRead] = useState(false)
@@ -85,6 +90,7 @@ export function useComposer(initial: string, onSaved: (saved: Saved) => void, dr
     setBusy(false)
   }
   const reset = () => { cancel(); local.clear(); setAnswer(null) }
+  const afterCommit = () => { cancel(); local.reset(); setAnswer(null) }
   const setMode = (next: 'natural' | 'manual') => { cancel(); local.field('mode')(next); setAnswer(null) }
 
   const addFiles = async (files: File[]) => {
@@ -150,8 +156,8 @@ export function useComposer(initial: string, onSaved: (saved: Saved) => void, dr
     if (!draft || busy || reading) return
     const { transactions, journals } = toRecords(draft, snapshot, photos.map((item) => item.id), draft.date === todayISO())
     if (!transactions.length && !journals.length) { toast('还没有可以入账的内容'); return }
-    await repository.putBatch(transactions, journals, uid('batch'), freshPhotos())
-    reset()
+    await repository.putBatch(transactions, journals, uid('batch'), freshPhotos(), local.key)
+    afterCommit()
     await refresh()
     refocus.current = !drawer
     onSaved({ date: draft.date, ids: [...transactions, ...journals].map((item) => item.id) })
@@ -166,8 +172,8 @@ export function useComposer(initial: string, onSaved: (saved: Saved) => void, dr
     await repository.putBatch([{
       id, date, time: date === todayISO() ? nowHM() : '', type: manual.type, amountCents, categoryId: category?.id ?? '', accountId: accountFor(snapshot.accounts, manual.account)?.id ?? '',
       note: manual.note.trim() || category?.name || '日常消费', tags: [], worthy: manual.worthy, source: 'manual', assetIds: photos.map((item) => item.id), updatedAt: Date.now(), deletedAt: null
-    }], [], uid('batch'), freshPhotos())
-    reset()
+    }], [], uid('batch'), freshPhotos(), local.key)
+    afterCommit()
     await refresh()
     onSaved({ date, ids: [id] })
     toast('记下了 1 笔账', true)
@@ -266,6 +272,7 @@ export function DraftReview({ c, bare }: { c: Composer; bare?: boolean }) {
     if ((event.metaKey || event.ctrlKey) && event.key === 'Enter') { event.preventDefault(); if (!event.repeat && !c.saving) void c.commit() }
   }}>
     <div className="rvh"><h2>认出 {draft.tx.length} 笔账、{draft.journals.length} 条记事</h2>{(!bare || draft.date !== c.date) && <label>记到<input type="date" value={draft.date} onChange={(event) => { if (event.target.value) c.setDraft({ ...draft, date: event.target.value }) }} /></label>}</div>
+    {!bare && <InlineFeedback />}
     <p className="rnote">{draft.source === 'ai' ? '这次用大模型识别，' : ''}检查一下，都可以直接改。确认后才会入账。</p>
     {draft.notices?.map((text) => <p className="notice-line" key={text} role="status">{text}</p>)}
     {draft.fromImage && c.photos.length > 0 && <details className="shots"><summary>看原图，对照金额</summary><div>{c.photos.map((item) => <Shot key={item.id} asset={item} />)}</div></details>}
