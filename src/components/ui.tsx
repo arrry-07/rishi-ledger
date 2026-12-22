@@ -96,6 +96,15 @@ export function Empty({ title, children }: { title: string; children?: ReactNode
   return <div className="empty"><b>{title}</b>{children}</div>
 }
 
+/** 首屏标题逐字落墨。只在进入页面时播一次，播完换回纯文本，之后切换日期不重播。 */
+export function InkTitle({ text }: { text: string }) {
+  const [playing, setPlaying] = useState(true)
+  if (!playing) return <h1>{text}</h1>
+  return <h1 className="ink" aria-label={text} onAnimationEnd={(event) => { if (event.target === event.currentTarget.lastElementChild) setPlaying(false) }}>
+    {[...text].map((char, index) => <span key={index} style={{ animationDelay: `${index * 30}ms` }}>{char}</span>)}
+  </h1>
+}
+
 export function PageHead({ sub, title, long, children }: { sub: ReactNode; title: string; long?: boolean; children?: ReactNode }) {
   return <header className={`vh ${long ? 'long' : ''}`}><div><p className="sub">{sub}</p><h1>{title}</h1></div>{children && <div className="acts">{children}</div>}</header>
 }

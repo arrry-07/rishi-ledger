@@ -3,7 +3,7 @@ import { useApp } from '../../app-context'
 import { ComposerCard, DraftReview, QueryAnswer, useComposer } from '../../components/composer'
 import { Icon } from '../../components/icons'
 import { JournalRow, TxRow } from '../../components/records'
-import { cssVars, Empty, MoodPicker, Rolling, Stepper } from '../../components/ui'
+import { cssVars, Empty, InkTitle, MoodPicker, Rolling, Stepper } from '../../components/ui'
 import { repository } from '../../db/repository'
 import { dueRecurringRules, recurringToTransaction } from '../../domain/recurring/scheduler'
 import { findHistoricalEcho } from '../../domain/report/echoes'
@@ -98,7 +98,7 @@ export function TodayPage({ date, setDate }: { date: string; setDate: (date: str
   }
   return <div className="view">
     <header className="vh">
-      <div><p className="sub">{date.slice(0, 4)}年，{longWeekday(date)}{isToday && '，今天'}</p><h1>{dayLabel(date)}</h1><DayLine date={date} /></div>
+      <div><p className="sub">{date.slice(0, 4)}年，{longWeekday(date)}{isToday && '，今天'}</p><InkTitle text={dayLabel(date)} /><DayLine date={date} /></div>
       <div className="acts"><MoodPicker value={ix.moodOf(date)} onChange={(mood) => void setMood(mood)} /><Stepper unit="天" label="回到今天" showReset={!isToday} onStep={(amount) => setDate(addDays(date, amount))} onReset={() => setDate(today)} /></div>
     </header>
     {isToday && <Notices />}

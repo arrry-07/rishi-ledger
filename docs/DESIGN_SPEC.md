@@ -92,6 +92,7 @@
   - **绝对禁止 `scale(0)` 进场**：所有浮层/确认卡从 `scale(0.96) + opacity: 0` 进场。
   - **触摸设备防粘滞**：所有 Hover 视觉变化包裹在 `@media (hover: hover) and (pointer: fine)` 中。
   - **只动画合成属性**（`transform`、`opacity`、`clip-path`、`filter` 限小区域 ≤ 4px），严禁频繁动画 `width`/`height`/`margin` 引发重排；全面支持 `prefers-reduced-motion: reduce`。
+  - **今日页日期标题（`InkTitle`）**：逐字由虚变实、上浮 6px，单字 `300ms`、错开 `30ms`。只在进入页面时播一次，切换日期不重播。
 
 ---
 
