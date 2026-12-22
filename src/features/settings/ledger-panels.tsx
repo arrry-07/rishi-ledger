@@ -57,7 +57,10 @@ export function AccountsPanel() {
 }
 
 const CADENCE = { monthly: '每月', weekly: '每周', daily: '每天' }
-function when(rule: RecurringRule): string { return rule.cadence === 'daily' ? '每天' : rule.cadence === 'weekly' ? `每周${'一二三四五六日'[rule.dayOfPeriod - 1] ?? ''}` : `每月 ${rule.dayOfPeriod} 日` }
+function when(rule: RecurringRule): string {
+  if (rule.dayOfPeriod === null) return '周期日期缺失，暂不入账'
+  return rule.cadence === 'daily' ? '每天' : rule.cadence === 'weekly' ? `每周${'一二三四五六日'[rule.dayOfPeriod - 1] ?? ''}` : `每月 ${rule.dayOfPeriod} 日`
+}
 
 export function RepeatPanel() {
   const { snapshot, ix, refresh, toast } = useApp()

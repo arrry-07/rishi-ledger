@@ -83,7 +83,7 @@ export function normalizeLedger(input: Partial<LedgerSnapshot>): LedgerSnapshot 
   for (const row of book.categories) check(typeof row.name === 'string' && (row.monthlyBudgetCents == null || cents(row.monthlyBudgetCents)))
   for (const row of book.recurringRules) {
     check(typeof row.title === 'string' && ['expense', 'income'].includes(row.type) && cents(row.amountCents))
-    check(['daily', 'weekly', 'monthly'].includes(row.cadence) && Number.isFinite(row.dayOfPeriod))
+    check(['daily', 'weekly', 'monthly'].includes(row.cadence) && (row.dayOfPeriod === null || Number.isFinite(row.dayOfPeriod)))
   }
   for (const goal of book.savingsGoals) {
     check(typeof goal.name === 'string' && typeof goal.deadline === 'string' && cents(goal.currentCents) && cents(goal.targetCents))

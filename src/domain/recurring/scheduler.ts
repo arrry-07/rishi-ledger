@@ -8,7 +8,7 @@ export function dueRecurringRules(rules: RecurringRule[], today: string): Recurr
   const day = Number(today.slice(8, 10))
   const weekDay = dayOfWeek(today)
   return rules.filter((rule) => {
-    if (rule.deletedAt || !rule.enabled || rule.lastTriggeredDate === today) return false
+    if (rule.deletedAt || !rule.enabled || rule.dayOfPeriod === null || rule.lastTriggeredDate === today) return false
     if (rule.cadence === 'daily') return true
     if (rule.cadence === 'weekly') return rule.dayOfPeriod === weekDay
     return Math.min(rule.dayOfPeriod, new Date(Number(today.slice(0, 4)), Number(today.slice(5, 7)), 0).getDate()) === day

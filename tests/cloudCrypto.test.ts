@@ -1,3 +1,4 @@
+import { dueRecurringRules } from '../src/domain/recurring/scheduler'
 import { deflateSync, strToU8 } from 'fflate'
 import { describe, expect, it } from 'vitest'
 import {
@@ -184,5 +185,18 @@ describe('cloudCrypto', () => {
     const invalidStamp = sampleSnapshot()
     invalidStamp.journalEntries[0].updatedAt = NaN
     await expect(encryptLedgerSnapshot(invalidStamp, encryptionKey)).rejects.toThrow('账本内容')
+  })
+
+  it('周期日为 null 的旧规则可以同步，三种周期都不误触发', async () => {
+    const { encryptionKey } = await deriveSyncCredentials(generateSyncCode())
+    const book = sampleSnapshot()
+    const rule = book.recurringRules[0]
+    book.recurringRules = (['daily', 'weekly', 'monthly'] as const).map((cadence) => ({
+      ...rule, id: cadence, cadence, dayOfPeriod: null, autoPost: true
+    }))
+    expect.soft(dueRecurringRules(book.recurringRules, '2026-12-01')).toEqual([])
+    const restored = await decryptLedgerSnapshot(await encryptLedgerSnapshot(book, encryptionKey), encryptionKey)
+    expect(restored.recurringRules?.map((row) => row.dayOfPeriod)).toEqual([null, null, null])
+    expect(dueRecurringRules(restored.recurringRules!, '2026-12-31')).toEqual([])
   })
 })
