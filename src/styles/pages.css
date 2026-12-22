@@ -81,17 +81,35 @@
 .rpt .quote { margin: 8px 0 0; font-size: 1.25rem; line-height: 1.6; }
 .rpt .ctl { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
 
-/* 攒钱 */
-.pots { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 420px), 1fr)); gap: calc(20px * var(--gap)); align-items: start; }
-.pot .sh { align-items: center; }
-.facts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin: 14px 0 10px; }
+/* 攒钱：只有一个目标时占满整行，电脑上分左右两栏 */
+.pots { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 420px), 1fr)); gap: calc(14px * var(--gap)); align-items: start; }
+.pots > :only-child { grid-column: 1 / -1; }
+.pot { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px 36px; align-content: start; }
+.pot-head { display: grid; grid-template-columns: 34px minmax(0, 1fr) auto; gap: 12px; align-items: center; margin-bottom: 4px; }
+.pot-head h2 { overflow-wrap: anywhere; }
+.jar { display: block; transform-origin: bottom; }
+.saved { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 8px; margin-top: 10px; font-size: clamp(1.7rem, 8vw, 2.37rem); line-height: 1.3; letter-spacing: -.02em; }
+.saved span { white-space: nowrap; }
+.saved .mu { font-size: 1rem; letter-spacing: 0; }
+.facts { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px 24px; margin: 14px 0 6px; }
 .facts dt { font-size: .875rem; color: var(--mu); }
-.facts dd { margin: 0; font-size: 1.3rem; line-height: 1.35; }
-.putin { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+.facts dd { margin: 0; font-size: 1.3rem; line-height: 1.35; white-space: nowrap; }
+.putin { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
 .putin input { flex: 1 1 100%; height: 44px; }
-.putin .btn { flex: 1 1 auto; }
-.pot details { margin-top: 14px; }
+.putin .btn { flex: 1 1 80px; }
+.putin .btn.in-pot { flex-grow: 2; }
+/* 没攒够时「买到了」只是一行安静的字，攒够了才变成主按钮 */
+.putin .btn.buy { flex-basis: 100%; }
+.putin .btn.buy.ghost { border-color: transparent; color: var(--mu); }
+.pot details { margin-top: 10px; }
 .pot summary { cursor: pointer; color: var(--mu); padding: 6px 0; }
+.none-yet { margin: 8px auto -12px; }
+.bought { margin-top: calc(14px * var(--gap)); }
+@media (min-width: 861px) {
+  .pots > .pot:only-child { grid-template-columns: repeat(2, minmax(0, 1fr)); padding: calc(24px * var(--gap)) 28px; }
+  .pots > .pot:only-child .pot-do { align-self: center; }
+  .pots > .pot:only-child .facts { justify-content: flex-start; gap: 8px 40px; }
+}
 
 /* 回顾：左侧竖向时间线，每天一张卡片；右栏沿用今日页右栏的样式 */
 .rg { display: grid; grid-template-columns: minmax(0, 1fr) 308px; gap: calc(24px * var(--gap)) 36px; align-items: start; }
@@ -139,8 +157,6 @@
 /* 抽屉和卡片里的一行 */
 .sh { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; margin-bottom: 6px; }
 .sh > span { font-size: .875rem; color: var(--mu); white-space: nowrap; }
-.bbig { font-size: 1.5rem; line-height: 1.3; }
-.bbig .mu { font-size: 1rem; }
 .row { display: flex; align-items: center; gap: 10px 14px; flex-wrap: wrap; padding: 12px 0; border-top: 1px solid var(--ln); }
 .row > .lb2 { width: 108px; font-size: .94rem; flex: none; }
 .row input[type='range'] { flex: 1; max-width: 280px; }

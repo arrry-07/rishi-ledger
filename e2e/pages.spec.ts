@@ -208,3 +208,54 @@ test.describe('回顾', () => {
     await expect(app.locator('.tl .wait')).toHaveCount(0)
   })
 })
+
+test.describe('攒钱', () => {
+  const sinking = (app: Page) => app.locator('.jar').first().evaluate((node) => node.getAnimations().length)
+  const deposit = async (app: Page, amount: string, button = '存入') => {
+    const pot = app.locator('.pot').first()
+    await pot.getByLabel(/的金额$/).fill(amount)
+    await pot.getByRole('button', { name: button }).click()
+  }
+
+  test('只有一个目标时占满整行，再加一个就并排', async ({ app }) => {
+    await go(app, 'savings')
+    const width = async (selector: string) => (await app.locator(selector).first().boundingBox())!.width
+    expect(await width('.pot')).toBeCloseTo(await width('.pots'), 0)
+    await app.getByRole('button', { name: '新目标' }).click()
+    await app.getByLabel('名称').fill('键盘')
+    await app.getByLabel('要多少钱（元）').fill('300')
+    await app.getByRole('button', { name: '开始攒' }).click()
+    await expect(app.locator('.pot')).toHaveCount(2)
+    expect(await width('.pot')).toBeLessThan(await width('.pots') / 2)
+  })
+
+  test('存入是主按钮，攒够才突出「买到了」', async ({ app }) => {
+    await go(app, 'savings')
+    const pot = app.locator('.pot').first()
+    const kind = (name: string) => expect(pot.getByRole('button', { name }))
+    await kind('存入').toHaveClass(/pri/)
+    await kind('取出').not.toHaveClass(/pri|ghost/)
+    await kind('买到了').toHaveClass(/ghost/)
+    await deposit(app, '1720')
+    await kind('买到了').toHaveClass(/pri/)
+    await kind('存入').not.toHaveClass(/pri/)
+  })
+
+  test('存钱时进度增长、陶罐一沉；取出和减少动态效果时不沉', async ({ app }) => {
+    await go(app, 'savings')
+    const bar = app.locator('.pot [role=progressbar]')
+    await expect(bar).toHaveAttribute('aria-valuenow', '43')
+    expect(await sinking(app)).toBe(0)
+    await deposit(app, '300')
+    await expect(bar).toHaveAttribute('aria-valuenow', '53')
+    expect(await sinking(app)).toBe(1)
+    await app.locator('.jar').evaluate((node) => Promise.all(node.getAnimations().map((item) => item.finished)))
+    await deposit(app, '100', '取出')
+    await expect(bar).toHaveAttribute('aria-valuenow', '49')
+    expect(await sinking(app)).toBe(0)
+    await app.emulateMedia({ reducedMotion: 'reduce' })
+    await deposit(app, '100')
+    await expect(bar).toHaveAttribute('aria-valuenow', '53')
+    expect(await sinking(app)).toBe(0)
+  })
+})
