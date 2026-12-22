@@ -51,3 +51,106 @@ test.describe('月历', () => {
     expect(await moving(app, '.month')).toBe(0)
   })
 })
+
+test.describe('洞察', () => {
+  const chart = (app: Page) => app.locator('.chart').first()
+  /** 把指针移到某天那一列。 */
+  const point = async (app: Page, day: number) => {
+    const svg = chart(app).locator('svg')
+    await svg.scrollIntoViewIfNeeded()
+    const box = (await svg.boundingBox())!
+    await app.mouse.move(box.x + box.width * (day - .5) / 31, box.y + box.height / 2)
+  }
+
+  test('每天的柱子按分类堆叠，指到哪天显示哪天明细', async ({ app }) => {
+    await clearDemo(app)
+    await record(app, '午餐 32 元。地铁 4 元。买书 45 元')
+    await go(app, 'insights')
+    const column = chart(app).locator('g.day').nth(19)
+    await expect(column.locator('rect:not([rx]), path')).toHaveCount(3)
+    const fills = await column.locator('rect:not([rx]), path').evaluateAll((nodes) => nodes.map((node) => getComputedStyle(node).fill))
+    expect(new Set(fills).size).toBe(3)
+    const tip = chart(app).locator('.chart-tip')
+    await expect(tip).toBeEmpty()
+    await point(app, 20)
+    await expect(tip).toContainText('12月20日')
+    await expect(tip).toContainText('支出 ¥81')
+    await expect(tip.locator('li')).toHaveCount(3)
+    await expect(tip.locator('li').first()).toContainText('¥45')
+    const right = (await tip.boundingBox())!.x
+    await point(app, 2)
+    await expect(tip).toContainText('12月2日')
+    expect((await tip.boundingBox())!.x).toBeLessThan(right)
+    await app.mouse.move(0, 0)
+    await expect(tip).toBeEmpty()
+  })
+
+  test('余额曲线的读数跟着指针', async ({ app }) => {
+    await go(app, 'insights')
+    await app.getByRole('button', { name: '累计结余' }).click()
+    const tip = chart(app).locator('.chart-tip')
+    await point(app, 5)
+    await expect(tip).toContainText('12月5日')
+    await expect(tip).toContainText('账户共 ¥')
+    const early = (await tip.boundingBox())!.x
+    await point(app, 14)
+    await expect(tip).toContainText('12月14日')
+    expect((await tip.boundingBox())!.x).toBeGreaterThan(early)
+    await point(app, 25)
+    await expect(tip).toContainText('还没到')
+  })
+
+  test.describe('触屏', () => {
+    test.use({ hasTouch: true, viewport: { width: 390, height: 844 } })
+    test('点一下看明细，抬手还在，点别处收起', async ({ app }) => {
+      await go(app, 'insights')
+      const svg = chart(app).locator('svg')
+      await svg.scrollIntoViewIfNeeded()
+      const box = (await svg.boundingBox())!
+      await app.touchscreen.tap(box.x + box.width * 4.5 / 31, box.y + box.height / 2)
+      const tip = chart(app).locator('.chart-tip')
+      await expect(tip).toContainText('12月5日')
+      await app.locator('.vh h1').tap()
+      await expect(tip).toBeEmpty()
+    })
+  })
+
+  test('柱子进页时长出一次，切换图和翻月不重播；减少动态效果时不动', async ({ app }) => {
+    await go(app, 'insights')
+    const bars = chart(app).locator('g.day').first()
+    await expect(bars).toHaveCSS('animation-name', 'sprout')
+    await expect(chart(app).locator('.sprout')).toHaveCount(0)
+    await app.getByRole('button', { name: '累计结余' }).click()
+    await app.getByRole('button', { name: '每天支出' }).click()
+    await app.getByRole('button', { name: '前一月' }).click()
+    await expect(chart(app).locator('.sprout')).toHaveCount(0)
+    await app.emulateMedia({ reducedMotion: 'reduce' })
+    await go(app, 'today')
+    await go(app, 'insights')
+    await expect(chart(app).locator('g.day').first()).toHaveCSS('animation-name', 'none')
+  })
+
+  test('分类排行和预算带图标，超支有文字', async ({ app }) => {
+    await clearDemo(app)
+    await record(app, '晚餐 1000 元')
+    await go(app, 'settings', 'budget')
+    await app.locator('#set-budget').getByLabel('餐饮').fill('900')
+    await app.keyboard.press('Enter')
+    await go(app, 'insights')
+    const where = app.locator('section.card').filter({ hasText: '钱花在哪里' })
+    await expect(where.locator('.hb .duo')).toHaveCount(1)
+    await app.getByRole('button', { name: '渠道' }).click()
+    await expect(where.locator('.hb .icon')).toHaveCount(4)
+    await expect(where).toContainText('余额')
+    const budget = app.locator('section.card').filter({ hasText: '分类预算' })
+    await expect(budget.locator('.hb').filter({ hasText: '餐饮' })).toContainText('超了 ¥100')
+  })
+
+  test('最大的几笔是账目行，点开可以编辑', async ({ app }) => {
+    await go(app, 'insights')
+    const top = app.locator('section.card').filter({ hasText: '最大的五笔' })
+    await expect(top.locator('.tx')).toHaveCount(5)
+    await top.locator('.tx').first().click()
+    await expect(app.getByRole('dialog', { name: '编辑账目' })).toBeVisible()
+  })
+})

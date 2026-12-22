@@ -39,23 +39,44 @@
 .dayecho .quote { display: block; }
 
 /* 洞察 */
-.sfig { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: calc(16px * var(--gap)); margin-bottom: calc(20px * var(--gap)); }
+.sfig { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: calc(14px * var(--gap)); margin-bottom: calc(14px * var(--gap)); }
+.sfig .card > span:first-child { display: block; font-size: .875rem; color: var(--mu); }
 .sfig b { display: block; font-size: clamp(1.6rem, 3vw, 2.2rem); line-height: 1.25; }
 .delta { font-size: .85rem; color: var(--mu); }
 .delta > span { display: inline-block; }
-.sg { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: calc(20px * var(--gap)); }
+.sg { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: calc(14px * var(--gap)); }
 .sg .wide { grid-column: 1 / -1; }
-.ch h3 { margin: 0; }
+/* 主栏卡片标题：左边标题，右边切换或链接 */
+.sg .card > h2 { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px 14px; min-height: 36px; margin-bottom: 10px; }
+.sg .card.list > h2 { min-height: 0; margin-bottom: 0; }
 .chart svg { display: block; width: 100%; overflow: visible; }
 .chart text { font: .8rem var(--body); fill: var(--mu); }
-.chart-read { font-size: .9rem; min-height: 1.6em; }
-.top5 li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px; align-items: baseline; padding: 8px 0; border-bottom: 1px solid var(--ln); }
-.top5 li:last-child { border-bottom: 0; }
-.top5 li span { color: var(--mu); font-size: .84rem; display: block; }
-.top5 b { font-size: 1.15rem; }
+/* 压在柱子上的字描一圈卡片色 */
+.chart text.over { fill: var(--ink); stroke: var(--sf); stroke-width: 3.5px; paint-order: stroke; }
+.chart .cross { stroke: var(--ctl); stroke-width: 1; }
+.chart-read { font-size: .875rem; margin-bottom: 4px; }
+.chart-plot { position: relative; }
+.chart .sprout { animation: sprout .24s cubic-bezier(.2, .7, .2, 1) both; }
+@keyframes sprout { from { transform: scaleY(0); } }
+.chart-tip { position: absolute; top: 0; z-index: 2; pointer-events: none; padding: 8px 10px; border: 1px solid var(--edge); border-radius: var(--r-ctl); background: var(--sf); box-shadow: var(--float); font-size: .82rem; line-height: 1.5; }
+.chart-tip:empty { opacity: 0; }
+.chart-tip p { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 0 8px; }
+.chart-tip b { font-size: .94rem; white-space: nowrap; }
+.chart-tip ul { border-top: 1px solid var(--ln); margin-top: 4px; padding-top: 4px; }
+.chart-tip li { display: grid; grid-template-columns: 8px minmax(0, 1fr) auto; gap: 6px; align-items: center; }
+.chart-tip li i { width: 8px; height: 8px; border-radius: 2px; }
+.chart-tip li span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chart-tip li em { font-style: normal; white-space: nowrap; }
+.chart-tip small { color: var(--mu); }
+/* 分类排行和预算：沿用今日页预算里带图标的行 */
+.rank .cat { margin-top: 0; padding: calc(7px * var(--gap)) 0; }
+.rank .v { white-space: nowrap; }
+.rank .x { grid-column: 2 / -1; }
+.rank .run { margin: 2px 0; }
+.rank .run i { transform-origin: left; animation: grow .32s cubic-bezier(.2, .7, .2, 1) both; }
 .goal + .goal { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--ln); }
 .goal .sh { margin: 0; }
-.goal .meter { margin: 8px 0 6px; }
+.goal .sh b { font: var(--disp-w) 1.12rem/1.5 var(--disp); overflow-wrap: anywhere; }
 .rpt { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 16px 28px; align-items: end; }
 .rpt .quote { margin: 8px 0 0; font-size: 1.25rem; line-height: 1.6; }
 .rpt .ctl { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
