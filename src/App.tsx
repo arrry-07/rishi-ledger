@@ -124,6 +124,8 @@ export default function App() {
 
   useEffect(() => {
     let last = readPlace(location.hash)
+    // 首次渲染到开始监听之间地址可能已经变了
+    setPlace(last)
     settleDetail()
     const listener = (event: HashChangeEvent) => {
       const next = readPlace(location.hash)
