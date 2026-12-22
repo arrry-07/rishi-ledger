@@ -4,13 +4,14 @@ import { useApp } from '../app-context'
 import { repository } from '../db/repository'
 import { inputCents, toCents, transactionNetCents } from '../domain/money'
 import type { JournalEntry, MediaAsset, Transaction } from '../domain/types'
+import { cssVars } from '../lib/css'
 import { dayLabel } from '../lib/date'
 import { signed, splitTags, yuan } from '../lib/format'
 import { MOODS, pickable } from '../lib/ledger'
 import { filesToAssets } from '../lib/photos'
 import { Icon } from './icons'
 import { AddPhotos, PendingPhotos, PhotoInput, PhotoStrip, type PhotoOwner } from './photos'
-import { cssVars, Drawer, Field, Seg, Star } from './ui'
+import { Drawer, Field, Seg, Star } from './ui'
 
 export function TxRow({ item, fresh, photos, gallery }: { item: Transaction; fresh?: boolean; photos?: boolean; gallery?: string[] }) {
   const { ix, open } = useApp()
@@ -19,7 +20,7 @@ export function TxRow({ item, fresh, photos, gallery }: { item: Transaction; fre
   const tone = item.type === 'income' ? 'in' : item.type === 'expense' ? 'out' : ''
   return <div>
     <button type="button" className={`tx ${fresh ? 'fresh' : ''}`} onClick={() => open({ kind: 'tx', record: item })} title="编辑这笔">
-      <i className="dot" style={cssVars({ '--c': item.type === 'transfer' ? 'var(--mu)' : ix.color(item.categoryId) })} />
+      <i className="dot" style={cssVars({ '--c': item.type === 'transfer' ? 'var(--mu)' : ix.badge(item.categoryId).color })} />
       <span className="nt">{item.note}{item.worthy && <Icon name="star" />}</span>
       <span className={`amt num ${tone}`}>{item.type === 'transfer' ? yuan(item.amountCents) : signed(transactionNetCents(item))}</span>
       <span className="meta">{item.time && <span className="num">{item.time}　</span>}{where}{item.tags.map((tag) => <span key={tag} className="tagc"> #{tag}</span>)}</span>

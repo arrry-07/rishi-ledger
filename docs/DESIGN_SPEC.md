@@ -1,3 +1,5 @@
+> 已过期。界面以 [ui-v3.md](ui-v3.md) 为准，下面只留作历史记录。
+
 # 拾日（Folio）· 视觉、交互与图表设计规范（DESIGN_SPEC）
 
 > 本文档为项目 UI/UX、动效与数据可视化的单一真源（SSOT）。融合 Anthropic Claude 温暖编辑出版物美学、Emil Kowalski 微交互工程原则、Impeccable 质量底线与数据可视化无障碍规范。所有页面、组件与图表必须严格遵守本文档，不得擅自降级为通用 SaaS/AI 模板样式。

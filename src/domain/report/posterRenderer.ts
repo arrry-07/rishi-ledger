@@ -27,7 +27,7 @@ export function renderReportPoster(summary: ReportSummary, options: PosterOption
   context.fillStyle = accent
   context.fillRect(48, 48, 54, 4)
   context.fillStyle = ink
-  context.font = `500 42px ${title}`
+  context.font = `700 42px ${title}`
   context.fillText(`日拾 · ${summary.periodLabel}`, 48, 112)
   context.font = `400 19px ${body}`
   context.fillStyle = muted
@@ -44,7 +44,7 @@ export function renderReportPoster(summary: ReportSummary, options: PosterOption
   context.lineTo(672, 306)
   context.stroke()
   context.fillStyle = ink
-  context.font = `500 22px ${title}`
+  context.font = `700 22px ${title}`
   context.fillText('支出落在这些地方', 48, 354)
   let y = 394
   for (const item of summary.topCategories.slice(0, 5)) {
@@ -61,7 +61,7 @@ export function renderReportPoster(summary: ReportSummary, options: PosterOption
   }
   y += 26
   context.fillStyle = ink
-  context.font = `500 22px ${title}`
+  context.font = `700 22px ${title}`
   context.fillText('值得记住', 48, y)
   y += 38
   context.font = `400 17px ${body}`
@@ -71,7 +71,7 @@ export function renderReportPoster(summary: ReportSummary, options: PosterOption
     y += 30
   }
   context.fillStyle = muted
-  context.font = `500 20px ${title}`
+  context.font = `700 20px ${title}`
   const words = summary.closing.match(/.{1,28}/g) ?? [summary.closing]
   y = Math.max(y + 24, 800)
   for (const word of words.slice(0, 3)) { context.fillText(word, 48, y); y += 28 }

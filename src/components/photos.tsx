@@ -5,6 +5,7 @@ import type { JournalEntry, MediaAsset, Transaction } from '../domain/types'
 import { dayLabel, toISO } from '../lib/date'
 import { filesToAssets, useBlobUrl } from '../lib/photos'
 import { Icon } from './icons'
+import { useExit } from './kit'
 import { useLayer } from './ui'
 
 export type PhotoOwner = { kind: 'tx'; record: Transaction } | { kind: 'journal'; record: JournalEntry }
@@ -72,6 +73,7 @@ export function Lightbox({ ids, index, onClose }: { ids: string[]; index: number
   const touch = useRef(0)
   const step = (amount: number) => setPosition(Math.min(live.length - 1, Math.max(0, at + amount)))
   const ref = useLayer(onClose, (event) => { if (event.key === 'ArrowLeft') step(-1); if (event.key === 'ArrowRight') step(1) })
+  useExit(ref)
   const journals = ix.journals.filter((item) => asset && item.assetIds.includes(asset.id))
   const transactions = ix.tx.filter((item) => asset && item.assetIds?.includes(asset.id))
   const journal = journals[0]

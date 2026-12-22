@@ -1,16 +1,13 @@
-import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useApp } from '../app-context'
 import { MOODS } from '../lib/ledger'
 import { yuan } from '../lib/format'
 import { Icon, Moon } from './icons'
-
-export const cssVars = (vars: Record<string, string | number>) => vars as CSSProperties
+import { still, useExit } from './kit'
 
 export function Seg<T extends string>({ value, options, onChange, label }: { value: T; options: ReadonlyArray<readonly [T, string]>; onChange: (value: T) => void; label: string }) {
   return <div className="seg" role="group" aria-label={label}>{options.map(([id, text]) => <button key={id} type="button" aria-pressed={value === id} onClick={() => onChange(id)}>{text}</button>)}</div>
 }
-
-const still = () => matchMedia('(prefers-reduced-motion: reduce)').matches
 
 /** 金额变化时从旧值滚到新值。 */
 export function Rolling({ cents, className = '' }: { cents: number; className?: string }) {
@@ -34,7 +31,7 @@ export function Rolling({ cents, className = '' }: { cents: number; className?: 
 }
 
 export function MoodPicker({ value, onChange }: { value: number; onChange: (value: number) => void }) {
-  return <div className="moods" role="group" aria-label="这一天的心情">{[1, 2, 3, 4, 5].map((level) => <button key={level} type="button" title={MOODS[level]} aria-label={MOODS[level]} aria-pressed={value === level} onClick={() => onChange(value === level ? 0 : level)}><Moon level={level} />{value === level && MOODS[level]}</button>)}</div>
+  return <div className="moods" role="group" aria-label="这一天的心情"><span aria-hidden="true">{MOODS[1]}</span>{[1, 2, 3, 4, 5].map((level) => <button key={level} type="button" title={MOODS[level]} aria-label={MOODS[level]} aria-pressed={value === level} onClick={() => onChange(value === level ? 0 : level)}><Moon level={level} /></button>)}<span aria-hidden="true">{MOODS[5]}</span></div>
 }
 
 export function Star({ on, onClick, label, className = '' }: { on: boolean; onClick: () => void; label: string; className?: string }) {
@@ -156,7 +153,9 @@ export function InlineFeedback() {
 
 export function Drawer({ title, sub, wide, onClose, children }: { title: string; sub?: ReactNode; wide?: boolean; onClose: () => void; children: ReactNode }) {
   const ref = useLayer(onClose)
-  return <div className="scrim" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose() }}>
+  const scrim = useRef<HTMLDivElement>(null)
+  useExit(scrim)
+  return <div ref={scrim} className="scrim" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose() }}>
     <div ref={ref} className={`drw ${wide ? 'wide' : ''}`} role="dialog" aria-modal="true" aria-label={title} tabIndex={-1}>
       <div className="dh"><div>{sub && <p className="mu">{sub}</p>}<h2>{title}</h2></div><button type="button" className="ib" aria-label="关闭" onClick={onClose}><Icon name="close" /></button></div>
       {children}
@@ -171,15 +170,6 @@ export function Field({ label, full, children }: { label: string; full?: boolean
 
 export function Empty({ title, children }: { title: string; children?: ReactNode }) {
   return <div className="empty"><b>{title}</b>{children}</div>
-}
-
-/** 首屏标题逐字落墨。只在进入页面时播一次，播完换回纯文本，之后切换日期不重播。 */
-export function InkTitle({ text }: { text: string }) {
-  const [playing, setPlaying] = useState(true)
-  if (!playing) return <h1>{text}</h1>
-  return <h1 className="ink" aria-label={text} onAnimationEnd={(event) => { if (event.target === event.currentTarget.lastElementChild) setPlaying(false) }}>
-    {[...text].map((char, index) => <span key={index} style={{ animationDelay: `${index * 30}ms` }}>{char}</span>)}
-  </h1>
 }
 
 export function PageHead({ sub, title, long, children }: { sub: ReactNode; title: string; long?: boolean; children?: ReactNode }) {

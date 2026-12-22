@@ -1,0 +1,91 @@
+import { describe, expect, it } from 'vitest'
+import { createDemoLedger } from '../src/db/demoSeed'
+import type { LedgerSnapshot, Transaction } from '../src/domain/types'
+import { backupReminder, budgetFigures, echoNote, echoTitle, pastDays, syncReminder, weekSpending } from '../src/features/today/figures'
+import { backupLabel, backupStale, daysSinceBackup } from '../src/lib/backup'
+import { buildIndex } from '../src/lib/ledger'
+import { dismissed } from '../src/lib/notice'
+import { readPlace } from '../src/lib/route'
+
+const NOW = new Date('2026-12-22T12:00:00+08:00')
+const demo: LedgerSnapshot = { ...createDemoLedger(NOW), assets: [], meta: [] }
+const ix = buildIndex(demo)
+const spend = (id: string, date: string, amountCents: number, categoryId = 'cat-food'): Transaction => ({ id, date, time: '08:00', type: 'expense', amountCents, categoryId, accountId: 'account-wechat', note: id, tags: [], worthy: false, source: 'manual', updatedAt: 1, deletedAt: null })
+const withTx = (...items: Transaction[]) => buildIndex({ ...demo, transactions: [...demo.transactions, ...items] })
+
+describe('预算', () => {
+  it('这个月：还能花多少，含今天剩 10 天', () => {
+    const got = budgetFigures(ix, '2026-12', '2026-12-22')
+    expect(got).toMatchObject({ totalCents: 365000, spentCents: 66600, leftCents: 298400, daysLeft: 10, perDayCents: 29840 })
+    expect(Math.round(got.pace)).toBe(71)
+    expect(got.categories.slice(0, 2).map(({ item, usedCents }) => [item.name, usedCents])).toEqual([['学习成长', 26700], ['餐饮', 18300]])
+  })
+  it('超支：剩余是负数，每天能花的归零，超的分类排最前', () => {
+    const got = budgetFigures(withTx(spend('大餐', '2026-12-22', 322640)), '2026-12', '2026-12-22')
+    expect(got.leftCents).toBe(365000 - 66600 - 322640)
+    expect(got.perDayCents).toBe(0)
+    expect(got.categories[0].item.name).toBe('餐饮')
+  })
+  it('过去的月份不算剩几天', () => { expect(budgetFigures(ix, '2026-11', '2026-12-22')).toMatchObject({ daysLeft: 0, perDayCents: 0, pace: 100 }) })
+})
+
+describe('七天和前几天', () => {
+  it('七天止于这一天，转账不算', () => {
+    expect(weekSpending(ix, '2026-12-22').map((item) => item.cents / 100)).toEqual([0, 118, 0, 28, 0, 73, 26])
+  })
+  it('挨着的三天空着也列，再往前只列有记录的', () => {
+    const { days, more } = pastDays(ix, '2026-12-22', 4)
+    expect(days.map((item) => [item.date.slice(8), item.title, item.empty])).toEqual([['21', '给朋友的生日小礼物', false], ['20', '没有记录', true], ['19', '公交往返', false], ['17', '讨论毕业设计的晚上', false]])
+    expect(days[3]).toMatchObject({ own: true, note: '打印和装订', expenseCents: 11800 })
+    expect(more).toBe(true)
+  })
+  it('第一条记录之前不列，没有记录就是空的', () => {
+    expect(pastDays(buildIndex({ ...demo, journalEntries: [], transactions: [spend('一', '2026-12-21', 100)] }), '2026-12-22', 4).days.map((item) => item.date)).toEqual(['2026-12-21'])
+    expect(pastDays(buildIndex({ ...demo, journalEntries: [], transactions: [] }), '2026-12-22', 4)).toEqual({ days: [], more: false })
+  })
+})
+
+describe('提醒', () => {
+  const at = (days: number) => [{ key: 'lastBackupAt', value: NOW.getTime() - days * 86_400_000, updatedAt: 0 }]
+  it('超过 7 天才提醒备份', () => {
+    expect(backupReminder({ ...demo, meta: at(7) }, NOW.getTime())).toBeNull()
+    expect(backupReminder({ ...demo, meta: at(12) }, NOW.getTime())).toBe('上次备份是 12 天前。')
+    expect([null, 0, 7, 8].map((days) => backupStale(days))).toEqual([true, false, false, true])
+    expect(backupLabel(daysSinceBackup(at(0), NOW.getTime()))).toBe('今天备份过')
+  })
+  it('从没备份过：只有演示数据不提醒，记过自己的就提醒', () => {
+    expect(backupReminder(demo, NOW.getTime())).toBeNull()
+    expect(backupReminder({ ...demo, transactions: [...demo.transactions, spend('mine', '2026-12-22', 100)] }, NOW.getTime())).toContain('还没有备份过')
+  })
+  it('同步：没开不提醒，离线、出错、时钟偏差各说各的', () => {
+    const state = { enabled: true, phase: 'idle' as const, error: null, clockSkewWarning: null }
+    expect(syncReminder(state)).toBeNull()
+    expect(syncReminder({ ...state, enabled: false, phase: 'offline' })).toBeNull()
+    expect(syncReminder({ ...state, phase: 'offline' })).toContain('还没同步')
+    expect(syncReminder({ ...state, phase: 'error', error: '口令不对' })).toBe('口令不对')
+    expect(syncReminder({ ...state, clockSkewWarning: '时钟差了 10 分钟' })).toBe('时钟差了 10 分钟')
+  })
+  it('往日回响的说法', () => {
+    const echo = demo.journalEntries[0]
+    expect(echoTitle(echo, '2026-12-22')).toBe('22 天前你写过')
+    expect(echoNote(echo, '2026-12-22')).toMatch(/^11月30日，和室友/)
+    expect(echoTitle(echo, '2027-11-30')).toBe('去年今天你写过')
+    expect(echoTitle(echo, '2028-11-30')).toBe('2 年前的今天你写过')
+  })
+})
+
+describe('地址和提示条', () => {
+  it('设置有二级地址，别的页没有', () => {
+    expect(readPlace('#settings/budget')).toEqual({ page: 'settings', section: 'budget' })
+    expect(readPlace('#settings')).toEqual({ page: 'settings' })
+    expect(readPlace('#calendar/x')).toEqual({ page: 'calendar' })
+    expect(readPlace('')).toEqual({ page: 'today' })
+  })
+  it('打开弹层收起提示条，排队的自动入账留下来，再开一层也还在', () => {
+    const after = { id: 2, message: '2 条固定收支已自动入账' }
+    expect(dismissed({ id: 1, message: '已合并' })).toBeNull()
+    const kept = dismissed({ id: 1, message: '已合并', after })
+    expect(kept).toEqual({ ...after, held: true })
+    expect(dismissed(kept)).toBe(kept)
+  })
+})

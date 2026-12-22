@@ -3,13 +3,14 @@ import { useApp } from '../../app-context'
 import { ComposerCard, DraftReview, hasPendingEntry, QueryAnswer, useComposer } from '../../components/composer'
 import { Icon } from '../../components/icons'
 import { JournalRow, TxRow } from '../../components/records'
-import { cssVars, Empty, InkTitle, MoodPicker, Rolling, Stepper } from '../../components/ui'
+import { Empty, MoodPicker, Rolling, Stepper } from '../../components/ui'
 import { db } from '../../db/database'
 import { repository } from '../../db/repository'
 import { dueRecurringRules, recurringToTransaction } from '../../domain/recurring/scheduler'
 import { findHistoricalEcho } from '../../domain/report/echoes'
 import type { RecurringRule } from '../../domain/types'
 import { addDays, dayLabel, daysInMonth, longWeekday, todayISO, WEEKDAYS, weekday } from '../../lib/date'
+import { cssVars } from '../../lib/css'
 import { yuan } from '../../lib/format'
 import { flow, net } from '../../lib/ledger'
 import { TodaySavings } from '../savings/SavingsPage'
@@ -28,9 +29,9 @@ function Notices() {
   const skip = async (rule: RecurringRule) => { await repository.skipRecurringRule(rule, today); await refresh(); toast(`这次先跳过${rule.title}`, true) }
   if (!due.length && !stale && !syncNotice) return null
   return <div className="notices">
-    {syncNotice && <div className="notice"><Icon name="save" /><span>{syncNotice}</span><button type="button" className="btn small" onClick={() => go('settings', 'set-cloud')}>去设置</button></div>}
+    {syncNotice && <div className="notice"><Icon name="backup" /><span>{syncNotice}</span><button type="button" className="btn small" onClick={() => go('settings', 'sync')}>去设置</button></div>}
     {due.map((rule) => <div className="notice" key={rule.id}><Icon name="repeat" /><span><b>{rule.title}</b>，{yuan(rule.amountCents)}，今天要记入吗？</span><button type="button" className="btn small ghost" onClick={() => void skip(rule)}>跳过</button><button type="button" className="btn small" onClick={() => void post(rule)}>入账</button></div>)}
-    {stale && <div className="notice"><Icon name="save" /><span>{days === null ? '还没有备份过，数据只在这个浏览器里。' : `上次备份是 ${days} 天前。`}</span><button type="button" className="btn small" onClick={() => go('settings', 'set-backup')}>去备份</button></div>}
+    {stale && <div className="notice"><Icon name="backup" /><span>{days === null ? '还没有备份过，数据只在这个浏览器里。' : `上次备份是 ${days} 天前。`}</span><button type="button" className="btn small" onClick={() => go('settings', 'backup')}>去备份</button></div>}
   </div>
 }
 
@@ -78,7 +79,7 @@ function Budget({ date }: { date: string }) {
       <div className="meter" title="竖线是按日期应走到的位置"><i className={left < 0 ? 'over' : ''} style={{ width: `${Math.min(100, spent / total * 100)}%` }} />{passed > 0 && <em style={{ left: `${passed / length * 100}%` }} />}</div>
       <p className="sm">{left >= 0 ? `还剩 ${yuan(left)}${daily ? `，接下来每天大约可以花 ${yuan(daily)}` : ''}。${quick ? '比日期进度快了一些。' : '节奏正常。'}` : `已经超出 ${yuan(-left)}。`}</p>
     </> : <p className="mu">还没有定预算。<button type="button" className="link" onClick={() => go('settings')}>去设置里填一个</button></p>}
-    {byCategory.length > 0 && <div className="cbl">{byCategory.map(({ item, used, budget }) => <div className="hb" key={item.id}><span>{item.name}</span><span className="t"><i style={{ width: `${Math.min(100, used / budget * 100)}%`, ...cssVars({ '--c': used > budget ? 'var(--out)' : ix.color(item.id) }) }} /></span><span className="v num">{yuan(used)}<small>/ {yuan(budget)}</small></span></div>)}</div>}
+    {byCategory.length > 0 && <div className="cbl">{byCategory.map(({ item, used, budget }) => <div className="hb" key={item.id}><span>{item.name}</span><span className="t"><i style={{ width: `${Math.min(100, used / budget * 100)}%`, ...cssVars({ '--c': used > budget ? 'var(--bad)' : ix.badge(item.id).color }) }} /></span><span className="v num">{yuan(used)}<small>/ {yuan(budget)}</small></span></div>)}</div>}
   </div>
 }
 
@@ -107,7 +108,7 @@ export function TodayPage({ date, setDate }: { date: string; setDate: (date: str
   }
   return <div className="view">
     <header className="vh">
-      <div><p className="sub">{date.slice(0, 4)}年，{longWeekday(date)}{isToday && '，今天'}</p><InkTitle text={dayLabel(date)} /><DayLine date={date} /></div>
+      <div><p className="sub">{date.slice(0, 4)}年，{longWeekday(date)}{isToday && '，今天'}</p><h1>{dayLabel(date)}</h1><DayLine date={date} /></div>
       <div className="acts"><MoodPicker value={ix.moodOf(date)} onChange={(mood) => void setMood(mood)} /><Stepper unit="天" label="回到今天" showReset={!isToday} onStep={(amount) => setDate(addDays(date, amount))} onReset={() => setDate(today)} /></div>
     </header>
     {otherDrafts.length > 0 && <div className="notice"><span>其他日期还有未入账的草稿</span>

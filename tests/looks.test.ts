@@ -1,0 +1,79 @@
+import { readFileSync } from 'node:fs'
+import { describe, expect, it } from 'vitest'
+import { CATEGORY_LOOKS, categoryLook } from '../src/lib/categoryLook'
+import { ACCENTS, accentIndex } from '../src/lib/look'
+import { createDemoLedger } from '../src/db/demoSeed'
+
+const css = readFileSync('src/styles/looks.css', 'utf8')
+const theme = (name: string) => Object.fromEntries([...css.slice(css.indexOf(`[data-look='${name}'] {`)).split('\n}')[0].matchAll(/--([\w-]+): (#[0-9a-f]{6});/g)].map((match) => [match[1], match[2]]))
+const THEMES = { paper: theme('paper'), swiss: theme('swiss'), night: theme('night') }
+
+const linear = (hex: string) => [1, 3, 5].map((at) => parseInt(hex.slice(at, at + 2), 16) / 255).map((value) => value <= .04045 ? value / 12.92 : ((value + .055) / 1.055) ** 2.4)
+const contrast = (a: string, b: string) => {
+  const [low, high] = [a, b].map((hex) => { const [r, g, b] = linear(hex); return .2126 * r + .7152 * g + .0722 * b }).sort((x, y) => x - y)
+  return (high + .05) / (low + .05)
+}
+const oklab = (rgb: number[]) => {
+  const [r, g, b] = rgb.map((value) => Math.max(0, value))
+  const [l, m, s] = [.4122214708 * r + .5363325363 * g + .0514459929 * b, .2119034982 * r + .6806995451 * g + .1073969566 * b, .0883024619 * r + .2817188376 * g + .6299787005 * b].map(Math.cbrt)
+  return [.2104542553 * l + .793617785 * m - .0040720468 * s, 1.9779984951 * l - 2.428592205 * m + .4505937099 * s, .0259040371 * l + .7827717662 * m - .808675766 * s]
+}
+// 红色弱、绿色弱的模拟矩阵（Machado 2009，程度 1.0）
+const BLIND = [[[.152286, 1.052583, -.204868], [.114503, .786281, .099216], [-.003882, -.048116, 1.051998]], [[.367322, .860646, -.227968], [.280085, .672501, .047413], [-.01182, .04294, .968881]]]
+const distance = (a: number[], b: number[]) => 100 * Math.hypot(...a.map((value, index) => value - b[index]))
+const between = (a: string, b: string) => {
+  const [x, y] = [linear(a), linear(b)]
+  const seen = (matrix: number[][], rgb: number[]) => oklab(matrix.map((row) => row.reduce((sum, part, index) => sum + part * rgb[index], 0)))
+  return { normal: distance(oklab(x), oklab(y)), weak: Math.min(...BLIND.map((matrix) => distance(seen(matrix, x), seen(matrix, y)))) }
+}
+
+describe('强调色', () => {
+  it('六个位置和顺序不变，靛已停用', () => {
+    expect(ACCENTS.map((item) => item.name)).toEqual(['默认', '靛', '黛', '柿', '莓', '墨'])
+    expect(ACCENTS.filter((item) => item.retired).map((item) => item.name)).toEqual(['靛'])
+  })
+  it('旧下标 1 按默认处理，2 到 5 原样保留，存坏的回到默认', () => {
+    expect([0, 1, 2, 3, 4, 5].map(accentIndex)).toEqual([0, 0, 2, 3, 4, 5])
+    expect([6, -1, 1.5, NaN, null, undefined, '2'].map(accentIndex)).toEqual([0, 0, 0, 0, 0, 0, 0])
+  })
+  it('2 到 5 的颜色没有变', () => {
+    expect(ACCENTS.slice(2).map((item) => [item.light, item.dark])).toEqual([['#2f5d55', '#8fc2b5'], ['#a04e1d', '#e8a27a'], ['#8e3456', '#e29ab4'], ['#1e1e1e', '#e8e2d4']])
+  })
+})
+
+describe('分类图标表', () => {
+  it('默认分类一个不漏，包括收入三类、转账、娱乐和其他', () => {
+    const ids = [...createDemoLedger().categories.map((item) => item.id), 'cat-fun', 'cat-other']
+    expect(Object.keys(CATEGORY_LOOKS).sort()).toEqual(ids.sort())
+  })
+  it('支出分类的图标和颜色两两不同，三类收入用同一个样子', () => {
+    const spend = ['cat-food', 'cat-social', 'cat-digital', 'cat-learning', 'cat-transport', 'cat-housing', 'cat-fun', 'cat-other'].map((id) => categoryLook(id))
+    expect(new Set(spend.map((item) => item.icon)).size).toBe(8)
+    expect(new Set(spend.map((item) => item.color)).size).toBe(8)
+    expect(new Set(['cat-living', 'cat-income', 'cat-other-income'].map((id) => JSON.stringify(categoryLook(id)))).size).toBe(1)
+  })
+  it('没见过的 id 按收支给默认样子，转账总是转账的样子', () => {
+    expect(categoryLook('cat-imported', 'income')).toEqual(categoryLook('cat-income'))
+    expect(categoryLook('cat-imported', 'expense')).toEqual(categoryLook('cat-other'))
+    expect(categoryLook('constructor')).toEqual(categoryLook('cat-other'))
+    expect(categoryLook('cat-food', 'transfer')).toEqual(categoryLook('cat-transfer'))
+  })
+})
+
+describe.each(Object.entries(THEMES))('%s 的颜色', (_name, color) => {
+  const categories = ['food', 'social', 'digital', 'learn', 'move', 'home', 'fun', 'other'].map((id) => color[`c-${id}`])
+  it('相邻两个分类色看得出区别，色弱也行，对底色不低于 3:1', () => {
+    categories.forEach((item, index) => {
+      expect(contrast(item, color.sf), item).toBeGreaterThanOrEqual(3)
+      if (!index) return
+      const gap = between(categories[index - 1], item)
+      expect(gap.normal, `${categories[index - 1]} 和 ${item}`).toBeGreaterThanOrEqual(15)
+      expect(gap.weak, `色弱：${categories[index - 1]} 和 ${item}`).toBeGreaterThanOrEqual(8)
+    })
+  })
+  it('文字不低于 4.5:1，图标不低于 3:1', () => {
+    for (const [text, under] of [['ink', 'bg'], ['ink', 'sf'], ['ink', 'sf2'], ['mu', 'bg'], ['mu', 'sf'], ['bad', 'sf'], ['in', 'sf'], ['deep', 'wash'], ['deep', 'bg'], ['acx', 'ac0']]) expect(contrast(color[text], color[under]), `${text} 在 ${under} 上`).toBeGreaterThanOrEqual(4.5)
+    for (const name of ['gold', 'rose', 'teal', 'violet', 'green', 'plum', 'grey']) expect(contrast(color[`i-${name}`], color.sf), name).toBeGreaterThanOrEqual(3)
+    for (const line of ['ctl', 'chart']) expect(contrast(color[line], color.sf), line).toBeGreaterThanOrEqual(3)
+  })
+})

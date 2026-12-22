@@ -7,6 +7,7 @@ import { queryTransactions, type QueryResult } from '../domain/nlp/queryEngine'
 import type { QueryDSL } from '../domain/nlp/types'
 import { sumCents, toCents } from '../domain/money'
 import type { MediaAsset } from '../domain/types'
+import { cssVars } from '../lib/css'
 import { dayLabel, nowHM, todayISO } from '../lib/date'
 import { toDraft, toRecords, type Draft, type DraftJournal, type DraftTx } from '../lib/draft'
 import { uid, yuan } from '../lib/format'
@@ -16,7 +17,7 @@ import { useLocalDraft, useSaveLock } from './useLocalDraft'
 import { Icon } from './icons'
 import { PendingPhotos, PhotoInput, Shot } from './photos'
 import { TxRow } from './records'
-import { cssVars, Field, InlineFeedback, Seg, Star } from './ui'
+import { Field, InlineFeedback, Seg, Star } from './ui'
 
 interface SpeechResultEvent { results: ArrayLike<ArrayLike<{ transcript: string }>> }
 interface SpeechRecognitionLike { lang: string; start: () => void; onresult: ((event: SpeechResultEvent) => void) | null; onend: (() => void) | null; onerror: (() => void) | null }
@@ -224,15 +225,15 @@ function Detected({ c }: { c: Composer }) {
   if (!c.live) return <span className="hint">{c.photos.length ? '可以直接保存图片，也可以再写几句' : '写完按 Ctrl + 回车，或点识别'}</span>
   if (c.live.kind === 'query') return <span className="chip"><i style={cssVars({ '--c': 'var(--ac)' })} />这是在查账，点查账看结果</span>
   const part = (type: string) => c.live?.transactions.filter((item) => item.type === type) ?? []
-  const chips = ([['expense', '支出', 'var(--out)'], ['income', '收入', 'var(--in)'], ['transfer', '转账', 'var(--mu)']] as const).flatMap(([type, name, color]) => {
+  const chips = ([['expense', '支出', 'var(--bad)'], ['income', '收入', 'var(--in)'], ['transfer', '转账', 'var(--mu)']] as const).flatMap(([type, name, color]) => {
     const items = part(type)
     return items.length ? [<span key={type} className="chip"><i style={cssVars({ '--c': color })} />{name} {items.length} 笔，{yuan(sumCents(items.map((item) => item.amountCents)))}</span>] : []
   })
   const unsure = c.live.transactions.some((item) => item.check)
-  return <>{chips}{unsure && <span className="chip"><i style={cssVars({ '--c': 'var(--out)' })} />有金额请核对</span>}{c.live.journals.length > 0 && <span className="chip"><i style={cssVars({ '--c': 'var(--ac)' })} />记事 {c.live.journals.length} 条</span>}</>
+  return <>{chips}{unsure && <span className="chip"><i style={cssVars({ '--c': 'var(--bad)' })} />有金额请核对</span>}{c.live.journals.length > 0 && <span className="chip"><i style={cssVars({ '--c': 'var(--ac)' })} />记事 {c.live.journals.length} 条</span>}</>
 }
 
-export function ComposerCard({ c, bare, title }: { c: Composer; bare?: boolean; title: string }) {
+export function ComposerCard({ c, bare, title }: { c: Composer; bare?: boolean; title?: string; placeholder?: string }) {
   const { ix } = useApp()
   useLayoutEffect(() => {
     if (bare && c.ready) document.getElementById('cin-drawer')?.focus({ preventScroll: true })

@@ -61,13 +61,13 @@ export function DailyChart({ points, mode, month }: { points: DayPoint[]; mode: 
       <rect width={width} height={height} fill="transparent" />
       {mode === 'spend' ? <>
         {points.map((item, index) => <g key={item.day}>
-          <rect x={index * step + step * .16} y={base - bar(item.expense)} width={step * .68} height={bar(item.expense)} rx={Math.min(3, step * .2)} style={{ fill: item.today || hover === index ? 'var(--out)' : 'color-mix(in oklab, var(--out) 62%, var(--sf2))' }} />
+          <rect x={index * step + step * .16} y={base - bar(item.expense)} width={step * .68} height={bar(item.expense)} rx={Math.min(3, step * .2)} style={{ fill: item.today || hover === index ? 'var(--chart)' : 'var(--chart2)' }} />
           {item.income > 0 && <circle cx={index * step + step / 2} cy={12} r={Math.min(5, step * .28)} style={{ fill: 'var(--in)' }} />}
         </g>)}
         {average > 0 && <><line x1={0} x2={width} y1={base - bar(average)} y2={base - bar(average)} style={{ stroke: 'var(--ink)', strokeDasharray: '3 4', opacity: .55 }} /><text x={width - 2} y={base - bar(average) - 6} textAnchor="end" style={{ fill: 'var(--ink)' }}>日均 {yuan(average)}</text></>}
       </> : past.length > 0 && <>
-        <path d={monotonePath(line)} fill="none" style={{ stroke: 'var(--ac)', strokeWidth: 2.2 }} strokeLinecap="round" />
-        {line.length > 0 && <circle cx={(spot ?? line[line.length - 1]).x} cy={(spot ?? line[line.length - 1]).y} r={4.5} style={{ fill: 'var(--sf)', stroke: 'var(--ac)', strokeWidth: 2.2 }} />}
+        <path d={monotonePath(line)} fill="none" style={{ stroke: 'var(--chart)', strokeWidth: 2.2 }} strokeLinecap="round" />
+        {line.length > 0 && <circle cx={(spot ?? line[line.length - 1]).x} cy={(spot ?? line[line.length - 1]).y} r={4.5} style={{ fill: 'var(--sf)', stroke: 'var(--chart)', strokeWidth: 2.2 }} />}
         <text x={2} y={14} style={{ fill: 'var(--ink)' }}>最高 {yuan(low + span)}，最低 {yuan(low)}</text>
       </>}
       <line x1={0} x2={width} y1={base} y2={base} style={{ stroke: 'var(--ln)' }} />
@@ -85,13 +85,13 @@ export function MonthsChart({ data, current }: { data: Array<{ month: string; in
   const max = Math.max(1000, ...data.flatMap((item) => [item.income, item.expense]))
   const tall = (value: number) => value / max * (base - 30)
   return <div className="chart" ref={ref}><svg viewBox={`0 0 ${width} ${height}`} height={height} role="img" aria-label="近六个月收入和支出">
-    <text x={0} y={12} style={{ fill: 'var(--in)', fontWeight: 600 }}>收入</text><text x={36} y={12} style={{ fill: 'var(--out)', fontWeight: 600 }}>支出</text>
+    <text x={0} y={12} style={{ fill: 'var(--in)', fontWeight: 600 }}>收入</text><text x={36} y={12} style={{ fill: 'var(--chart)', fontWeight: 600 }}>支出</text>
     {data.map((item, index) => {
       const x = index * step + step / 2
       const opacity = item.month === current ? 1 : .6
       return <g key={item.month}>
         <rect x={x - size - 2} y={base - tall(item.income)} width={size} height={tall(item.income)} rx={3} style={{ fill: 'var(--in)', opacity }}><title>{Number(item.month.slice(5))}月收入 {yuan(item.income)}</title></rect>
-        <rect x={x + 2} y={base - tall(item.expense)} width={size} height={tall(item.expense)} rx={3} style={{ fill: 'var(--out)', opacity }}><title>{Number(item.month.slice(5))}月支出 {yuan(item.expense)}</title></rect>
+        <rect x={x + 2} y={base - tall(item.expense)} width={size} height={tall(item.expense)} rx={3} style={{ fill: 'var(--chart)', opacity }}><title>{Number(item.month.slice(5))}月支出 {yuan(item.expense)}</title></rect>
         <text x={x} y={height - 6} textAnchor="middle" style={item.month === current ? { fill: 'var(--ink)', fontWeight: 600 } : undefined}>{Number(item.month.slice(5))}月</text>
       </g>
     })}

@@ -84,7 +84,7 @@ function GoalCard({ goal, onEdit, onBuy }: { goal: SavingsGoal; onEdit: () => vo
       <button type="button" className={`btn ${done ? 'pri' : 'ghost'}`} onClick={onBuy}>买到了</button>
     </form>
     {liveDeposits.length > 0 && <details className="sm"><summary>存取记录，{liveDeposits.length} 笔</summary>
-      {liveDeposits.slice(-20).reverse().map((item) => <div className="li" key={item.id}><div>{fullDate(item.date, today)}{item.note && <small>{item.note}</small>}</div><span className={`num ${item.amountCents < 0 ? 'out' : 'in'}`}>{item.amountCents < 0 ? '取出' : '存入'} {yuan(Math.abs(item.amountCents))}</span></div>)}
+      {liveDeposits.slice(-20).reverse().map((item) => <div className="li" key={item.id}><div>{fullDate(item.date, today)}{item.note && <small>{item.note}</small>}</div><span className={`num ${item.amountCents < 0 ? '' : 'in'}`}>{item.amountCents < 0 ? '取出' : '存入'} {yuan(Math.abs(item.amountCents))}</span></div>)}
       {liveDeposits.length > 20 && <p className="mu">只列出最近 20 笔</p>}
     </details>}
   </article>

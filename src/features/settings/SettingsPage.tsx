@@ -3,7 +3,8 @@ import { PhotoStrip } from '../../components/photos'
 import { useSaveLock } from '../../components/useLocalDraft'
 import { recentlyDeleted, repository } from '../../db/repository'
 import { yuan } from '../../lib/format'
-import { cssVars, PageHead, Seg } from '../../components/ui'
+import { PageHead, Seg } from '../../components/ui'
+import { cssVars } from '../../lib/css'
 import { ACCENTS, resolveSkin, SKINS } from '../../lib/look'
 import { AccountsCard, BudgetCard, RecurringCard } from './ledger-cards'
 import { AiCard, BackupCard, CloudSyncCard, DataCard, ImportCard, PinCard } from './vault-cards'
@@ -50,7 +51,7 @@ function DeletedCard() {
   </div>
 }
 
-export function SettingsPage() {
+export function SettingsPage(_: { section?: string }) {
   return <div className="view">
     <PageHead sub="外观、预算、账户和数据都在这里" title="设置" />
     <div className="jump" aria-label="跳到">{SECTIONS.map(([id, name]) => <button key={id} type="button" onClick={() => document.getElementById(`set-${id}`)?.scrollIntoView({ behavior: 'smooth' })}>{name}</button>)}</div>

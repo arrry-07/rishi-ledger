@@ -1,6 +1,12 @@
 import { formatCents } from '../domain/money'
 
+const LIST = new Intl.NumberFormat('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+
 export const yuan = (cents: number) => formatCents(cents)
+/** 账目列表里的金额：总是两位小数，不带货币符号；收入带加号。 */
+export function listAmount(cents: number, plus = false): string { return `${cents < 0 ? '−' : plus && cents > 0 ? '+' : ''}${LIST.format(Math.abs(Math.round(cents)) / 100)}` }
+/** 右栏和标题用的整元。 */
+export const wholeYuan = (cents: number) => formatCents(Math.round(cents / 100) * 100)
 export const signed = (cents: number) => formatCents(cents, true, '')
 export function signedShort(cents: number): string {
   const value = Math.round(Math.abs(cents) / 100)

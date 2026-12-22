@@ -1,10 +1,11 @@
 import { useEffect, useRef } from 'react'
 import { useApp } from '../../app-context'
-import { ComposerCard, DraftReview, QueryAnswer, useComposer } from '../../components/composer'
+import { ComposerCard, QueryAnswer, useComposer } from '../../components/composer'
 import { Icon } from '../../components/icons'
 import { JournalRow, TxRow } from '../../components/records'
-import { cssVars, Drawer, Empty, PageHead, Stepper } from '../../components/ui'
+import { Drawer, Empty, PageHead, Stepper } from '../../components/ui'
 import { findHistoricalEcho } from '../../domain/report/echoes'
+import { cssVars } from '../../lib/css'
 import { dayLabel, daysBetween, daysInMonth, longWeekday, monthLabel, shiftMonth, todayISO, toISO } from '../../lib/date'
 import { signed, signedShort, yuan } from '../../lib/format'
 import { flow, MOODS, net } from '../../lib/ledger'
@@ -35,7 +36,7 @@ export function CalendarPage({ month, setMonth }: { month: string; setMonth: (mo
     </PageHead>
     <div className="board" aria-label="月度看板">
       <div><span>收入</span><b className="num in">{yuan(income)}</b><small>上月 {yuan(flow(before, 'income'))}</small></div>
-      <div><span>支出</span><b className="num out">{yuan(expense)}</b><small>上月 {yuan(flow(before, 'expense'))}</small></div>
+      <div><span>支出</span><b className="num">{yuan(expense)}</b><small>上月 {yuan(flow(before, 'expense'))}</small></div>
       <div><span>结余</span><b className="num">{yuan(income - expense)}</b><small>上月 {yuan(net(before))}</small></div>
       <div><span>记录天数</span><b className="num">{recorded} <small>/ {passed || length} 天</small></b><small>共 {items.length} 笔账</small></div>
       <div><span>有意义的事</span><b className="num">{journals.filter((item) => item.highlight).length}</b><small>共 {journals.length} 条记事</small></div>
@@ -47,7 +48,7 @@ export function CalendarPage({ month, setMonth }: { month: string; setMonth: (mo
         const marks = ix.journalsOn(date).length
         const max = nets[index] >= 0 ? maxIn : maxOut
         const heat = has ? Math.round(10 + 36 * Math.sqrt(Math.abs(nets[index]) / max)) : 6
-        return <button key={date} type="button" className={`cc ${date.startsWith(month) ? '' : 'off'} ${date === today ? 'tdy' : ''}`} style={cssVars({ '--p': heat, '--tone': !has ? 'var(--mu)' : nets[index] >= 0 ? 'var(--in)' : 'var(--out)' })}
+        return <button key={date} type="button" className={`cc ${date.startsWith(month) ? '' : 'off'} ${date === today ? 'tdy' : ''}`} style={cssVars({ '--p': heat, '--tone': !has ? 'var(--mu)' : nets[index] >= 0 ? 'var(--in)' : 'var(--chart)' })}
           aria-label={`${dayLabel(date)}${has ? `，结余 ${yuan(nets[index])}` : ''}${marks ? `，${marks} 条记事` : ''}`} onClick={() => open({ kind: 'day', date })}>
           <span className="d num">{Number(date.slice(8))}</span>
           {marks > 0 && <span className="dots">{Array.from({ length: Math.min(3, marks) }, (_, dot) => <i key={dot} />)}</span>}
@@ -68,7 +69,7 @@ export function DayDrawer({ date, onClose }: { date: string; onClose: () => void
   const echo = findHistoricalEcho(ix.journals, date)
   const today = todayISO()
   return <Drawer title={dayLabel(date)} sub={`${longWeekday(date)}${date === today ? '，今天' : date > today ? '，还没到' : ''}${mood ? `，心情${MOODS[mood]}` : ''}`} onClose={onClose}>
-    <div className="trio"><div><span>收入</span><b className="num in">{yuan(flow(items, 'income'))}</b></div><div><span>支出</span><b className="num out">{yuan(flow(items, 'expense'))}</b></div><div><span>结余</span><b className="num">{yuan(net(items))}</b></div></div>
+    <div className="trio"><div><span>收入</span><b className="num in">{yuan(flow(items, 'income'))}</b></div><div><span>支出</span><b className="num">{yuan(flow(items, 'expense'))}</b></div><div><span>结余</span><b className="num">{yuan(net(items))}</b></div></div>
     {line && <p className="quote">“{line}”</p>}
     <div className="rows">{journals.map((item) => <JournalRow key={item.id} item={item} />)}{items.map((item) => <TxRow key={item.id} item={item} photos />)}</div>
     {!items.length && !journals.length && <Empty title="这一天还空着">点「补一条」，账和事都能补上。</Empty>}
@@ -85,8 +86,7 @@ export function ComposeDrawer({ date: initial, files, onClose }: { date: string;
   useEffect(() => { if (!composer.ready) return; const list = pending.current; pending.current = undefined; if (list) void composer.addFiles(list) })
   return <Drawer wide title={date === todayISO() ? '记一条' : '补一条'} onClose={onClose}>
     <div className="row" style={{ borderTop: 0, paddingTop: 0 }}><label className="lb2" htmlFor="compose-date">记到哪一天</label><input id="compose-date" disabled={!composer.ready || composer.saving} type="date" max={todayISO()} value={date} onChange={(event) => { if (!event.target.value) return; composer.setDate(event.target.value) }} /></div>
-    <ComposerCard bare c={composer} title={`${dayLabel(date)}发生了什么？`} />
-    <DraftReview bare c={composer} />
+    <ComposerCard bare c={composer} placeholder={`${dayLabel(date)}花了什么、遇到什么，写在一起就行`} />
     <QueryAnswer c={composer} />
   </Drawer>
 }

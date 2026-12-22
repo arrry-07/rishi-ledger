@@ -1,6 +1,7 @@
 import { sumCents, transactionNetCents } from '../domain/money'
 import { DAY_PREFIX, type DayNote } from '../db/repository'
 import type { Account, Category, JournalEntry, LedgerSnapshot, MediaAsset, Transaction } from '../domain/types'
+import { categoryLook, type Badge } from './categoryLook'
 
 /** 每日心情和一句话存在 meta 表，键是 day:YYYY-MM-DD；mood 0 表示没选过，-1 表示特意取消。 */
 export const BUDGET_KEY = 'monthlyBudgetCents'
@@ -29,8 +30,8 @@ export interface LedgerIndex {
   categories: Category[]
   category: (id: string) => Category | undefined
   account: (id: string) => Account | undefined
-  color: (categoryId: string) => string
-  accountColor: (accountId: string) => string
+  /** 一笔账或一个分类的图标和颜色，见 categoryLook.ts */
+  badge: (categoryId: string, type?: Transaction['type']) => Badge
   asset: (id: string) => MediaAsset | undefined
   assets: MediaAsset[]
   day: (date: string) => DayNote
@@ -56,9 +57,6 @@ export function buildIndex(snapshot: LedgerSnapshot): LedgerIndex {
   const categories = snapshot.categories.filter((item) => !item.deletedAt).sort((a, b) => a.sortOrder - b.sortOrder)
   const categoryMap = new Map(snapshot.categories.map((item) => [item.id, item]))
   const accountMap = new Map(snapshot.accounts.map((item) => [item.id, item]))
-  const palette = (ids: string[]) => new Map(ids.map((id, index) => [id, `var(--k${index % 8 + 1})`]))
-  const categoryColors = palette(categories.map((item) => item.id))
-  const accountColors = palette(accounts.map((item) => item.id))
   // JSON 备份不带图片内容，恢复后可能只剩一条没有 blob 的记录，这里直接忽略
   const assets = snapshot.assets.filter((item) => !item.deletedAt && item.thumbBlob instanceof Blob && item.blob instanceof Blob)
   const assetMap = new Map(assets.map((item) => [item.id, item]))
@@ -72,8 +70,7 @@ export function buildIndex(snapshot: LedgerSnapshot): LedgerIndex {
     txIn: (month) => monthMap.get(month) ?? [],
     category: (id) => categoryMap.get(id),
     account: (id) => accountMap.get(id),
-    color: (id) => categoryColors.get(id) ?? 'var(--k8)',
-    accountColor: (id) => accountColors.get(id) ?? 'var(--k8)',
+    badge: (id, type) => categoryLook(id, type ?? categoryMap.get(id)?.flow),
     asset: (id) => assetMap.get(id),
     moodOf: (date) => Math.max(0, day(date).mood) || (day(date).mood < 0 ? 0 : Math.max(0, ...journalsOn(date).map((item) => moodFromWord(item.mood)))),
     budgetCents: typeof total === 'number' ? total : sumCents(categories.filter((item) => item.flow === 'expense').map((item) => item.monthlyBudgetCents ?? 0))

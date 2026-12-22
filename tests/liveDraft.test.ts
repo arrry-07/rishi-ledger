@@ -1,0 +1,74 @@
+import { describe, expect, it } from 'vitest'
+import { createDemoLedger } from '../src/db/demoSeed'
+import { parseNaturalLanguage } from '../src/domain/nlp/localParser'
+import type { LedgerSnapshot } from '../src/domain/types'
+import { countRecords, liveDraft, needsCheck, toRecords, withoutRow, type Draft } from '../src/lib/draft'
+
+const demo = createDemoLedger(new Date('2026-12-22T12:00:00+08:00'))
+const snapshot: LedgerSnapshot = { ...demo, assets: [], meta: [] }
+const DATE = '2026-12-22'
+const context = { date: DATE, accounts: demo.accounts.map((item) => item.name), categories: demo.categories.map((item) => item.name) }
+const type = (previous: Draft | null, text: string) => liveDraft(previous, parseNaturalLanguage(text, context), snapshot, DATE, [])
+const edit = (draft: Draft, index: number, patch: Partial<Draft['tx'][number]>): Draft => ({ ...draft, tx: draft.tx.map((item, at) => at === index ? { ...item, ...patch } : item) })
+
+describe('边写边列', () => {
+  it('接着打字时行的 id 不变，新的一笔排在后面', () => {
+    const first = type(null, '午餐 26 元')!
+    const next = type(first, '午餐 26 元，打车 18.5 元')!
+    expect(next.tx.map((item) => item.note)).toEqual(['午餐', '打车'])
+    expect(next.tx[0].id).toBe(first.tx[0].id)
+    expect(type(next, '早餐 8 元，午餐 26 元，打车 18.5 元')!.tx.slice(1).map((item) => item.id)).toEqual(next.tx.map((item) => item.id))
+  })
+
+  it('用户改过的分类和账户，原话没动那一项就留着；原话改了的用新的', () => {
+    const mine = edit(type(null, '午餐 26 元')!, 0, { category: '社交聚餐', amount: '30', worthy: true })
+    const more = type(mine, '午餐 26 元，地铁 4 元')!
+    expect(more.tx[0]).toMatchObject({ category: '社交聚餐', amount: '30', worthy: true })
+    const changed = type(more, '午餐 28 元，地铁 4 元')!
+    expect(changed.tx[0]).toMatchObject({ category: '社交聚餐', amount: '28', worthy: true })
+  })
+
+  it('去掉的行接着打字也不会回来，那一句改了才重新列', () => {
+    const both = type(null, '午餐 26 元，地铁 4 元')!
+    const one = withoutRow(both, both.tx[0].id)
+    expect(type(one, '午餐 26 元，地铁 4 元，水果 9 元')!.tx.map((item) => item.note)).toEqual(['地铁', '水果'])
+    expect(type(one, '午餐 27 元，地铁 4 元')!.tx.map((item) => item.note)).toEqual(['午餐', '地铁'])
+  })
+
+  it('手动加的行一直在，文字清空了也在', () => {
+    const typed = type(null, '午餐 26 元')!
+    const added: Draft = { ...typed, tx: [...typed.tx, { id: 'mine', type: 'expense', amount: '5', category: '其他', account: '微信', note: '手动', tags: [], worthy: false, time: '' }] }
+    expect(type(added, '午餐 26 元，地铁 4 元')!.tx.map((item) => item.note)).toEqual(['午餐', '地铁', '手动'])
+  })
+
+  it('选过的日期留着，没选过就跟着原话走', () => {
+    const typed = type(null, '昨天午餐 26 元')!
+    expect(typed.date).toBe('2026-12-21')
+    expect(type({ ...typed, date: '2026-12-10' }, '昨天午餐 26 元，地铁 4 元')!.date).toBe('2026-12-10')
+    expect(type(typed, '前天午餐 26 元')!.date).toBe('2026-12-20')
+  })
+
+  it('点过「没问题」的不再问，金额一变就要重新核对', () => {
+    const unsure = type(null, '和室友吃火锅 AA 了 120 我出一半')!
+    expect(needsCheck(unsure)).toBe(true)
+    const fine = edit(unsure, 0, { check: undefined })
+    expect(needsCheck(fine)).toBe(false)
+    expect(needsCheck(type(fine, '和室友吃火锅 AA 了 120 我出一半。地铁 4 元')!)).toBe(false)
+    expect(needsCheck(type(fine, '和室友吃火锅 AA 了 150 我出一半')!)).toBe(true)
+  })
+
+  it('账连着的记事在重新列之后仍然连着', () => {
+    const typed = type(null, '午餐 26 元，和同学聊到很开心')!
+    const next = type(typed, '午餐 26 元，和同学聊到很开心。打车 18 元')!
+    expect(next.tx[0].journalId).toBe(next.journals[0].id)
+    const saved = toRecords(next, snapshot, [], true)
+    expect(saved.transactions[0].linkedJournalId).toBe(saved.journals[0].id)
+    expect(saved.transactions[0]).not.toHaveProperty('read')
+  })
+
+  it('条数只算真会入账的', () => {
+    const typed = type(null, '午餐 26 元，地铁 4 元')!
+    expect(countRecords(typed)).toBe(2)
+    expect(countRecords(edit(typed, 0, { amount: '' }))).toBe(1)
+  })
+})
