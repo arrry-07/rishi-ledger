@@ -98,6 +98,8 @@ test('设置页内命令跳转在退栈恢复滚动后仍可见', async ({ app }
   await app.setViewportSize({ width: 1280, height: 500 })
   for (let i = 0; i < 4; i++) {
     await go(app, 'settings', 'budget')
+    // 打开后下一帧会把标题对齐一次，等它对齐完再滚
+    await expect(app.locator('#set-budget h2').first()).toBeFocused()
     await app.evaluate(() => window.scrollTo(0, 9999))
     await expect.poll(() => app.evaluate(() => window.scrollY)).toBeGreaterThan(100)
     await app.keyboard.press('Control+k')

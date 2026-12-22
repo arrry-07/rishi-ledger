@@ -28,7 +28,8 @@ export function useBlobUrl(blob: Blob | undefined): string | undefined {
     if (!blob) { setUrl(undefined); return }
     const next = URL.createObjectURL(blob)
     setUrl(next)
-    return () => URL.revokeObjectURL(next)
+    // 图片可能还在加载，马上收回地址 Safari 会报加载失败
+    return () => { window.setTimeout(() => URL.revokeObjectURL(next), 1000) }
   }, [blob])
   return url
 }

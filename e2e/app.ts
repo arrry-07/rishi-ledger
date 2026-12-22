@@ -50,6 +50,8 @@ export async function record(page: Page, text: string) {
   await page.fill('#cin', text)
   await confirm(page).click()
   await expect(page.locator('.review')).toHaveCount(0)
+  // 清单先收起，账本随后才刷新；存完之前输入框是停用的
+  await expect(page.locator('.composer[inert]')).toHaveCount(0)
 }
 
 export const undo = (page: Page) => page.locator('.toast button').click()
