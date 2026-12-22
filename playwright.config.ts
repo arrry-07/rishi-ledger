@@ -1,7 +1,8 @@
 import { defineConfig } from '@playwright/test'
 
 // 用机器上已有的 Chrome，不另外下载浏览器；GitHub 的 ubuntu 镜像自带。
-const PORT = 4187
+// 几个工作树同时跑时用 E2E_PORT 错开端口
+const PORT = Number(process.env.E2E_PORT) || 4187
 
 export default defineConfig({
   testDir: 'e2e',
@@ -9,7 +10,8 @@ export default defineConfig({
   forbidOnly: Boolean(process.env.CI),
   // 不自动重试：偶发失败要看得见，不能被重试盖过去
   retries: 0,
-  workers: process.env.CI ? 2 : undefined,
+  // 本地也限制并发：32 逻辑核默认会开 16 个真实 Chrome，易挤爆 16 GB 内存
+  workers: 2,
   reporter: process.env.CI ? [['list'], ['github'], ['html', { open: 'never' }]] : 'list',
   use: {
     baseURL: `http://127.0.0.1:${PORT}`,
