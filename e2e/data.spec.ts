@@ -1,3 +1,4 @@
+import { strToU8, zipSync } from 'fflate'
 import { expect, go, picture, record, test, undo } from './app'
 
 test('清空后撤销和不带图合并后，原图当次仍可读取', async ({ app }) => {
@@ -67,3 +68,19 @@ for (const action of ['补图', '星标']) {
     await expect(row.locator('.ttl')).toHaveText('后来改的标题')
   })
 }
+
+test('ZIP 少图会报告数量，文字账照常恢复，坏账本不写入', async ({ app }) => {
+  await go(app, 'settings', 'backup')
+  const restore = async (content: string) => {
+    const zip = zipSync({ 'ledger.json': strToU8(content) })
+    await app.locator('#set-backup input[type=file]').setInputFiles({ name: 'restore.zip', mimeType: 'application/zip', buffer: Buffer.from(zip) })
+  }
+  const tx = { id: 'legacy', date: '2025-02-29', time: '', note: '旧账', type: 'expense', amountCents: 0, accountId: 'a', categoryId: 'c', updatedAt: 1 }
+  const assets = ['one', 'two'].map((id) => ({ id, sha256: id, updatedAt: 1, sizeBytes: 3 }))
+  await restore(JSON.stringify({ transactions: [tx], assets }))
+  await expect(app.locator('.toast')).toContainText('2 张图片未恢复')
+  await expect(app.locator('#row-reset')).toContainText('18 笔账')
+  await restore('{')
+  await expect(app.locator('.toast')).toContainText('没有恢复')
+  await expect(app.locator('#row-reset')).toContainText('18 笔账')
+})

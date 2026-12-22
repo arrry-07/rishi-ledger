@@ -32,9 +32,12 @@ export function BackupPanel() {
   const restore = async (file: File) => {
     try {
       if (file.size > MAX_ARCHIVE_BYTES) throw new LedgerSizeError()
-      const data = file.name.toLowerCase().endsWith('.zip') ? await (await archive()).importLedgerZip(await file.arrayBuffer()) : JSON.parse(await file.text()) as Partial<LedgerSnapshot>
+      const zip = file.name.toLowerCase().endsWith('.zip') ? await (await archive()).importLedgerZip(await file.arrayBuffer()) : null
+      const data = zip ?? JSON.parse(await file.text()) as Partial<LedgerSnapshot>
       if (!Array.isArray(data?.transactions)) throw new Error('这不是日拾导出的备份，没有恢复')
-      await repository.mergeSnapshot(data); await refresh(); toast('备份已合并进来', true)
+      await repository.mergeSnapshot(data)
+      await refresh()
+      toast(zip?.skippedImages ? `备份已合并进来，${zip.skippedImages} 张图片未恢复` : '备份已合并进来', true)
     } catch (error) { toast(error instanceof SyntaxError ? '这不是日拾导出的备份，没有恢复' : reason(error, '备份文件读不出来')) }
   }
   const sync = async () => { try { const result = await bindDirectoryAndSync(await light(snapshot)); await repository.mergeSnapshot(result.snapshot); toast('同步文件夹已合并', true); setMessage(`${result.message}。图片请用 ZIP 搬。`); await backedUp() } catch (error) { if (!(error instanceof DOMException && error.name === 'AbortError')) setMessage(reason(error, '目录同步没有完成')) } }

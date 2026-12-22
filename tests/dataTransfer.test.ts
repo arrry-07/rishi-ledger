@@ -7,14 +7,21 @@ import { decryptLedgerSnapshot, deriveSyncCredentials, encryptLedgerSnapshot, ge
 import { createDemoLedger } from '../src/db/demoSeed'
 
 describe('备份文件边界', () => {
-  it('ZIP 缺少未删除的图片或内容校验不符时拒绝整包，保留 JPEG 类型', async () => {
+  it('ZIP 缺少图片或内容校验不符时跳过坏图，保留文字、好图和 JPEG 类型', async () => {
     const image = strToU8('abc')
     const sha256 = 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad'
     const asset = { id: 'j', sha256, mimeType: 'image/jpeg', updatedAt: 1, deletedAt: null, sizeBytes: 3 }
-    const ledger = strToU8(JSON.stringify({ transactions: [], assets: [asset] }))
-    const file = (bytes?: Uint8Array) => zipSync({ 'ledger.json': ledger, ...(bytes && { [`assets/${sha256}.webp`]: bytes }) })
-    await expect.soft(importLedgerZip(file())).rejects.toThrow('图片')
-    await expect.soft(importLedgerZip(file(strToU8('xyz')))).rejects.toThrow('图片')
+    const good = { ...asset, id: 'good', sha256: 'legacy-image' }
+    const ledger = strToU8(JSON.stringify({ transactions: createDemoLedger().transactions, assets: [asset, good, { ...asset, id: 'deleted', deletedAt: 1 }] }))
+    const file = (bytes?: Uint8Array) => zipSync({ 'ledger.json': ledger, 'assets/legacy-image.webp': image, ...(bytes && { [`assets/${sha256}.webp`]: bytes }) })
+    for (const zip of [file(), file(strToU8('xyz'))]) {
+      const restored = await importLedgerZip(zip)
+      expect(restored.skippedImages).toBe(1)
+      expect(restored.transactions).toHaveLength(17)
+      expect(restored.assets?.map((row) => row.id)).toEqual(['good'])
+      expect(await restored.assets?.[0].blob.text()).toBe('abc')
+    }
+    await expect(importLedgerZip(zipSync({ 'ledger.json': strToU8('{') }))).rejects.toThrow()
     expect((await importLedgerZip(file(image))).assets?.[0].blob.type).toBe('image/jpeg')
   })
 
@@ -69,4 +76,20 @@ describe('备份文件边界', () => {
     const input = encodeQrChunks({ transactions: [] }, 10).map((chunk) => chunk.payload).join('\n')
     expect(await decodeQrChunksWithPassword(parseQrPayloads(input))).toEqual({ transactions: [] })
   })
+
+  it('ZIP 单张图片压缩流损坏时其他文件仍能读出', async () => {
+    const name = 'assets/damaged.webp'
+    const image = strToU8('abc'.repeat(50))
+    const assets = ['damaged', 'good'].map((id) => ({ id, sha256: id, sizeBytes: image.length, updatedAt: 1 }))
+    const zip = zipSync({
+      [name]: image, 'assets/good.webp': image, 'ledger.json': strToU8(JSON.stringify({ transactions: [], assets }))
+    })
+    const header = new DataView(zip.buffer)
+    const start = 30 + header.getUint16(26, true) + header.getUint16(28, true)
+    zip[start] |= 6 // deflate 保留块类型
+    const result = await importLedgerZip(zip)
+    expect(result.skippedImages).toBe(1)
+    expect(result.assets?.map((row) => row.id)).toEqual(['good'])
+  })
+
 })
