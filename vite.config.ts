@@ -5,6 +5,8 @@ import { VitePWA } from 'vite-plugin-pwa'
 import { localApiProxy } from './vite.local-api'
 
 export default defineConfig({
+  // 新版接管时会清理旧预缓存。让仍在编辑的旧页面无需再下载上一版的 JS。
+  build: { rollupOptions: { output: { inlineDynamicImports: true } } },
   plugins: [
     react(),
     tailwindcss(),
@@ -33,7 +35,7 @@ export default defineConfig({
       }
     },
     VitePWA({
-      registerType: 'prompt',
+      registerType: 'autoUpdate',
       includeAssets: ['icons/rishi.svg'],
       manifest: {
         name: '日拾',
@@ -48,7 +50,6 @@ export default defineConfig({
         ]
       },
       workbox: {
-        clientsClaim: true,
         navigateFallbackDenylist: [/^\/(?:api|local-api)(?:[/?]|$)/],
         // 中文字体按字切成很多小片，用到哪片缓存哪片，不整包预载
         runtimeCaching: [{

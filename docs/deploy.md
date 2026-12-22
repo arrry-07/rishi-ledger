@@ -34,7 +34,7 @@ npx wrangler dev --local --persist-to ./output/local-d1 --var SETUP_CODE:local-o
 
 - 用随机测试令牌和假数据走一次创建、读取、带版本更新、旧版本冲突（412）和删除。删除带 `If-Match` 时只删除匹配版本，不带时维持现有客户端的幂等删除。账本上限为 1,800,000 字节。
 - `/api` 和 `/api/*` 由 Worker 优先处理，未知接口返回 404。API 的禁止缓存和安全头来自 `worker/http.ts`。静态页的 `public/_headers` 只允许本站脚本，禁用对象、嵌入与修改基址，保留自填模型接口和本机图片预览。
-- `npm run test:e2e -- e2e/offline.spec.ts --workers=1` 验证首屏字体、断网打开和升级。只补存首次加载过的字体片，其余按需缓存。新版本等旧标签页关闭后才激活并清理旧预缓存。
+- `npm run test:e2e -- e2e/offline.spec.ts --workers=1` 验证首屏字体、断网打开和升级。只补存首次加载过的字体片，其余按需缓存。新版 Service Worker 装好后自动接管并清理旧预缓存，不强制刷新编辑页。构建把扫码解码等动态导入的 JS 合入主包，旧页面首次扫码也不需要再下载已下线的分片。
 
 ## 上线后检查
 
@@ -55,7 +55,7 @@ npx wrangler dev --local --persist-to ./output/local-d1 --var SETUP_CODE:local-o
 | --- | --- |
 | 构建失败，提示名字不匹配 | 把 Cloudflare 里的项目名改成 `rishi-ledger` |
 | 构建失败，别的原因 | 在 Deployments 页底部的构建记录里复制最后 30 行，发给 AI |
-| 更新后还是旧页面 | 关掉所有日拾标签页再打开，离线缓存会换成新版 |
+| 更新后还是旧页面 | 联网并保存手头的内容后刷新。首次刷新可能刚触发下载，等新版接管后再刷新即可 |
 | 新版有问题 | Deployments 里找到上一个版本，选回滚 |
 
 ## 想让 AI 带着做
