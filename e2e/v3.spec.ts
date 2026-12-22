@@ -314,6 +314,15 @@ test.describe('设置的二级地址', () => {
     await expect(app.locator('#set-budget')).toBeVisible()
   })
 
+  test('键盘进详情时，标题上看得见焦点框', async ({ app }) => {
+    await go(app, 'settings')
+    await app.locator('#row-accounts').focus()
+    await app.keyboard.press('Enter')
+    const title = app.locator('#set-accounts h2').first()
+    await expect(title).toBeFocused()
+    expect(await title.evaluate((node) => getComputedStyle(node).outlineStyle)).toBe('solid')
+  })
+
   test('不认识的地址当成目录，不会空白', async ({ app }) => {
     await app.evaluate(() => { location.hash = 'settings/nothing' })
     await expect(app.locator('.idx')).toBeVisible()
@@ -465,4 +474,13 @@ test('大图关掉时淡出的是画面本身，不重新加载已经释放的�
   expect(Math.abs((shadow.middle?.[1] ?? 0) - 128)).toBeLessThan(12)
   await app.clock.runFor(200)
   await expect(app.locator('exit-shadow')).toHaveCount(0)
+})
+
+test('手机上攒钱卡的「全部」，上下偏一点也点得中', async ({ app }) => {
+  await app.setViewportSize({ width: 390, height: 844 })
+  const link = app.locator('#today-savings .link')
+  await link.scrollIntoViewIfNeeded()
+  const box = (await link.boundingBox())!
+  await app.mouse.click(box.x + box.width / 2, box.y - 9)
+  await expect(app.locator('.pots')).toBeVisible()
 })

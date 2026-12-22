@@ -21,7 +21,7 @@
 .det .title { display: grid; grid-template-columns: 44px minmax(0, 1fr); gap: 0 14px; align-items: center; padding: 0 4px; min-height: 70px; }
 .det .title .tile { width: 44px; height: 44px; border-radius: calc(13px * var(--rs)); }
 .det .title .icon { width: 25px; height: 25px; }
-.det .title h2 { font-size: 1.62rem; line-height: 1.3; outline: none; }
+.det .title h2 { font-size: 1.62rem; line-height: 1.3; }
 .det .title p { color: var(--mu); font-size: .875rem; }
 .up { display: inline-flex; align-items: center; gap: 2px; min-height: 44px; padding-right: 14px; color: var(--deep); font-weight: 500; margin: -8px 0 -10px; justify-self: start; }
 .det .card { padding: 4px 20px; }

@@ -12,7 +12,7 @@ export interface Draft { date: string; source: 'local' | 'ai'; tx: DraftTx[]; jo
 /** 本地规则最初读出的内容。边写边列时用它认出哪些是用户自己改的。 */
 type ReadTx = Pick<DraftTx, 'type' | 'amount' | 'category' | 'account' | 'targetAccount' | 'note' | 'worthy' | 'check'>
 type ReadJournal = Pick<DraftJournal, 'title' | 'body' | 'highlight'>
-/** 边写边列的草稿：said 是原话里的日期，dropped 是用户去掉的行（按最初读出的内容记）。 */
+/** 边写边列的草稿：said 是原话里的日期，dropped 是用户去掉的行（按 mark 记）。 */
 interface Live { said: string; dropped: string[] }
 
 const text = (value: unknown, fallback = '') => typeof value === 'string' ? value : fallback
@@ -47,6 +47,8 @@ export function toDraft(result: ParseResult, snapshot: LedgerSnapshot, date: str
 const readTx = ({ type, amount, category, account, targetAccount, note, worthy, check }: DraftTx): ReadTx => ({ type, amount, category, account, targetAccount, note, worthy, check })
 const readJournal = ({ title, body, highlight }: DraftJournal): ReadJournal => ({ title, body, highlight })
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
+/** 认出去掉的是哪一行。星标、账户、分类和核对提示会被同一句里后面的话带着变，不能拿来认。 */
+const mark = (read: ReadTx | ReadJournal) => JSON.stringify('amount' in read ? [read.type, read.amount, read.note] : [read.title, read.body])
 
 /** 新旧两批行配对：先找读出来一模一样的，剩下的按先后顺序找说的是同一件事的。 */
 function pair<T extends { read?: object; photo?: true }>(rows: T[], before: T[], alike: (row: T, old: T) => boolean): Array<T | undefined> {
@@ -83,10 +85,10 @@ export function liveDraft(previous: Draft | null, result: ParseResult, snapshot:
   const before = previous?.live ? previous : undefined
   const photo = result.rawText.trim() ? undefined : true as const
   // 文字全删掉就是重新写，去掉过什么不用再记
-  const listed = new Set(fresh.journals.map((item) => JSON.stringify(readJournal(item))))
+  const listed = new Set(fresh.journals.map((item) => mark(readJournal(item))))
   const gone = (before?.live?.dropped ?? []).filter((item) => result.rawText.trim() || listed.has(item))
   const dropped = [...gone]
-  const present = (read: object) => { const at = dropped.indexOf(JSON.stringify(read)); if (at < 0) return true; dropped.splice(at, 1); return false }
+  const present = (read: ReadTx | ReadJournal) => { const at = dropped.indexOf(mark(read)); if (at < 0) return true; dropped.splice(at, 1); return false }
   const freshJournals = fresh.journals.map((item) => ({ ...item, photo, read: readJournal(item) })).filter((item) => present(item.read))
   const oldJournals = pair(freshJournals, before?.journals.filter((item) => item.read) ?? [], sameNote)
   const listedNotes = freshJournals.map((item, index) => keepEdits(item, oldJournals[index], item.photo))
@@ -99,6 +101,8 @@ export function liveDraft(previous: Draft | null, result: ParseResult, snapshot:
   const tx = freshTx.map((item, index) => {
     const old = oldTx[index]
     const merged = keepEdits(item, old)
+    // 收支是用户翻过的，分类就一起沿用，不能配上新读出来的另一边的分类
+    if (old && merged.type !== item.type) merged.category = old.category
     // 金额变了就得重新核对，不能沿用上一个数字的「没问题」
     if (old?.read?.amount !== item.read.amount) merged.check = item.check
     return { ...merged, time: old?.time ?? item.time, journalId: item.journalId && renamed.get(item.journalId) }
@@ -120,7 +124,7 @@ export function handAdded(draft: Draft | null): Draft | null {
 /** 去掉一行。边写边列时记住去掉的是什么，接着打字不会又冒出来。 */
 export function withoutRow(draft: Draft, id: string): Draft {
   const gone = [...draft.tx, ...draft.journals].find((item) => item.id === id)
-  const live = draft.live && gone?.read ? { ...draft.live, dropped: [...draft.live.dropped, JSON.stringify(gone.read)] } : draft.live
+  const live = draft.live && gone?.read ? { ...draft.live, dropped: [...draft.live.dropped, mark(gone.read)] } : draft.live
   return { ...draft, live, tx: draft.tx.filter((item) => item.id !== id), journals: draft.journals.filter((item) => item.id !== id) }
 }
 

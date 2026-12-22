@@ -35,6 +35,20 @@ describe('边写边列', () => {
     expect(type(one, '午餐 27 元，地铁 4 元')!.tx.map((item) => item.note)).toEqual(['午餐', '地铁'])
   })
 
+  it('去掉的行不会因为后面补的话改了星标、账户或核对提示而回来', () => {
+    const first = type(null, '午餐 26 元')!
+    const gone = withoutRow(first, first.tx[0].id)
+    for (const more of ['，很开心', '，和朋友一起', '，用支付宝', '，都用支付宝', '，每人一半']) expect(type(gone, `午餐 26 元${more}`)?.tx ?? [], more).toEqual([])
+  })
+
+  it('翻成收入以后接着打字，分类跟着收入走，不会挂到支出分类上', () => {
+    const mine = edit(type(null, '50 元')!, 0, { type: 'income', category: '其他收入' })
+    const more = type(mine, '50 元打车')!
+    expect(more.tx[0]).toMatchObject({ type: 'income', category: '其他收入', amount: '50' })
+    const saved = toRecords(more, snapshot, [], true).transactions[0]
+    expect(demo.categories.find((item) => item.id === saved.categoryId)?.flow).toBe('income')
+  })
+
   it('手动加的行一直在，文字清空了也在', () => {
     const typed = type(null, '午餐 26 元')!
     const added: Draft = { ...typed, tx: [...typed.tx, { id: 'mine', type: 'expense', amount: '5', category: '其他', account: '微信', note: '手动', tags: [], worthy: false, time: '' }] }

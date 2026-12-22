@@ -164,8 +164,8 @@ export function ResetPanel() {
   const isDemo = snapshot.meta.find((item) => item.key === 'demoMode')?.value === 'loaded'
   const demo = async () => {
     const prompt = syncState.enabled
-      ? '载入演示账本会先断开云同步并替换本机记录，不会影响云端数据，继续吗？'
-      : '载入演示账本会替换这个浏览器里的全部记录，继续吗？'
+      ? '载入演示账本会先断开云同步并替换本机记录，不会影响云端数据。几秒后就不能撤销了，继续吗？'
+      : '载入演示账本会替换这个浏览器里的全部记录，几秒后就不能撤销了。还没备份的请先备份，继续吗？'
     if (!window.confirm(prompt)) return
     if (syncState.enabled) await cloudSync.disconnect()
     await repository.seedDemo(true); await repository.ensureBasics()
@@ -184,7 +184,7 @@ export function ResetPanel() {
   }
   return <>
     <p className="aside">{isDemo ? '账本里有演示数据，连同你自己记的，' : ''}一共有 {ix.tx.length} 笔账、{ix.journals.length} 条记事、{ix.assets.length} 张图片。</p>
-    <Card><Row title="看演示账本" hint="载入 30 天的示例，会换掉现在的内容，可以撤销"><Button disabled={saving} onClick={() => void run(demo)}>载入</Button></Row></Card>
+    <Card><Row title="看演示账本" hint="载入 30 天的示例，会换掉现在的内容。只有刚载入那几秒能撤销，想留着就先备份"><Button disabled={saving} onClick={() => void run(demo)}>载入</Button></Row></Card>
     <Card title="清空全部">
       <Row title="只清这台" hint="这个浏览器里的都删掉。开着云同步时会先断开，云端和其他设备不受影响"><Button kind="danger" disabled={saving} onClick={() => void run(clearHere)}>清空这台…</Button></Row>
       <Row title="云端也一起清" hint={syncState.enabled ? '其他设备同步后也会清空，旧数据不会复活' : '开了云同步才能选。其他设备同步后也会清空'}><Button kind="danger" disabled={saving || !syncState.enabled} onClick={() => void run(clearBoth)}>全部清空…</Button></Row>
