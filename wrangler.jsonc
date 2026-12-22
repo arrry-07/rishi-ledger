@@ -1,7 +1,7 @@
 {
   // 部署到 Cloudflare Workers（静态前端 + /api/* 云同步接口）。步骤见 docs/deploy.md 与 docs/backend-handoff.md
   "name": "rishi-ledger",
-  "main": "./worker/index.ts",
+  "main": "./worker/entry.ts",
   "compatibility_date": "2026-12-20",
   "assets": {
     "directory": "./dist",
