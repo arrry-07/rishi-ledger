@@ -23,7 +23,7 @@ function Notices({ isToday, drafts, onDraft }: { isToday: boolean; drafts: strin
   const due = useMemo(() => isToday ? dueRecurringRules(snapshot.recurringRules, today).filter((rule) => !rule.autoPost) : [], [snapshot.recurringRules, today, isToday])
   const sync = isToday ? syncReminder(syncState) : null
   const backup = isToday ? backupReminder(snapshot) : null
-  const post = async (rule: RecurringRule) => { await repository.postRecurringRule(rule, recurringToTransaction(rule, today), today); await refresh(); toast(`${rule.title}已入账`, true) }
+  const post = async (rule: RecurringRule) => { const saved = await repository.postRecurringRule(rule, recurringToTransaction(rule, today), today); await refresh(); if (saved) toast(`${rule.title}已入账`, true) }
   const skip = async (rule: RecurringRule) => { await repository.skipRecurringRule(rule, today); await refresh(); toast(`这次先跳过${rule.title}`, true) }
   if (!due.length && !sync && !backup && !drafts.length) return null
   return <Card className="notices" label="提醒">

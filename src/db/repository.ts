@@ -122,6 +122,38 @@ function buildDefaultBasics(updatedAt = 0): { accounts: Account[]; categories: C
   return { accounts, categories }
 }
 
+function recurringId(ruleId: string, date: string): string {
+  return `recurring-${ruleId}-${date}`
+}
+
+// 整本撤销只回退当次替换的内容。之后同步来的新增、修改不能变成墓碑或退回旧版。
+function undoTarget(before: LedgerSnapshot, applied: LedgerSnapshot, current: LedgerSnapshot): LedgerSnapshot {
+  const target = { ...before }
+  const automatic = new Set<string>()
+  const rules = new Map(applied.recurringRules.map((row) => [row.id, row]))
+  for (const row of current.recurringRules) {
+    const rule = rules.get(row.id)
+    if (rule?.autoPost && row.lastTriggeredDate && row.lastTriggeredDate !== rule.lastTriggeredDate) {
+      automatic.add(recurringId(row.id, row.lastTriggeredDate))
+    }
+  }
+  for (const key of ['accounts', 'categories', 'transactions', 'journalEntries', 'assets', 'recurringRules', 'savingsGoals'] as const) {
+    const written = new Map<string, SyncFields>(applied[key].map((row) => [row.id, row]))
+    const wanted = new Map<string, SyncFields>(before[key].map((row) => [row.id, row]))
+    for (const row of current[key]) {
+      if (key === 'transactions' && automatic.has(row.id)) continue
+      if ('lastTriggeredDate' in row && row.lastTriggeredDate && automatic.has(recurringId(row.id, row.lastTriggeredDate))) continue
+      if (!sameJson(written.get(row.id), row)) wanted.set(row.id, row)
+    }
+    target[key] = [...wanted.values()] as never
+  }
+  const written = new Map(applied.meta.map((row) => [row.key, row]))
+  const wanted = new Map(before.meta.map((row) => [row.key, row]))
+  for (const row of current.meta) if (!sameJson(written.get(row.key), row)) wanted.set(row.key, row)
+  target.meta = [...wanted.values()]
+  return target
+}
+
 function restoreCollectionAsNewChanges<T extends SyncFields>(current: T[], target: T[], baseStamp: number): T[] {
   const currentById = new Map(current.map((item) => [item.id, item]))
   const targetById = new Map(target.map((item) => [item.id, item]))
@@ -290,10 +322,11 @@ export class LedgerRepository {
     }
   }
 
-  private async restoreSnapshotAsNewChanges(target: LedgerSnapshot): Promise<void> {
+  private async restoreSnapshotAsNewChanges(before: LedgerSnapshot, applied: LedgerSnapshot): Promise<void> {
     await this.ready()
     await this.database.transaction('rw', this.database.tables, async () => {
       const current = await this.readAllTables()
+      const target = undoTarget(before, applied, current)
       const baseStamp = nextStamp(
         ...current.accounts.map((i) => i.updatedAt),
         ...current.categories.map((i) => i.updatedAt),
@@ -326,9 +359,10 @@ export class LedgerRepository {
     const defaults = buildDefaultBasics(0)
     const [accounts, categories] = await Promise.all([this.database.accounts.toArray(), this.database.categories.toArray()])
     if (!accounts.length) await this.database.accounts.bulkPut(defaults.accounts)
+    const ids = new Set(categories.map((item) => item.id))
     const names = new Set(categories.map((item) => item.name))
     const wanted = categories.length ? defaults.categories.filter((item) => item.id === 'cat-fun' || item.id === 'cat-other') : defaults.categories
-    const missing = wanted.filter((item) => !names.has(item.name))
+    const missing = wanted.filter((item) => !ids.has(item.id) && !names.has(item.name))
     if (missing.length) await this.database.categories.bulkPut(missing)
   }
 
@@ -391,11 +425,12 @@ export class LedgerRepository {
     const previous = await this.database.transaction('rw', this.database.tables, async () => {
       const before = await this.readAllTables()
       if (force) {
-        await this.writeAllTables({ ...demo, assets: [], meta: [
+        const applied = { ...demo, assets: [], meta: [
           { key: 'demoMode', value: 'loaded', updatedAt: demo.accounts[0].updatedAt },
           { key: 'schemaVersion', value: SCHEMA_VERSION, updatedAt: nextStamp() }
-        ] })
-        return before
+        ] }
+        await this.writeAllTables(applied)
+        return { before, applied }
       }
       await Promise.all([
         this.database.accounts.bulkPut(demo.accounts),
@@ -406,9 +441,8 @@ export class LedgerRepository {
         this.database.savingsGoals.bulkPut(demo.savingsGoals),
         this.database.meta.put({ key: 'demoMode', value: 'loaded', updatedAt: demo.accounts[0].updatedAt })
       ])
-      return before
     })
-    if (force) this.rememberUndo('演示账本已载入', previous)
+    if (previous) this.rememberUndo('演示账本已载入', previous.before, previous.applied)
   }
 
   /** 账户和分类是记账的前提：缺了就补默认项，已有的一律不动。 */
@@ -420,22 +454,22 @@ export class LedgerRepository {
   }
 
   /** 把撤销点设在整份账本上，用于连续几步的整体替换。 */
-  private rememberUndo(label: string, snapshot: LedgerSnapshot): void {
-    this.stack.push({ scope: 'ledger', label, undo: async () => { await this.restoreSnapshotAsNewChanges(snapshot) } })
+  private rememberUndo(label: string, snapshot: LedgerSnapshot, applied: LedgerSnapshot): void {
+    this.stack.push({ scope: 'ledger', label, undo: async () => { await this.restoreSnapshotAsNewChanges(snapshot, applied) } })
   }
 
   async clearLedger(options: ClearLedgerOptions = {}): Promise<void> {
     await this.ready()
     const mode = options.mode ?? 'local'
     let previous!: LedgerSnapshot
-    await this.database.transaction('rw', this.database.tables, async () => {
+    const applied = await this.database.transaction('rw', this.database.tables, async () => {
       previous = await this.readAllTables()
       if (mode === 'local') {
         await Promise.all(this.database.tables.map((table) => table.clear()))
         await this.database.meta.put({ key: 'demoMode', value: 'cleared', updatedAt: nextStamp() })
         await this.database.meta.put({ key: 'schemaVersion', value: SCHEMA_VERSION, updatedAt: nextStamp() })
         await this.ensureBasicsInTx()
-        return
+        return this.readAllTables()
       }
       await this.database.drafts.clear()
       const stamp = nextStamp(
@@ -474,7 +508,7 @@ export class LedgerRepository {
           meta.push({ key: item.key, value: clearedMetaValue(item.key), updatedAt: nextStamp(item.updatedAt, stamp) })
         }
       }
-      await this.writeAllTables({
+      const cleared = {
         accounts,
         categories,
         transactions: previous.transactions.map(tombstone),
@@ -483,12 +517,14 @@ export class LedgerRepository {
         recurringRules: previous.recurringRules.map(tombstone),
         savingsGoals,
         meta
-      })
+      }
+      await this.writeAllTables(cleared)
+      return cleared
     })
     if (mode === 'local' && options.disconnectSync) {
       await options.disconnectSync()
     }
-    this.rememberUndo('本地账本已清空', previous)
+    this.rememberUndo('本地账本已清空', previous, applied)
     this.notifyChanged()
   }
 
@@ -537,7 +573,7 @@ export class LedgerRepository {
       return merged
     })
     if (result && options.recordUndo !== false) {
-      this.rememberUndo('同步合并已完成', local)
+      this.rememberUndo('同步合并已完成', local, result)
       this.notifyChanged()
     }
     return result
@@ -675,17 +711,22 @@ export class LedgerRepository {
     await this.putSyncRecord(this.database.assets, asset, '照片已保存')
   }
 
-  async postRecurringRule(rule: RecurringRule, transaction: Transaction, today: string): Promise<void> {
+  async postRecurringRule(rule: RecurringRule, transaction: Transaction, today: string): Promise<boolean> {
     await this.ready()
     const tables = [this.database.transactions, this.database.recurringRules]
-    const { previousRule, previousTx, ruleStamp } = await this.database.transaction('rw', tables, async () => {
-      const existingRule = (await this.database.recurringRules.get(rule.id)) ?? { ...rule }
+    if (transaction.source === 'recurring') transaction = { ...transaction, id: recurringId(rule.id, today) }
+    const result = await this.database.transaction('rw', tables, async () => {
+      const existingRule = await this.database.recurringRules.get(rule.id)
+      if (!existingRule?.enabled || existingRule.deletedAt || existingRule.lastTriggeredDate === today) return
       const existingTx = await this.database.transactions.get(transaction.id)
-      const nextStampValue = nextStamp(existingRule.updatedAt)
+      const nextStampValue = nextStamp(existingRule.updatedAt, existingTx?.updatedAt)
+      transaction = { ...transaction, updatedAt: Math.max(transaction.updatedAt, nextStampValue) }
       await this.database.transactions.put(transaction)
       await this.database.recurringRules.put({ ...existingRule, lastTriggeredDate: today, updatedAt: nextStampValue })
       return { previousRule: existingRule, previousTx: existingTx, ruleStamp: nextStampValue }
     })
+    if (!result) return false
+    const { previousRule, previousTx, ruleStamp } = result
     this.stack.push({
       label: `${rule.title} 已入账`,
       undo: async () => {
@@ -703,6 +744,7 @@ export class LedgerRepository {
       }
     })
     this.notifyChanged()
+    return true
   }
 
   async skipRecurringRule(rule: RecurringRule, today: string): Promise<void> {
@@ -851,8 +893,11 @@ export class LedgerRepository {
       const existingTx = await this.database.transactions.bulkGet(transactions.map((item) => item.id))
       const existingJournals = await this.database.journalEntries.bulkGet(journals.map((item) => item.id))
       const existingAssets = await this.database.assets.bulkGet(assets.map((item) => item.id))
-      const known = new Set(existingAssets.map((item) => item?.id).filter((id): id is string => Boolean(id)))
-      const freshAssets = assets.filter((item) => !known.has(item.id))
+      const freshAssets = assets.flatMap((item, index) => {
+        const prior = existingAssets[index]
+        if (!prior) return [item]
+        return prior.deletedAt ? [{ ...item, deletedAt: null, updatedAt: nextStamp(prior.updatedAt) }] : []
+      })
       await this.database.transactions.bulkPut(transactions)
       await this.database.journalEntries.bulkPut(journals)
       await this.database.assets.bulkPut(freshAssets)

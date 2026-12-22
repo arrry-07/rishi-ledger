@@ -573,4 +573,48 @@ describe('LedgerRepository 同步边界', () => {
     await stack.pop()
     expect((await repo.snapshot()).savingsGoals[0].currentCents).toBe(5800)
   })
+
+  it('整本撤销保留后来同步的新账、修改和本机设置', async () => {
+    await repo.putTransaction(makeTx('old', '旧账'))
+    await repo.mergeSnapshot({ transactions: [makeTx('backup', '备份')] })
+    await repo.mergeSnapshot({ transactions: [makeTx('old', '后来改的', 201), makeTx('late', '后来新增')] }, { recordUndo: false })
+    await repo.setMeta('pinAuth', { marker: true }, { recordUndo: false })
+    await stack.pop()
+    const result = await repo.snapshot()
+    expect.soft(result.transactions.filter((t) => !t.deletedAt).map((t) => t.note).sort()).toEqual(['后来改的', '后来新增'].sort())
+    expect(await repo.getMeta('pinAuth')).toEqual({ marker: true })
+  })
+
+  it('固定收支同日两标签或两设备入账只扣一次，撤销后可再入账', async () => {
+    const rule = makeRule('rent', '房租')
+    const day = '2026-12-20'
+    const post = (id: string) => repo.postRecurringRule(rule, { ...makeTx(id, '房租'), source: 'recurring' }, day)
+    await repo.putRecurringRule(rule)
+    await Promise.all([post('one'), post('two')])
+    const first = await repo.snapshot()
+    expect.soft(first.transactions.filter((row) => !row.deletedAt)).toHaveLength(1)
+    await stack.pop()
+    expect.soft((await repo.snapshot()).transactions.filter((row) => !row.deletedAt)).toHaveLength(0)
+    await post('three')
+    const again = await repo.snapshot()
+    expect(mergeLedgers(first, again).snapshot.transactions.filter((row) => !row.deletedAt)).toHaveLength(1)
+  })
+
+  it('不重复初始化演示分类，改名和删除后重开保留原值', async () => {
+    await repo.ensureBasics()
+    const cat = (await repo.snapshot()).categories.find((row) => row.id === 'cat-other')!
+    await repo.putCategory({ ...cat, name: '杂项', deletedAt: 12, updatedAt: 12 })
+    await repo.ensureBasics()
+    expect((await database.categories.get(cat.id))?.deletedAt).toBe(12)
+  })
+
+  it('撤销批量带图入账后再用同一张图，图片恢复可见', async () => {
+    const photo = makeAsset('same', 'same')
+    const save = (id: string) => repo.putBatch([{ ...makeTx(id, id), assetIds: [photo.id] }], [], id, [photo])
+    await save('a')
+    await stack.pop()
+    await save('b')
+    expect((await database.assets.get(photo.id))?.deletedAt).toBeNull()
+  })
+
 })

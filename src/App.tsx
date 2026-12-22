@@ -101,7 +101,11 @@ export default function App() {
     const due = dueRecurringRules(snapshot.recurringRules, today).filter((rule) => rule.autoPost && !posted.current.has(rule.id))
     if (!due.length) return
     due.forEach((rule) => posted.current.add(rule.id))
-    void Promise.all(due.map((rule) => repository.postRecurringRule(rule, recurringToTransaction(rule, today), today))).then(refresh).then(() => toast(`${due.length} 条固定收支已自动入账`, due.length === 1, true))
+    void Promise.all(due.map((rule) => repository.postRecurringRule(rule, recurringToTransaction(rule, today), today))).then(async (results) => {
+      const count = results.filter(Boolean).length
+      await refresh()
+      if (count) toast(`${count} 条固定收支已自动入账`, count === 1, true)
+    })
   }, [snapshot, refresh, toast])
 
   useEffect(() => {
