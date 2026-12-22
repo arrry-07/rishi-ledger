@@ -126,6 +126,7 @@
 .tl { position: relative; --axis: 72px; }
 .tl::before { content: ''; position: absolute; left: var(--axis); top: 24px; bottom: 0; width: 1px; background: color-mix(in oklab, var(--ink) 30%, var(--ln)); }
 .tl .wait { opacity: 0; }
+@media (prefers-reduced-motion: reduce) { .tl .wait { opacity: 1; } }
 .tlm { position: relative; padding: 14px 0 0 calc(var(--axis) + 26px); display: flex; justify-content: space-between; align-items: baseline; }
 .tlm h2 { font-size: 1.3rem; }
 .tlm span { font-size: .875rem; color: var(--mu); }

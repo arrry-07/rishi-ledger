@@ -59,7 +59,7 @@ function useReveal(ref: RefObject<HTMLElement | null>, dates: string) {
         observer.unobserve(node)
         seen.current.add(node.dataset.day ?? '')
         node.classList.remove('wait')
-        node.animate([{ opacity: 0, transform: 'translateY(14px)' }, { opacity: 1, transform: 'none' }], { duration: 230, delay: Math.min(order, 5) * 40, easing: 'cubic-bezier(.2, .7, .2, 1)', fill: 'backwards' })
+        if (!still()) node.animate([{ opacity: 0, transform: 'translateY(14px)' }, { opacity: 1, transform: 'none' }], { duration: 230, delay: Math.min(order, 5) * 40, easing: 'cubic-bezier(.2, .7, .2, 1)', fill: 'backwards' })
       })
     })
     for (const node of waiting) { node.classList.add('wait'); observer.observe(node) }

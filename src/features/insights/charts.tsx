@@ -46,7 +46,9 @@ const INTRO = 800
 /** 读数跟着指针；鼠标移开就收，手指点过后留着，点别处才收。 */
 export function DailyChart({ points, mode, month }: { points: DayPoint[]; mode: 'spend' | 'balance'; month: number }) {
   const { ref, width } = useWidth()
-  const [hover, setHover] = useState<number | null>(null)
+  const [picked, setHover] = useState<number | null>(null)
+  // 停着不动时用方向键翻到天数少的月份，原来那一列可能不存在了
+  const hover = picked !== null && picked < points.length ? picked : null
   const [intro, setIntro] = useState(true)
   useEffect(() => { const timer = window.setTimeout(() => setIntro(false), INTRO); return () => window.clearTimeout(timer) }, [])
   useEffect(() => {
