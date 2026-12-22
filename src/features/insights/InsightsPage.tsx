@@ -167,17 +167,19 @@ export function InsightsPage({ month, setMonth }: { month: string; setMonth: (mo
     <div className="sg">
       <Card className="wide" title={mode === 'spend' ? '每天花了多少' : '账户里还有多少'} extra={<Seg label="日图内容" value={mode} options={[['spend', '每天支出'], ['balance', '累计结余']]} onChange={setMode} />}><DailyChart points={points} mode={mode} month={Number(month.slice(5))} /></Card>
       <Where futureExpense={expense - comparedExpense} label={label} current={comparable} previous={previous} />
-      <Card title="近六个月的收入和支出"><MonthsChart data={months} current={month} /></Card>
+      <div className="pile">
+        <Card title="近六个月的收入和支出"><MonthsChart data={months} current={month} /></Card>
+        <Card title="攒钱" extra={<button type="button" className="link sm" onClick={() => go('savings')}>{goals.length ? '去存一笔' : '去定一个目标'}</button>}>{goals.length ? goals.map((goal) => { const plan = savingsPlan(goal, today); return <div className="goal" key={goal.id}><div className="sh"><b>{goal.name}</b><span>{plan.status === 'done' ? '攒够了' : plan.daysLeft ? `还有 ${plan.daysLeft} 天` : '已到期'}</span></div><Meter value={goal.currentCents / Math.max(1, goal.targetCents) * 100} color="var(--i-green)" /><p className="num">{yuan(goal.currentCents)} <span className="mu">/ {yuan(goal.targetCents)}，{percent(goal.currentCents, goal.targetCents)}%</span></p></div> }) : <p className="mu">还没有想攒的东西。</p>}</Card>
+      </div>
       <Card title="一周里哪天花得多（日均）">{weekAverage.map((value, index) => <div className="hb" key={index}><span>周{'一二三四五六日'[index]}</span><span className="t"><i style={{ width: `${value / weekMax * 100}%`, ...cssVars({ '--c': value === weekMax ? 'var(--chart)' : 'var(--chart2)' }) }} /></span><span className="v num">{yuan(value)}</span></div>)}</Card>
       <Card className="list" title="这个月最大的五笔">{largest.length ? <div className="rows">{largest.map((item) => <TxRow key={item.id} item={item} dated />)}</div> : <p className="none">这个月还没有支出</p>}</Card>
-      <Card title="分类预算">{budgets.length ? <div className="rank">{budgets.map((item) => {
+      <Card className="wide" title="分类预算">{budgets.length ? <div className="rank">{budgets.map((item) => {
         const used = flow(items.filter((entry) => entry.categoryId === item.id), 'expense')
         const budget = item.monthlyBudgetCents ?? 1
         const badge = ix.badge(item.id)
         const over = used > budget
         return <div className="hb cat" key={item.id}><Duo name={badge.icon} color={badge.color} /><span>{item.name}</span><span className="v num">{yuan(used)}<small>/ {yuan(budget)}</small></span><Meter thin value={used / budget * 100} color={over ? 'var(--bad)' : badge.color} />{over && <span className="x bad">超了 {wholeYuan(used - budget)}</span>}</div>
       })}</div> : <p className="mu">还没有给分类定预算。<button type="button" className="link" onClick={() => go('settings', 'budget')}>去设置</button></p>}</Card>
-      <Card title="攒钱" extra={<button type="button" className="link sm" onClick={() => go('savings')}>{goals.length ? '去存一笔' : '去定一个目标'}</button>}>{goals.length ? goals.map((goal) => { const plan = savingsPlan(goal, today); return <div className="goal" key={goal.id}><div className="sh"><b>{goal.name}</b><span>{plan.status === 'done' ? '攒够了' : plan.daysLeft ? `还有 ${plan.daysLeft} 天` : '已到期'}</span></div><Meter value={goal.currentCents / Math.max(1, goal.targetCents) * 100} color="var(--i-green)" /><p className="num">{yuan(goal.currentCents)} <span className="mu">/ {yuan(goal.targetCents)}，{percent(goal.currentCents, goal.targetCents)}%</span></p></div> }) : <p className="mu">还没有想攒的东西。</p>}</Card>
       <Report month={month} />
     </div>
   </div>

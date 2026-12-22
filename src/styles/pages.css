@@ -47,6 +47,9 @@
 .delta > span { display: inline-block; }
 .sg { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: calc(14px * var(--gap)); }
 .sg .wide { grid-column: 1 / -1; }
+/* 矮的两张卡叠成一列，和左边的排行一样高 */
+.sg .pile { display: grid; grid-template-rows: 1fr auto; gap: inherit; min-width: 0; }
+.sg .wide .rank { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); column-gap: 40px; }
 /* 主栏卡片标题：左边标题，右边切换或链接 */
 .sg .card > h2 { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px 14px; min-height: 36px; margin-bottom: 10px; }
 .sg .card.list > h2 { min-height: 0; margin-bottom: 0; }

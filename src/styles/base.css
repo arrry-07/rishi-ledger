@@ -63,6 +63,7 @@ kbd { font: 500 .75rem/1.5 var(--body); border: 1px solid var(--edge); border-ra
 }
 .pill { height: 40px; padding: 0 10px; font-size: .875rem; font-weight: 500; color: var(--deep); }
 .link { color: var(--deep); text-decoration: underline; text-underline-offset: 3px; font-weight: 500; }
+.card > h2 :is(.seg, .link) { font-family: var(--body); }
 :is(.ch, .card > h2) .link { position: relative; }
 :is(.ch, .card > h2) .link::after { content: ""; position: absolute; inset: -12px -10px; }
 .card { background: var(--sf); border: 1px solid var(--ln); border-radius: var(--r-card); padding: calc(18px * var(--gap)) 20px; box-shadow: var(--lift); }
