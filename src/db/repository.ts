@@ -15,6 +15,8 @@ export interface DayNote { mood: number; line: string }
 export const DAY_PREFIX = 'day:'
 
 export interface MergeSnapshotOptions {
+  /** 云端拉取返回时，另一个标签页可能已经切换或断开了连接。 */
+  expectedSyncCode?: string
   /** 是否记入撤销栈；手动导入/恢复默认 true，自动后台同步传 false。 */
   recordUndo?: boolean
 }
@@ -311,7 +313,10 @@ export class LedgerRepository {
         assets: restoreAssetsAsNewChanges(current.assets, target.assets, baseStamp),
         recurringRules: restoreCollectionAsNewChanges(current.recurringRules, target.recurringRules, baseStamp),
         savingsGoals: restoreGoalsAsNewChanges(current.savingsGoals, target.savingsGoals, baseStamp),
-        meta: restoreMetaAsNewChanges(current.meta, target.meta, baseStamp)
+        meta: [
+          ...restoreMetaAsNewChanges(current.meta, target.meta, baseStamp).filter((item) => item.key !== 'cloudSync'),
+          ...current.meta.filter((item) => item.key === 'cloudSync')
+        ]
       })
     })
     this.notifyChanged()
@@ -502,19 +507,40 @@ export class LedgerRepository {
     return result.merged
   }
 
-  async mergeSnapshot(remote: Partial<LedgerSnapshot>, options: MergeSnapshotOptions = {}): Promise<void> {
+  async updateCloudConnection(expectedCode: string, value?: { syncCode: string; revision: number | null }): Promise<boolean> {
+    await this.ready()
+    return this.database.transaction('rw', this.database.meta, async () => {
+      const current = await this.database.meta.get('cloudSync')
+      const saved = current?.value as typeof value
+      if (saved?.syncCode !== expectedCode) return false
+      if (!value) await this.database.meta.delete('cloudSync')
+      else {
+        const revision = Math.max(saved.revision ?? 0, value.revision ?? 0) || null
+        await this.database.meta.put({ key: 'cloudSync', value: { ...value, revision }, updatedAt: nextStamp(current?.updatedAt) })
+      }
+      return true
+    })
+  }
+
+  async mergeSnapshot(remote: Partial<LedgerSnapshot>, options: MergeSnapshotOptions = {}) {
     await this.ready()
     const incoming = this.normalizeRemote(remote)
     let local!: LedgerSnapshot
-    await this.database.transaction('rw', this.database.tables, async () => {
+    const result = await this.database.transaction('rw', this.database.tables, async () => {
       local = await this.readAllTables()
+      if (options.expectedSyncCode) {
+        const saved = local.meta.find((row) => row.key === 'cloudSync')?.value as { syncCode: string } | undefined
+        if (saved?.syncCode !== options.expectedSyncCode) return
+      }
       const merged = mergeLedgers(local, incoming).snapshot
       await this.writeAllTables(merged)
+      return merged
     })
-    if (options.recordUndo !== false) {
+    if (result && options.recordUndo !== false) {
       this.rememberUndo('同步合并已完成', local)
       this.notifyChanged()
     }
+    return result
   }
 
   async putTransaction(transaction: Transaction, undoLabel = '记录已保存'): Promise<void> {

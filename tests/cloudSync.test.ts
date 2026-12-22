@@ -717,4 +717,64 @@ describe('CloudSyncClient', () => {
     expect.soft(left.savingsGoals).toEqual(right.savingsGoals)
     expect(await a.repo.getMeta('monthlyBudgetCents')).toEqual(await b.repo.getMeta('monthlyBudgetCents'))
   })
+
+  it('GET 在只清本机后返回，不能把旧账和连接写回来', async () => {
+    const server = createServer()
+    let clear = false
+    const a = createDevice(async (input, init) => {
+      const response = await server.fetch(input, init)
+      if (clear && init?.method === 'GET') await a.sync.clearLocalAndDisconnect()
+      return response
+    })
+    await a.repo.putTransaction(makeTx('initial', '旧账', 1))
+    await a.sync.enableNew(SETUP_CODE)
+    clear = true
+    await a.sync.syncNow()
+    expect.soft(liveTxIds(await a.repo.snapshot())).toEqual([])
+    expect(Boolean(await a.repo.getMeta('cloudSync'))).toBe(false)
+  })
+
+  it('另一标签页换码后，旧标签的改动和同步都不能写回旧云端', async () => {
+    const server = createServer()
+    const a = createDevice(server.fetch, { debounceMs: 60000 })
+    const old = await a.sync.enableNew(SETUP_CODE)
+    const repo = new LedgerRepository(a.database, new UndoStack())
+    const tab = new CloudSyncClient({ repository: repo, fetch: server.fetch, endpoint: 'https://rishi-ledger.example/api/ledger' })
+    cleanup.push(async () => tab.dispose())
+    await tab.init()
+    await a.sync.disconnect()
+    const next = await a.sync.enableNew(SETUP_CODE)
+    await repo.putTransaction(makeTx('new', '新账', 123))
+    await tab.syncNow()
+    const reader = createDevice(server.fetch)
+    await reader.sync.connectExisting(old.syncCode!)
+    expect.soft(liveTxIds(await reader.repo.snapshot())).toEqual([])
+    expect((await repo.getMeta<{ syncCode: string }>('cloudSync'))?.syncCode === next.syncCode).toBe(true)
+    await tab.deleteCloudAndDisconnect()
+    expect((await reader.sync.syncNow()).phase).toBe('idle')
+  })
+
+  it('清空本机并断开后撤销只还原账本，刷新也保持断开', async () => {
+    const server = createServer()
+    const a = createDevice(server.fetch)
+    await a.repo.putTransaction(makeTx('initial', '旧账', 1))
+    await a.sync.enableNew(SETUP_CODE)
+    await a.sync.clearLocalAndDisconnect()
+    await a.stack.pop()
+    expect(liveTxIds(await a.repo.snapshot())).toEqual(['initial'])
+    expect((await a.sync.init()).enabled).toBe(false)
+  })
+
+  it('全部清空包括另一台刚传到云端、尚未拉取的账', async () => {
+    const server = createServer()
+    const a = createDevice(server.fetch)
+    const b = createDevice(server.fetch)
+    await b.sync.connectExisting((await a.sync.enableNew(SETUP_CODE)).syncCode!)
+    await b.repo.putTransaction(makeTx('remote', '旧账', 1))
+    await b.sync.syncNow()
+    expect((await a.sync.clearLocalAndCloud()).phase).toBe('idle')
+    await b.sync.syncNow()
+    expect(liveTxIds(await b.repo.snapshot())).toEqual([])
+  })
+
 })
