@@ -13,14 +13,13 @@
 .ix > .icon { width: 16px; color: var(--ctl); }
 @media (hover: hover) { .ix:hover { background: color-mix(in oklab, var(--sf2) 45%, var(--sf)); } }
 .ix[aria-current] { background: var(--wash); }
-.ix[aria-current] .tile { background: var(--sf); }
 .ix[aria-current] b { font-weight: 600; color: var(--deep); }
 .ix[aria-current] > .icon { color: var(--ac); }
 
 .det { position: sticky; top: 28px; display: grid; gap: calc(14px * var(--gap)); scroll-margin-top: 28px; }
 .det .title { display: grid; grid-template-columns: 44px minmax(0, 1fr); gap: 0 14px; align-items: center; padding: 0 4px; min-height: 70px; }
-.det .title .tile { width: 44px; height: 44px; border-radius: calc(13px * var(--rs)); }
-.det .title .icon { width: 25px; height: 25px; }
+.det .title .tile { width: 44px; height: 44px; justify-items: center; }
+.det .title .icon { width: 30px; height: 30px; }
 .det .title h2 { font-size: 1.62rem; line-height: 1.3; }
 .det .title p { color: var(--mu); font-size: .875rem; }
 .up { display: inline-flex; align-items: center; gap: 2px; min-height: 44px; padding-right: 14px; color: var(--deep); font-weight: 500; margin: -8px 0 -10px; justify-self: start; }
@@ -32,6 +31,7 @@
 
 .srow { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 16px; align-items: center; padding: calc(12px * var(--gap)) 0; }
 .srow + .srow, .det .card > h2 + .srow, .srow + details, .pick + .srow, .srow + .form, .srow + .code, .srow + .qr { border-top: 1px solid var(--ln); }
+.grow + .grow > div > .srow, .srow + div > .grow > div > .srow { border-top: 1px solid var(--ln); }
 .srow small { display: block; font-size: .84rem; color: var(--mu); }
 .srow.has-tile { grid-template-columns: 34px minmax(0, 1fr) auto; }
 .srow .below { grid-column: 1 / -1; }

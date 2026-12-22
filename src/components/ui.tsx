@@ -3,23 +3,24 @@ import { useApp } from '../app-context'
 import { MOODS } from '../lib/ledger'
 import { yuan } from '../lib/format'
 import { Icon, Moon } from './icons'
-import { still, useExit } from './kit'
+import { pop, quiet, useExit, useGlide } from './kit'
 
 export function Seg<T extends string>({ value, options, onChange, label }: { value: T; options: ReadonlyArray<readonly [T, string]>; onChange: (value: T) => void; label: string }) {
-  return <div className="seg" role="group" aria-label={label}>{options.map(([id, text]) => <button key={id} type="button" aria-pressed={value === id} onClick={() => onChange(id)}>{text}</button>)}</div>
+  const box = useGlide<HTMLDivElement>()
+  return <div ref={box} className="seg" role="group" aria-label={label}>{options.map(([id, text]) => <button key={id} type="button" aria-pressed={value === id} onClick={() => onChange(id)}>{text}</button>)}</div>
 }
 
-/** 金额变化时从旧值滚到新值。 */
-export function Rolling({ cents, className = '' }: { cents: number; className?: string }) {
+/** 金额变化时从旧值滚到新值，默认带 ¥ 和两位小数。 */
+export function Rolling({ cents, className = '', format = yuan }: { cents: number; className?: string; format?: (cents: number) => string }) {
   const [shown, setShown] = useState(cents)
   const current = useRef(cents)
   useEffect(() => {
     const from = current.current
-    if (from === cents || still()) { current.current = cents; setShown(cents); return }
+    if (from === cents || quiet()) { current.current = cents; setShown(cents); return }
     const start = performance.now()
     let frame = 0
     const step = (time: number) => {
-      const progress = Math.min(1, Math.max(0, (time - start) / 700))
+      const progress = Math.min(1, Math.max(0, (time - start) / 240))
       current.current = progress === 1 ? cents : from + (cents - from) * (1 - (1 - progress) ** 3)
       setShown(current.current)
       if (progress < 1) frame = requestAnimationFrame(step)
@@ -27,15 +28,15 @@ export function Rolling({ cents, className = '' }: { cents: number; className?: 
     frame = requestAnimationFrame(step)
     return () => cancelAnimationFrame(frame)
   }, [cents])
-  return <b className={`num ${className}`}>{yuan(Math.round(shown))}</b>
+  return <b className={`num ${className}`}>{format(Math.round(shown))}</b>
 }
 
 export function MoodPicker({ value, onChange }: { value: number; onChange: (value: number) => void }) {
-  return <div className="moods" role="group" aria-label="这一天的心情"><span aria-hidden="true">{MOODS[1]}</span>{[1, 2, 3, 4, 5].map((level) => <button key={level} type="button" title={MOODS[level]} aria-label={MOODS[level]} aria-pressed={value === level} onClick={() => onChange(value === level ? 0 : level)}><Moon level={level} /></button>)}<span aria-hidden="true">{MOODS[5]}</span></div>
+  return <div className="moods" role="group" aria-label="这一天的心情"><span aria-hidden="true">{MOODS[1]}</span>{[1, 2, 3, 4, 5].map((level) => <button key={level} type="button" title={MOODS[level]} aria-label={MOODS[level]} aria-pressed={value === level} onClick={(event) => { if (value !== level) pop(event.currentTarget.firstElementChild); onChange(value === level ? 0 : level) }}><Moon level={level} /></button>)}<span aria-hidden="true">{MOODS[5]}</span></div>
 }
 
 export function Star({ on, onClick, label, className = '' }: { on: boolean; onClick: () => void; label: string; className?: string }) {
-  return <button type="button" className={`star ${on ? 'on' : ''} ${className}`} aria-pressed={on} aria-label={label} title={label} onClick={onClick}><Icon name="star" /></button>
+  return <button type="button" className={`star ${on ? 'on' : ''} ${className}`} aria-pressed={on} aria-label={label} title={label} onClick={(event) => { if (!on) pop(event.currentTarget.firstElementChild); onClick() }}><Icon name={on ? 'star' : 'staroff'} /></button>
 }
 
 /** 弹层栈：Esc 只关最上面一层；有弹层时全局单键快捷键停用。 */

@@ -60,7 +60,7 @@ export function AddPhotos({ owner }: { owner: PhotoOwner }) {
       toast(`加了 ${assets.length} 张图片`, true)
     } catch (error) { toast(error instanceof Error ? error.message : '图片没有存上') }
   }
-  return <PhotoInput onFiles={(files) => void add(files)}><Icon name="photo" />加图片</PhotoInput>
+  return <PhotoInput onFiles={(files) => void add(files)}><Icon name="photo" small />加图片</PhotoInput>
 }
 
 export function Lightbox({ ids, index, onClose }: { ids: string[]; index: number; onClose: () => void }) {

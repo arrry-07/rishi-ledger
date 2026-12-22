@@ -155,7 +155,7 @@ export function SyncPanel() {
   const fine = syncState.phase === 'idle' || syncState.phase === 'syncing'
   return <>
     <Card>
-      <Row badge={{ icon: 'sync', color: fine ? 'var(--i-green)' : 'var(--bad)' }} title={syncState.statusText} hint={[syncState.revision && `版本 #${syncState.revision}`, syncState.lastSyncedAt && `上次同步 ${formatSyncTime(syncState.lastSyncedAt)}`].filter(Boolean).join('，')}><Button kind="pri" disabled={busy || syncing} aria-busy={syncing} onClick={() => void syncNow()}>{syncing ? '同步中…' : '立即同步'}</Button></Row>
+      <Row badge={{ icon: 'sync', color: fine ? 'var(--i-teal)' : 'var(--bad)' }} title={syncState.statusText} hint={[syncState.revision && `版本 #${syncState.revision}`, syncState.lastSyncedAt && `上次同步 ${formatSyncTime(syncState.lastSyncedAt)}`].filter(Boolean).join('，')}><Button kind="pri" disabled={busy || syncing} aria-busy={syncing} onClick={() => void syncNow()}>{syncing ? '同步中…' : '立即同步'}</Button></Row>
       {syncState.clockSkewWarning && <p className="msg" role="alert">{syncState.clockSkewWarning}</p>}
       {notes}
     </Card>

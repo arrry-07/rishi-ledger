@@ -1,12 +1,14 @@
 import { useEffect, useLayoutEffect, useRef } from 'react'
 import type { UndoAction } from '../db/repository'
 import type { Notice } from '../lib/notice'
+import { useExit } from './kit'
 import { hasLayer } from './ui'
 
 const SHOWN = 5200
 
 export function Toast({ notice, onExpire, onUndo }: { notice: Notice; onExpire: () => void; onUndo: (action: UndoAction) => void }) {
   const ref = useRef<HTMLDivElement>(null)
+  useExit(ref)
   const { action } = notice
   useLayoutEffect(() => {
     const node = ref.current

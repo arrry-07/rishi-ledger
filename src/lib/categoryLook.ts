@@ -31,5 +31,6 @@ export function categoryLook(id: string | undefined, flow: FlowType = 'expense')
   return (id !== undefined && Object.hasOwn(CATEGORY_LOOKS, id) ? CATEGORY_LOOKS[id] : undefined) ?? (flow === 'income' ? INCOME : OTHER)
 }
 
-const ACCOUNT_COLORS: Record<Account['kind'], string> = { wechat: 'var(--i-green)', alipay: 'var(--i-teal)', bank: 'var(--i-violet)', cash: 'var(--i-gold)', other: 'var(--i-grey)' }
-export function accountLook(kind: Account['kind']): Badge { return { icon: 'wallet', color: ACCOUNT_COLORS[kind] ?? 'var(--i-grey)' } }
+/** 账户按类型各画一个，颜色都用「记账」组的赭色，靠形状区分。 */
+const ACCOUNT_ICONS: Record<Account['kind'], IconName> = { wechat: 'chat', alipay: 'scan', bank: 'card', cash: 'cash', other: 'wallet' }
+export function accountLook(kind: Account['kind']): Badge { return { icon: ACCOUNT_ICONS[kind] ?? 'wallet', color: 'var(--i-gold)' } }
