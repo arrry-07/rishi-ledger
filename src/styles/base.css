@@ -116,6 +116,8 @@ input[type='checkbox'] { width: 18px; height: 18px; accent-color: var(--ac); fle
 main { padding: clamp(20px, 3.2vw, 44px) clamp(16px, 3.6vw, 52px) 80px; max-width: 1520px; width: 100%; margin-inline: auto; }
 .view { animation: vin .38s cubic-bezier(.2, .7, .2, 1); }
 @keyframes vin { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+.ink span { display: inline-block; white-space: pre; animation: ink .3s cubic-bezier(.2, .7, .2, 1) both; }
+@keyframes ink { from { opacity: 0; transform: translateY(6px); filter: blur(4px); } }
 .vh { display: flex; align-items: flex-end; justify-content: space-between; gap: 14px 20px; flex-wrap: wrap; margin-bottom: calc(26px * var(--gap)); }
 .vh .sub { color: var(--mu); margin-bottom: 6px; }
 .vh > div:first-child { flex: 1 1 320px; }
