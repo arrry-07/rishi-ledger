@@ -1,4 +1,4 @@
-import type { AppMetaRecord, LedgerCollection, LedgerSnapshot, MediaAsset, SavingsDeposit, SavingsGoal, SyncFields } from '../types'
+import type { AppMetaRecord, LedgerCollection, LedgerSnapshot, SavingsDeposit, SavingsGoal, SyncFields } from '../types'
 
 export interface MergeStats {
   inserted: number
@@ -51,26 +51,6 @@ function mergeCollection<T extends SyncFields>(local: T[], remote: T[]): { recor
     if (chosen.deleted && chosen.changed) stats.deleted += 1
   }
   return { records: [...byId.values()], stats }
-}
-
-function mergeAssets(local: MediaAsset[], remote: MediaAsset[]): { records: MediaAsset[]; stats: MergeStats } {
-  const byHash = new Map<string, MediaAsset>()
-  for (const asset of local) byHash.set(asset.sha256, asset)
-  const stats = blankStats()
-  for (const incoming of remote) {
-    const current = byHash.get(incoming.sha256)
-    if (!current) {
-      byHash.set(incoming.sha256, incoming)
-      stats.inserted += 1
-      continue
-    }
-    const chosen = chooseRecord(current, incoming)
-    byHash.set(incoming.sha256, chosen.record)
-    if (chosen.changed) stats.updated += 1
-    else stats.keptLocal += 1
-    if (chosen.deleted && chosen.changed) stats.deleted += 1
-  }
-  return { records: [...byHash.values()], stats }
 }
 
 /** 只合并每日心情和月预算；备份时间、AI 设置、PIN 属于本机，不跟着走。 */
@@ -126,7 +106,7 @@ export function mergeGoalDeposits(goal: SavingsGoal, ...sources: Array<SavingsGo
 export function mergeLedgers(local: LedgerSnapshot, remote: LedgerSnapshot): MergeResult {
   const output = { ...local } as LedgerSnapshot
   const stats = {} as Record<LedgerCollection, MergeStats>
-  for (const collection of ['accounts', 'categories', 'transactions', 'journalEntries', 'recurringRules', 'savingsGoals'] as const) {
+  for (const collection of ['accounts', 'categories', 'transactions', 'journalEntries', 'recurringRules', 'savingsGoals', 'assets'] as const) {
     const merged = mergeCollection(local[collection] as SyncFields[], remote[collection] as SyncFields[])
     output[collection] = merged.records as never
     stats[collection] = merged.stats
@@ -134,9 +114,6 @@ export function mergeLedgers(local: LedgerSnapshot, remote: LedgerSnapshot): Mer
   const localGoals = new Map(local.savingsGoals.map((goal) => [goal.id, goal]))
   const remoteGoals = new Map(remote.savingsGoals.map((goal) => [goal.id, goal]))
   output.savingsGoals = output.savingsGoals.map((goal) => mergeGoalDeposits(goal, localGoals.get(goal.id), remoteGoals.get(goal.id)))
-  const assets = mergeAssets(local.assets, remote.assets)
-  output.assets = assets.records
-  stats.assets = assets.stats
   output.meta = mergeMeta(local.meta, remote.meta ?? [])
   return { snapshot: output, stats }
 }

@@ -1,4 +1,5 @@
-import { deflateSync, inflateSync, strFromU8, strToU8 } from 'fflate'
+import { inflateLedger, LedgerSizeError, MAX_LEDGER_BYTES, normalizeLedger } from './ledgerInput'
+import { deflateSync, strToU8 } from 'fflate'
 import type { LedgerSnapshot } from '../types'
 import { withoutSecrets } from './archiveZip'
 
@@ -106,6 +107,7 @@ export function prepareCloudSnapshot(snapshot: LedgerSnapshot): LedgerSnapshot {
 
 export async function encryptLedgerSnapshot(snapshot: LedgerSnapshot, key: CryptoKey): Promise<Uint8Array> {
   const plain = strToU8(JSON.stringify(prepareCloudSnapshot(snapshot)))
+  if (plain.length > MAX_LEDGER_BYTES) throw new SyncCryptoError('payload_too_large', new LedgerSizeError().message)
   const compressed = deflateSync(plain)
   const iv = crypto.getRandomValues(new Uint8Array(IV_BYTES))
   const cipher = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv, additionalData: MAGIC }, key, compressed as BufferSource))
@@ -120,6 +122,7 @@ export async function encryptLedgerSnapshot(snapshot: LedgerSnapshot, key: Crypt
 }
 
 export async function decryptLedgerSnapshot(envelope: Uint8Array, key: CryptoKey): Promise<Partial<LedgerSnapshot>> {
+  if (envelope.byteLength > MAX_CLOUD_PAYLOAD_BYTES) throw new SyncCryptoError('payload_too_large', '云端密文超过 1.8 MB 上限')
   if (envelope.byteLength < MAGIC.byteLength + IV_BYTES + AUTH_TAG_BYTES) {
     throw new SyncCryptoError('decrypt_failed', '同步码不正确或云端数据已损坏')
   }
@@ -132,12 +135,11 @@ export async function decryptLedgerSnapshot(envelope: Uint8Array, key: CryptoKey
   const cipher = envelope.slice(MAGIC.byteLength + IV_BYTES)
   try {
     const compressed = new Uint8Array(await crypto.subtle.decrypt({ name: 'AES-GCM', iv, additionalData: MAGIC }, key, cipher as BufferSource))
-    const parsed: unknown = JSON.parse(strFromU8(inflateSync(compressed)))
-    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-      throw new Error('invalid payload')
-    }
-    return parsed as Partial<LedgerSnapshot>
-  } catch {
+    const parsed = JSON.parse(inflateLedger(compressed))
+    if (!Array.isArray(parsed?.transactions)) throw new Error('invalid payload')
+    return normalizeLedger(parsed)
+  } catch (error) {
+    if (error instanceof LedgerSizeError) throw new SyncCryptoError('payload_too_large', error.message)
     throw new SyncCryptoError('decrypt_failed', '同步码不正确或云端数据已损坏')
   }
 }

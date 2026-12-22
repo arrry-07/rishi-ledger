@@ -2,6 +2,7 @@ import type { Table } from 'dexie'
 import { db, openDatabase } from './database'
 import { createDemoLedger, withoutUnchangedDemo } from './demoSeed'
 import { SCHEMA_VERSION, type FolioDB } from './schema'
+import { normalizeLedger } from '../domain/sync/ledgerInput'
 import { mergeGoalDeposits, mergeLedgers } from '../domain/sync/mergeEngine'
 import type { Account, AppMetaRecord, Category, JournalEntry, LedgerSnapshot, MediaAsset, RecurringRule, SavingsDeposit, SavingsGoal, SyncFields, Transaction } from '../domain/types'
 
@@ -308,20 +309,6 @@ export class LedgerRepository {
     ])
   }
 
-  private normalizeRemote(remote: Partial<LedgerSnapshot>): LedgerSnapshot {
-    return {
-      accounts: remote.accounts ?? [],
-      categories: remote.categories ?? [],
-      transactions: remote.transactions ?? [],
-      journalEntries: remote.journalEntries ?? [],
-      // JSON 和二维码不带图片内容，没有内容的照片不入库
-      assets: (remote.assets ?? []).filter((item) => item.blob instanceof Blob && item.thumbBlob instanceof Blob),
-      recurringRules: remote.recurringRules ?? [],
-      savingsGoals: remote.savingsGoals ?? [],
-      meta: remote.meta ?? []
-    }
-  }
-
   private async restoreSnapshotAsNewChanges(before: LedgerSnapshot, applied: LedgerSnapshot): Promise<void> {
     await this.ready()
     await this.database.transaction('rw', this.database.tables, async () => {
@@ -537,7 +524,7 @@ export class LedgerRepository {
     const result = await this.database.transaction('rw', this.database.tables, async () => {
       const latest = await this.readAllTables()
       const local = withoutUnchangedDemo(latest)
-      const merged = remote ? mergeLedgers(local, this.normalizeRemote(remote)).snapshot : local
+      const merged = remote ? mergeLedgers(local, normalizeLedger(remote)).snapshot : local
       if (merged !== latest) await this.writeAllTables(merged)
       await this.database.meta.put(config)
       return { merged, removedDemo: local !== latest }
@@ -563,7 +550,7 @@ export class LedgerRepository {
 
   async mergeSnapshot(remote: Partial<LedgerSnapshot>, options: MergeSnapshotOptions = {}) {
     await this.ready()
-    const incoming = this.normalizeRemote(remote)
+    const incoming = normalizeLedger(remote)
     let local!: LedgerSnapshot
     const result = await this.database.transaction('rw', this.database.tables, async () => {
       local = await this.readAllTables()

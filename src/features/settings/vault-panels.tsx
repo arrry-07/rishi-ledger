@@ -9,6 +9,7 @@ import { parseAlipayCsv } from '../../domain/csv/alipayParser'
 import { deduplicateTransactions, type ImportedTransaction } from '../../domain/csv/deduplicator'
 import { parseWechatCsv } from '../../domain/csv/wechatParser'
 import { cloudSync } from '../../domain/sync/cloudSync'
+import { LedgerSizeError, MAX_ARCHIVE_BYTES } from '../../domain/sync/ledgerInput'
 import { bindDirectoryAndSync, supportsDirectorySync } from '../../domain/sync/fileSystemSync'
 import { decodeQrChunksWithPassword, encodeQrChunksWithPassword, parseQrPayloads, qrDataUrl, type QrChunk } from '../../domain/sync/qrTransfer'
 import type { LedgerSnapshot, Transaction } from '../../domain/types'
@@ -30,8 +31,9 @@ export function BackupPanel() {
   const exportZip = async () => { try { downloadBlob(await (await archive()).exportLedgerZip(snapshot), `日拾备份-${todayISO()}.zip`); await backedUp(); toast('ZIP 已导出，图片在里面') } catch (error) { toast(reason(error, 'ZIP 没有导出来')) } }
   const restore = async (file: File) => {
     try {
+      if (file.size > MAX_ARCHIVE_BYTES) throw new LedgerSizeError()
       const data = file.name.toLowerCase().endsWith('.zip') ? await (await archive()).importLedgerZip(await file.arrayBuffer()) : JSON.parse(await file.text()) as Partial<LedgerSnapshot>
-      if (!Array.isArray(data.transactions)) throw new Error('这不是日拾导出的备份，没有恢复')
+      if (!Array.isArray(data?.transactions)) throw new Error('这不是日拾导出的备份，没有恢复')
       await repository.mergeSnapshot(data); await refresh(); toast('备份已合并进来', true)
     } catch (error) { toast(error instanceof SyntaxError ? '这不是日拾导出的备份，没有恢复' : reason(error, '备份文件读不出来')) }
   }

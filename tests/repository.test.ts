@@ -617,7 +617,6 @@ describe('LedgerRepository 同步边界', () => {
     expect((await database.assets.get(photo.id))?.deletedAt).toBeNull()
   })
 
-
   it('只清账本和载入演示都不移除本机隐私锁', async () => {
     await repo.setMeta('pinAuth', { marker: true })
     await repo.seedDemo(true)
@@ -627,7 +626,6 @@ describe('LedgerRepository 同步边界', () => {
     expect(await repo.getMeta('pinAuth')).toEqual({ marker: true })
   })
 
-
   it('CSV 预览后另一标签已写入并编辑，确认时不覆盖、不抢批次', async () => {
     const first = { ...makeTx('import-same', '原始'), fingerprint: 'same', importBatchId: 'first' }
     await repo.putBatch([first], [], 'first')
@@ -636,4 +634,24 @@ describe('LedgerRepository 同步边界', () => {
     expect((await repo.snapshot()).transactions[0]).toMatchObject({ note: '修改', importBatchId: 'first' })
   })
 
+  it('同一照片不同 ID 合并后两条引用都能读图', async () => {
+    await repo.saveTransaction({ ...makeTx('a', 'A'), assetIds: ['a'] }, [makeAsset('a', 'same')])
+    await repo.mergeSnapshot({ transactions: [{ ...makeTx('b', 'B'), assetIds: ['b'] }], assets: [{ ...makeAsset('a', 'same'), id: 'b' }] })
+    const result = await repo.snapshot()
+    for (const tx of result.transactions) expect(result.assets.some((asset) => tx.assetIds?.includes(asset.id))).toBe(true)
+  })
+
+  it('损坏备份拒绝整批写入，包含金额、日期、明细和心情校验', async () => {
+    await repo.putTransaction(makeTx('local', '原有'))
+    const before = await repo.snapshot()
+    for (const bad of [
+      { transactions: [{ ...makeTx('local', '坏账', 999), amountCents: 1.5 }] },
+      { transactions: [{ ...makeTx('bad', '坏账'), date: '2026-02-30' }] },
+      { savingsGoals: [makeGoal('bad', { deposits: [{ id: 'd', amountCents: 0.1, date: '2026-12-20' }] })] },
+      { meta: [{ key: 'day:2026-12-20', value: null, updatedAt: 1 }] }
+    ]) {
+      await expect.soft(repo.mergeSnapshot({ journalEntries: [makeJournal('other', '不应留下')], ...bad })).rejects.toThrow()
+    }
+    expect(await repo.snapshot()).toEqual(before)
+  })
 })
