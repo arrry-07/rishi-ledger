@@ -112,6 +112,34 @@ test.describe('记下', () => {
     await expect(app.locator('.day .ph img')).toHaveCount(1)
   })
 
+  test('只附图时改过的标题，旁边加一条记事再刷新，两条都在', async ({ app }) => {
+    await app.locator('.composer input[type=file]').setInputFiles(await picture(app, 'teal'))
+    const titles = app.locator('.review').getByLabel('记事标题')
+    await titles.fill('周末爬山')
+    await app.getByRole('button', { name: '加记事' }).click()
+    await titles.last().fill('排队很久')
+    await app.reload()
+    await expect(confirm(app)).toHaveText('记下这 2 条')
+    await confirm(app).click()
+    await expect(app.locator('.day')).toContainText('周末爬山')
+    await expect(app.locator('.day')).toContainText('排队很久')
+  })
+
+  test('大模型列好清单后问一句账，清单和改过的内容还在', async ({ app }) => {
+    await useZhipu(app)
+    await app.fill('#cin', '打车 22 元')
+    await app.locator('.say .btn.pri').click()
+    await app.locator('.review').getByLabel('金额').fill('25')
+    await app.route('**/api/ai/chat', (route) => route.fulfill({ json: { choices: [{ message: { content: JSON.stringify({ kind: 'query', query: { flow: 'expense', aggregation: 'sum', categoryNames: ['餐饮'], dateRange: { from: '2026-12-01', to: '2026-12-31' } } }) } }] } }))
+    await app.fill('#cin', '本月餐饮花了多少')
+    await app.getByRole('button', { name: '查账', exact: true }).click()
+    await expect(app.locator('.answer')).toBeVisible()
+    await expect(app.locator('.review').getByLabel('金额')).toHaveValue('25')
+    // 关掉结果还能再问
+    await app.getByRole('button', { name: '关闭查账结果' }).click()
+    await expect(app.getByRole('button', { name: '查账', exact: true })).toBeVisible()
+  })
+
   test('手动加过一笔再改成查账：那一笔还在，也能查', async ({ app }) => {
     await app.fill('#cin', '午餐 26 元')
     await app.getByRole('button', { name: '加一笔' }).click()
@@ -355,6 +383,21 @@ test('总预算超了有文字，不只变红', async ({ app }) => {
   await expect(app.locator('.total')).toContainText('已花 ¥666，超了 ¥566')
 })
 
+test('超了不到一块钱写到分；焦点还回预算框时直接打字也是替换', async ({ app }) => {
+  await record(app, '午餐 0.3 元')
+  await go(app, 'settings', 'budget')
+  const total = app.getByLabel('每月总预算')
+  await total.click()
+  await app.keyboard.press('Control+k')
+  await expect(app.getByRole('dialog')).toBeVisible()
+  await app.keyboard.press('Escape')
+  await expect(total).toBeFocused()
+  await app.keyboard.type('666')
+  await app.keyboard.press('Enter')
+  await expect(app.locator('#row-budget')).toContainText('每月 ¥666')
+  await expect(app.locator('.total')).toContainText('超了 ¥0.30')
+})
+
 test('恢复默认模型：展开给人看，提示要保存', async ({ app }) => {
   await go(app, 'settings', 'read')
   const card = app.locator('#set-read')
@@ -378,4 +421,16 @@ test('字体下载不到时海报照样导出，界面上的数字字体不变',
   expect((await download).suggestedFilename()).toMatch(/\.png$/)
   await expect(app.locator('.toast')).toContainText('用了系统字体')
   expect(await digits()).toBe(before)
+})
+
+test('断网导出过一次，联网后再导出能拿到数字字体', async ({ app }) => {
+  await go(app, 'insights')
+  await app.route(/newsreader-latin-opsz.*woff2/, (route) => route.fulfill({ status: 200, contentType: 'font/woff2', body: '' }))
+  const face = () => app.evaluate(() => [...document.fonts].filter((font) => font.family.includes('Newsreader Poster')).map((font) => font.status))
+  await app.getByRole('button', { name: '导出图片' }).click()
+  await expect(app.locator('.toast')).toContainText('用了系统字体')
+  expect(await face()).toEqual(['error'])
+  await app.unroute(/newsreader-latin-opsz.*woff2/)
+  await app.getByRole('button', { name: '导出图片' }).click()
+  await expect.poll(face).toEqual(['loaded'])
 })

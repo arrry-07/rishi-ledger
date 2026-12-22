@@ -10,7 +10,7 @@ import { toCents } from '../domain/money'
 import type { MediaAsset } from '../domain/types'
 import { cssVars } from '../lib/css'
 import { dayLabel, nowHM, rangeLabel, todayISO } from '../lib/date'
-import { countRecords, handAdded, liveDraft, needsCheck, toDraft, toRecords, withoutRow, type Draft, type DraftJournal, type DraftTx } from '../lib/draft'
+import { countRecords, handAdded, hasPhotoNote, liveDraft, needsCheck, toDraft, toRecords, withoutRow, type Draft, type DraftJournal, type DraftTx } from '../lib/draft'
 import { uid, yuan } from '../lib/format'
 import { accountFor, categoryFor, pickable } from '../lib/ledger'
 import { filesToAssets } from '../lib/photos'
@@ -93,8 +93,9 @@ export function useComposer(initial: string, onSaved: (saved: Saved) => void, dr
   const photoNote = (tags: string[]): JournalDraft => ({ id: '', date, title: `${dayLabel(date)}的照片`, body: '', tags, highlight: false, linkedTransactionIndexes: [], source: 'local' })
   const relist = (previous: Draft | null) => {
     const { text, tags } = takeTags(input)
-    const read: ParseResult = text ? parseNaturalLanguage(text, context) : { kind: 'entry', source: 'local', rawText: '', transactions: [], journals: photos.length && !previous?.journals.some((item) => !item.read) ? [photoNote(tags)] : [] }
-    const next = read.kind === 'query' ? handAdded(previous) : liveDraft(previous, read, snapshot, date, tags)
+    const read: ParseResult = text ? parseNaturalLanguage(text, context) : { kind: 'entry', source: 'local', rawText: '', transactions: [], journals: photos.length && !hasPhotoNote(previous) ? [photoNote(tags)] : [] }
+    if (read.kind === 'query') return handAdded(previous)
+    const next = liveDraft(previous, read, snapshot, date, tags)
     return next && { ...next, from: input }
   }
   // 边写边列：文字、照片或日期一变就重新列。大模型列出来的不动
@@ -149,7 +150,7 @@ export function useComposer(initial: string, onSaved: (saved: Saved) => void, dr
         : await parseWithAIFallback(text, config, context, undefined, controller.signal)
       if (controller.signal.aborted || !shown.current || !unchanged(now, shown.current)) return
       if (error) toast(`这次用了本地规则：${error}`)
-      if (result.kind === 'query' && result.query) { const kept = handAdded(draft); setDraft(kept && { ...kept, from: input }); setAnswer({ query: result.query, result: queryTransactions(ix.tx, result.query, snapshot.categories, snapshot.accounts), notices: result.notices }) }
+      if (result.kind === 'query' && result.query) { setDraft(handAdded(draft)); setAnswer({ query: result.query, result: queryTransactions(ix.tx, result.query, snapshot.categories, snapshot.accounts), notices: result.notices }) }
       else { setAnswer(null); setDraft({ ...toDraft(result, snapshot, date, tags), from: input }) }
     } finally { if (request.current === controller) { request.current = null; setBusy(false) } }
   }
@@ -286,8 +287,8 @@ export function ComposerCard({ c, bare, placeholder }: { c: Composer; bare?: boo
   const manual = c.mode === 'manual'
   const listed = !manual && c.draft !== null
   const asking = c.live?.kind === 'query'
-  // 手动加过行时清单还在，查账的按钮也要露出来；外发的方式由清单里的提示来问
-  const query = asking && !manual && !c.canRead
+  // 清单还留着时查账的按钮也要露出来；外发的方式由清单里的提示来问
+  const query = asking && !manual && !c.canRead && (!c.draft || Boolean(c.draft.live) || c.draft.from !== c.input)
   const main = () => {
     if (manual) return void c.saveManual()
     if (!c.input.trim() && !c.photos.length) return document.getElementById(id)?.focus()

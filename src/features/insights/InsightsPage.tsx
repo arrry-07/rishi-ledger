@@ -84,7 +84,10 @@ function Report({ month }: { month: string }) {
       const sample = `日拾${full.closing}${full.topCategories.map((item) => item.name).join('')}${full.highlights.map((item) => item.title).join('')}支出落在这些地方值得记住这一段的净结余`
       // 海报保留原来的字体（粗体文楷、带视觉尺寸的数字），界面用不到，导出时才载入。数字字体另起名字，不顶替界面上的
       const css = await Promise.allSettled([import('lxgw-wenkai-webfont/lxgwwenkai-bold.css')])
-      if (![...document.fonts].some((font) => font.family.includes(POSTER_NUMBER))) document.fonts.add(new FontFace(POSTER_NUMBER, `url(${posterNumber})`, { weight: '200 800' }))
+      // 上次断网没下载下来的字体不会自己重试，换一个新的
+      const loaded = [...document.fonts].find((font) => font.family.includes(POSTER_NUMBER))
+      if (loaded?.status === 'error') document.fonts.delete(loaded)
+      if (!loaded || loaded.status === 'error') document.fonts.add(new FontFace(POSTER_NUMBER, `url(${posterNumber})`, { weight: '200 800' }))
       const fonts = await Promise.allSettled(['700 42px "LXGW WenKai"', '400 17px "Noto Sans SC Variable"', `500 64px "${POSTER_NUMBER}"`].map((font) => document.fonts.load(font, `${sample}¥0123456789`)))
       downloadBlob(await renderReportPoster(full, { theme }), `日拾-${from}-${to}.png`)
       // 断网时字体可能下载不到，图照样导出

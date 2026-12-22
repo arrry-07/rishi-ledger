@@ -1,5 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ComponentProps, type FocusEvent, type FormEvent, type ReactNode, type RefObject } from 'react'
-import { flushSync } from 'react-dom'
+import { useEffect, useLayoutEffect, useRef, useState, type ComponentProps, type FormEvent, type ReactNode, type RefObject } from 'react'
 import { useLocalText } from './useLocalText'
 import { cssVars } from '../lib/css'
 import { formatCents, inputCents, toCents } from '../domain/money'
@@ -43,9 +42,10 @@ export function MoneyInput({ id, label, cents, onSave, placeholder, grouped }: {
   const initial = cents ? inputCents(cents) : ''
   const [text, setText] = useLocalText(initial)
   const [typing, setTyping] = useState(false)
-  // 聚焦时去掉千分位，换了字选区会丢；当场换完再全选，按 Tab 进来直接打字才是替换而不是接在后面
-  const focus = (event: FocusEvent<HTMLInputElement>) => { if (grouped) { flushSync(() => setTyping(true)); event.target.select() } else setTyping(true) }
-  return <input id={id} type="text" className="num" inputMode="decimal" aria-label={label} placeholder={placeholder} value={grouped && !typing && cents ? formatCents(cents, false, '') : text} onFocus={focus} onChange={(event) => setText(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') event.currentTarget.blur() }} onBlur={() => { setTyping(false); if (text !== initial) { const next = toCents(text); if (next >= 0) onSave(next) } }} />
+  const box = useRef<HTMLInputElement>(null)
+  // 聚焦时去掉千分位，换了字选区会丢；换完再全选，按 Tab 进来直接打字才是替换而不是接在后面
+  useLayoutEffect(() => { if (grouped && typing) box.current?.select() }, [grouped, typing])
+  return <input ref={box} id={id} type="text" className="num" inputMode="decimal" aria-label={label} placeholder={placeholder} value={grouped && !typing && cents ? formatCents(cents, false, '') : text} onFocus={() => setTyping(true)} onChange={(event) => setText(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') event.currentTarget.blur() }} onBlur={() => { setTyping(false); if (text !== initial) { const next = toCents(text); if (next >= 0) onSave(next) } }} />
 }
 
 export const submit = (run: () => Promise<void>) => (event: FormEvent) => { event.preventDefault(); void run() }
