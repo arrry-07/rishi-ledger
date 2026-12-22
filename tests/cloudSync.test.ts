@@ -810,4 +810,45 @@ describe('CloudSyncClient', () => {
     expect(liveTxIds(await reader.repo.snapshot())).toEqual(['a', 'b'])
   })
 
+  it.each([false, true])('离线全清后点撤销，再清一次 %s，重连按最后一次选择执行', async (clearAgain) => {
+    const server = createServer()
+    let online = true
+    const a = createDevice(server.fetch, { isOnline: () => online, debounceMs: 60000 })
+    const b = createDevice(server.fetch)
+    await a.repo.putTransaction(makeTx('mine', '本机', 1))
+    await b.sync.connectExisting((await a.sync.enableNew(SETUP_CODE)).syncCode!)
+    await b.repo.putTransaction(makeTx('other', '另一台', 2))
+    await b.sync.syncNow()
+    online = false
+    await a.sync.clearLocalAndCloud()
+    expect(await a.repo.getMeta('pendingCloudClearAt')).toBeTypeOf('number')
+    expect(await a.stack.undo(a.stack.peek()!)).toBe(true)
+    expect(await a.repo.getMeta('pendingCloudClearAt')).toBeUndefined()
+    expect(liveTxIds(await a.repo.snapshot())).toEqual(['mine'])
+    if (clearAgain) await a.sync.clearLocalAndCloud()
+    online = true
+    expect((await a.sync.syncNow()).phase).toBe('idle')
+    expect((await b.sync.syncNow()).phase).toBe('idle')
+    expect(liveTxIds(await b.repo.snapshot())).toEqual(clearAgain ? [] : ['mine', 'other'])
+    expect(await a.repo.getMeta('pendingCloudClearAt')).toBeUndefined()
+  })
+
+  it('本机内容损坏时首次和增量同步都不会发出 PUT', async () => {
+    const server = createServer()
+    let writes = 0
+    const a = createDevice(async (input, init) => {
+      if (init?.method === 'PUT') writes++
+      return server.fetch(input, init)
+    }, { debounceMs: 60000 })
+    const invalid = { ...makeTx('invalid', '旧账', 100), amountCents: 0.5 }
+    await a.repo.putTransaction(invalid)
+    expect((await a.sync.enableNew(SETUP_CODE)).error).toContain('账本内容')
+    expect(writes).toBe(0)
+    await a.database.transactions.clear()
+    await a.sync.enableNew(SETUP_CODE)
+    expect(writes).toBe(1)
+    await a.repo.putTransaction(invalid)
+    expect((await a.sync.syncNow()).error).toContain('账本内容')
+    expect(writes).toBe(1)
+  })
 })

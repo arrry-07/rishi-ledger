@@ -26,13 +26,23 @@ export function inflateLedger(bytes: Uint8Array): string {
 }
 
 function check(valid: unknown): asserts valid {
-  if (!valid) throw new Error('账本数据损坏或格式不正确，没有恢复')
+  if (!valid) throw new Error('账本内容有误，请检查数据结构、时间戳和金额')
 }
 
-function validDate(date: string): boolean {
-  if (typeof date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return false
-  const parsed = new Date(date)
-  return Number.isFinite(parsed.getTime()) && parsed.toISOString().startsWith(date)
+// 早期记录可能没有这些列表。保留原始日期和金额，缺失的存款明细不抵消起始余额。
+export function withLegacyLists(book: LedgerSnapshot): LedgerSnapshot {
+  return {
+    ...book,
+    transactions: book.transactions.map((row) => row.tags && row.assetIds ? row : {
+      ...row, tags: row.tags ?? [], assetIds: row.assetIds ?? []
+    }),
+    journalEntries: book.journalEntries.map((row) => row.tags && row.assetIds && row.linkedTxIds ? row : {
+      ...row, tags: row.tags ?? [], assetIds: row.assetIds ?? [], linkedTxIds: row.linkedTxIds ?? []
+    }),
+    savingsGoals: book.savingsGoals.map((row) => row.deposits && row.deadline != null ? row : {
+      ...row, deposits: row.deposits ?? [], deadline: row.deadline ?? ''
+    })
+  }
 }
 
 const stamp = (n: number) => Number.isSafeInteger(n) && n >= 0 && n <= 8640000000000000
@@ -42,7 +52,7 @@ const cents = Number.isSafeInteger
 /** 只补齐旧版没有的表。必须在写文件和进入本地合并事务之前校验整份输入。 */
 export function normalizeLedger(input: Partial<LedgerSnapshot>): LedgerSnapshot {
   check(input && typeof input === 'object' && !Array.isArray(input))
-  const book: LedgerSnapshot = {
+  const tables: LedgerSnapshot = {
     accounts: [], categories: [], transactions: [], journalEntries: [],
     recurringRules: [], savingsGoals: [], assets: [], meta: []
   }
@@ -56,30 +66,31 @@ export function normalizeLedger(input: Partial<LedgerSnapshot>): LedgerSnapshot 
       check(stamp(row.updatedAt) && (row.deletedAt == null || stamp(row.deletedAt)))
       ids.add(row.id)
     }
-    book[key] = rows as never
+    tables[key] = rows as never
   }
+  const book = withLegacyLists(tables)
   for (const row of book.transactions) {
-    check(validDate(row.date) && typeof row.time === 'string' && typeof row.note === 'string')
-    check(['expense', 'income', 'transfer'].includes(row.type) && cents(row.amountCents) && row.amountCents > 0)
+    check(typeof row.date === 'string' && typeof row.time === 'string' && typeof row.note === 'string')
+    check(['expense', 'income', 'transfer'].includes(row.type) && cents(row.amountCents))
     check(typeof row.accountId === 'string' && typeof row.categoryId === 'string' && strings(row.tags))
-    check(row.assetIds === undefined || strings(row.assetIds))
+    check(strings(row.assetIds))
   }
   for (const row of book.journalEntries) {
-    check(validDate(row.date) && typeof row.title === 'string' && typeof row.body === 'string')
-    check(strings(row.tags) && strings(row.assetIds) && (row.mood == null || typeof row.mood === 'string'))
+    check(typeof row.date === 'string' && typeof row.title === 'string' && typeof row.body === 'string')
+    check(strings(row.tags) && strings(row.assetIds) && strings(row.linkedTxIds) && (row.mood == null || typeof row.mood === 'string'))
   }
   for (const row of book.accounts) check(typeof row.name === 'string' && cents(row.initialBalanceCents))
   for (const row of book.categories) check(typeof row.name === 'string' && (row.monthlyBudgetCents == null || cents(row.monthlyBudgetCents)))
   for (const row of book.recurringRules) {
-    check(typeof row.title === 'string' && ['expense', 'income'].includes(row.type) && cents(row.amountCents) && row.amountCents > 0)
-    check(['daily', 'weekly', 'monthly'].includes(row.cadence) && Number.isInteger(row.dayOfPeriod))
+    check(typeof row.title === 'string' && ['expense', 'income'].includes(row.type) && cents(row.amountCents))
+    check(['daily', 'weekly', 'monthly'].includes(row.cadence) && Number.isFinite(row.dayOfPeriod))
   }
   for (const goal of book.savingsGoals) {
-    check(typeof goal.name === 'string' && validDate(goal.deadline) && cents(goal.currentCents) && cents(goal.targetCents))
+    check(typeof goal.name === 'string' && typeof goal.deadline === 'string' && cents(goal.currentCents) && cents(goal.targetCents))
     check(Array.isArray(goal.deposits))
     const ids = new Set<string>()
     for (const item of goal.deposits) {
-      check(item && typeof item.id === 'string' && item.id && !ids.has(item.id) && validDate(item.date) && cents(item.amountCents))
+      check(item && typeof item.id === 'string' && item.id && !ids.has(item.id) && typeof item.date === 'string' && cents(item.amountCents))
       check((item.updatedAt == null || stamp(item.updatedAt)) && (item.deletedAt == null || stamp(item.deletedAt)))
       ids.add(item.id)
     }
@@ -91,7 +102,7 @@ export function normalizeLedger(input: Partial<LedgerSnapshot>): LedgerSnapshot 
     if (row.key === 'monthlyBudgetCents') check(row.value === null || cents(row.value))
     else if (row.key.startsWith('day:')) {
       const day = row.value as { line: string; mood: number }
-      check(validDate(row.key.slice(4)) && day && typeof day.line === 'string' && Number.isInteger(day.mood))
+      check(day && typeof day.line === 'string' && Number.isInteger(day.mood))
     } else continue
     check(stamp(row.updatedAt))
     book.meta.push(row)

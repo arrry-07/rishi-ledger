@@ -642,12 +642,12 @@ describe('LedgerRepository 同步边界', () => {
     for (const tx of result.transactions) expect(result.assets.some((asset) => tx.assetIds?.includes(asset.id))).toBe(true)
   })
 
-  it('损坏备份拒绝整批写入，包含金额、日期、明细和心情校验', async () => {
+  it('损坏备份拒绝整批写入，包含金额、日期类型、明细和心情校验', async () => {
     await repo.putTransaction(makeTx('local', '原有'))
     const before = await repo.snapshot()
     for (const bad of [
       { transactions: [{ ...makeTx('local', '坏账', 999), amountCents: 1.5 }] },
-      { transactions: [{ ...makeTx('bad', '坏账'), date: '2026-02-30' }] },
+      { transactions: [{ ...makeTx('bad', '坏账'), date: 42 as unknown as string }] },
       { savingsGoals: [makeGoal('bad', { deposits: [{ id: 'd', amountCents: 0.1, date: '2026-12-20' }] })] },
       { meta: [{ key: 'day:2026-12-20', value: null, updatedAt: 1 }] }
     ]) {
@@ -667,7 +667,6 @@ describe('LedgerRepository 同步边界', () => {
     await stack.pop()
     expect((await repo.snapshot()).savingsGoals[0].currentCents).toBe(0)
   })
-
 
   it.each([1, 2])('从 v%i 升级保留图片、明细和只有记事的账本，不注入演示流水', async (version) => {
     const name = `upgrade-${version}`
@@ -698,4 +697,19 @@ describe('LedgerRepository 同步边界', () => {
     }
   })
 
+  it('旧版 ZIP 和本地旧表缺少列表时保留所有账目与存款起始金额', async () => {
+    const old = JSON.parse(JSON.stringify({
+      ...empty(), transactions: [{ ...makeTx('zero', '旧账'), amountCents: 0, date: '2025-02-29', tags: undefined }],
+      journalEntries: [{ ...makeJournal('day', '日记'), tags: undefined, assetIds: undefined, linkedTxIds: undefined }],
+      savingsGoals: [{ ...makeGoal('g'), deadline: '', deposits: undefined }]
+    }))
+    await database.savingsGoals.put(old.savingsGoals[0])
+    expect.soft((await repo.snapshot()).savingsGoals[0].deposits).toEqual([])
+    const zip = await exportLedgerZip(old)
+    await repo.mergeSnapshot(await importLedgerZip(await zip.arrayBuffer()))
+    const book = await repo.snapshot()
+    expect(book.transactions[0]).toMatchObject({ amountCents: 0, date: '2025-02-29', tags: [], assetIds: [] })
+    expect(book.journalEntries[0]).toMatchObject({ tags: [], assetIds: [], linkedTxIds: [] })
+    expect(book.savingsGoals[0]).toMatchObject({ currentCents: 5000, deposits: [] })
+  })
 })

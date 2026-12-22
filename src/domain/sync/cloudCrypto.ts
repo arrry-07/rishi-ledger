@@ -16,7 +16,7 @@ const HKDF_SALT = encoder.encode('rishi-ledger-sync-v1')
 const TOKEN_INFO = encoder.encode('rishi-ledger-access-token-v1')
 const KEY_INFO = encoder.encode('rishi-ledger-encryption-key-v1')
 
-export type SyncCryptoErrorCode = 'invalid_sync_code' | 'payload_too_large' | 'decrypt_failed'
+export type SyncCryptoErrorCode = 'invalid_sync_code' | 'payload_too_large' | 'decrypt_failed' | 'invalid_ledger'
 
 export class SyncCryptoError extends Error {
   readonly code: SyncCryptoErrorCode
@@ -106,7 +106,7 @@ export function prepareCloudSnapshot(snapshot: LedgerSnapshot): LedgerSnapshot {
 }
 
 export async function encryptLedgerSnapshot(snapshot: LedgerSnapshot, key: CryptoKey): Promise<Uint8Array> {
-  const plain = strToU8(JSON.stringify(prepareCloudSnapshot(snapshot)))
+  const plain = strToU8(JSON.stringify(normalizeLedger(prepareCloudSnapshot(snapshot))))
   if (plain.length > MAX_LEDGER_BYTES) throw new SyncCryptoError('payload_too_large', new LedgerSizeError().message)
   const compressed = deflateSync(plain)
   const iv = crypto.getRandomValues(new Uint8Array(IV_BYTES))
@@ -133,13 +133,18 @@ export async function decryptLedgerSnapshot(envelope: Uint8Array, key: CryptoKey
   }
   const iv = envelope.slice(MAGIC.byteLength, MAGIC.byteLength + IV_BYTES)
   const cipher = envelope.slice(MAGIC.byteLength + IV_BYTES)
+  let compressed: Uint8Array
   try {
-    const compressed = new Uint8Array(await crypto.subtle.decrypt({ name: 'AES-GCM', iv, additionalData: MAGIC }, key, cipher as BufferSource))
+    compressed = new Uint8Array(await crypto.subtle.decrypt({ name: 'AES-GCM', iv, additionalData: MAGIC }, key, cipher as BufferSource))
+  } catch {
+    throw new SyncCryptoError('decrypt_failed', '同步码不正确或云端数据已损坏')
+  }
+  try {
     const parsed = JSON.parse(inflateLedger(compressed))
     if (!Array.isArray(parsed?.transactions)) throw new Error('invalid payload')
     return normalizeLedger(parsed)
   } catch (error) {
     if (error instanceof LedgerSizeError) throw new SyncCryptoError('payload_too_large', error.message)
-    throw new SyncCryptoError('decrypt_failed', '同步码不正确或云端数据已损坏')
+    throw new SyncCryptoError('invalid_ledger', '云端账本内容损坏或格式不正确，未合并')
   }
 }

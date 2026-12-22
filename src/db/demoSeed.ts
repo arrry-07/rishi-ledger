@@ -56,6 +56,7 @@ export function createDemoLedger(today = new Date()): DemoLedger {
       targetAccountId,
       note,
       tags: worthy ? ['值得'] : [],
+      assetIds: [],
       worthy,
       source: 'manual',
       updatedAt: timestamp - offset * 1000,

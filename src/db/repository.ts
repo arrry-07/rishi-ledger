@@ -2,7 +2,7 @@ import type { Table } from 'dexie'
 import { db, openDatabase } from './database'
 import { createDemoLedger, withoutUnchangedDemo } from './demoSeed'
 import { SCHEMA_VERSION, type FolioDB } from './schema'
-import { normalizeLedger } from '../domain/sync/ledgerInput'
+import { normalizeLedger, withLegacyLists } from '../domain/sync/ledgerInput'
 import { mergeGoalDeposits, mergeLedgers } from '../domain/sync/mergeEngine'
 import type { Account, AppMetaRecord, Category, JournalEntry, LedgerSnapshot, MediaAsset, RecurringRule, SavingsDeposit, SavingsGoal, SyncFields, Transaction } from '../domain/types'
 
@@ -312,7 +312,7 @@ export class LedgerRepository {
       this.database.savingsGoals.toArray(),
       this.database.meta.toArray()
     ])
-    return { accounts, categories, transactions, journalEntries, assets, recurringRules, savingsGoals, meta }
+    return withLegacyLists({ accounts, categories, transactions, journalEntries, assets, recurringRules, savingsGoals, meta })
   }
 
   private async writeAllTables(snapshot: LedgerSnapshot): Promise<void> {
