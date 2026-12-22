@@ -45,37 +45,55 @@ export function Star({ on, onClick, label, className = '' }: { on: boolean; onCl
 const layers: Array<{ close: () => void }> = []
 // 弹层只在当前位置叠加同 URL 的历史项，页面（包括未来的设置子页）仍由 hash 导航。
 const depth = () => Number(history.state?.folioDepth ?? 0)
-let unwinding = false
-let destination: string | undefined
+let returning: { depth: number; destination?: string } | undefined
+let activeDepth = 0
+
+function unwind(count: number, target: number, destination?: string) {
+  returning = { depth: target, destination }
+  history.go(-count)
+}
+
 function syncHistory() {
-  if (unwinding) return
+  if (returning) return
   const count = depth()
   if (count > layers.length) {
-    unwinding = true
-    history.go(layers.length - count)
-  } else {
-    for (let i = count; i < layers.length; i++) history.pushState({ ...history.state, folioDepth: i + 1 }, '')
+    unwind(count - layers.length, layers.length)
+    return
   }
+  if (!count && layers.length) history.replaceState({ ...history.state, folioDepth: 0 }, '')
+  for (let i = count; i < layers.length; i++) history.pushState({ ...history.state, folioDepth: i + 1 }, '')
+  activeDepth = layers.length
 }
 
 export function navigate(hash: string) {
-  if (depth()) {
-    // 先退掉弹层占用的历史项，避免从新页面返回时要多按一次。
-    destination = hash
-    if (!unwinding) { unwinding = true; history.go(-depth()) }
-  } else location.hash = hash
+  const target = hash.startsWith('#') ? hash : '#' + hash
+  if (returning) returning.destination = target
+  else if (depth()) unwind(depth(), 0, target)
+  else if (target !== location.hash) location.hash = target
 }
 
 window.addEventListener('popstate', () => {
-  if (unwinding) {
-    unwinding = false
-    if (destination) {
-      const hash = destination
-      destination = undefined
-      navigate(hash)
-    } else syncHistory()
-  } else if (depth() < layers.length) layers.at(-1)?.close()
-  else if (!layers.length && depth()) syncHistory()
+  // hash 和普通链接也会同步触发 popstate，但只有真正退回原历史项才有深度标记。
+  if (returning) {
+    if (history.state?.folioDepth !== returning.depth) {
+      returning.destination = location.hash
+      return
+    }
+    const { destination } = returning
+    returning = undefined
+    activeDepth = depth()
+    if (destination !== undefined) navigate(destination)
+    else syncHistory()
+    return
+  }
+  if (activeDepth && history.state?.folioDepth === undefined) {
+    // 点击关闭和 React 清理之间直接跳页，新 hash 已额外压入一项。
+    unwind(activeDepth + 1, 0, location.hash)
+    return
+  }
+  activeDepth = depth()
+  if (activeDepth < layers.length) layers.at(-1)?.close()
+  else if (!layers.length && activeDepth) syncHistory()
 })
 // 刷新不会重开弹层。
 if (depth()) syncHistory()

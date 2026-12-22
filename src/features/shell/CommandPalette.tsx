@@ -14,7 +14,7 @@ export function CommandPalette({ onClose, write, undo }: { undo: () => void; onC
   const [selected, setSelected] = useState(0)
   const list = useRef<HTMLDivElement>(null)
   const word = query.trim().toLowerCase()
-  const jump = (id: string) => { go('settings'); window.setTimeout(() => document.getElementById(id)?.scrollIntoView(), 60) }
+  const jump = (id: string) => go('settings', id)
   const commands: Item[] = [
     { group: '命令', text: '写一段话记账', hint: 'N', run: write },
     { group: '命令', text: '补一条', hint: '', run: () => open({ kind: 'compose', date: todayISO() }) },

@@ -217,6 +217,9 @@ function Detected({ c }: { c: Composer }) {
 
 export function ComposerCard({ c, bare, title }: { c: Composer; bare?: boolean; title: string }) {
   const { ix } = useApp()
+  useLayoutEffect(() => {
+    if (bare && c.ready) document.getElementById('cin-drawer')?.focus({ preventScroll: true })
+  }, [bare, c.ready])
   if (!c.ready) return null
   const onKey = (event: KeyboardEvent) => { if ((event.metaKey || event.ctrlKey) && event.key === 'Enter') { event.preventDefault(); event.stopPropagation(); if (c.saving || c.busy || c.reading || event.repeat) return; void (c.mode === 'manual' ? c.saveManual() : c.draft ? c.commit() : c.recognize()) } }
   const set = (patch: Partial<Composer['manual']>) => c.setManual((current) => ({ ...current, ...patch }))

@@ -97,10 +97,32 @@ export default function App() {
     }
   }, [])
 
-  const go = useCallback((next: Route) => { setLayers([]); if (location.hash === `#${next}`) window.scrollTo(0, 0); else navigate(next) }, [])
+  const [jump, setJump] = useState<{ page: Route; id: string }>()
+  const go = useCallback((next: Route, target?: string) => {
+    setLayers([])
+    setJump(target ? { page: next, id: target } : undefined)
+    if (location.hash === `#${next}`) window.scrollTo(0, 0)
+    navigate(next)
+  }, [])
+  // 页面和本机草稿可能分两次挂载。只在目标就绪且弹层已关闭后操作。
+  useEffect(() => {
+    if (!jump || jump.page !== route || locked || palette || layers.length) return
+    const reveal = () => {
+      const node = document.getElementById(jump.id)
+      if (!node) return false
+      if (jump.id === 'cin') node.focus({ preventScroll: true })
+      node.scrollIntoView({ block: jump.id === 'cin' ? 'center' : 'start' })
+      setJump(undefined)
+      return true
+    }
+    if (reveal()) return
+    const observer = new MutationObserver(() => { if (reveal()) observer.disconnect() })
+    observer.observe(document.body, { childList: true, subtree: true })
+    return () => observer.disconnect()
+  }, [jump, route, locked, palette, layers])
   const openDay = useCallback((next: string) => { setDate(next); go('today') }, [go])
   const open = useCallback((layer: Layer) => setLayers((current) => [...current, layer]), [])
-  const write = useCallback(() => { go('today'); window.setTimeout(() => { const node = document.getElementById('cin'); node?.focus(); node?.scrollIntoView({ block: 'center' }) }, 60) }, [go])
+  const write = useCallback(() => go('today', 'cin'), [go])
   const nextSkin = useCallback(() => { const next = CYCLE[(CYCLE.findIndex((item) => item.id === look.skin) + 1) % CYCLE.length]; setLook({ skin: next.id }); toast(`风格：${next.name}`) }, [look.skin, setLook, toast])
   const undo = async (action: UndoAction) => { setNotice(null); const done = await undoStack.undo(action); await refresh(); if (done) toast('已撤销') }
   const lock = useCallback(() => setLocked(Boolean(pin)), [pin])
@@ -121,7 +143,7 @@ export default function App() {
       else if (event.key.toLowerCase() === 'n') { event.preventDefault(); write() }
       else if (event.key.toLowerCase() === 's') nextSkin()
       else if (event.key.toLowerCase() === 't') { const today = todayISO(); setCalendarMonth(today.slice(0, 7)); setInsightMonth(today.slice(0, 7)); openDay(today) }
-      else if (event.key === '?') { go('settings'); window.setTimeout(() => document.getElementById('set-keys')?.scrollIntoView(), 60) }
+      else if (event.key === '?') go('settings', 'set-keys')
       else if (step && route === 'today') setDate((current) => addDays(current, step))
       else if (step && route === 'calendar') setCalendarMonth((current) => shiftMonth(current, step))
       else if (step && route === 'insights') setInsightMonth((current) => shiftMonth(current, step))
