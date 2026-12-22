@@ -1,4 +1,6 @@
 import 'fake-indexeddb/auto'
+import { exportLedgerZip, importLedgerZip, serializeLedger } from '../src/domain/sync/archiveZip'
+import { prepareCloudSnapshot } from '../src/domain/sync/cloudCrypto'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { LedgerRepository, UndoStack } from '../src/db/repository'
 import { FolioDB } from '../src/db/schema'
@@ -118,6 +120,19 @@ describe('LedgerRepository 同步边界', () => {
   let stack: UndoStack
   let repo: LedgerRepository
   let dbCounter = 0
+
+  it('本机草稿和图片不进备份或同步，合并保留，清空移除', async () => {
+    await database.drafts.put({ key: 'today', value: { input: '私有草稿', photos: [makeAsset('草稿图片', 'draft')] } })
+    const book = await repo.snapshot()
+    const zip = await importLedgerZip(await (await exportLedgerZip(book)).arrayBuffer())
+    expect(serializeLedger(book)).not.toMatch(/草稿/)
+    expect(JSON.stringify([zip, prepareCloudSnapshot(book)])).not.toMatch(/草稿/)
+    expect(book.assets).toHaveLength(0)
+    await repo.mergeSnapshot(empty())
+    expect(await database.drafts.get('today')).toBeDefined()
+    await repo.clearLedger()
+    expect(await database.drafts.count()).toBe(0)
+  })
 
   beforeEach(async () => {
     dbCounter += 1

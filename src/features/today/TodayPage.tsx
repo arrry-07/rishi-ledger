@@ -94,7 +94,7 @@ export function TodayPage({ date, setDate }: { date: string; setDate: (date: str
   const setMood = async (mood: number) => { await repository.patchDay(date, { mood: mood || -1 }); await refresh() }
   const clear = async () => {
     if (!window.confirm('会清空这个浏览器里的全部记录，包括你后来自己记的。继续吗？')) return
-    await repository.clearLedger(); await refresh(); toast('已经清空，从今天开始记', true)
+    await repository.clearLedger(); composer.reset(); await refresh(); toast('已经清空，从今天开始记', true)
   }
   return <div className="view">
     <header className="vh">

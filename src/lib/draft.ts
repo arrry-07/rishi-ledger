@@ -15,7 +15,7 @@ const list = (value: unknown): string[] => Array.isArray(value) ? value.filter((
 /** 解析结果 → 草稿。大模型返回的字段可能不全，金额也可能是「元」，在这里统一。 */
 export function toDraft(result: ParseResult, snapshot: LedgerSnapshot, date: string, extraTags: string[]): Draft {
   const journals: DraftJournal[] = result.journals.map((item) => {
-    const body = text(item.body, text(item.title))
+    const body = text(item.body).trim() === text(item.title).trim() ? '' : text(item.body)
     return { id: uid('journal'), title: text(item.title) || body.slice(0, 18) || '记下这一刻', body, mood: text(item.mood) || undefined, tags: [...new Set([...list(item.tags), ...extraTags])], highlight: Boolean(item.highlight) }
   })
   const tx: DraftTx[] = result.transactions.map((item) => {

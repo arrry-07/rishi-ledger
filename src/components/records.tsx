@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useLocalDraft, useSaveLock } from './useLocalDraft'
 import { useApp } from '../app-context'
 import { repository } from '../db/repository'
 import { toCents, transactionNetCents } from '../domain/money'
@@ -42,47 +42,51 @@ export function JournalRow({ item, fresh, large, gallery, linked = [] }: { item:
   </article>
 }
 
-function useEditablePhotos(owner: PhotoOwner) {
+function useEditor<T extends object>(owner: PhotoOwner, initial: T) {
   const { ix, toast } = useApp()
-  const [ids, setIds] = useState(owner.record.assetIds ?? [])
-  const [added, setAdded] = useState<MediaAsset[]>([])
+  const local = useLocalDraft(`${owner.kind}:${owner.record.id}`, {
+    form: initial, ids: owner.record.assetIds ?? [], added: [] as MediaAsset[]
+  })
+  const { form, ids, added } = local.value
+  const set = (patch: Partial<T>) => local.field('form')((current) => ({ ...current, ...patch }))
+  const lock = useSaveLock()
   const known = ids.map((id) => ix.asset(id) ?? added.find((item) => item.id === id)).filter((item): item is MediaAsset => Boolean(item))
   const add = async (files: File[]) => {
     try {
       const assets = await filesToAssets(files, [...ix.assets, ...added])
-      setAdded((current) => [...current, ...assets.filter((item) => !ix.asset(item.id) && !current.some((entry) => entry.id === item.id))])
-      setIds((current) => [...new Set([...current, ...assets.map((item) => item.id)])])
+      local.field('added')((current) => [...current, ...assets.filter((item) => !ix.asset(item.id) && !current.some((entry) => entry.id === item.id))])
+      local.field('ids')((current) => [...new Set([...current, ...assets.map((item) => item.id)])])
     } catch (error) { toast(error instanceof Error ? error.message : '图片没有读出来') }
   }
   const usedElsewhere = (id: string) => ix.journals.some((item) => item.id !== owner.record.id && item.assetIds.includes(id)) || ix.tx.some((item) => item.id !== owner.record.id && item.assetIds?.includes(id))
   return {
-    ids,
+    form, set, ...lock, ready: local.ready, clear: local.clear, dirty: local.dirty, ids,
     added: added.filter((item) => ids.includes(item.id)),
     removed: (owner.record.assetIds ?? []).filter((id) => !ids.includes(id) && !usedElsewhere(id)),
-    field: <div className="f full"><span>图片</span><PendingPhotos assets={known} onRemove={(id) => setIds((current) => current.filter((item) => item !== id))} /><PhotoInput className="btn small ghost" onFiles={(files) => void add(files)}><Icon name="photo" />加图片</PhotoInput></div>
+    field: <div className="f full"><span>图片</span><PendingPhotos assets={known} onRemove={(id) => local.field('ids')((current) => current.filter((item) => item !== id))} /><PhotoInput className="btn small ghost" onFiles={(files) => void add(files)}><Icon name="photo" />加图片</PhotoInput></div>
   }
 }
 
-function EditorActions({ onDelete, onClose }: { onDelete: () => void; onClose: () => void }) {
-  return <div className="rva"><button type="button" className="btn ghost" onClick={onDelete}><Icon name="trash" />删除</button><span className="sp" /><button type="button" className="btn" onClick={onClose}>取消</button><button type="submit" className="btn pri">保存</button></div>
+function EditorActions({ onDelete, onClose, saving, clear }: { saving: boolean; clear?: () => void; onDelete: () => void; onClose: () => void }) {
+  return <div className="rva"><button type="button" className="btn ghost" onClick={onDelete}><Icon name="trash" />删除</button>{clear && <button type="button" className="link sm" onClick={clear}>清空草稿</button>}<span className="sp" /><button type="button" className="btn" onClick={onClose}>取消</button><button disabled={saving} type="submit" className="btn pri">保存</button></div>
 }
 
 export function TxEditor({ record, onClose }: { record: Transaction; onClose: () => void }) {
   const { ix, refresh, toast } = useApp()
-  const [form, setForm] = useState({ ...record, amount: String(record.amountCents / 100), tagText: record.tags.join(' ') })
-  const set = (patch: Partial<typeof form>) => setForm((current) => ({ ...current, ...patch }))
-  const photos = useEditablePhotos({ kind: 'tx', record })
+  const photos = useEditor({ kind: 'tx', record }, { ...record, amount: String(record.amountCents / 100), tagText: record.tags.join(' ') })
+  const { form, set } = photos
+  if (!photos.ready) return null
   const choices = form.type === 'transfer' ? ix.categories.filter((item) => item.id === form.categoryId) : pickable(ix.categories, form.type)
   const save = async () => {
     const amountCents = toCents(form.amount)
     if (amountCents <= 0) { toast('金额要大于 0'); return }
     const { amount: _amount, tagText, ...rest } = form
     await repository.saveTransaction({ ...rest, amountCents, note: form.note.trim() || ix.category(form.categoryId)?.name || '未命名', tags: splitTags(tagText), assetIds: photos.ids, updatedAt: Date.now() }, photos.added, photos.removed)
-    await refresh(); onClose(); toast('改好了', true)
+    photos.clear(); await refresh(); onClose(); toast('改好了', true)
   }
-  const remove = async () => { await repository.softDeleteTransaction(record.id); await refresh(); onClose(); toast('删掉了一笔', true) }
+  const remove = async () => { await repository.softDeleteTransaction(record.id); photos.clear(); await refresh(); onClose(); toast('删掉了一笔', true) }
   return <Drawer title="编辑账目" sub={dayLabel(record.date)} onClose={onClose}>
-    <form onSubmit={(event) => { event.preventDefault(); void save() }}>
+    <form inert={photos.saving} onSubmit={(event) => { event.preventDefault(); void photos.run(save) }}>
       <div className="fgrid">
         {form.type !== 'transfer' && <div className="full"><Seg label="收支类型" value={form.type} options={[['expense', '支出'], ['income', '收入']]} onChange={(type) => set({ type, categoryId: pickable(ix.categories, type)[0]?.id ?? form.categoryId })} /></div>}
         <Field label="金额（元）"><input type="text" className="num" inputMode="decimal" value={form.amount} onChange={(event) => set({ amount: event.target.value })} /></Field>
@@ -96,26 +100,26 @@ export function TxEditor({ record, onClose }: { record: Transaction; onClose: ()
         <label className="check full"><input type="checkbox" checked={form.worthy} onChange={(event) => set({ worthy: event.target.checked })} />值得的花费，放进回顾</label>
         {photos.field}
       </div>
-      <EditorActions onDelete={() => void remove()} onClose={onClose} />
+      <EditorActions saving={photos.saving} clear={photos.dirty ? photos.clear : undefined} onDelete={() => void photos.run(remove)} onClose={onClose} />
     </form>
   </Drawer>
 }
 
 export function JournalEditor({ record, onClose }: { record: JournalEntry; onClose: () => void }) {
   const { refresh, toast } = useApp()
-  const [form, setForm] = useState({ ...record, tagText: record.tags.join(' ') })
-  const set = (patch: Partial<typeof form>) => setForm((current) => ({ ...current, ...patch }))
-  const photos = useEditablePhotos({ kind: 'journal', record })
+  const photos = useEditor({ kind: 'journal', record }, { ...record, tagText: record.tags.join(' ') })
+  const { form, set } = photos
+  if (!photos.ready) return null
   const save = async () => {
     const title = form.title.trim() || form.body.trim().slice(0, 18)
     if (!title) { toast('写几个字再保存'); return }
     const { tagText, ...rest } = form
     await repository.saveJournal({ ...rest, title, body: form.body.trim(), mood: form.mood?.trim() || undefined, tags: splitTags(tagText), assetIds: photos.ids, updatedAt: Date.now() }, photos.added, photos.removed)
-    await refresh(); onClose(); toast('改好了', true)
+    photos.clear(); await refresh(); onClose(); toast('改好了', true)
   }
-  const remove = async () => { await repository.softDeleteJournal(record.id); await refresh(); onClose(); toast('删掉了一条记事', true) }
+  const remove = async () => { await repository.softDeleteJournal(record.id); photos.clear(); await refresh(); onClose(); toast('删掉了一条记事', true) }
   return <Drawer title="编辑记事" sub={dayLabel(record.date)} onClose={onClose}>
-    <form onSubmit={(event) => { event.preventDefault(); void save() }}>
+    <form inert={photos.saving} onSubmit={(event) => { event.preventDefault(); void photos.run(save) }}>
       <div className="fgrid">
         <Field label="标题" full><input type="text" value={form.title} onChange={(event) => set({ title: event.target.value })} /></Field>
         <Field label="正文" full><textarea className="box" rows={4} value={form.body} onChange={(event) => set({ body: event.target.value })} /></Field>
@@ -126,7 +130,7 @@ export function JournalEditor({ record, onClose }: { record: JournalEntry; onClo
         <label className="check full"><input type="checkbox" checked={form.highlight} onChange={(event) => set({ highlight: event.target.checked })} />有意义的事</label>
         {photos.field}
       </div>
-      <EditorActions onDelete={() => void remove()} onClose={onClose} />
+      <EditorActions saving={photos.saving} clear={photos.dirty ? photos.clear : undefined} onDelete={() => void photos.run(remove)} onClose={onClose} />
     </form>
   </Drawer>
 }

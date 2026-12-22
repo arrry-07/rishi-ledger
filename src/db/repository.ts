@@ -244,7 +244,8 @@ export class LedgerRepository {
   }
 
   private async writeAllTables(snapshot: LedgerSnapshot): Promise<void> {
-    await Promise.all(this.database.tables.map((table) => table.clear()))
+    // 合并与撤销只替换账本，保留本机未完成的输入。
+    await Promise.all(this.database.tables.filter((table) => table.name !== 'drafts').map((table) => table.clear()))
     await Promise.all([
       this.database.accounts.bulkPut(snapshot.accounts),
       this.database.categories.bulkPut(snapshot.categories),
@@ -408,6 +409,7 @@ export class LedgerRepository {
         await this.ensureBasicsInTx()
         return
       }
+      await this.database.drafts.clear()
       const stamp = nextStamp(
         ...previous.accounts.map((i) => i.updatedAt),
         ...previous.categories.map((i) => i.updatedAt),

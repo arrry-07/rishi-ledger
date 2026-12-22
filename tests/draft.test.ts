@@ -31,11 +31,18 @@ describe('draft to records', () => {
     expect(transactions.map((item) => item.assetIds)).toEqual([['photo-1']])
   })
 
+  it('记事标题和正文相同时只填标题，长正文保留', () => {
+    const draft = toDraft(parseNaturalLanguage('和朋友看日出，特别开心', {}), snapshot(), '2026-12-10', [])
+    expect(draft.journals[0]).toMatchObject({ title: '和朋友看日出，特别开心', body: '' })
+    const long = '和朋友看日出，特别开心，下次还想带爸妈一起来看'
+    expect(toDraft(parseNaturalLanguage(long, {}), snapshot(), '2026-12-10', []).journals[0].body).toBe(long)
+  })
+
   it('accepts partial model output with amounts in yuan', () => {
     const result = { kind: 'entry', source: 'ai', rawText: '', transactions: [{ type: 'expense', amount: 12.5, note: '咖啡' }], journals: [{ title: '考完了' }] } as unknown as ParseResult
     const draft = toDraft(result, snapshot(), '2026-12-10', [])
     expect(draft.tx[0]).toMatchObject({ amount: '12.5', note: '咖啡', tags: [] })
-    expect(draft.journals[0]).toMatchObject({ title: '考完了', body: '考完了' })
+    expect(draft.journals[0]).toMatchObject({ title: '考完了', body: '' })
   })
 })
 

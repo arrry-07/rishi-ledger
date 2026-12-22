@@ -144,7 +144,7 @@ export default function App() {
       </aside>
       <header className="top"><div className="brand"><Logo />日拾</div><div className="acts"><button type="button" className="ib" aria-label="切换风格" onClick={nextSkin}><Icon name="skin" /></button><button type="button" className="ib" aria-label="搜索" onClick={() => setPalette(true)}><Icon name="search" /></button><a className="ib" href="#savings" aria-label="攒钱" aria-current={route === 'savings' ? 'page' : undefined}><Icon name="savings" /></a><a className="ib" href="#settings" aria-label="设置" aria-current={route === 'settings' ? 'page' : undefined}><Icon name="settings" /></a></div></header>
       <main>
-        {route === 'today' && <TodayPage date={date} setDate={setDate} />}
+        {route === 'today' && <TodayPage key={date} date={date} setDate={setDate} />}
         {route === 'calendar' && <CalendarPage month={calendarMonth} setMonth={setCalendarMonth} />}
         {route === 'insights' && <InsightsPage month={insightMonth} setMonth={setInsightMonth} />}
         {route === 'review' && <ReviewPage />}

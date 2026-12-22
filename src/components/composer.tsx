@@ -12,6 +12,7 @@ import { toDraft, toRecords, type Draft, type DraftJournal, type DraftTx } from 
 import { uid, yuan } from '../lib/format'
 import { accountFor, categoryFor, pickable } from '../lib/ledger'
 import { filesToAssets } from '../lib/photos'
+import { useLocalDraft, useSaveLock } from './useLocalDraft'
 import { Icon } from './icons'
 import { PendingPhotos, PhotoInput, Shot } from './photos'
 import { TxRow } from './records'
@@ -34,16 +35,28 @@ interface Shown { input: string; photos: MediaAsset[]; date: string; mode: 'natu
 const unchanged = (a: Shown, b: Shown) => a.input === b.input && a.photos === b.photos && a.date === b.date && a.mode === b.mode && a.draft === b.draft
 
 /** 记一笔的全部状态：今日页和「补一条」抽屉共用。 */
-export function useComposer(date: string, onSaved: (saved: Saved) => void) {
+export function useComposer(initial: string, onSaved: (saved: Saved) => void, drawer = false) {
   const { snapshot, ix, refresh, toast } = useApp()
-  const [mode, setModeState] = useState<'natural' | 'manual'>('natural')
-  const [input, setInput] = useState('')
+  const local = useLocalDraft(`${drawer ? 'compose' : 'today'}:${initial}`, {
+    date: initial, mode: 'natural' as 'natural' | 'manual', input: '', draft: null as Draft | null,
+    photos: [] as MediaAsset[],
+    manual: { type: 'expense' as 'expense' | 'income', amount: '', category: '', account: '', note: '', worthy: false }
+  })
+  const { date, mode, input, draft, photos, manual } = local.value
+  const setInput = local.field('input')
+  const setDraft = local.field('draft')
+  const setPhotos = local.field('photos')
+  const setManual = local.field('manual')
+  const { saving, run } = useSaveLock()
+  const refocus = useRef(false)
+  useLayoutEffect(() => {
+    if (!saving && refocus.current) { refocus.current = false; document.getElementById('cin')?.focus() }
+  }, [saving])
   const [busy, setBusy] = useState(false)
   const [listening, setListening] = useState(false)
-  const [draft, setDraft] = useState<Draft | null>(null)
   const [answer, setAnswer] = useState<{ query: QueryDSL; result: QueryResult; notices?: string[] } | null>(null)
-  const [photos, setPhotos] = useState<MediaAsset[]>([])
-  const [manual, setManual] = useState({ type: 'expense' as 'expense' | 'income', amount: '', category: '', account: '', note: '', worthy: false })
+  const request = useRef<AbortController | null>(null)
+  useLayoutEffect(() => () => { request.current?.abort() }, [])
 
   const [parseMode, setParseMode] = useState<ParseMode>()
   const [canRead, setCanRead] = useState(false)
@@ -64,8 +77,15 @@ export function useComposer(date: string, onSaved: (saved: Saved) => void) {
   const context = useMemo(() => ({ date, accounts: ix.accounts.map((item) => item.name), categories: ix.categories.map((item) => item.name) }), [date, ix])
   const live = useMemo(() => { const { text } = takeTags(input); return text ? parseNaturalLanguage(text, context) : null }, [input, context])
 
-  const reset = () => { setInput(''); setDraft(null); setAnswer(null); setPhotos([]) }
-  const setMode = (next: 'natural' | 'manual') => { setModeState(next); setDraft(null); setAnswer(null) }
+  const cancel = () => {
+    request.current?.abort()
+    request.current = null
+    asked.current = null
+    setImageRead(null)
+    setBusy(false)
+  }
+  const reset = () => { cancel(); local.clear(); setAnswer(null) }
+  const setMode = (next: 'natural' | 'manual') => { cancel(); local.field('mode')(next); setAnswer(null) }
 
   const addFiles = async (files: File[]) => {
     try {
@@ -74,29 +94,37 @@ export function useComposer(date: string, onSaved: (saved: Saved) => void) {
     } catch (error) { toast(error instanceof Error ? error.message : '图片没有读出来') }
   }
 
-  const recognize = async () => {
+  const recognize = async (localOnly = false) => {
     const { text, tags } = takeTags(input)
-    if (busy) return
-    asked.current = null
-    setImageRead(null)
+    if (saving || (busy && !localOnly)) return
+    cancel()
     if (!text) {
       if (!photos.length) return
       setAnswer(null)
       setDraft({ date, source: 'local', tx: [], journals: [{ id: uid('journal'), title: `${dayLabel(date)}的照片`, body: '', tags, highlight: false }] })
       return
     }
+    const controller = new AbortController()
+    request.current = controller
     setBusy(true)
     try {
-      const { result, error } = await parseWithAIFallback(text, await repository.getMeta<AIConfig>('aiConfig'), context)
+      const config = localOnly ? undefined : await repository.getMeta<AIConfig>('aiConfig')
+      if (controller.signal.aborted) return
+      const { result, error } = localOnly ? { result: parseNaturalLanguage(text, context), error: undefined }
+        : await parseWithAIFallback(text, config, context, undefined, controller.signal)
+      if (controller.signal.aborted || !shown.current || !unchanged(now, shown.current)) return
       if (error) toast(`这次用了本地规则：${error}`)
       if (result.kind === 'query' && result.query) { setDraft(null); setAnswer({ query: result.query, result: queryTransactions(ix.tx, result.query, snapshot.categories, snapshot.accounts), notices: result.notices }) }
       else { setAnswer(null); setDraft(toDraft(result, snapshot, date, tags)) }
-    } finally { setBusy(false) }
+    } finally { if (request.current === controller) { request.current = null; setBusy(false) } }
   }
 
   /** 只有点「读取图片」才会走到这里：附图和文字识别都不发图片。 */
   const readPhotos = async () => {
     if (busy || asked.current && unchanged(asked.current, now)) return
+    cancel()
+    const controller = new AbortController()
+    request.current = controller
     const of = now
     asked.current = of
     setImageRead({ of })
@@ -105,31 +133,32 @@ export function useComposer(date: string, onSaved: (saved: Saved) => void) {
     try {
       const config = await repository.getMeta<AIConfig>('aiConfig')
       if (!current()) return
-      const result = await readImages(of.photos.map((item) => item.blob), text, config, context)
+      const result = await readImages(of.photos.map((item) => item.blob), text, config, context, undefined, controller.signal)
       if (!current()) return
       setAnswer(null)
       setDraft({ ...toDraft(result, snapshot, date, tags), fromImage: true })
     } catch (error) {
       if (current()) setImageRead({ of, error: error instanceof Error ? error.message : '原因不明' })
     } finally {
-      if (asked.current === of) { asked.current = null; setImageRead((value) => value?.error ? value : null) }
+      if (asked.current === of) { request.current = null; asked.current = null; setImageRead((value) => value?.error ? value : null) }
     }
   }
 
   const freshPhotos = () => photos.filter((item) => !ix.asset(item.id))
 
-  const commit = async () => {
-    if (!draft) return
+  const commit = () => run(async () => {
+    if (!draft || busy || reading) return
     const { transactions, journals } = toRecords(draft, snapshot, photos.map((item) => item.id), draft.date === todayISO())
     if (!transactions.length && !journals.length) { toast('还没有可以入账的内容'); return }
     await repository.putBatch(transactions, journals, uid('batch'), freshPhotos())
-    await refresh()
     reset()
+    await refresh()
+    refocus.current = !drawer
     onSaved({ date: draft.date, ids: [...transactions, ...journals].map((item) => item.id) })
     toast(`记下了${transactions.length ? ` ${transactions.length} 笔账` : ''}${transactions.length && journals.length ? '、' : journals.length ? ' ' : ''}${journals.length ? `${journals.length} 条记事` : ''}`, true)
-  }
+  })
 
-  const saveManual = async () => {
+  const saveManual = () => run(async () => {
     const amountCents = toCents(manual.amount)
     if (amountCents <= 0) { toast('先填一个大于 0 的金额'); return }
     const category = manual.category ? categoryFor(snapshot.categories, manual.category, manual.type) : pickable(ix.categories, manual.type)[0]
@@ -138,12 +167,11 @@ export function useComposer(date: string, onSaved: (saved: Saved) => void) {
       id, date, time: date === todayISO() ? nowHM() : '', type: manual.type, amountCents, categoryId: category?.id ?? '', accountId: accountFor(snapshot.accounts, manual.account)?.id ?? '',
       note: manual.note.trim() || category?.name || '日常消费', tags: [], worthy: manual.worthy, source: 'manual', assetIds: photos.map((item) => item.id), updatedAt: Date.now(), deletedAt: null
     }], [], uid('batch'), freshPhotos())
+    reset()
     await refresh()
-    setPhotos([])
-    setManual((current) => ({ ...current, amount: '', note: '', worthy: false }))
     onSaved({ date, ids: [id] })
     toast('记下了 1 笔账', true)
-  }
+  })
 
   const listen = () => {
     const host = window as Window & { SpeechRecognition?: SpeechRecognitionConstructor; webkitSpeechRecognition?: SpeechRecognitionConstructor }
@@ -163,7 +191,8 @@ export function useComposer(date: string, onSaved: (saved: Saved) => void) {
   const imageError = sameAsRead ? imageRead?.error : undefined
   const imageDropped = Boolean(imageRead && !imageRead.error && !sameAsRead)
 
-  return { date, mode, setMode, input, setInput, busy, listening, listen, live, draft, setDraft, answer, setAnswer, photos, setPhotos, addFiles, recognize, commit, manual, setManual, saveManual, parseMode, canRead, readPhotos, reading, imageError, imageDropped }
+  const setDate = (next: string) => local.change({ date: next, draft: draft ? { ...draft, date: next } : null })
+  return { ready: local.ready, dirty: local.dirty, reset, saving, cancel, setDate, date, mode, setMode, input, setInput, busy, listening, listen, live, draft, setDraft, answer, setAnswer, photos, setPhotos, addFiles, recognize, commit, manual, setManual, saveManual, parseMode, canRead, readPhotos, reading, imageError, imageDropped }
 }
 
 export type Composer = ReturnType<typeof useComposer>
@@ -182,9 +211,10 @@ function Detected({ c }: { c: Composer }) {
 
 export function ComposerCard({ c, bare, title }: { c: Composer; bare?: boolean; title: string }) {
   const { ix } = useApp()
-  const onKey = (event: KeyboardEvent) => { if ((event.metaKey || event.ctrlKey) && event.key === 'Enter') { event.preventDefault(); event.stopPropagation(); void (c.mode === 'manual' ? c.saveManual() : c.draft ? c.commit() : c.recognize()) } }
+  if (!c.ready) return null
+  const onKey = (event: KeyboardEvent) => { if ((event.metaKey || event.ctrlKey) && event.key === 'Enter') { event.preventDefault(); event.stopPropagation(); if (c.saving || c.busy || c.reading || event.repeat) return; void (c.mode === 'manual' ? c.saveManual() : c.draft ? c.commit() : c.recognize()) } }
   const set = (patch: Partial<Composer['manual']>) => c.setManual((current) => ({ ...current, ...patch }))
-  return <section className={`composer ${bare ? 'bare' : 'card'}`} aria-label="记一笔" onKeyDown={onKey}>
+  return <section className={`composer ${bare ? 'bare' : 'card'}`} aria-label="记一笔" inert={c.saving} onKeyDown={onKey}>
     <div className="ch"><label htmlFor={bare ? 'cin-drawer' : 'cin'} className="cq">{title}</label><Seg label="记录方式" value={c.mode} options={[['natural', '一段话'], ['manual', '手动']]} onChange={c.setMode} /></div>
     {c.mode === 'natural'
       ? <textarea id={bare ? 'cin-drawer' : 'cin'} data-autofocus className="cin" rows={3} value={c.input} onChange={(event) => c.setInput(event.target.value)} placeholder="随便说一段，比如：午餐 26 元，用微信付，和同学聊到很开心。也可以问：本月餐饮花了多少" />
@@ -205,19 +235,25 @@ export function ComposerCard({ c, bare, title }: { c: Composer; bare?: boolean; 
       </div>)}
     {c.imageDropped && c.photos.length > 0 && <p className="imread" role="status">内容改过了，刚才那次读取的结果不会使用。</p>}
     {c.imageError && c.photos.length > 0 && <p className="notice-line" role="alert">没读出来：{c.imageError}。图片和文字都还在。</p>}
+    {(c.busy || c.reading) && <div className="imread">
+      <progress aria-label="正在识别" style={{ height: 4, maxWidth: '25%' }} />
+      <button type="button" className="btn small" onClick={c.cancel}>取消识别</button>
+      {c.live && <button type="button" className="btn small" onClick={() => void c.recognize(true)}>先用本地结果</button>}
+    </div>}
+    {c.dirty && <button type="button" className="link sm" onClick={c.reset}>清空草稿</button>}
     <div className="crow">
       <div className="det" aria-live="polite">{c.mode === 'natural' ? <Detected c={c} /> : <span>记到 {dayLabel(c.date)}</span>}</div>
       <PhotoInput className="ib" onFiles={(files) => void c.addFiles(files)}><Icon name="photo" /></PhotoInput>
       {c.mode === 'natural' && <button type="button" className={`ib ${c.listening ? 'live' : ''}`} aria-label="语音输入" title="语音输入" onClick={c.listen}><Icon name="mic" /></button>}
-      {c.mode === 'manual' ? <button type="button" className="btn pri" onClick={() => void c.saveManual()}>保存</button>
-        : <button type="button" className="btn pri" disabled={c.busy} onClick={() => void c.recognize()}>{c.busy ? '识别中' : c.live?.kind === 'query' ? '查账' : '识别'}<kbd>Ctrl ↵</kbd></button>}
+      {c.mode === 'manual' ? <button type="button" className="btn pri" disabled={c.saving} onClick={() => void c.saveManual()}>保存</button>
+        : <button type="button" className="btn pri" disabled={c.busy || c.saving} onClick={() => void c.recognize()}>{c.busy ? '识别中' : c.live?.kind === 'query' ? '查账' : '识别'}<kbd>Ctrl ↵</kbd></button>}
     </div>
   </section>
 }
 
 export function DraftReview({ c, bare }: { c: Composer; bare?: boolean }) {
   const { ix } = useApp()
-  const draft = c.draft
+  const draft = c.mode === 'natural' ? c.draft : null
   if (!draft) return null
   const setTx = (id: string, patch: Partial<DraftTx>) => c.setDraft({ ...draft, tx: draft.tx.map((item) => item.id === id ? { ...item, ...patch } : item) })
   const setJournal = (id: string, patch: Partial<DraftJournal>) => c.setDraft({ ...draft, journals: draft.journals.map((item) => item.id === id ? { ...item, ...patch } : item) })
@@ -226,8 +262,8 @@ export function DraftReview({ c, bare }: { c: Composer; bare?: boolean }) {
   const addTx = () => c.setDraft({ ...draft, tx: [...draft.tx, { id: uid('tx'), type: 'expense', amount: '', category: pickable(ix.categories, 'expense')[0]?.name ?? '', account: accountFor(ix.accounts, '')?.name ?? '', note: '', tags: [], worthy: false, time: nowHM() }] })
   const addJournal = () => c.setDraft({ ...draft, journals: [...draft.journals, { id: uid('journal'), title: '', body: '', tags: [], highlight: false }] })
   const tags = [...new Set([...draft.tx, ...draft.journals].flatMap((item) => item.tags))]
-  return <section className={`review ${bare ? 'bare' : 'card'}`} aria-label="确认入账" ref={(node) => { if (node && !node.dataset.seen) { node.dataset.seen = '1'; node.scrollIntoView({ block: 'nearest', behavior: 'smooth' }) } }} onKeyDown={(event) => {
-    if ((event.metaKey || event.ctrlKey) && event.key === 'Enter') { event.preventDefault(); void c.commit() }
+  return <section className={`review ${bare ? 'bare' : 'card'}`} aria-label="确认入账" inert={c.saving} ref={(node) => { if (node && !node.dataset.seen) { node.dataset.seen = '1'; node.scrollIntoView({ block: 'nearest', behavior: 'smooth' }) } }} onKeyDown={(event) => {
+    if ((event.metaKey || event.ctrlKey) && event.key === 'Enter') { event.preventDefault(); if (!event.repeat && !c.saving) void c.commit() }
   }}>
     <div className="rvh"><h2>认出 {draft.tx.length} 笔账、{draft.journals.length} 条记事</h2>{(!bare || draft.date !== c.date) && <label>记到<input type="date" value={draft.date} onChange={(event) => { if (event.target.value) c.setDraft({ ...draft, date: event.target.value }) }} /></label>}</div>
     <p className="rnote">{draft.source === 'ai' ? '这次用大模型识别，' : ''}检查一下，都可以直接改。确认后才会入账。</p>
@@ -252,7 +288,7 @@ export function DraftReview({ c, bare }: { c: Composer; bare?: boolean }) {
       <button type="button" className="ib r-del" aria-label="去掉这条" onClick={() => c.setDraft({ ...draft, journals: draft.journals.filter((entry) => entry.id !== item.id) })}><Icon name="close" /></button>
     </div>)}
     {(tags.length > 0 || c.photos.length > 0) && <p className="rnote" style={{ margin: '10px 0 0' }}>{tags.length > 0 && `标签：${tags.map((tag) => `#${tag}`).join(' ')}　`}{c.photos.length > 0 && `${c.photos.length} 张图片会挂在${draft.journals.length ? '第一条记事' : '第一笔账'}上`}</p>}
-    <div className="rva"><button type="button" className="btn ghost small" onClick={addTx}>加一笔</button><button type="button" className="btn ghost small" onClick={addJournal}>加一条记事</button><span className="sp" /><button type="button" className="btn" onClick={() => c.setDraft(null)}>取消</button><button type="button" className="btn pri" onClick={() => void c.commit()}>确认入账</button></div>
+    <div className="rva"><button type="button" className="btn ghost small" onClick={addTx}>加一笔</button><button type="button" className="btn ghost small" onClick={addJournal}>加一条记事</button><span className="sp" /><button type="button" className="btn" onClick={() => c.setDraft(null)}>取消</button><button type="button" className="btn pri" disabled={c.saving || c.busy || c.reading} onClick={() => void c.commit()}>确认入账</button></div>
   </section>
 }
 

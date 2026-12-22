@@ -111,3 +111,21 @@ test.describe('读取图片', () => {
     expect(requests).toEqual([])
   })
 })
+
+test('取消或先用本地结果后丢弃晚到的识别', async ({ app }) => {
+  await useModel(app, 'http://127.0.0.1:11434/v1')
+  const held: Route[] = []
+  await app.route('**/local-api/chat/completions', (route) => { held.push(route) })
+  await app.fill('#cin', '午餐 26 元')
+  for (const [index, name] of ['取消识别', '先用本地结果'].entries()) {
+    await app.click('.crow .btn.pri')
+    await expect.poll(() => held.length).toBe(index + 1)
+    await app.getByRole('button', { name }).click({ timeout: 2000 })
+  }
+  const amount = app.locator('.review').getByLabel('金额')
+  await expect(amount).toHaveValue('26')
+  await amount.fill('29')
+  for (const route of held.reverse()) await route.fulfill({ json: { choices: [{ message: { content: bill } }] } })
+  await app.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+  await expect(amount).toHaveValue('29')
+})

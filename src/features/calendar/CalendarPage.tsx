@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef } from 'react'
 import { useApp } from '../../app-context'
 import { ComposerCard, DraftReview, QueryAnswer, useComposer } from '../../components/composer'
 import { Icon } from '../../components/icons'
@@ -77,12 +77,12 @@ export function DayDrawer({ date, onClose }: { date: string; onClose: () => void
 
 /** 「补一条」：给任意一天补记，账目、记事、图片都行。 */
 export function ComposeDrawer({ date: initial, files, onClose }: { date: string; files?: File[]; onClose: () => void }) {
-  const [date, setDate] = useState(initial)
-  const composer = useComposer(date, onClose)
+  const composer = useComposer(initial, onClose, true)
+  const { date } = composer
   const pending = useRef(files)
-  useEffect(() => { const list = pending.current; pending.current = undefined; if (list) void composer.addFiles(list) })
+  useEffect(() => { if (!composer.ready) return; const list = pending.current; pending.current = undefined; if (list) void composer.addFiles(list) })
   return <Drawer wide title={date === todayISO() ? '记一条' : '补一条'} onClose={onClose}>
-    <div className="row" style={{ borderTop: 0, paddingTop: 0 }}><label className="lb2" htmlFor="compose-date">记到哪一天</label><input id="compose-date" type="date" max={todayISO()} value={date} onChange={(event) => { if (!event.target.value) return; setDate(event.target.value); if (composer.draft) composer.setDraft({ ...composer.draft, date: event.target.value }) }} /></div>
+    <div className="row" style={{ borderTop: 0, paddingTop: 0 }}><label className="lb2" htmlFor="compose-date">记到哪一天</label><input id="compose-date" disabled={!composer.ready || composer.saving} type="date" max={todayISO()} value={date} onChange={(event) => { if (!event.target.value) return; composer.setDate(event.target.value) }} /></div>
     <ComposerCard bare c={composer} title={`${dayLabel(date)}发生了什么？`} />
     <DraftReview bare c={composer} />
     <QueryAnswer c={composer} />
