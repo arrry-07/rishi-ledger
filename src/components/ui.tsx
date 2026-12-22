@@ -55,9 +55,8 @@ function finish(trip: ReturnTrip, timedOut = false) {
   returning = undefined
   // 浏览器忽略了 go 或跳到了不同的历史项时，不再猜测剩余距离。
   if (timedOut && depth()) history.replaceState({ ...history.state, folioDepth: 0 }, '')
-  if (trip.destination !== undefined) {
-    if (location.hash !== trip.destination) location.hash = trip.destination
-  } else if (!timedOut) syncHistory()
+  if (trip.destination !== undefined && location.hash !== trip.destination) location.hash = trip.destination
+  else syncHistory()
 }
 
 function unwind(target: number, destination?: string) {
@@ -108,8 +107,8 @@ window.addEventListener('popstate', () => {
   if (depth() !== keep) history.replaceState({ ...history.state, folioDepth: keep }, '')
   for (const layer of layers.slice(keep).reverse()) layer.close()
 })
-// 刷新不会重开弹层。
-if (depth()) history.replaceState({ ...history.state, folioDepth: 0 }, '')
+// 刷新不重开弹层，先退回同页的基项。
+if (depth()) unwind(0)
 
 export function hasLayer(): boolean { return layers.length > 0 }
 

@@ -107,3 +107,31 @@ test('设置页内命令跳转在退栈恢复滚动后仍可见', async ({ app }
     await expect(app.locator('#set-backup')).toBeInViewport()
   }
 })
+
+test('抽屉打开时刷新，首次后退直接回到上一页', async ({ app }) => {
+  await go(app, 'calendar')
+  await app.click('.cc.tdy')
+  await expect(app.locator('.drw')).toBeVisible()
+  await app.reload()
+  await expect(app.locator('.cal')).toBeVisible()
+  await app.goBack()
+  await expect(app.locator('#cin')).toBeVisible()
+})
+
+test('退栈超时后补上等待期间新开弹层的历史项', async ({ app }) => {
+  await go(app, 'calendar')
+  await app.click('.cc.tdy')
+  await app.locator('.drw .dh button').evaluate((button: HTMLButtonElement) => {
+    history.go = () => {}
+    button.click()
+  })
+  await expect(app.locator('.drw')).toHaveCount(0)
+  await app.keyboard.press('Control+k')
+  await expect(app.locator('.pal')).toBeVisible()
+  await app.clock.fastForward(1000)
+  await expect.poll(() => app.evaluate(() => history.state?.folioDepth)).toBe(1)
+  await app.goBack()
+  await expect(app.locator('.pal')).toHaveCount(0)
+  await expect(app.locator('.cal')).toBeVisible()
+  await expect(app.locator('.drw')).toHaveCount(0)
+})
