@@ -214,18 +214,22 @@ test('入账时正在收起的确认卡，下拉框还是刚才选的分类和�
   expect(await seen()).toEqual([chosen])
 })
 
+/** 快进到提示条自己消失。提示条出现后才开始计时，快进得太早不算数，要再来一次。 */
+const expire = (app: Page) => expect(async () => {
+  await app.clock.runFor(6000)
+  await expect(app.locator('.toast')).toHaveCount(0, { timeout: 500 })
+}).toPass()
+
 test('弹层开着时藏起来的提示条，到时间直接撤掉，不在底部闪一下', async ({ app }) => {
   await record(app, '测试午饭 26 元')
-  await app.clock.runFor(6000)
-  await expect(app.locator('.toast')).toHaveCount(0)
+  await expire(app)
   await lunch(app).click()
   await app.locator('.drw .money input, .drw input[inputmode=decimal]').first().fill('0')
   await app.locator('.drw').getByRole('button', { name: '保存' }).click()
   await expect(app.locator('.toast')).toBeHidden()
   await expect(app.locator('.toast')).toHaveCount(1)
   const seen = await shadows(app, '.toast-out', () => 'toast')
-  await app.clock.runFor(6000)
-  await expect(app.locator('.toast')).toHaveCount(0)
+  await expire(app)
   expect(await seen()).toEqual([])
 })
 
