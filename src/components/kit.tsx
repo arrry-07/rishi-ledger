@@ -52,6 +52,15 @@ export const submit = (run: () => Promise<void>) => (event: FormEvent) => { even
 
 export const still = () => matchMedia('(prefers-reduced-motion: reduce)').matches
 
+/** 图片现在的样子，画成同样大小的画布。 */
+function snapshotOf(image: HTMLImageElement): HTMLCanvasElement {
+  const { clientWidth, clientHeight } = image
+  const canvas = Object.assign(document.createElement('canvas'), { className: image.className, width: clientWidth * devicePixelRatio, height: clientHeight * devicePixelRatio })
+  canvas.style.cssText = `width: ${clientWidth}px; height: ${clientHeight}px`
+  if (image.complete && image.naturalWidth) canvas.getContext('2d')?.drawImage(image, 0, 0, canvas.width, canvas.height)
+  return canvas
+}
+
 /**
  * 弹层退场。弹层一关就立刻卸载，历史和焦点按原来的时机处理；这里只留一份不能点的影子淡出去。
  * 影子去掉 id、名字和角色，读屏和查找都碰不到它。
@@ -62,7 +71,10 @@ export function useExit(ref: RefObject<HTMLElement | null>) {
     if (!node) return
     return () => {
       if (still() || document.visibilityState === 'hidden') return
-      const ghost = node.cloneNode(true) as HTMLElement
+      // 在空白文档里复制，图片不会重新加载；原图的临时地址马上就要释放，直接把现在的画面画下来
+      const ghost = document.implementation.createHTMLDocument('').importNode(node, true)
+      const copies = ghost.querySelectorAll('img')
+      node.querySelectorAll('img').forEach((image, index) => copies[index].replaceWith(snapshotOf(image)))
       ghost.setAttribute('aria-hidden', 'true')
       ghost.inert = true
       // 类名也换一个，页面上「有没有弹层」的判断不会把影子算进去

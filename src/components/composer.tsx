@@ -10,7 +10,7 @@ import { toCents } from '../domain/money'
 import type { MediaAsset } from '../domain/types'
 import { cssVars } from '../lib/css'
 import { dayLabel, nowHM, rangeLabel, todayISO } from '../lib/date'
-import { countRecords, handAdded, hasPhotoNote, liveDraft, needsCheck, toDraft, toRecords, withoutRow, type Draft, type DraftJournal, type DraftTx } from '../lib/draft'
+import { countRecords, handAdded, liveDraft, needsCheck, toDraft, toRecords, wantsPhotoNote, withoutRow, type Draft, type DraftJournal, type DraftTx } from '../lib/draft'
 import { uid, yuan } from '../lib/format'
 import { accountFor, categoryFor, pickable } from '../lib/ledger'
 import { filesToAssets } from '../lib/photos'
@@ -93,7 +93,7 @@ export function useComposer(initial: string, onSaved: (saved: Saved) => void, dr
   const photoNote = (tags: string[]): JournalDraft => ({ id: '', date, title: `${dayLabel(date)}的照片`, body: '', tags, highlight: false, linkedTransactionIndexes: [], source: 'local' })
   const relist = (previous: Draft | null) => {
     const { text, tags } = takeTags(input)
-    const read: ParseResult = text ? parseNaturalLanguage(text, context) : { kind: 'entry', source: 'local', rawText: '', transactions: [], journals: photos.length && !hasPhotoNote(previous) ? [photoNote(tags)] : [] }
+    const read: ParseResult = text ? parseNaturalLanguage(text, context) : { kind: 'entry', source: 'local', rawText: '', transactions: [], journals: photos.length && wantsPhotoNote(previous) ? [photoNote(tags)] : [] }
     if (read.kind === 'query') return handAdded(previous)
     const next = liveDraft(previous, read, snapshot, date, tags)
     return next && { ...next, from: input }
@@ -133,7 +133,7 @@ export function useComposer(initial: string, onSaved: (saved: Saved) => void, dr
     if (saving || (busy && !localOnly)) return
     cancel()
     if (!text) {
-      if (!photos.length) return
+      if (!photos.length) { if (tags.length) toast('只有标签，再写点什么才能记'); return }
       setAnswer(null)
       setDraft(canRead ? { ...toDraft({ kind: 'entry', source: 'local', rawText: '', transactions: [], journals: [photoNote(tags)] }, snapshot, date, []), from: input } : relist(null))
       return
@@ -299,7 +299,9 @@ export function ComposerCard({ c, bare, placeholder }: { c: Composer; bare?: boo
     event.preventDefault()
     event.stopPropagation()
     if (c.saving || c.busy || c.reading || event.repeat) return
-    void (manual ? c.saveManual() : c.draft && !query ? c.commit() : c.recognize())
+    // 文字已经换成问账的句子，回车就是问，不能把之前列的入了账
+    const ask = asking && (query || c.draft !== null && c.draft.from !== c.input)
+    void (manual ? c.saveManual() : c.draft && !ask ? c.commit() : c.recognize())
   }
   const sends = c.canRead && !manual && !listed && !c.busy && c.live !== null
   return <section className={`say composer ${bare ? 'bare' : 'card'}`} aria-label="记一笔" inert={c.saving} onKeyDown={onKey}>

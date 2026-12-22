@@ -135,9 +135,20 @@ test.describe('记下', () => {
     await app.getByRole('button', { name: '查账', exact: true }).click()
     await expect(app.locator('.answer')).toBeVisible()
     await expect(app.locator('.review').getByLabel('金额')).toHaveValue('25')
+    // 文字是问账的句子，Ctrl+回车也是问，不会把上面那笔入账
+    await app.locator('#cin').press('Control+Enter')
+    await expect(app.locator('.answer')).toBeVisible()
+    await expect(app.locator('.review').getByLabel('金额')).toHaveValue('25')
+    await expect(app.locator('.day .tx', { hasText: '打车' })).toHaveCount(0)
     // 关掉结果还能再问
     await app.getByRole('button', { name: '关闭查账结果' }).click()
     await expect(app.getByRole('button', { name: '查账', exact: true })).toBeVisible()
+  })
+
+  test('只打了标签，会说还缺什么', async ({ app }) => {
+    await app.fill('#cin', '#旅行')
+    await app.locator('.say .btn.pri').click()
+    await expect(app.locator('.composer, .toast').filter({ hasText: '只有标签' }).first()).toBeVisible()
   })
 
   test('手动加过一笔再改成查账：那一笔还在，也能查', async ({ app }) => {
@@ -433,4 +444,25 @@ test('断网导出过一次，联网后再导出能拿到数字字体', async ({
   await app.unroute(/newsreader-latin-opsz.*woff2/)
   await app.getByRole('button', { name: '导出图片' }).click()
   await expect.poll(face).toEqual(['loaded'])
+})
+
+test('大图关掉时淡出的是画面本身，不重新加载已经释放的图片', async ({ app }) => {
+  await app.locator('.composer input[type=file]').setInputFiles(await picture(app, 'teal'))
+  await expect(app.locator('.composer .ph img')).toHaveCount(1)
+  await record(app, '傍晚沿着江边走了很久')
+  await app.locator('.day .ph').getByRole('button', { name: '看大图' }).click()
+  await expect(app.locator('.lb img')).toBeVisible()
+  await expect.poll(() => app.locator('.lb img').evaluate((image: HTMLImageElement) => image.naturalWidth)).toBe(320)
+  await app.keyboard.press('Escape')
+  const shadow = await app.locator('exit-shadow').evaluate((host) => {
+    const canvas = host.querySelector('canvas')
+    const middle = canvas?.getContext('2d')?.getImageData(canvas.width / 2, canvas.height / 2, 1, 1).data
+    return { images: host.querySelectorAll('img').length, middle: middle && [...middle] }
+  })
+  expect(shadow.images).toBe(0)
+  // teal，图片存的时候压缩过，颜色允许差一点
+  expect(shadow.middle?.[0]).toBeLessThan(12)
+  expect(Math.abs((shadow.middle?.[1] ?? 0) - 128)).toBeLessThan(12)
+  await app.clock.runFor(200)
+  await expect(app.locator('exit-shadow')).toHaveCount(0)
 })

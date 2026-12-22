@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { createDemoLedger } from '../src/db/demoSeed'
 import { parseNaturalLanguage } from '../src/domain/nlp/localParser'
 import type { LedgerSnapshot } from '../src/domain/types'
-import { countRecords, handAdded, hasPhotoNote, liveDraft, needsCheck, toRecords, withoutRow, type Draft } from '../src/lib/draft'
+import { countRecords, handAdded, liveDraft, needsCheck, toRecords, wantsPhotoNote, withoutRow, type Draft } from '../src/lib/draft'
 
 const demo = createDemoLedger(new Date('2026-12-22T12:00:00+08:00'))
 const snapshot: LedgerSnapshot = { ...demo, assets: [], meta: [] }
@@ -91,7 +91,8 @@ describe('边写边列', () => {
   })
 
   describe('只有照片时列的那条记事', () => {
-    const photos = (previous: Draft | null, title = '12月22日的照片') => liveDraft(previous, { kind: 'entry', source: 'local', rawText: '', transactions: [], journals: hasPhotoNote(previous) ? [] : [{ id: '', date: DATE, title, body: '', tags: [], highlight: false, linkedTransactionIndexes: [], source: 'local' }] }, snapshot, DATE, [])
+    const photos = (previous: Draft | null, title = '12月22日的照片', tags: string[] = []) => liveDraft(previous, { kind: 'entry', source: 'local', rawText: '', transactions: [], journals: !wantsPhotoNote(previous) ? [] : [{ id: '', date: DATE, title, body: '', tags: [], highlight: false, linkedTransactionIndexes: [], source: 'local' }] }, snapshot, DATE, tags)
+    const gone = (previous: Draft) => liveDraft(previous, { kind: 'entry', source: 'local', rawText: '', transactions: [], journals: [] }, snapshot, DATE, [])
     const named = () => { const draft = photos(null)!; return { ...draft, journals: [{ ...draft.journals[0], title: '周末爬山', highlight: true }] } }
 
     it('没改过就让位给写的内容', () => { expect(type(photos(null), '门票 30 元')!.journals).toEqual([]) })
@@ -108,6 +109,27 @@ describe('边写边列', () => {
       expect(photos({ ...both, journals: [...both.journals, extra] })!.journals.map((item) => item.title).sort()).toEqual(['周末爬山', '排队很久'].sort())
       const plain = photos(null)!
       expect(photos({ ...plain, journals: [...plain.journals, extra] })!.journals.map((item) => item.title)).toEqual(['12月22日的照片', '排队很久'])
+    })
+    it('改过标题后再打标签，标签跟着输入框走', () => {
+      expect(photos(named(), undefined, ['爬山'])!.journals).toMatchObject([{ title: '周末爬山', tags: ['爬山'] }])
+      expect(photos(photos(named(), undefined, ['爬山']))!.journals).toMatchObject([{ title: '周末爬山', tags: [] }])
+    })
+    it('只点过星标：换日期标题跟着变，照片全删掉就撤下', () => {
+      const plain = photos(null)!
+      const starred = { ...plain, journals: [{ ...plain.journals[0], highlight: true }] }
+      expect(photos(starred, '12月23日的照片')!.journals).toMatchObject([{ title: '12月23日的照片', highlight: true }])
+      expect(gone(starred)).toBeNull()
+      expect(gone(named())!.journals).toMatchObject([{ title: '周末爬山' }])
+    })
+    it('已经手动写了一条记事再加图，不多列一条', () => {
+      const typed = type(null, '午餐 15 元')!
+      const mine = { ...typed, journals: [{ id: 'mine', title: '爬山', body: '', tags: [], highlight: false }] }
+      expect(photos(mine)!.journals.map((item) => item.title)).toEqual(['爬山'])
+    })
+    it('再写字，照片仍挂在改过标题的那条上', () => {
+      const both = type(named(), '今天很开心')!
+      expect(both.journals.map((item) => item.title)).toEqual(['周末爬山', expect.any(String)])
+      expect(toRecords(both, snapshot, ['photo'], true).journals[0]).toMatchObject({ title: '周末爬山', assetIds: ['photo'] })
     })
     it('文字记事的星标不会带到照片上', () => {
       const happy = type(null, '今天很开心')!

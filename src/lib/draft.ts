@@ -59,17 +59,17 @@ function pair<T extends { read?: object; photo?: true }>(rows: T[], before: T[],
 const sameBill = (row: DraftTx, old: DraftTx) => row.read?.note === old.read?.note || row.read?.amount === old.read?.amount
 /** 照片记事和文字里读出来的记事不是一回事，改过的标题和星标不能串。 */
 const sameNote = (row: DraftJournal, old: DraftJournal) => row.photo === old.photo
-/** 不跟着文字走的记事：手动加的，还有用户改过的照片记事。 */
-const ownNote = (item: DraftJournal) => !item.read || item.photo === true && !same(readJournal(item), item.read)
-/** 清单里已经有用户改过的照片记事，不用再自动列一条。 */
-export const hasPhotoNote = (draft: Draft | null) => Boolean(draft?.journals.some((item) => item.photo && ownNote(item)))
+/** 不跟着文字走的记事：手动加的，还有用户改写过的照片记事。 */
+const ownNote = (item: DraftJournal) => !item.read || item.photo === true && (item.title !== item.read.title || item.body !== item.read.body)
+/** 只有照片时要不要列「某天的照片」：已经手动写了记事，图片就挂在那条上，不再多列。 */
+export const wantsPhotoNote = (draft: Draft | null) => !draft || draft.journals.some((item) => item.photo) || draft.journals.every((item) => item.read)
 
-/** 用户改过、而原话这一项没有变的，保留用户改的；其余用新读出来的。 */
-function keepEdits<T extends { id: string; read?: R }, R extends object>(row: T, old: T | undefined): T {
+/** 用户改过、而原话这一项没有变的，保留用户改的；其余用新读出来的。照片记事没有原话，改过就一直留着。 */
+function keepEdits<T extends { id: string; read?: R }, R extends object>(row: T, old: T | undefined, always = false): T {
   if (!old?.read || !row.read) return row
   const merged: T = { ...row, id: old.id }
   for (const key of Object.keys(row.read) as Array<keyof R & keyof T>) {
-    if (!same(old[key], (old.read as R)[key as keyof R]) && same((old.read as R)[key as keyof R], row.read[key as keyof R])) merged[key] = old[key]
+    if (!same(old[key], (old.read as R)[key as keyof R]) && (always || same((old.read as R)[key as keyof R], row.read[key as keyof R]))) merged[key] = old[key]
   }
   return merged
 }
@@ -88,9 +88,12 @@ export function liveDraft(previous: Draft | null, result: ParseResult, snapshot:
   const dropped = [...gone]
   const present = (read: object) => { const at = dropped.indexOf(JSON.stringify(read)); if (at < 0) return true; dropped.splice(at, 1); return false }
   const freshJournals = fresh.journals.map((item) => ({ ...item, photo, read: readJournal(item) })).filter((item) => present(item.read))
-  const oldJournals = pair(freshJournals, before?.journals.filter((item) => !ownNote(item)) ?? [], sameNote)
-  const journals = freshJournals.map((item, index) => keepEdits(item, oldJournals[index]))
-  const renamed = new Map(freshJournals.map((item, index) => [item.id, journals[index].id]))
+  const oldJournals = pair(freshJournals, before?.journals.filter((item) => item.read) ?? [], sameNote)
+  const listedNotes = freshJournals.map((item, index) => keepEdits(item, oldJournals[index], item.photo))
+  // 写了字以后，改写过的照片记事仍排第一，图片才挂得到它上面
+  const own = before?.journals.filter((item) => ownNote(item) && !oldJournals.includes(item as typeof freshJournals[number])) ?? []
+  const journals: DraftJournal[] = [...own.filter((item) => item.photo).map((item) => ({ ...item, tags: extraTags })), ...listedNotes, ...own.filter((item) => !item.photo)]
+  const renamed = new Map(freshJournals.map((item, index) => [item.id, listedNotes[index].id]))
   const freshTx = fresh.tx.map((item) => ({ ...item, read: readTx(item) })).filter((item) => present(item.read))
   const oldTx = pair(freshTx, before?.tx.filter((item) => item.read) ?? [], sameBill)
   const tx = freshTx.map((item, index) => {
@@ -101,7 +104,6 @@ export function liveDraft(previous: Draft | null, result: ParseResult, snapshot:
     return { ...merged, time: old?.time ?? item.time, journalId: item.journalId && renamed.get(item.journalId) }
   })
   tx.push(...(before?.tx.filter((item) => !item.read) ?? []) as typeof tx)
-  journals.push(...(before?.journals.filter(ownNote) ?? []) as typeof journals)
   if (!tx.length && !journals.length && !gone.length) return null
   const picked = before && before.date !== before.live?.said
   return { ...fresh, tx, journals, date: picked ? before.date : fresh.date, live: { said: fresh.date, dropped: gone } }
