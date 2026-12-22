@@ -15,6 +15,7 @@ export interface ImportedTransaction {
   status: string
   fingerprint: string
   legacyFingerprint?: string
+  legacyType?: FlowType
   source: 'csv_wechat' | 'csv_alipay'
 }
 
@@ -76,7 +77,7 @@ export function deduplicateTransactions(items: ImportedTransaction[], existingFi
   const duplicates: ImportedTransaction[] = []
   for (const item of items) {
     const old = item.legacyFingerprint
-    const previous = old && existing.has(old) && (!existing.get(old) || existing.get(old) === item.type)
+    const previous = old && item.legacyType && existing.get(old) === item.legacyType
     if (previous || existing.has(item.fingerprint) || seen.has(item.fingerprint)) duplicates.push(item)
     else {
       added.push(item)

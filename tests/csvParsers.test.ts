@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { decodeLedgerFile } from '../src/domain/csv/encoding'
-import { deduplicateTransactions } from '../src/domain/csv/deduplicator'
+import { deduplicateTransactions, sha256Hex } from '../src/domain/csv/deduplicator'
 import { parseWechatCsv } from '../src/domain/csv/wechatParser'
 import { parseAlipayCsv } from '../src/domain/csv/alipayParser'
 
@@ -73,5 +73,43 @@ describe('bill CSV import', () => {
     const result = deduplicateTransactions([...rows, rows[0]], existing)
     expect(result.added).toEqual([rows[0]])
     expect(result.duplicates).toHaveLength(2)
+  })
+
+  it('支付宝兼容旧商户单号和备注优先列，使用旧方向判断重复', async () => {
+    const csv = [
+      '交易时间,收/支,金额,商户订单号,交易订单号,备注,商品说明,交易对方,交易分类',
+      '2026-12-02 10:15:12,支出,30,M1,T1,话费充值,服务费,店,消费',
+      '2026-12-02 10:16:12,支出,20,M2,T2,还款,服务费,店,消费',
+      '2026-12-02 10:17:12,收入,10,M3,T3,花呗退款,服务费,店,退款',
+      '2026-12-02 10:18:12,支出,5,,,话费充值,服务费,店,消费'
+    ].join('\n')
+    const { rows } = await parseAlipayCsv(csv)
+    const old = await Promise.all(['alipay|order|M1', 'alipay|order|M2', 'alipay|order|M3', 'alipay|2026-12-02|10:18|500|店|话费充值 · 店']
+      .map(async (raw) => ({ fingerprint: await sha256Hex(raw), type: 'transfer' as const })))
+    expect(deduplicateTransactions(rows, old).added).toEqual([])
+    expect(deduplicateTransactions(rows, [{ ...old[0], type: 'expense' }]).added).toHaveLength(4)
+  })
+
+  it('微信兼容带秒无单号旧转账和旧退款，原支出不挡漏掉的同单退款', async () => {
+    const { rows } = await parseWechatCsv([
+      '交易时间,交易类型,商品,收/支,金额,交易单号',
+      '2026-12-03 12:34:56,消费,话费充值,支出,10,',
+      '2026-12-03 12:35:01,退款,信用卡退款,收入,10,A',
+      '2026-12-03 12:36:01,退款,午餐,收入,5,B'
+    ].join('\n'))
+    const existing = [
+      { fingerprint: await sha256Hex('wechat|2026-12-03|12:34|1000||话费充值'), type: 'transfer' as const },
+      { fingerprint: await sha256Hex('wechat|order|A'), type: 'transfer' as const },
+      { fingerprint: await sha256Hex('wechat|order|B'), type: 'expense' as const }
+    ]
+    expect(deduplicateTransactions(rows, existing).added).toEqual([rows[2]])
+    expect(deduplicateTransactions(rows, [...existing, rows[2]]).added).toEqual([])
+  })
+
+  it('微信和支付宝接受前导加号金额', async () => {
+    for (const parse of [parseWechatCsv, parseAlipayCsv]) {
+      const { rows } = await parse('交易时间,收/支,金额\n2026-12-02,收入,+30.00')
+      expect(rows[0].amountCents).toBe(3000)
+    }
   })
 })

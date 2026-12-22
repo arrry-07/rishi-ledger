@@ -20,13 +20,18 @@ export interface CsvParseOptions {
   source: ImportedTransaction['source']
 }
 
+// 旧版取从左到右第一个包含列名的表头，支付宝的商户订单号也可能命中。
+function legacyColumn(header: string[], names: string[]): number {
+  return header.findIndex((cell) => names.some((name) => cell.replace(/\s/g, '').includes(name)))
+}
+
 function indexOfColumn(header: string[], names: string[]): number {
   const cells = header.map((cell) => cell.replace(/\s/g, ''))
   for (const name of names) {
     const exact = cells.indexOf(name)
     if (exact >= 0) return exact
   }
-  return cells.findIndex((cell) => names.some((name) => cell.includes(name)))
+  return legacyColumn(header, names)
 }
 
 function parseDateTime(value: string): { date: string; time: string; seconds: string } | null {
@@ -47,6 +52,35 @@ function inferType(typeValue: string, note: string): ImportedTransaction['type']
   if (/退款/.test(typeValue)) return 'income'
   if (/零钱(?:提现|充值)|余额宝|(?:信用卡|花呗)还款|内部转账/.test(note) || /转账|提现|充值/.test(typeValue)) return 'transfer'
   return /收入|收款|退款|转入/.test(typeValue) ? 'income' : 'expense'
+}
+
+// 只用来识别历史导入记录。旧版不读交易分类，交易时间只取到分钟，退款也可能被判为转账。
+function legacyReader(header: string[], { columns, platform }: CsvParseOptions) {
+  const date = legacyColumn(header, columns.date)
+  const amount = legacyColumn(header, columns.amount)
+  const type = legacyColumn(header, columns.type)
+  const status = legacyColumn(header, columns.status)
+  const noteColumn = legacyColumn(header, columns.note)
+  const party = legacyColumn(header, columns.counterparty)
+  const order = legacyColumn(header, platform === 'alipay' ? ['交易号', '订单号'] : columns.orderNo)
+  return async (row: string[]) => {
+    const typeValue = row[type] ?? ''
+    const numeric = Number(row[amount]?.replace(/[¥￥,\s元]/g, ''))
+    if (!Number.isFinite(numeric) || numeric <= 0 || /交易关闭|已全额退款|不计收支|失败|撤销/.test((row[status] ?? '') + typeValue)) return
+    const normalized = row[date]?.replace(/[.]/g, '-').replace(/年|月/g, '-').replace(/日/g, ' ').trim()
+    const match = normalized?.match(/(\d{4})[-/](\d{1,2})[-/](\d{1,2})\s*(\d{1,2})?:?(\d{2})?/)
+    if (!match) return
+    const counterparty = row[party] ?? ''
+    const note = [row[noteColumn], counterparty].filter(Boolean).join(' · ')
+    const legacyType: ImportedTransaction['type'] = /转账|提现|充值|还款|余额宝|信用卡|花呗/.test(typeValue + note)
+      ? 'transfer' : /收入|收款|退款|转入/.test(typeValue) ? 'income' : 'expense'
+    const legacyFingerprint = await transactionFingerprint({
+      platform, orderNo: row[order], counterparty, note, amountCents: Math.round(numeric * 100),
+      date: `${match[1]}-${match[2].padStart(2, '0')}-${match[3].padStart(2, '0')}`,
+      time: `${(match[4] ?? '12').padStart(2, '0')}:${match[5] ?? '00'}`
+    })
+    return { legacyFingerprint, legacyType }
+  }
 }
 
 function inferCategory(note: string, type: ImportedTransaction['type']): string {
@@ -82,6 +116,7 @@ export async function parseCsvWithOptions(input: string | ArrayBuffer | Uint8Arr
   }
   const missing = [indexes.date < 0 && '交易时间', indexes.type < 0 && '收支', indexes.amount < 0 && '金额'].filter(Boolean)
   if (missing.length) throw new Error(`账单表头缺少${missing.join('、')}列。`)
+  const readLegacy = legacyReader(header, options)
   const output: ImportedTransaction[] = []
   for (const row of rows.slice(headerIndex + 1)) {
     const dateValue = row[indexes.date] ?? ''
@@ -93,7 +128,7 @@ export async function parseCsvWithOptions(input: string | ArrayBuffer | Uint8Arr
     if (!typeValue || typeValue === '/' || typeValue === '-') continue
     const dateTime = parseDateTime(indexes.time >= 0 && indexes.time !== indexes.date ? `${dateValue} ${row[indexes.time] ?? ''}` : dateValue)
     const numericAmount = amountValue.replace(/[¥￥,\s元]/g, '')
-    if (!/^\d+(?:\.\d{1,2})?$/.test(numericAmount)) throw new Error('交易金额无效，请检查账单的金额列。')
+    if (!/^\+?\d+(?:\.\d{1,2})?$/.test(numericAmount)) throw new Error('交易金额无效，请检查账单的金额列。')
     const amountCents = toCents(numericAmount)
     if (!amountCents) {
       if (Number(numericAmount) > 0) throw new Error('交易金额过大。')
@@ -110,7 +145,6 @@ export async function parseCsvWithOptions(input: string | ArrayBuffer | Uint8Arr
     const fingerprint = await transactionFingerprint({
       ...original, time: preciseTime, platform: refund ? `${options.platform}:refund` : options.platform
     })
-    const legacyFingerprint = refund || (!orderNo && preciseTime !== dateTime.time) ? await transactionFingerprint(original) : undefined
     output.push({
       id: `import-${fingerprint.slice(0, 16)}`,
       platform: options.platform,
@@ -125,7 +159,7 @@ export async function parseCsvWithOptions(input: string | ArrayBuffer | Uint8Arr
       counterparty,
       status,
       fingerprint,
-      legacyFingerprint,
+      ...await readLegacy(row),
       source: options.source
     })
   }
