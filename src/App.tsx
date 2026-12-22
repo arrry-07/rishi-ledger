@@ -9,7 +9,7 @@ import { Toast } from './components/toast'
 import { hasLayer, layerHistoryPending, navigate, Seg } from './components/ui'
 import { repository, undoStack, type UndoAction } from './db/repository'
 import { dueRecurringRules, recurringToTransaction } from './domain/recurring/scheduler'
-import type { PinRecord } from './domain/security/pinLock'
+import { lockChannel, type PinRecord } from './domain/security/pinLock'
 import { cloudSync, type CloudSyncState } from './domain/sync/cloudSync'
 import type { LedgerSnapshot } from './domain/types'
 import { CalendarPage, ComposeDrawer, DayDrawer } from './features/calendar/CalendarPage'
@@ -48,6 +48,8 @@ export default function App() {
   const [palette, setPalette] = useState(false)
   const [notice, setNotice] = useState<Notice | null>(null)
   const [locked, setLocked] = useState<boolean | null>(null)
+  const [lockVersion, setLockVersion] = useState(0)
+  const [lockReadFailed, setLockReadFailed] = useState(false)
   const [failure, setFailure] = useState('')
   const rail = useGlide<HTMLElement>()
   const bottom = useGlide<HTMLElement>()
@@ -85,10 +87,30 @@ export default function App() {
   }, [refresh])
 
   const pin = snapshot?.meta.find((item) => item.key === 'pinAuth')?.value as PinRecord | undefined
-  // 设过 PIN 的话，刷新或重新打开页面也要先解锁
-  useEffect(() => { if (snapshot && locked === null) setLocked(Boolean(pin)) }, [snapshot, locked, pin])
   useEffect(() => {
-    const listener = () => { if (document.visibilityState === 'hidden' && pin) setLocked(true) }
+    const lockFromOtherTab = () => {
+      setLocked(true)
+      setLockVersion((version) => version + 1)
+      void refresh().then(() => setLockReadFailed(false), () => setLockReadFailed(true))
+    }
+    lockChannel?.addEventListener('message', lockFromOtherTab)
+    return () => lockChannel?.removeEventListener('message', lockFromOtherTab)
+  }, [refresh])
+  // 设过 PIN 的话，刷新或重新打开页面也要先解锁
+  const initialized = useRef(false)
+  useEffect(() => {
+    if (snapshot && !initialized.current) {
+      initialized.current = true
+      setLocked((current) => current ?? Boolean(pin))
+    }
+  }, [snapshot, pin])
+  useEffect(() => {
+    const listener = () => {
+      if (document.visibilityState !== 'hidden' || !pin) return
+      setLocked(true)
+      // 换一张锁屏，离开前还没验完的 PIN 作废
+      setLockVersion((version) => version + 1)
+    }
     document.addEventListener('visibilitychange', listener)
     return () => document.removeEventListener('visibilitychange', listener)
   }, [pin])
@@ -101,11 +123,17 @@ export default function App() {
     const due = dueRecurringRules(snapshot.recurringRules, today).filter((rule) => rule.autoPost && !posted.current.has(rule.id))
     if (!due.length) return
     due.forEach((rule) => posted.current.add(rule.id))
-    void Promise.all(due.map((rule) => repository.postRecurringRule(rule, recurringToTransaction(rule, today), today))).then(refresh).then(() => toast(`${due.length} 条固定收支已自动入账`, due.length === 1, true))
+    void Promise.all(due.map((rule) => repository.postRecurringRule(rule, recurringToTransaction(rule, today), today))).then(async (results) => {
+      const count = results.filter(Boolean).length
+      await refresh()
+      if (count) toast(`${count} 条固定收支已自动入账`, count === 1, true)
+    })
   }, [snapshot, refresh, toast])
 
   useEffect(() => {
     let last = readPlace(location.hash)
+    // 首次渲染到开始监听之间地址可能已经变了
+    setPlace(last)
     settleDetail()
     const listener = (event: HashChangeEvent) => {
       const next = readPlace(location.hash)
@@ -160,7 +188,12 @@ export default function App() {
   const write = useCallback(() => go('today', 'cin'), [go])
   const nextSkin = useCallback(() => { const next = CYCLE[(CYCLE.findIndex((item) => item.id === look.skin) + 1) % CYCLE.length]; setLook({ skin: next.id }); toast(`风格：${next.name}`) }, [look.skin, setLook, toast])
   const undo = async (action: UndoAction) => { setNotice(null); const done = await undoStack.undo(action); await refresh(); if (done) toast('已撤销') }
-  const lock = useCallback(() => setLocked(Boolean(pin)), [pin])
+  const lock = useCallback(() => {
+    if (pin) {
+      setLocked(true)
+      lockChannel?.postMessage('lock')
+    }
+  }, [pin])
 
   const ix = useMemo(() => snapshot && buildIndex(snapshot), [snapshot])
   const context = useMemo<AppContextValue | null>(() => snapshot && ix && { snapshot, ix, look, setLook, refresh, toast, feedback: notice?.action ? undefined : notice?.message, go, openDay, open, lock, hasPin: Boolean(pin), syncState }, [snapshot, ix, look, setLook, refresh, toast, go, openDay, open, lock, pin, syncState, notice])
@@ -191,7 +224,10 @@ export default function App() {
 
   if (failure) return <div className="loading"><p>账本没有打开：{failure}</p></div>
   if (!context || locked === null) return <div className="loading">日拾正在翻开今天</div>
-  if (locked && pin) return <LockScreen record={pin} onUnlock={() => setLocked(false)} />
+  if (locked) return <LockScreen key={lockVersion} readFailed={lockReadFailed} refresh={refresh} onUnlock={() => {
+    setLockReadFailed(false)
+    setLocked(false)
+  }} />
 
   const here = (item: Route) => route === item ? 'page' as const : undefined
   const mark = (item: Route) => <Icon name={item as IconName} />

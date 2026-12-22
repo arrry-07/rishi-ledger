@@ -1,3 +1,5 @@
+import { dueRecurringRules } from '../src/domain/recurring/scheduler'
+import { deflateSync, strToU8 } from 'fflate'
 import { describe, expect, it } from 'vitest'
 import {
   decodeSyncCode,
@@ -144,5 +146,57 @@ describe('cloudCrypto', () => {
     snap.transactions[0].note = chunks.join('')
 
     await expect(encryptLedgerSnapshot(snap, creds.encryptionKey)).rejects.toMatchObject({ code: 'payload_too_large' })
+  })
+
+  it('旧账中的无效日历日期、零元、空截止日和缺省列表可往返云端', async () => {
+    const book = sampleSnapshot()
+    const { encryptionKey } = await deriveSyncCredentials(generateSyncCode())
+    const legacy = JSON.parse(JSON.stringify(book))
+    Object.assign(legacy.transactions[0], { date: '2025-02-29', amountCents: 0, time: '', tags: undefined, assetIds: undefined })
+    Object.assign(legacy.journalEntries[0], { date: '2025-02-29', tags: undefined, assetIds: undefined, linkedTxIds: undefined })
+    Object.assign(legacy.savingsGoals[0], { deadline: '', deposits: undefined })
+    Object.assign(legacy.recurringRules[0], { dayOfPeriod: 1.5, amountCents: 0 })
+    legacy.meta.push({ key: 'day:2025-02-29', value: { mood: -1, line: '' }, updatedAt: 1 })
+    const bytes = await encryptLedgerSnapshot(legacy, encryptionKey)
+    const restored = await decryptLedgerSnapshot(bytes, encryptionKey)
+    expect(restored.transactions?.[0]).toMatchObject({ date: '2025-02-29', amountCents: 0, tags: [], assetIds: [] })
+    expect(restored.journalEntries?.[0]).toMatchObject({ tags: [], assetIds: [], linkedTxIds: [] })
+    expect(restored.savingsGoals?.[0]).toMatchObject({ deadline: '', deposits: [], currentCents: 5000 })
+    expect(restored.recurringRules?.[0]).toMatchObject({ amountCents: 0, dayOfPeriod: 1.5 })
+    expect(restored.meta?.some((row) => row.key === 'day:2025-02-29')).toBe(true)
+  })
+
+  it('上传前拒绝非整数分、明细重复和坏时间戳，已认证的坏内容不报同步码错误', async () => {
+    const { encryptionKey } = await deriveSyncCredentials(generateSyncCode())
+    const book = sampleSnapshot()
+    book.transactions[0].amountCents = 1.5
+    await expect.soft(encryptLedgerSnapshot(book, encryptionKey)).rejects.toThrow('账本内容')
+    const magic = strToU8('RSH1')
+    const iv = crypto.getRandomValues(new Uint8Array(12))
+    const compressed = deflateSync(strToU8(JSON.stringify(prepareCloudSnapshot(book))))
+    const cipher = await crypto.subtle.encrypt({ name: 'AES-GCM', iv, additionalData: magic }, encryptionKey, compressed)
+    const envelope = new Uint8Array([...magic, ...iv, ...new Uint8Array(cipher)])
+    await expect.soft(decryptLedgerSnapshot(envelope, encryptionKey)).rejects.toMatchObject({
+      code: 'invalid_ledger', message: expect.stringContaining('账本内容')
+    })
+    const repeated = sampleSnapshot()
+    repeated.savingsGoals[0].deposits.push(repeated.savingsGoals[0].deposits[0])
+    await expect.soft(encryptLedgerSnapshot(repeated, encryptionKey)).rejects.toThrow('账本内容')
+    const invalidStamp = sampleSnapshot()
+    invalidStamp.journalEntries[0].updatedAt = NaN
+    await expect(encryptLedgerSnapshot(invalidStamp, encryptionKey)).rejects.toThrow('账本内容')
+  })
+
+  it('周期日为 null 的旧规则可以同步，三种周期都不误触发', async () => {
+    const { encryptionKey } = await deriveSyncCredentials(generateSyncCode())
+    const book = sampleSnapshot()
+    const rule = book.recurringRules[0]
+    book.recurringRules = (['daily', 'weekly', 'monthly'] as const).map((cadence) => ({
+      ...rule, id: cadence, cadence, dayOfPeriod: null, autoPost: true
+    }))
+    expect.soft(dueRecurringRules(book.recurringRules, '2026-12-01')).toEqual([])
+    const restored = await decryptLedgerSnapshot(await encryptLedgerSnapshot(book, encryptionKey), encryptionKey)
+    expect(restored.recurringRules?.map((row) => row.dayOfPeriod)).toEqual([null, null, null])
+    expect(dueRecurringRules(restored.recurringRules!, '2026-12-31')).toEqual([])
   })
 })

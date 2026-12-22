@@ -1,6 +1,6 @@
 # 云同步后端交接文档
 
-给接手的 AI 或开发者。状态：**已完成并上线（PR #3–#14 已合并至 `master` `9b29ab9`，电脑端读写已实测升级至版本 `#2`，用户反馈点同步后能看到那笔 1 元支出；剩余未实测项见下文）**。前置条件：攒钱功能已合并，网站已按 [deploy.md](deploy.md) 上线。
+给接手的 AI 或开发者。状态：**已上线。2026-12-23 做过一轮后端全面检查和修复（PR #19），结论、现行规则和未实测项见「[2026-12-23 全面检查](#2026-12-23-全面检查pr-19)」，与下文旧记录冲突时以那一节为准**。
 
 ## 目标
 
@@ -11,7 +11,7 @@
 ## 现状
 
 - 前端：React 19 + TypeScript + Vite，数据在浏览器 IndexedDB（Dexie，库名 `folio-db`）。
-- 后端：Cloudflare Worker（`worker/index.ts`）+ D1（`migrations/0001_create_ledgers.sql`），与前端同域部署，只存密文。
+- 后端：Cloudflare Worker（部署入口 `worker/entry.ts`，逻辑在 `worker/index.ts`）+ D1（`migrations/0001_create_ledgers.sql`），与前端同域部署，只存密文。
 - `src/domain/sync/mergeEngine.ts` 的 `mergeLedgers` 已能合并两份账本：按 `updatedAt` 取新，删除靠 `deletedAt` 标记，攒钱的存取明细按 id 合并。
 - `src/domain/sync/archiveZip.ts` 的 `withoutSecrets` 会去掉 API Key 和 PIN，上传前必须经过它（`cloudCrypto.ts` 的 `prepareCloudSnapshot` 还会剔除本机元信息与照片二进制）。
 - `src/domain/sync/cloudCrypto.ts` 与 `src/domain/sync/cloudSync.ts` 已实现 HKDF-SHA-256 派生、AES-256-GCM 加解密、412 重试与生命周期监听。
@@ -54,7 +54,7 @@ Cloudflare Worker + D1，和网站同一个项目、同一个域名，不需要�
 | `GET /api/ledger` | 返回密文和 `ETag`（版本号）；没有则 404 |
 | `PUT /api/ledger` 带 `If-None-Match: *` | 首次创建，另需请求头 `X-Setup-Code`，和 Worker 密钥 `SETUP_CODE` 一致才允许，防止陌生人占用额度 |
 | `PUT /api/ledger` 带 `If-Match` | 版本一致才写入，返回新版本；不一致返回 412 |
-| `DELETE /api/ledger` | 删除云端这一份 |
+| `DELETE /api/ledger` | 删除云端这一份；带 `If-Match` 时版本不一致返回 412，不带则直接删 |
 
 缺少条件请求头返回 428，超过大小返回 413。错误信息和日志里不能出现令牌、同步码或正文。
 
@@ -108,6 +108,25 @@ D1 单行上限 2,000,000 字节（2026-12-20 查证）。先压缩再加密，�
    - 需要登录态的 Cloudflare 后台检查/查询，不要折腾未登录的内置浏览器，直接给清晰提示词（不含密钥、不查 `body`/`id`）由用户转交 `muse` 或 `dot` 执行；
    - **并行开发提醒**：从最新 `origin/master` 的独立工作树开新任务，不要在主仓目录里切分支或覆盖别人的改动。
 
+## 2026-12-23 全面检查（PR #19）
+
+没有改表结构、`DB` 绑定、`SETUP_CODE` 和依赖。每条修复都有先失败后通过的回归测试。改这些地方前先知道：
+
+- **读入校验**（`src/domain/sync/ledgerInput.ts`）：云端、备份、二维码、同步文件夹都走 `normalizeLedger`。只拦会破坏合并或算账的内容（结构、id、时间戳、金额不是整数分）。**旧版写得出的值必须放行**，例如 2025-02-29、0 元、缺标签；拦严了会让整本云账打不开。上传前也走同一校验。
+- **冲突裁决**（`mergeEngine.ts`）：先比 `updatedAt`，相同则删除优先，再按内容定序，两端结果一致。
+- **连接归属**：同步的每一步都核对本机当前的同步码，断开或换码后，旧标签页和迟到的响应不能写回。
+- **全部清空**：在线时先拉取再清；离线时记下 `pendingCloudClearAt`（只存本机），联网后补清此前没见过的旧账。撤销清空会一并去掉它。
+- **固定收支**：流水 id 由规则和日期确定，同一天只入账一次。
+- **账单导入**：有单号按单号去重，没有单号按秒去重，退款单独算；已删除的可以重导。
+- **上限**：云端密文 1.8 MB，账本文字解压后 32 MiB，含图片的 ZIP 256 MiB。单张坏图跳过并提示张数。
+- **隐私锁**：用 `BroadcastChannel` 通知其他标签页上锁，只发信号，不发 PIN。
+- **离线升级**：自动接管，第二次刷新可见新版。构建不拆 JS 分片，因为旧页面会请求已下线的文件。
+
+本地跑服务端和 D1 的命令在 [deploy.md](deploy.md)。
+
+没有实测：真实智谱、真机（含 iOS Safari）、真实摄像头、生产环境的跨设备同步、256 MiB 的大备份。
+已知边界：设备时钟差得很多时，离线清空和冲突先后可能判断不准；同步文件夹和本机数据库不能一起回滚；网站的「删除云端数据」不带版本号，点了就删。
+
 ## 验收
 
 - `npm run typecheck`、`npm test`、`npm run build`、`npm run test:e2e` 全过，GitHub Actions 变绿。
@@ -118,7 +137,7 @@ D1 单行上限 2,000,000 字节（2026-12-20 查证）。先压缩再加密，�
 
 - 只用 Cloudflare 免费额度，不开通付费项目。
 - 不提交任何密钥，`SETUP_CODE` 由用户自己在 Cloudflare 后台填写。
-- 创建 D1 数据库、填密钥、合并到 `master` 都先征得用户同意。合并会直接发布到线上。
+- 创建 D1 数据库、填密钥、合并到 `master` 都先征得用户同意（PR #19 已单独授权）。合并会直接发布到线上。
 - 动手前让用户先导出一份 ZIP 备份。
 - 不改数据库里已有字段的含义，金额一律是整数分。
 

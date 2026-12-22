@@ -2,6 +2,7 @@ import { createServer, request, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { forward } from '../vite.local-api'
+import { postChat } from '../worker/aiRelay'
 
 const listen = (server: Server) => new Promise<number>((resolve) => { server.listen(0, '127.0.0.1', () => resolve((server.address() as AddressInfo).port)) })
 let upstream: Server
@@ -33,6 +34,43 @@ function send(headers: Record<string, string>): Promise<{ status?: number; body:
 const own = () => ({ Origin: `http://127.0.0.1:${proxyPort}`, 'X-Local-Api-Base': `http://127.0.0.1:${apiPort}/v1` })
 
 describe('本机接口转发', () => {
+  it('本机接口短 Key 不改变成功和失败的正文', async () => {
+    const result = await send({ ...own(), Authorization: 'Bearer k' })
+    expect.soft(result.body).toBe('{"ok":true}')
+    const res = await postChat(new Request('http://localhost/', { method: 'POST', body: '{}' }),
+      'http://localhost/v1/chat/completions', 'null', async () => new Response('{"detail":null}', { status: 400 }))
+    expect(await res.text()).toBe('{"detail":null}')
+  })
+
+  it.each(['demo:id=value', 'demo with spaces', 'a'.repeat(513), '\tdemo:id\t'])('本机 Key 只排除控制字符 #%#', async key => {
+    const result = await send({ ...own(), Authorization: 'Bearer  ' + key + '  ' })
+    expect(result.status).toBe(200)
+    expect(seen?.authorization).toBe('Bearer ' + key.trim())
+  })
+
+  it('空白本机 Key 不转发，内部控制字符拒绝', async () => {
+    expect((await send({ ...own(), Authorization: 'Bearer  ' })).status).toBe(200)
+    expect(seen?.authorization).toBeUndefined()
+    expect((await send({ ...own(), Authorization: 'Bearer a\tb' })).status).toBe(401)
+    expect(seen).toBeUndefined()
+  })
+
+  it('拒绝含内嵌凭据或查询参数的接口地址', async () => {
+    const base = own()['X-Local-Api-Base']
+    for (const target of [base.replace('://', '://test@'), base + '?q=1', base + '#x']) {
+      expect((await send({ ...own(), 'X-Local-Api-Base': target })).status).toBe(400)
+      expect(seen).toBeUndefined()
+    }
+  })
+
+  it('本机转发也拒绝超过 8 MiB 的请求', async () => {
+    const result = await fetch(`http://127.0.0.1:${proxyPort}`, {
+      method: 'POST', headers: own(), body: new Uint8Array(8 * 1024 * 1024 + 1)
+    })
+    expect(result.status).toBe(413)
+    expect(result.headers.get('Cache-Control')).toBe('no-store')
+    expect(seen).toBeUndefined()
+  })
   it('原样转给本机接口，Key 只在填了的时候带上', async () => {
     expect(await send(own())).toEqual({ status: 200, body: '{"ok":true}' })
     expect(seen).toEqual({ url: '/v1/chat/completions', authorization: undefined, body: '{"model":"m"}' })

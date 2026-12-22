@@ -1,4 +1,3 @@
-import { toCents } from '../money'
 import { toJpeg } from '../media/imageCompressor'
 import { defaultAccount } from './accounts'
 import { findAmounts, normalizeText } from './amount'
@@ -79,7 +78,8 @@ function routeFor(config: AIConfig | undefined, mode = modeOf(config), image = f
   const trimmed = point.baseUrl.trim().replace(/\/+$/, '')
   const base = /\/v\d+$/.test(trimmed) ? trimmed : `${trimmed}/v1`
   const headers: Record<string, string> = { 'Content-Type': 'application/json' }
-  if (point.apiKey) headers.Authorization = `Bearer ${point.apiKey}`
+  const key = mode === 'local' ? point.apiKey.trim() : point.apiKey
+  if (key) headers.Authorization = `Bearer ${key}`
   // 本机接口没有 CORS 头，交给 vite.local-api.ts 转发。本地模型第一次要先载入，多等一会儿
   if (mode === 'local') return { url: '/local-api/chat/completions', headers: { ...headers, 'X-Local-Api-Base': base }, model: point.model.trim(), timeoutMs: config?.preset === 'model' ? 90_000 : 30_000, effort: point.effort || undefined, plain: config?.preset === 'model' }
   return { url: `${base}/chat/completions`, headers, model: point.model.trim(), timeoutMs: 20_000 }
@@ -124,12 +124,17 @@ async function chat(route: Route, body: Record<string, unknown>, timeoutMs = rou
     const first = route.zhipu ? { ...body, response_format: undefined, thinking: { type: 'disabled' } } : { reasoning_effort: route.effort, ...body }
     let response = await send(first)
     if (route.zhipu && response.status === 429) {
+      await response.body?.cancel()
       await pause(ZHIPU_RETRY_MS, controller.signal)
       response = await send(first)
     }
     // 有的本地服务不认 response_format 或 reasoning_effort，去掉再试一次；返回内容反正要逐项校验
-    if (route.plain && response.status === 400) response = await send({ ...body, response_format: undefined })
-    const isJson = response.headers.get('content-type')?.includes('json')
+    if (route.plain && response.status === 400) {
+      await response.body?.cancel()
+      response = await send({ ...body, response_format: undefined })
+    }
+    const mediaType = response.headers.get('content-type')?.split(';', 1)[0].trim() ?? ''
+    const isJson = /^application\/(?:[^/\s]+\+)?json$/i.test(mediaType)
     if (!response.ok) {
       // error 多数是对象；旧版 Worker 的 not_found 是字符串
       const info = record(isJson ? (await response.json().catch(() => null) as { error?: unknown } | null)?.error : undefined)
@@ -153,6 +158,7 @@ async function chat(route: Route, body: Record<string, unknown>, timeoutMs = rou
     if (!content) throw new Error('接口没有返回内容')
     return content
   } catch (error) {
+    if (error instanceof SyntaxError) throw new Error('接口返回的 JSON 不完整')
     if (error instanceof DOMException && error.name === 'AbortError') throw new Error(`等了 ${Math.round(timeoutMs / 1000)} 秒没有回应`)
     if (error instanceof TypeError) throw new Error('连不上接口，或被浏览器的跨域限制拦住')
     throw error
@@ -202,16 +208,30 @@ export function systemPrompt(context: NLPContext): string {
 const record = (value: unknown): Record<string, unknown> | undefined => value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : undefined
 const words = (value: unknown): string[] => Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : []
 const phrase = (value: unknown): string => typeof value === 'string' ? value.trim() : ''
-const day = (value: unknown): string | undefined => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(value)) ? value : undefined
+function day(value: unknown): string | undefined {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return undefined
+  const date = new Date(value)
+  return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value ? value : undefined
+}
+
+// 直接取十进制的分和厘，避免 1.005 * 100 的浮点误差少记一分。
+function modelCents(value: unknown): number {
+  const text = typeof value === 'number' ? String(value) : phrase(value)
+  if (!/^\d+(?:\.\d+)?$/.test(text)) return 0
+  const [whole, fraction = ''] = text.split('.')
+  const cents = Number(whole + fraction.slice(0, 2).padEnd(2, '0')) + (fraction[2] >= '5' ? 1 : 0)
+  return Number.isSafeInteger(cents) ? cents : 0
+}
 const oneOf = <T extends string>(value: unknown, options: readonly T[]): T | undefined => options.find((item) => item === value)
 
 const imageCheck = (amountCents: number, noTarget: boolean) =>
   `${amountCents ? '金额是从图片里读的，请对照图片核对' : '图片里没看清实付金额，请对照图片补上'}${noTarget ? '；没说清转到哪个账户，先记成支出' : ''}`
 
-function readModelQuery(value: unknown, text: string, context: NLPContext): ParseResult {
-  const raw = record(value) ?? {}
+function readModelQuery(value: unknown, text: string, context: NLPContext): ParseResult | null {
+  const raw = record(value)
+  if (!raw) return null
   // 模型漏给的条件用本地规则补上，不让界面拿到半张查询
-  const { query: local } = readQuery(text, new Date(), context)
+  const { query: local } = readQuery(text, new Date(`${context.date ?? localDate()}T12:00:00`), context)
   const range = record(raw.dateRange)
   const from = day(range?.from)
   const to = day(range?.to)
@@ -245,8 +265,7 @@ export function normalizeAIResult(value: unknown, text: string, context: NLPCont
   const transactions = (Array.isArray(raw.transactions) ? raw.transactions : []).flatMap((entry): TransactionDraft[] => {
     const item = record(entry)
     if (!item) return []
-    const amount = typeof item.amount === 'number' || typeof item.amount === 'string' ? Number(item.amount) : NaN
-    const amountCents = Number.isFinite(amount) && amount > 0 ? toCents(amount) : 0
+    const amountCents = modelCents(item.amount)
     const note = phrase(item.note)
     if (!amountCents && !note) return []
     const account = accounts.find((name) => name === item.account) ?? defaultAccount(accounts)
@@ -339,7 +358,6 @@ export async function readImages(images: Blob[], note: string, config: AIConfig 
   try {
     value = readJson(await chat(route, { temperature: 0, response_format: { type: 'json_object' }, messages: [{ role: 'system', content: `${systemPrompt(context)}\n\n${IMAGE_RULES}` }, { role: 'user', content: parts }] }, timeoutMs ?? (route.plain ? IMAGE_TIMEOUT_LOCAL_MODEL : IMAGE_TIMEOUT), signal))
   } catch (error) {
-    if (error instanceof SyntaxError) throw new Error('接口返回的 JSON 不完整')
     if (error instanceof HttpError && error.status === 413) throw new Error(`${error.message}。图片太大了，少选几张再试`)
     if (error instanceof HttpError && [400, 415, 422].includes(error.status) && error.code !== '1301') throw new Error(`${error.message}。这个模型或接口可能不支持图片，需要换支持图片的模型`)
     throw error

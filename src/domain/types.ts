@@ -73,7 +73,7 @@ export interface RecurringRule extends SyncFields {
   categoryId: string
   accountId: string
   cadence: 'daily' | 'weekly' | 'monthly'
-  dayOfPeriod: number
+  dayOfPeriod: number | null
   autoPost: boolean
   enabled: boolean
   lastTriggeredDate: string | null

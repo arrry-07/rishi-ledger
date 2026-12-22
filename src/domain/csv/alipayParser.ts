@@ -12,7 +12,7 @@ export function parseAlipayCsv(input: string | ArrayBuffer | Uint8Array, account
       amount: ['金额'],
       note: ['商品说明', '备注'],
       counterparty: ['交易对方'],
-      orderNo: ['交易号', '订单号'],
+      orderNo: ['交易号', '交易订单号', '订单号'],
       status: ['交易状态', '状态']
     }
   })

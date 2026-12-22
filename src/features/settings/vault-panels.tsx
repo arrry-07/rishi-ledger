@@ -9,6 +9,7 @@ import { parseAlipayCsv } from '../../domain/csv/alipayParser'
 import { deduplicateTransactions, type ImportedTransaction } from '../../domain/csv/deduplicator'
 import { parseWechatCsv } from '../../domain/csv/wechatParser'
 import { cloudSync } from '../../domain/sync/cloudSync'
+import { LedgerSizeError, MAX_ARCHIVE_BYTES } from '../../domain/sync/ledgerInput'
 import { bindDirectoryAndSync, supportsDirectorySync } from '../../domain/sync/fileSystemSync'
 import { decodeQrChunksWithPassword, encodeQrChunksWithPassword, parseQrPayloads, qrDataUrl, type QrChunk } from '../../domain/sync/qrTransfer'
 import type { LedgerSnapshot, Transaction } from '../../domain/types'
@@ -30,9 +31,13 @@ export function BackupPanel() {
   const exportZip = async () => { try { downloadBlob(await (await archive()).exportLedgerZip(snapshot), `日拾备份-${todayISO()}.zip`); await backedUp(); toast('ZIP 已导出，图片在里面') } catch (error) { toast(reason(error, 'ZIP 没有导出来')) } }
   const restore = async (file: File) => {
     try {
-      const data = file.name.toLowerCase().endsWith('.zip') ? await (await archive()).importLedgerZip(await file.arrayBuffer()) : JSON.parse(await file.text()) as Partial<LedgerSnapshot>
-      if (!Array.isArray(data.transactions)) throw new Error('这不是日拾导出的备份，没有恢复')
-      await repository.mergeSnapshot(data); await refresh(); toast('备份已合并进来', true)
+      if (file.size > MAX_ARCHIVE_BYTES) throw new LedgerSizeError()
+      const zip = file.name.toLowerCase().endsWith('.zip') ? await (await archive()).importLedgerZip(await file.arrayBuffer()) : null
+      const data = zip ?? JSON.parse(await file.text()) as Partial<LedgerSnapshot>
+      if (!Array.isArray(data?.transactions)) throw new Error('这不是日拾导出的备份，没有恢复')
+      await repository.mergeSnapshot(data)
+      await refresh()
+      toast(zip?.skippedImages ? `备份已合并进来，${zip.skippedImages} 张图片未恢复` : '备份已合并进来', true)
     } catch (error) { toast(error instanceof SyntaxError ? '这不是日拾导出的备份，没有恢复' : reason(error, '备份文件读不出来')) }
   }
   const sync = async () => { try { const result = await bindDirectoryAndSync(await light(snapshot)); await repository.mergeSnapshot(result.snapshot); toast('同步文件夹已合并', true); setMessage(`${result.message}。图片请用 ZIP 搬。`); await backedUp() } catch (error) { if (!(error instanceof DOMException && error.name === 'AbortError')) setMessage(reason(error, '目录同步没有完成')) } }
@@ -125,7 +130,7 @@ export function ImportPanel() {
       if (!/\.csv$/i.test(file.name)) throw new Error('请选择 CSV 文件，压缩包需要先解压。')
       const buffer = await file.arrayBuffer()
       const parsed = platform === 'wechat' ? await parseWechatCsv(buffer) : await parseAlipayCsv(buffer)
-      const { added, duplicates } = deduplicateTransactions(parsed.rows, snapshot.transactions.map((item) => item.fingerprint).filter((item): item is string => Boolean(item)))
+      const { added, duplicates } = deduplicateTransactions(parsed.rows, snapshot.transactions)
       if (request.current === id) setPreview({ platform, encoding: parsed.encoding, added, duplicates })
     } catch (error) { if (request.current === id) setProblem(reason(error, '这个文件读不出账单')) }
   }
@@ -136,12 +141,21 @@ export function ImportPanel() {
       id: item.id, date: item.date, time: item.time, type: item.type, amountCents: item.amountCents, categoryId: category(item).id, accountId: accountFor(snapshot.accounts, item.account).id,
       targetAccountId: item.targetAccount ? accountFor(snapshot.accounts, item.targetAccount).id : undefined, note: item.note, tags: ['账单导入'], worthy: false, source: item.source, fingerprint: item.fingerprint, importBatchId, updatedAt: Date.now() + index, deletedAt: null
     }))
-    await repository.putBatch(rows, [], importBatchId)
-    await refresh(); setPreview(null); toast(`导入了 ${rows.length} 笔，重复的已跳过`, true)
+    const count = await repository.putBatch(rows, [], importBatchId)
+    await refresh(); setPreview(null); toast(`导入了 ${count} 笔，重复的已跳过`, count > 0)
   }
-  const liveIds = new Set([...ix.tx, ...ix.journals].map((item) => item.id))
-  const batches = snapshot.meta.filter((item) => item.key.startsWith('batch:')).map((item) => ({ key: item.key, value: item.value as Batch }))
-    .filter(({ value }) => [...value.transactionIds ?? [], ...value.journalIds ?? []].some((id) => liveIds.has(id))).sort((a, b) => (b.value.createdAt ?? 0) - (a.value.createdAt ?? 0)).slice(0, 5)
+  const liveTransactions = new Map(ix.tx.map((item) => [item.id, item]))
+  const liveJournals = new Set(ix.journals.map((item) => item.id))
+  const batches = snapshot.meta.filter((item) => item.key.startsWith('batch:')).map(({ key, value }) => {
+    const batch = value as Batch
+    const transactionIds = batch.transactionIds?.filter((id) => {
+      const tx = liveTransactions.get(id)
+      return tx && (!tx.importBatchId || key === `batch:${tx.importBatchId}`)
+    })
+    const journalIds = batch.journalIds?.filter((id) => liveJournals.has(id))
+    return { key, value: { ...batch, transactionIds, journalIds } }
+  }).filter(({ value }) => value.transactionIds?.length || value.journalIds?.length)
+    .sort((a, b) => (b.value.createdAt ?? 0) - (a.value.createdAt ?? 0)).slice(0, 5)
   const revert = async (key: string) => { await repository.revertImportBatch(key.slice('batch:'.length)); await refresh(); toast('这一批已撤销', true) }
   const list = preview?.added.slice(0, LISTED) ?? []
   return <>
@@ -168,7 +182,7 @@ export function ResetPanel() {
       : '载入演示账本会替换这个浏览器里的全部记录，几秒后就不能撤销了。还没备份的请先备份，继续吗？'
     if (!window.confirm(prompt)) return
     if (syncState.enabled) await cloudSync.disconnect()
-    await repository.seedDemo(true); await repository.ensureBasics()
+    await repository.seedDemo(true)
     await refresh(); toast('演示账本已载入', true)
   }
   const clearHere = async () => {

@@ -1,4 +1,5 @@
-import { deflateSync, inflateSync, strFromU8, strToU8 } from 'fflate'
+import { inflateLedger, LedgerSizeError, MAX_LEDGER_BYTES } from './ledgerInput'
+import { deflateSync, strToU8 } from 'fflate'
 import QRCode from 'qrcode'
 import type { LedgerSnapshot } from '../types'
 
@@ -21,7 +22,9 @@ function fromBase64Url(value: string): Uint8Array {
 }
 
 export function encodeQrChunks(snapshot: Partial<LedgerSnapshot>, chunkSize = 1200): QrChunk[] {
-  const compressed = deflateSync(strToU8(JSON.stringify(snapshot)))
+  const plain = strToU8(JSON.stringify(snapshot))
+  if (plain.length > MAX_LEDGER_BYTES) throw new LedgerSizeError()
+  const compressed = deflateSync(plain)
   const encoded = base64Url(compressed)
   const total = Math.max(1, Math.ceil(encoded.length / chunkSize))
   return Array.from({ length: total }, (_, index) => ({ index, total, payload: `FOLIO1.${index + 1}.${total}.${encoded.slice(index * chunkSize, (index + 1) * chunkSize)}` }))
@@ -33,7 +36,9 @@ async function deriveTransferKey(password: string, salt: Uint8Array): Promise<Cr
 }
 
 export async function encodeQrChunksWithPassword(snapshot: Partial<LedgerSnapshot>, password: string, chunkSize = 1200): Promise<QrChunk[]> {
-  const compressed = deflateSync(strToU8(JSON.stringify(snapshot)))
+  const plain = strToU8(JSON.stringify(snapshot))
+  if (plain.length > MAX_LEDGER_BYTES) throw new LedgerSizeError()
+  const compressed = deflateSync(plain)
   let payloadBytes = compressed
   let mode = 'open'
   if (password) {
@@ -55,7 +60,7 @@ export async function encodeQrChunksWithPassword(snapshot: Partial<LedgerSnapsho
 export function parseQrPayloads(input: string): QrChunk[] {
   return input.split(/\s+/).map((payload) => payload.trim()).filter(Boolean).map((payload) => {
     const parts = payload.split('.')
-    if (parts[0] !== 'FOLIO2') throw new Error('无法识别的日拾二维码口令')
+    if (parts[0] !== 'FOLIO2' && parts[0] !== 'FOLIO1') throw new Error('无法识别的日拾二维码口令')
     const index = Number(parts[1]) - 1
     const total = Number(parts[2])
     if (!Number.isInteger(index) || !Number.isInteger(total) || index < 0 || total < 1) throw new Error('二维码分片编号无效')
@@ -67,9 +72,11 @@ export async function decodeQrChunksWithPassword(chunks: QrChunk[], password = '
   if (!chunks.length) throw new Error('没有可合并的同步分片')
   const sorted = [...chunks].sort((a, b) => a.index - b.index)
   const headers = sorted.map((chunk) => chunk.payload.split('.'))
+  if (headers[0][0] === 'FOLIO1') return decodeQrChunks(chunks)
   if (headers.some((parts) => parts[0] !== 'FOLIO2')) throw new Error('无法识别的拾日同步分片')
   const total = Number(headers[0][2])
   const mode = headers[0][3]
+  if (!['open', 'locked'].includes(mode) || headers.some((parts) => parts[3] !== mode)) throw new Error('同步分片模式无效或不一致')
   if (sorted.length !== total || sorted.some((chunk, index) => chunk.index !== index || chunk.payload.split('.')[2] !== String(total))) throw new Error('同步分片不完整或顺序不正确')
   const encoded = headers.map((parts) => parts.slice(4).join('.')).join('')
   const bytes = fromBase64Url(encoded)
@@ -86,7 +93,7 @@ export async function decodeQrChunksWithPassword(chunks: QrChunk[], password = '
       throw new Error('同步口令不正确或分片损坏')
     }
   } else compressed = bytes
-  return JSON.parse(strFromU8(inflateSync(compressed))) as Partial<LedgerSnapshot>
+  return JSON.parse(inflateLedger(compressed)) as Partial<LedgerSnapshot>
 }
 
 export function decodeQrChunks(chunks: QrChunk[]): Partial<LedgerSnapshot> {
@@ -97,7 +104,7 @@ export function decodeQrChunks(chunks: QrChunk[]): Partial<LedgerSnapshot> {
   const total = Number(headers[0][2])
   if (sorted.length !== total || sorted.some((chunk, index) => chunk.index !== index || chunk.payload.split('.')[2] !== String(total))) throw new Error('同步分片不完整或顺序不正确')
   const encoded = headers.map((parts) => parts.slice(3).join('.')).join('')
-  return JSON.parse(strFromU8(inflateSync(fromBase64Url(encoded)))) as Partial<LedgerSnapshot>
+  return JSON.parse(inflateLedger(fromBase64Url(encoded))) as Partial<LedgerSnapshot>
 }
 
 export async function qrDataUrl(chunk: QrChunk): Promise<string> {

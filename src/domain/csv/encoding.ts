@@ -41,6 +41,7 @@ export function parseCsvRows(text: string): string[][] {
       cell = ''
     } else cell += char
   }
+  if (quoted) throw new Error('CSV 引号没有闭合，请重新导出账单。')
   row.push(cell.trim().replace(/\r$/, ''))
   if (row.some(Boolean)) rows.push(row)
   return rows

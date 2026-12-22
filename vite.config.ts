@@ -5,10 +5,38 @@ import { VitePWA } from 'vite-plugin-pwa'
 import { localApiProxy } from './vite.local-api'
 
 export default defineConfig({
+  // 新版接管时会清理旧预缓存。让仍在编辑的旧页面无需再下载上一版的 JS。
+  build: { rollupOptions: { output: { inlineDynamicImports: true } } },
   plugins: [
     react(),
     tailwindcss(),
     localApiProxy(),
+    {
+      name: 'cache-first-page-fonts',
+      apply: 'build',
+      // 交给 Vite 打进外部模块，页面无需允许内联脚本。首次接管前的字体请求由 Workbox 补存。
+      transformIndexHtml: {
+        order: 'pre',
+        handler: () => [{
+          tag: 'script', attrs: { type: 'module' },
+          children: `
+            if ('serviceWorker' in navigator && !navigator.serviceWorker.controller) {
+              navigator.serviceWorker.ready.then(registration => {
+                // 初始加载页的 fonts.ready 可能早于账本渲染。补发已经完成和后续完成的字体请求。
+                const observer = new PerformanceObserver(list => {
+                  const urlsToCache = list.getEntries()
+                    .map(entry => new URL(entry.name))
+                    .filter(url => url.origin === location.origin && url.pathname.startsWith('/assets/') && url.pathname.endsWith('.woff2'))
+                    .map(url => [url.href, { cache: 'force-cache' }])
+                  if (urlsToCache.length) registration.active.postMessage({ type: 'CACHE_URLS', payload: { urlsToCache } })
+                })
+                observer.observe({ type: 'resource', buffered: true })
+              })
+            }
+          `
+        }]
+      }
+    },
     VitePWA({
       registerType: 'autoUpdate',
       includeAssets: ['icons/rishi.svg'],
@@ -25,9 +53,12 @@ export default defineConfig({
         ]
       },
       workbox: {
-        navigateFallbackDenylist: [/^\/api\//],
+        navigateFallbackDenylist: [/^\/(?:api|local-api)(?:[/?]|$)/],
         // 中文字体按字切成很多小片，用到哪片缓存哪片，不整包预载
-        runtimeCaching: [{ urlPattern: /\.woff2$/, handler: 'CacheFirst', options: { cacheName: 'fonts', expiration: { maxEntries: 400 } } }]
+        runtimeCaching: [{
+          urlPattern: ({ url, sameOrigin }) => sameOrigin && url.pathname.startsWith('/assets/') && url.pathname.endsWith('.woff2'),
+          handler: 'CacheFirst', options: { cacheName: 'fonts', expiration: { maxEntries: 400 } }
+        }]
       }
     })
   ],

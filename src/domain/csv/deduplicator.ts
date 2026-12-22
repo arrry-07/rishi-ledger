@@ -1,4 +1,4 @@
-import type { FlowType } from '../types'
+import type { FlowType, Transaction } from '../types'
 
 export interface ImportedTransaction {
   id: string
@@ -14,6 +14,10 @@ export interface ImportedTransaction {
   counterparty: string
   status: string
   fingerprint: string
+  legacyFingerprint?: string
+  legacyType?: FlowType
+  /** 旧版的退款和原单共用单号，时间也对得上才是同一笔 */
+  legacyMatchesTime?: boolean
   source: 'csv_wechat' | 'csv_alipay'
 }
 
@@ -64,13 +68,20 @@ export async function transactionFingerprint(input: {
   return sha256Hex(raw)
 }
 
-export function deduplicateTransactions(items: ImportedTransaction[], existingFingerprints: Iterable<string>): DeduplicationResult {
-  const existing = new Set(existingFingerprints)
+export function deduplicateTransactions(items: ImportedTransaction[], existingFingerprints: Iterable<string | Pick<Transaction, 'type' | 'fingerprint'> & Partial<Pick<Transaction, 'date' | 'time' | 'deletedAt'>>>): DeduplicationResult {
+  const existing = new Map<string, { type?: FlowType; date?: string; time?: string }>()
+  for (const row of existingFingerprints) {
+    if (typeof row === 'string') existing.set(row, {})
+    else if (row.fingerprint && !row.deletedAt) existing.set(row.fingerprint, row)
+  }
   const seen = new Set<string>()
   const added: ImportedTransaction[] = []
   const duplicates: ImportedTransaction[] = []
   for (const item of items) {
-    if (existing.has(item.fingerprint) || seen.has(item.fingerprint)) duplicates.push(item)
+    const old = item.legacyFingerprint ? existing.get(item.legacyFingerprint) : undefined
+    const previous = old && item.legacyType && old.type === item.legacyType
+      && (!item.legacyMatchesTime || (old.date === item.date && old.time === item.time))
+    if (previous || existing.has(item.fingerprint) || seen.has(item.fingerprint)) duplicates.push(item)
     else {
       added.push(item)
       seen.add(item.fingerprint)

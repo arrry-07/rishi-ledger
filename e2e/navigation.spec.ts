@@ -138,3 +138,18 @@ test('退栈超时后补上等待期间新开弹层的历史项', async ({ app }
   await expect(app.locator('.cal')).toBeVisible()
   await expect(app.locator('.drw')).toHaveCount(0)
 })
+
+test('页面刚画出来就跳转，不会停在旧页', async ({ app }) => {
+  // 赶在监听挂上之前改地址，并吞掉这一次事件，等同于事件来得太早
+  await app.addInitScript(() => {
+    addEventListener('hashchange', (event) => event.stopImmediatePropagation(), { once: true })
+    new MutationObserver((_, observer) => {
+      if (!document.querySelector('#root > *')) return
+      observer.disconnect()
+      location.hash = 'calendar'
+    }).observe(document, { childList: true, subtree: true })
+  })
+  await app.reload()
+  await expect(app).toHaveURL(/#calendar$/)
+  await expect(app.locator('.cal')).toBeVisible()
+})

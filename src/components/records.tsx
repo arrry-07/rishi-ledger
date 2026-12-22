@@ -30,7 +30,11 @@ export function TxRow({ item, fresh, photos, gallery, dated }: { item: Transacti
 
 export function JournalRow({ item, fresh, large, gallery, linked = [] }: { item: JournalEntry; fresh?: boolean; large?: boolean; gallery?: string[]; linked?: Transaction[] }) {
   const { open, refresh } = useApp()
-  const toggle = async () => { await repository.saveJournal({ ...item, highlight: !item.highlight, updatedAt: Date.now() }); await refresh() }
+  const { run } = useSaveLock()
+  const toggle = () => run(async () => {
+    await repository.saveJournal({ id: item.id, changes: { highlight: !item.highlight } })
+    await refresh()
+  })
   const body = item.body.trim()
   // 自动生成的标题就是正文开头，不重复显示
   const repeated = body === item.title || (item.title.endsWith('…') && body.startsWith(item.title.slice(0, -1)))

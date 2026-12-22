@@ -1,4 +1,5 @@
 import 'fake-indexeddb/auto'
+import Dexie from 'dexie'
 import { exportLedgerZip, importLedgerZip, serializeLedger } from '../src/domain/sync/archiveZip'
 import { decodeQrChunks, encodeQrChunks } from '../src/domain/sync/qrTransfer'
 import { prepareCloudSnapshot } from '../src/domain/sync/cloudCrypto'
@@ -551,5 +552,240 @@ describe('LedgerRepository 同步边界', () => {
     expect(restored.journalEntries.find((item) => item.id === 'j-old')?.deletedAt).toBeNull()
     expect(restored.assets.find((item) => item.id === 'a-old')?.deletedAt).toBeNull()
     expect(restored.meta.find((item) => item.key === 'day:2026-12-20')?.value).toEqual({ mood: 5, line: '好' })
+  })
+
+  it('慢时钟修改已同步的未来时间记录，再同步不会被覆盖', async () => {
+    const future = Date.now() + 600000
+    const tx = makeTx('future', '原始', future)
+    await repo.putTransaction(tx)
+    await repo.putTransaction({ ...tx, note: '修订', updatedAt: Date.now() })
+    await repo.mergeSnapshot({ transactions: [tx] }, { recordUndo: false })
+    expect((await repo.snapshot()).transactions[0].note).toBe('修订')
+  })
+
+  it('两标签基于同一目标先存后取，撤销取出保留另一笔', async () => {
+    const goal = makeGoal('goal')
+    await repo.putSavingsGoal(goal)
+    for (const amount of [800, -300]) {
+      await repo.putSavingsGoal({ ...goal, updatedAt: Date.now(), currentCents: goal.currentCents + amount,
+        deposits: [...goal.deposits, { id: String(amount), amountCents: amount, date: '2026-12-21' }] })
+    }
+    expect((await repo.snapshot()).savingsGoals[0].currentCents).toBe(5500)
+    await stack.pop()
+    expect((await repo.snapshot()).savingsGoals[0].currentCents).toBe(5800)
+  })
+
+  it('整本撤销保留后来同步的新账、修改和本机设置', async () => {
+    await repo.putTransaction(makeTx('old', '旧账'))
+    await repo.mergeSnapshot({ transactions: [makeTx('backup', '备份')] })
+    await repo.mergeSnapshot({ transactions: [makeTx('old', '后来改的', 201), makeTx('late', '后来新增')] }, { recordUndo: false })
+    await repo.setMeta('pinAuth', { marker: true }, { recordUndo: false })
+    await stack.pop()
+    const result = await repo.snapshot()
+    expect.soft(result.transactions.filter((t) => !t.deletedAt).map((t) => t.note).sort()).toEqual(['后来改的', '后来新增'].sort())
+    expect(await repo.getMeta('pinAuth')).toEqual({ marker: true })
+  })
+
+  it('固定收支同日两标签或两设备入账只扣一次，撤销后可再入账', async () => {
+    const rule = makeRule('rent', '房租')
+    const day = '2026-12-20'
+    const post = (id: string) => repo.postRecurringRule(rule, { ...makeTx(id, '房租'), source: 'recurring' }, day)
+    await repo.putRecurringRule(rule)
+    await Promise.all([post('one'), post('two')])
+    const first = await repo.snapshot()
+    expect.soft(first.transactions.filter((row) => !row.deletedAt)).toHaveLength(1)
+    await stack.pop()
+    expect.soft((await repo.snapshot()).transactions.filter((row) => !row.deletedAt)).toHaveLength(0)
+    await post('three')
+    const again = await repo.snapshot()
+    expect(mergeLedgers(first, again).snapshot.transactions.filter((row) => !row.deletedAt)).toHaveLength(1)
+  })
+
+  it('不重复初始化演示分类，改名和删除后重开保留原值', async () => {
+    await repo.ensureBasics()
+    const cat = (await repo.snapshot()).categories.find((row) => row.id === 'cat-other')!
+    await repo.putCategory({ ...cat, name: '杂项', deletedAt: 12, updatedAt: 12 })
+    await repo.ensureBasics()
+    expect((await database.categories.get(cat.id))?.deletedAt).toBe(12)
+  })
+
+  it('撤销批量带图入账后再用同一张图，图片恢复可见', async () => {
+    const photo = makeAsset('same', 'same')
+    const save = (id: string) => repo.putBatch([{ ...makeTx(id, id), assetIds: [photo.id] }], [], id, [photo])
+    await save('a')
+    await stack.pop()
+    await save('b')
+    expect((await database.assets.get(photo.id))?.deletedAt).toBeNull()
+  })
+
+  it('只清账本和载入演示都不移除本机隐私锁', async () => {
+    await repo.setMeta('pinAuth', { marker: true })
+    await repo.seedDemo(true)
+    expect.soft(await repo.getMeta('pinAuth')).toEqual({ marker: true })
+    await repo.setMeta('pinAuth', { marker: true })
+    await repo.clearLedger()
+    expect(await repo.getMeta('pinAuth')).toEqual({ marker: true })
+  })
+
+  it('CSV 预览后另一标签已写入并编辑，确认时不覆盖、不抢批次', async () => {
+    const first = { ...makeTx('import-same', '原始'), fingerprint: 'same', importBatchId: 'first' }
+    await repo.putBatch([first], [], 'first')
+    await repo.putTransaction({ ...first, note: '修改' })
+    await repo.putBatch([{ ...first, importBatchId: 'second' }], [], 'second')
+    expect((await repo.snapshot()).transactions[0]).toMatchObject({ note: '修改', importBatchId: 'first' })
+  })
+
+  it('同一照片不同 ID 合并后两条引用都能读图', async () => {
+    await repo.saveTransaction({ ...makeTx('a', 'A'), assetIds: ['a'] }, [makeAsset('a', 'same')])
+    await repo.mergeSnapshot({ transactions: [{ ...makeTx('b', 'B'), assetIds: ['b'] }], assets: [{ ...makeAsset('a', 'same'), id: 'b' }] })
+    const result = await repo.snapshot()
+    for (const tx of result.transactions) expect(result.assets.some((asset) => tx.assetIds?.includes(asset.id))).toBe(true)
+  })
+
+  it('损坏备份拒绝整批写入，包含金额、日期类型、明细和心情校验', async () => {
+    await repo.putTransaction(makeTx('local', '原有'))
+    const before = await repo.snapshot()
+    for (const bad of [
+      { transactions: [{ ...makeTx('local', '坏账', 999), amountCents: 1.5 }] },
+      { transactions: [{ ...makeTx('bad', '坏账'), date: 42 as unknown as string }] },
+      { savingsGoals: [makeGoal('bad', { deposits: [{ id: 'd', amountCents: 0.1, date: '2026-12-20' }] })] },
+      { meta: [{ key: 'day:2026-12-20', value: null, updatedAt: 1 }] }
+    ]) {
+      await expect.soft(repo.mergeSnapshot({ journalEntries: [makeJournal('other', '不应留下')], ...bad })).rejects.toThrow()
+    }
+    expect(await repo.snapshot()).toEqual(before)
+  })
+
+  it('本机撤销存入不能复活另一设备刚撤销的存入', async () => {
+    const first = makeGoal('goal')
+    await repo.putSavingsGoal(first)
+    await repo.putSavingsGoal({ ...first, currentCents: 5800, deposits: [...first.deposits, { id: 'mine', amountCents: 800, date: '2026-12-22' }] })
+    const now = Date.now()
+    const remote = { ...first, updatedAt: now, currentCents: 0, deposits: [{ ...first.deposits[0], deletedAt: now, updatedAt: now }] }
+    await repo.mergeSnapshot({ savingsGoals: [remote] }, { recordUndo: false })
+    expect((await repo.snapshot()).savingsGoals[0].currentCents).toBe(800)
+    await stack.pop()
+    expect((await repo.snapshot()).savingsGoals[0].currentCents).toBe(0)
+  })
+
+  it.each([1, 2])('从 v%i 升级保留图片、明细和只有记事的账本，不注入演示流水', async (version) => {
+    const name = `upgrade-${version}`
+    const old = new Dexie(name)
+    old.version(version).stores({
+      accounts: 'id', categories: 'id', transactions: 'id', journalEntries: 'id', assets: 'id',
+      recurringRules: 'id', savingsGoals: 'id', meta: 'key'
+    })
+    await old.table('accounts').put(makeAccount('account-bank', '原有账户'))
+    await old.table('journalEntries').put(makeJournal('mine', '过去的记事'))
+    await old.table('assets').put(makeAsset('image', 'test'))
+    await old.table('savingsGoals').put(makeGoal('mine'))
+    await old.table('meta').put({ key: 'schemaVersion', value: version, updatedAt: 1 })
+    old.close()
+    const upgraded = new FolioDB(name)
+    try {
+      const ledger = new LedgerRepository(upgraded, new UndoStack())
+      await ledger.seedDemo()
+      await ledger.ensureBasics()
+      const result = await ledger.snapshot()
+      expect(result.journalEntries.find((row) => row.id === 'mine')?.title).toBe('过去的记事')
+      expect(await result.assets[0].blob.text()).toBe('img-image')
+      expect(result.savingsGoals.find((row) => row.id === 'mine')?.deposits).toHaveLength(1)
+      expect.soft(result.accounts.find((row) => row.id === 'account-bank')?.name).toBe('原有账户')
+      expect(result.transactions).toHaveLength(0)
+    } finally {
+      await upgraded.delete()
+    }
+  })
+
+  it('旧版 ZIP 和本地旧表缺少列表时保留所有账目与存款起始金额', async () => {
+    const old = JSON.parse(JSON.stringify({
+      ...empty(), transactions: [{ ...makeTx('zero', '旧账'), amountCents: 0, date: '2025-02-29', tags: undefined }],
+      journalEntries: [{ ...makeJournal('day', '日记'), tags: undefined, assetIds: undefined, linkedTxIds: undefined }],
+      savingsGoals: [{ ...makeGoal('g'), deadline: '', deposits: undefined }]
+    }))
+    await database.savingsGoals.put(old.savingsGoals[0])
+    expect.soft((await repo.snapshot()).savingsGoals[0].deposits).toEqual([])
+    const zip = await exportLedgerZip(old)
+    await repo.mergeSnapshot(await importLedgerZip(await zip.arrayBuffer()))
+    const book = await repo.snapshot()
+    expect(book.transactions[0]).toMatchObject({ amountCents: 0, date: '2025-02-29', tags: [], assetIds: [] })
+    expect(book.journalEntries[0]).toMatchObject({ tags: [], assetIds: [], linkedTxIds: [] })
+    expect(book.savingsGoals[0]).toMatchObject({ currentCents: 5000, deposits: [] })
+  })
+  it.each(['undo', 'revert'])('CSV %s 后可重导同一笔，保留活动记录并压过旧墓碑', async (mode) => {
+    const item = { ...makeTx('import-one', '导入原文', Date.now() + 5000), fingerprint: 'one', importBatchId: 'initial' }
+    await repo.putBatch([item], [], 'initial')
+    if (mode === 'undo') await stack.pop()
+    else await repo.revertImportBatch('initial')
+    const deleted = await repo.snapshot()
+    expect(deleted.transactions[0].deletedAt).toBeTruthy()
+    const again = { ...item, updatedAt: Date.now(), importBatchId: 'again' }
+    expect(await repo.putBatch([again], [], 'again')).toBe(1)
+    await repo.mergeSnapshot(deleted, { recordUndo: false })
+    expect((await repo.snapshot()).transactions).toMatchObject([{ id: item.id, deletedAt: null, importBatchId: 'again' }])
+    await repo.revertImportBatch('initial')
+    expect((await repo.snapshot()).transactions[0].deletedAt).toBeNull()
+    await repo.revertImportBatch('again')
+    expect((await repo.snapshot()).transactions[0].deletedAt).toBeTruthy()
+  })
+
+  it('撤销恢复只回退本机自动入账，保留同步来的流水和规则修改', async () => {
+    const day = '2026-12-20'
+    const local = { ...makeRule('local', '房租'), autoPost: true }
+    const remote = { ...makeRule('remote', '电话'), autoPost: true }
+    await repo.mergeSnapshot({ recurringRules: [local, remote] })
+    const restore = stack.peek()!
+    await repo.postRecurringRule(local, { ...makeTx('local-tx', '房租'), source: 'recurring' }, day)
+    const changed = { ...remote, title: '已改话费', amountCents: 4500, lastTriggeredDate: day, updatedAt: 200 }
+    const posted = { ...makeTx(`recurring-remote-${day}`, '已改话费', 200), amountCents: 4500, source: 'recurring' as const }
+    await repo.mergeSnapshot({ recurringRules: [changed], transactions: [posted] }, { recordUndo: false })
+    await stack.undo(restore)
+    const book = await repo.snapshot()
+    expect.soft(book.transactions.filter((row) => !row.deletedAt)).toMatchObject([posted])
+    expect(book.recurringRules.filter((row) => !row.deletedAt)).toEqual([changed])
+  })
+
+  it('演示载入已含默认分类，撤销保留改名和删除的默认项', async () => {
+    await repo.ensureBasics()
+    await database.categories.update('cat-fun', { name: '游乐', updatedAt: 50 })
+    await database.categories.update('cat-other', { deletedAt: 70, updatedAt: 70 })
+    await repo.seedDemo(true)
+    expect.soft((await database.categories.get('cat-fun'))?.name).toBe('娱乐')
+    await repo.ensureBasics()
+    await stack.pop()
+    expect.soft((await database.categories.get('cat-fun'))?.name).toBe('游乐')
+    expect((await database.categories.get('cat-other'))?.deletedAt).toBe(70)
+  })
+
+  it('补清后撤销不回滚补清之后的编辑，补清信息只留本机', async () => {
+    await repo.setMeta('cloudSync', { syncCode: 'test' }, { recordUndo: false })
+    await repo.clearLedger({ mode: 'tombstone', pendingCloudClearAt: 1000 })
+    const clear = stack.peek()!
+    const options = { recordUndo: false, expectedSyncCode: 'test' }
+    const key = 'day:2026-12-20'
+    await repo.mergeSnapshot({
+      transactions: [makeTx('remote', '原值')],
+      meta: [{ key, value: { mood: 2, line: '补清原文' }, updatedAt: 40 }]
+    }, options)
+    expect(serializeLedger(await repo.snapshot())).not.toMatch(/cloudClearUndo|补清原文/)
+    await repo.mergeSnapshot({
+      transactions: [makeTx('remote', '后来改的', 1200)],
+      meta: [{ key, value: { mood: 5, line: '后来写的' }, updatedAt: 1200 }]
+    }, options)
+    await stack.undo(clear)
+    expect((await repo.snapshot()).transactions[0].note).toBe('后来改的')
+    expect(await repo.getMeta(key)).toEqual({ mood: 5, line: '后来写的' })
+    expect(await repo.getMeta('cloudClearUndo')).toBeUndefined()
+  })
+
+  it('补清后撤销期间的手动恢复不应重置清空标记或恢复已清账目', async () => {
+    await repo.setMeta('cloudSync', { syncCode: 'test' }, { recordUndo: false })
+    await repo.clearLedger({ mode: 'tombstone', pendingCloudClearAt: 1000 })
+    await repo.mergeSnapshot({ transactions: [makeTx('manual', '手动恢复')] })
+    const restore = stack.peek()!
+    await repo.mergeSnapshot({ transactions: [makeTx('remote', '应补清')] }, { recordUndo: false, expectedSyncCode: 'test' })
+    await stack.undo(restore)
+    expect.soft((await database.transactions.get('remote'))?.deletedAt).toBeTruthy()
+    expect(await repo.getMeta('pendingCloudClearAt')).toBeUndefined()
   })
 })
