@@ -77,6 +77,11 @@ test('本月至今只比上月同期，大幅变化改报差额', async ({ app }
   }
   await go(app, 'insights')
   await expect(app.locator('.sfig .card').nth(1).locator('b')).toHaveText('¥120')
+  await expect(app.locator('.sfig b').last()).toHaveText('¥2')
+  await expect(app.locator('.vh h1')).toContainText('日均花了 ¥2，')
+  const where = app.locator('section.card').filter({ hasText: '钱花在哪里' })
+  await expect(where.locator('.hb .v').first()).toContainText('¥40')
+  await expect(where.locator('.foot-note')).toContainText('¥80')
   const expense = app.locator('.sfig .delta').nth(1)
   await expect(expense).toContainText('上月同期 ¥10')
   await expect(expense).toContainText('多 ¥30')

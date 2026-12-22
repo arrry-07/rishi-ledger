@@ -37,10 +37,10 @@ export function useLocalDraft<T extends object>(key: string, initial: T) {
     void db.drafts.delete(key).catch(() => toast('本机草稿清除失败'))
   }
   const generation = current.generation
-  const change = (patch: Partial<T>) => {
+  const change = (patch: Partial<T> | ((value: T) => Partial<T>)) => {
     // 清空或入账后，晚到的图片压缩和语音回调不能重建草稿。
     if (current.generation !== generation) return
-    const next = { ...current.value, ...patch }
+    const next = { ...current.value, ...(typeof patch === 'function' ? patch(current.value) : patch) }
     current.value = next
     if (current.active) { setValue(next); setDirty(true) }
     // 在事件内发起写入，关闭抽屉后也能完成。Blob 交给 IndexedDB 结构化克隆。
