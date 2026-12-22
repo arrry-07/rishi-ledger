@@ -1,28 +1,42 @@
-/* 其余四页，v3 第一批只跟着新变量换颜色，版面下一批再动 */
+/* 月历、洞察、回顾、攒钱：卡片、列表行和进度条直接用 base.css、entry.css 里和今日页一样的那套 */
 
 /* 月历 */
-.board { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); margin-bottom: calc(18px * var(--gap)); border-block: 1px solid var(--ln); }
-.board > div { padding: 12px 16px; border-left: 1px solid var(--ln); }
-.board > div:first-child { border-left: 0; padding-left: 2px; }
-.board span { display: block; font-size: .9rem; }
+.board { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); padding: 0; margin-bottom: calc(14px * var(--gap)); }
+.board > div { padding: calc(12px * var(--gap)) 16px; border-left: 1px solid var(--ln); }
+.board > div:first-child { border-left: 0; }
+.board span { display: block; font-size: .875rem; color: var(--mu); }
 .board b { font-size: 1.7rem; line-height: 1.25; display: block; white-space: nowrap; }
 .board b small { font-size: 1rem; }
 .board small { color: var(--mu); font-size: .82rem; }
 .cal { padding: calc(14px * var(--gap)); }
 .cwd, .cg { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; }
-.cwd div { font-size: .875rem; color: var(--mu); padding: 4px 8px 8px; }
-.cc { width: 100%; aspect-ratio: 1 / .8; max-height: 124px; border-radius: calc(8px * var(--rs)); padding: 9px 10px; display: flex; flex-direction: column; justify-content: space-between; position: relative; transition: transform .15s, box-shadow .2s; border: 1px solid transparent; background: color-mix(in oklab, var(--tone, var(--sf)) calc(1% * var(--p, 0) * var(--heat)), var(--sf)); }
-.cc:hover { transform: translateY(-2px); box-shadow: var(--lift); border-color: var(--ln); }
-.cc.off { opacity: .42; }
-.cc.tdy { border-color: var(--ink); }
+.cwd div { font-size: .875rem; color: var(--mu); padding: 2px 9px 8px; }
+/* 没花钱的日子留一个浅格子；花了钱按多少加深蓝色 */
+.cc { width: 100%; aspect-ratio: 1 / .8; max-height: 124px; border-radius: var(--r-ctl); padding: 9px 10px; display: flex; flex-direction: column; justify-content: space-between; position: relative; border: 1px solid var(--ln); background: color-mix(in oklab, var(--mu) calc(6% * var(--heat)), var(--sf)); transition: transform .12s, border-color .15s; }
+.cc.out { background: color-mix(in oklab, var(--chart) calc(1% * var(--p, 0) * var(--heat)), var(--sf)); }
+/* 夜读底色深，同样的比例看不出层次，加深一点；墨色字对比仍在 6 以上 */
+[data-look='night'] .cc.out { background: color-mix(in oklab, var(--chart) calc(1.25% * var(--p, 0) * var(--heat)), var(--sf)); }
+.cc:active { transform: scale(.98); }
+@media (hover: hover) { .cc:hover { border-color: var(--ctl); } }
+.cc.off { opacity: .5; }
+.cc.tdy { border: 2px solid var(--ac); padding: 8px 9px; }
+.cc.tdy .d { color: var(--deep); font-weight: 700; }
 .cc .d { font-size: 1.2rem; line-height: 1; }
-.cc .n { font-size: .875rem; font-weight: 500; font-variant-numeric: tabular-nums; line-height: 1.2; }
+.cc .n { font-size: .875rem; font-weight: 500; font-variant-numeric: tabular-nums; line-height: 1.2; white-space: nowrap; }
 .cc .n .short { display: none; }
-.cc .dots { position: absolute; top: 12px; right: 11px; display: flex; gap: 3px; }
-.cc .dots i { width: 6px; height: 6px; border-radius: 50%; background: var(--ac); }
+.cc .marks { position: absolute; top: 11px; right: 10px; display: flex; align-items: center; gap: 3px; }
+.cc .marks i, .leg i { width: 6px; height: 6px; border-radius: 50%; background: var(--ac); }
+/* 绿点是收入，收得越多点越大 */
+.cc .marks i.got, .leg i.got { width: calc(5.5px + var(--q, 28) * .06px); height: calc(5.5px + var(--q, 28) * .06px); background: var(--in); }
 .leg { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; color: var(--mu); font-size: .875rem; margin-top: 14px; }
-.leg .grad { width: 140px; height: 10px; border-radius: 99px; background: linear-gradient(90deg, var(--chart), var(--sf2), var(--in)); }
-.leg .pt { width: 8px; height: 8px; border-radius: 50%; background: var(--ac); display: inline-block; margin: 0 5px 0 14px; }
+.leg .grad { width: 120px; height: 10px; border-radius: 99px; border: 1px solid var(--ln); background: linear-gradient(90deg, var(--sf), color-mix(in oklab, var(--chart) calc(46% * var(--heat)), var(--sf))); }
+.leg > span:nth-child(n + 4) { display: inline-flex; align-items: center; gap: 5px; margin-left: 10px; }
+
+/* 抽屉里的当天清单，和今日页同一套卡片 */
+.daylists { display: grid; gap: calc(14px * var(--gap)); margin-top: 12px; }
+.dayecho { margin-top: calc(20px * var(--gap)); }
+.dayecho > h2 { font: 600 .94rem/1.5 var(--body); }
+.dayecho .quote { display: block; }
 
 /* 洞察 */
 .sfig { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: calc(16px * var(--gap)); margin-bottom: calc(20px * var(--gap)); }
@@ -129,21 +143,23 @@
   .trio b { font-size: min(1.4rem, 6vw); white-space: nowrap; }
   .board { grid-template-columns: repeat(6, minmax(0, 1fr)); }
   .board > div { grid-column: span 3; padding: 10px; }
-  .board > div:nth-child(3) { grid-column: 1 / -1; border-left: 0; padding-left: 2px; }
+  .board > div:nth-child(3) { grid-column: 1 / -1; border-left: 0; border-top: 1px solid var(--ln); }
   .board > div:nth-child(n + 4) { grid-column: span 3; border-top: 1px solid var(--ln); }
-  .board > div:nth-child(4) { border-left: 0; padding-left: 2px; }
+  .board > div:nth-child(4) { border-left: 0; }
   .board b { font-size: 1.3rem; }
   .board > div > small { display: block; white-space: nowrap; }
   .cal { padding: 8px; }
   .cg, .cwd { gap: 3px; }
   .cwd div { padding: 2px 5px 5px; }
-  .cc { padding: 5px 4px 4px 5px; aspect-ratio: 1 / 1.12; }
+  .cc { padding: 5px 3px 4px 4px; aspect-ratio: 1 / 1.12; }
+  .cc.tdy { padding: 4px 2px 3px 3px; }
   .cc .d { font-size: 1rem; }
   .cc .n { font-size: .69rem; letter-spacing: -.02em; }
   .cc .n .full { display: none; }
   .cc .n .short { display: inline; }
-  .cc .dots { top: 8px; right: 5px; gap: 2px; }
-  .cc .dots i { width: 5px; height: 5px; }
+  .cc .marks { top: 7px; right: 3px; gap: 1px; }
+  .cc .marks i { width: 4px; height: 4px; }
+  .cc .marks i.got { width: 5px; height: 5px; }
   .tl { --axis: 50px; }
   .tlm { padding-left: calc(var(--axis) + 20px); }
   .tday .bdy { margin-left: 20px; }
