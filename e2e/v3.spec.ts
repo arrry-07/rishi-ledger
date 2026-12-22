@@ -1,4 +1,4 @@
-import { confirm, expect, go, picture, record, test } from './app'
+import { confirm, expect, go, picture, record, shadows, test } from './app'
 import type { Page } from '@playwright/test'
 
 const entry = JSON.stringify({ kind: 'entry', transactions: [{ type: 'expense', amount: 22, category: '交通', account: '微信', note: '打车' }], journals: [] })
@@ -385,7 +385,9 @@ test('花了上百万、字号调大，手机上六页也不横向滚动', async
 
 test('点过风格单选后，单键快捷键照常用', async ({ app }) => {
   await go(app, 'settings', 'look')
-  await app.getByRole('radio', { name: '夜读' }).check()
+  // 换主题等过渡开始才生效，点完要等一下才显示选中
+  await app.getByRole('radio', { name: '夜读' }).click()
+  await expect(app.getByRole('radio', { name: '夜读' })).toBeChecked()
   await expect(app.locator('html')).toHaveAttribute('data-look', 'night')
   await app.keyboard.press('2')
   await expect(app.locator('.cal')).toBeVisible()
@@ -464,12 +466,14 @@ test('大图关掉时淡出的是画面本身，不重新加载已经释放的�
   await app.locator('.day .ph').getByRole('button', { name: '看大图' }).click()
   await expect(app.locator('.lb img')).toBeVisible()
   await expect.poll(() => app.locator('.lb img').evaluate((image: HTMLImageElement) => image.naturalWidth)).toBe(320)
-  await app.keyboard.press('Escape')
-  const shadow = await app.locator('exit-shadow').evaluate((host) => {
+  const seen = await shadows(app, '.lb-out', (host) => {
     const canvas = host.querySelector('canvas')
     const middle = canvas?.getContext('2d')?.getImageData(canvas.width / 2, canvas.height / 2, 1, 1).data
     return { images: host.querySelectorAll('img').length, middle: middle && [...middle] }
   })
+  await app.keyboard.press('Escape')
+  await expect(app.locator('.lb')).toHaveCount(0)
+  const [shadow] = await seen() as Array<{ images: number; middle?: number[] }>
   expect(shadow.images).toBe(0)
   // teal，图片存的时候压缩过，颜色允许差一点
   expect(shadow.middle?.[0]).toBeLessThan(12)

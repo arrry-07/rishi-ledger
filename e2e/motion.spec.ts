@@ -1,4 +1,4 @@
-import { confirm, expect, go, picture, record, test, undo } from './app'
+import { confirm, expect, go, picture, record, shadows, test, undo } from './app'
 import type { Page } from '@playwright/test'
 
 /** 从现在起记下播过的每一段动画：脚本播的按名字，样式里的按关键帧名，过渡按属性。rate 把脚本动画放慢。 */
@@ -201,23 +201,6 @@ test('提示条还在淡出时又关掉大图：影子收在同一个容器里�
   expect(hosts).toEqual([['toast-out', 'lb-out']])
   await expect(app.locator('exit-shadow')).toHaveCount(0)
 })
-
-/** 影子一放上页面就量下来，量的是它第一眼的样子。 */
-async function shadows(app: Page, selector: string, measure: (node: HTMLElement) => unknown) {
-  await app.evaluate(([target, code]) => {
-    const seen: unknown[] = []
-    const counted = new Set<Node>()
-    Object.assign(window, { seen })
-    const look = new Function(`return (${code})`)() as (node: HTMLElement) => unknown
-    new MutationObserver((changes) => {
-      for (const node of changes.flatMap((change) => [...change.addedNodes])) if (node instanceof HTMLElement) {
-        const hit = node.matches(target) ? node : node.querySelector<HTMLElement>(target)
-        if (hit && !counted.has(hit)) { counted.add(hit); seen.push(look(hit)) }
-      }
-    }).observe(document.body, { childList: true, subtree: true })
-  }, [selector, measure.toString()] as const)
-  return () => app.evaluate(() => (window as unknown as { seen: unknown[] }).seen)
-}
 
 test('入账时正在收起的确认卡，下拉框还是刚才选的分类和账户', async ({ app }) => {
   await app.fill('#cin', '打车 20 元 支付宝')

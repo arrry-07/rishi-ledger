@@ -242,6 +242,30 @@ test.describe('设置', () => {
     await expect(app.locator('.lock')).toHaveCount(0)
   })
 
+  test('隐私锁：新 PIN 还没存好时不能上锁，免得旧 PIN 还能打开', async ({ app }) => {
+    await go(app, 'settings', 'lock')
+    const [save, lock] = [app.getByRole('button', { name: '保存 PIN' }), app.getByRole('button', { name: '立即上锁' })]
+    const type = async (pin: string) => { await app.locator('#pin').fill(pin); await app.getByLabel('再输一次 PIN').fill(pin) }
+    await type('1234')
+    await save.click()
+    await expect(lock).toBeEnabled()
+    // 把算 PIN 的那一步卡住，等看完按钮再放行
+    await app.evaluate(() => {
+      const derive = crypto.subtle.deriveBits.bind(crypto.subtle)
+      const gate = new Promise<void>((open) => Object.assign(window, { open }))
+      crypto.subtle.deriveBits = async (...args) => { await gate; return derive(...args) }
+    })
+    await type('5678')
+    await save.click()
+    await expect(lock).toBeDisabled()
+    await expect(save).toBeDisabled()
+    await app.evaluate(() => (window as unknown as { open: () => void }).open())
+    await lock.click()
+    await app.locator('.lock input').fill('1234')
+    await app.keyboard.press('Enter')
+    await expect(app.locator('.lock')).toContainText('不对')
+  })
+
   test('外观：跟随系统、圆角、字号、疏密都生效，刷新还在', async ({ app }) => {
     const css = (name: string) => app.evaluate((key) => getComputedStyle(document.documentElement).getPropertyValue(key).trim(), name)
     await go(app, 'settings', 'look')

@@ -54,6 +54,23 @@ export async function record(page: Page, text: string) {
 
 export const undo = (page: Page) => page.locator('.toast button').click()
 
+/** 影子一放上页面就量下来，量的是它第一眼的样子。 */
+export async function shadows(page: Page, selector: string, measure: (node: HTMLElement) => unknown) {
+  await page.evaluate(([target, code]) => {
+    const seen: unknown[] = []
+    const counted = new Set<Node>()
+    Object.assign(window, { seen })
+    const look = new Function(`return (${code})`)() as (node: HTMLElement) => unknown
+    new MutationObserver((changes) => {
+      for (const node of changes.flatMap((change) => [...change.addedNodes])) if (node instanceof HTMLElement) {
+        const hit = node.matches(target) ? node : node.querySelector<HTMLElement>(target)
+        if (hit && !counted.has(hit)) { counted.add(hit); seen.push(look(hit)) }
+      }
+    }).observe(document.body, { childList: true, subtree: true })
+  }, [selector, measure.toString()] as const)
+  return () => page.evaluate(() => (window as unknown as { seen: unknown[] }).seen)
+}
+
 /** 现画一张纯色 PNG，仓库里不用放测试图片。 */
 export async function picture(page: Page, color: string) {
   const data = await page.evaluate((fill) => {
