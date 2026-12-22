@@ -1,12 +1,20 @@
 import { useRef, useState } from 'react'
 import { Logo } from '../../components/icons'
 import { useExit } from '../../components/kit'
+import { repository } from '../../db/repository'
 import { verifyPin, type PinRecord } from '../../domain/security/pinLock'
 
 export function LockScreen({ record, onUnlock }: { record: PinRecord; onUnlock: () => void }) {
   const [pin, setPin] = useState('')
   const [wrong, setWrong] = useState(false)
-  const submit = async () => { if (await verifyPin(pin, record)) onUnlock(); else { setWrong(true); setPin('') } }
+  const submit = async () => {
+    if (await verifyPin(pin, record) && (await repository.getMeta<PinRecord>('pinAuth'))?.hash === record.hash) {
+      onUnlock()
+    } else {
+      setWrong(true)
+      setPin('')
+    }
+  }
   const screen = useRef<HTMLDivElement>(null)
   useExit(screen)
   return <div ref={screen} className="lock"><div>

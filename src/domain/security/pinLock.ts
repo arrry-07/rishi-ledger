@@ -24,3 +24,6 @@ export async function verifyPin(pin: string, record: PinRecord): Promise<boolean
   const next = await hashPin(pin, fromBase64(record.salt), record.iterations)
   return next.hash === record.hash
 }
+
+// 只广播上锁信号，PIN 记录始终从本机数据库读取。
+export const lockChannel = typeof window !== 'undefined' ? new BroadcastChannel('folio-lock') : null

@@ -617,4 +617,14 @@ describe('LedgerRepository 同步边界', () => {
     expect((await database.assets.get(photo.id))?.deletedAt).toBeNull()
   })
 
+
+  it('只清账本和载入演示都不移除本机隐私锁', async () => {
+    await repo.setMeta('pinAuth', { marker: true })
+    await repo.seedDemo(true)
+    expect.soft(await repo.getMeta('pinAuth')).toEqual({ marker: true })
+    await repo.setMeta('pinAuth', { marker: true })
+    await repo.clearLedger()
+    expect(await repo.getMeta('pinAuth')).toEqual({ marker: true })
+  })
+
 })

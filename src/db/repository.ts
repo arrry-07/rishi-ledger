@@ -426,6 +426,7 @@ export class LedgerRepository {
       const before = await this.readAllTables()
       if (force) {
         const applied = { ...demo, assets: [], meta: [
+          ...before.meta.filter((row) => row.key === 'pinAuth'),
           { key: 'demoMode', value: 'loaded', updatedAt: demo.accounts[0].updatedAt },
           { key: 'schemaVersion', value: SCHEMA_VERSION, updatedAt: nextStamp() }
         ] }
@@ -466,6 +467,8 @@ export class LedgerRepository {
       previous = await this.readAllTables()
       if (mode === 'local') {
         await Promise.all(this.database.tables.map((table) => table.clear()))
+        const pin = previous.meta.find((row) => row.key === 'pinAuth')
+        if (pin) await this.database.meta.put(pin)
         await this.database.meta.put({ key: 'demoMode', value: 'cleared', updatedAt: nextStamp() })
         await this.database.meta.put({ key: 'schemaVersion', value: SCHEMA_VERSION, updatedAt: nextStamp() })
         await this.ensureBasicsInTx()

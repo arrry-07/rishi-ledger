@@ -4,7 +4,7 @@ import { Button, Card, Row, submit } from '../../components/kit'
 import { Seg } from '../../components/ui'
 import { useSaveLock } from '../../components/useLocalDraft'
 import { repository } from '../../db/repository'
-import { hashPin } from '../../domain/security/pinLock'
+import { hashPin, lockChannel } from '../../domain/security/pinLock'
 import { cssVars } from '../../lib/css'
 import { todayISO } from '../../lib/date'
 import { ACCENTS, resolveSkin, SKINS, type Skin } from '../../lib/look'
@@ -37,7 +37,9 @@ export function LockPanel() {
   const [again, setAgain] = useState('')
   const save = () => run(async () => {
     if (!/^\d{4,6}$/.test(pin) || pin !== again) { toast('PIN 要是两次一致的 4 到 6 位数字'); return }
-    await repository.setMeta('pinAuth', await hashPin(pin)); await refresh(); setPin(''); setAgain(''); toast('隐私锁已设好，离开页面会自动锁上')
+    await repository.setMeta('pinAuth', await hashPin(pin), { recordUndo: false })
+    lockChannel?.postMessage('lock')
+    await refresh(); setPin(''); setAgain(''); toast('隐私锁已设好，离开页面会自动锁上')
   })
   return <Card><form onSubmit={submit(save)}>
     <Row wide title={hasPin ? '换一个 PIN' : 'PIN'} htmlFor="pin"><input id="pin" type="password" autoComplete="new-password" inputMode="numeric" maxLength={6} placeholder="4 到 6 位数字" value={pin} onChange={(event) => setPin(event.target.value.replace(/\D/g, ''))} /></Row>
