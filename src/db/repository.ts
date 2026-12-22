@@ -5,6 +5,10 @@ import { SCHEMA_VERSION, type FolioDB } from './schema'
 import { mergeLedgers } from '../domain/sync/mergeEngine'
 import type { Account, AppMetaRecord, Category, JournalEntry, LedgerSnapshot, MediaAsset, RecurringRule, SavingsDeposit, SavingsGoal, SyncFields, Transaction } from '../domain/types'
 
+export function recentlyDeleted(item: SyncFields, now = Date.now()): boolean {
+  return Boolean(item.deletedAt && item.deletedAt >= now - 30 * 86400000)
+}
+
 export interface DayNote { mood: number; line: string }
 export const DAY_PREFIX = 'day:'
 
@@ -380,7 +384,7 @@ export class LedgerRepository {
       ])
       return before
     })
-    this.stack.push({ label: '演示账本已载入', undo: async () => { await this.restoreSnapshotAsNewChanges(previous) } })
+    if (force) this.stack.push({ label: '演示账本已载入', undo: async () => { await this.restoreSnapshotAsNewChanges(previous) } })
   }
 
   /** 账户和分类是记账的前提：缺了就补默认项，已有的一律不动。 */
@@ -713,6 +717,43 @@ export class LedgerRepository {
 
   async saveJournal(record: JournalEntry, added: MediaAsset[] = [], removedIds: string[] = []): Promise<void> {
     await this.saveWithPhotos(this.database.journalEntries, record, added, removedIds, '记事已保存')
+  }
+
+  /** 恢复时重新读取墓碑，避免设置页打开后收到的同步被旧快照覆盖。 */
+  async restoreDeleted(ids: { transactions: string[]; journals: string[] }): Promise<void> {
+    await this.ready()
+    const { transactions, journalEntries, assets } = this.database
+    const tables = [transactions, journalEntries, assets]
+    const before = await this.database.transaction('rw', tables, async () => {
+      const now = Date.now()
+      const fresh = <T extends SyncFields>(item: T | undefined): item is T => Boolean(item && recentlyDeleted(item, now))
+      const tx = (await transactions.bulkGet(ids.transactions)).filter(fresh)
+      const journals = (await journalEntries.bulkGet(ids.journals)).filter(fresh)
+      const photos = [...new Set([...tx, ...journals].flatMap((item) => item.assetIds ?? []))]
+      const media = (await assets.bulkGet(photos)).filter((item): item is MediaAsset => Boolean(item?.deletedAt))
+      const restore = <T extends SyncFields>(item: T) => ({ ...item, deletedAt: null, updatedAt: nextStamp(item.updatedAt, item.deletedAt) })
+      await transactions.bulkPut(tx.map(restore))
+      await journalEntries.bulkPut(journals.map(restore))
+      await assets.bulkPut(media.map(restore))
+      return { tx, journals, media }
+    })
+    if (!before.tx.length && !before.journals.length) return
+    this.stack.push({
+      label: '已找回最近删除',
+      undo: async () => {
+        await this.database.transaction('rw', tables, async () => {
+          async function revert<T extends SyncFields>(table: Table<T, string>, records: T[]) {
+            const latest = await table.bulkGet(records.map((item) => item.id))
+            await table.bulkPut(records.map((item, index) => ({ ...item, updatedAt: nextStamp(latest[index]?.updatedAt) })))
+          }
+          await revert(transactions, before.tx)
+          await revert(journalEntries, before.journals)
+          await revert(assets, before.media)
+        })
+        this.notifyChanged()
+      }
+    })
+    this.notifyChanged()
   }
 
   async softDeleteAsset(id: string): Promise<void> {

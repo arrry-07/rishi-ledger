@@ -41,7 +41,44 @@ export function Star({ on, onClick, label, className = '' }: { on: boolean; onCl
 }
 
 /** 弹层栈：Esc 只关最上面一层；有弹层时全局单键快捷键停用。 */
-const layers: symbol[] = []
+const layers: Array<{ close: () => void }> = []
+// 弹层只在当前位置叠加同 URL 的历史项，页面（包括未来的设置子页）仍由 hash 导航。
+const depth = () => Number(history.state?.folioDepth ?? 0)
+let unwinding = false
+let destination: string | undefined
+function syncHistory() {
+  if (unwinding) return
+  const count = depth()
+  if (count > layers.length) {
+    unwinding = true
+    history.go(layers.length - count)
+  } else {
+    for (let i = count; i < layers.length; i++) history.pushState({ ...history.state, folioDepth: i + 1 }, '')
+  }
+}
+
+export function navigate(hash: string) {
+  if (depth()) {
+    // 先退掉弹层占用的历史项，避免从新页面返回时要多按一次。
+    destination = hash
+    if (!unwinding) { unwinding = true; history.go(-depth()) }
+  } else location.hash = hash
+}
+
+window.addEventListener('popstate', () => {
+  if (unwinding) {
+    unwinding = false
+    if (destination) {
+      const hash = destination
+      destination = undefined
+      navigate(hash)
+    } else syncHistory()
+  } else if (depth() < layers.length) layers.at(-1)?.close()
+  else if (!layers.length && depth()) syncHistory()
+})
+// 刷新不会重开弹层。
+if (depth()) syncHistory()
+
 export function hasLayer(): boolean { return layers.length > 0 }
 
 export function useLayer(onClose: () => void, onKey?: (event: KeyboardEvent) => void) {
@@ -49,8 +86,10 @@ export function useLayer(onClose: () => void, onKey?: (event: KeyboardEvent) => 
   const handlers = useRef({ onClose, onKey })
   handlers.current = { onClose, onKey }
   useEffect(() => {
-    const id = Symbol('layer')
+    const id = { close: () => handlers.current.onClose() }
     layers.push(id)
+    window.dispatchEvent(new Event('folio-layer-open'))
+    queueMicrotask(syncHistory)
     const opener = document.activeElement as HTMLElement | null
     const overflow = document.body.style.overflow
     document.body.style.overflow = 'hidden'
@@ -71,6 +110,7 @@ export function useLayer(onClose: () => void, onKey?: (event: KeyboardEvent) => 
     return () => {
       window.removeEventListener('keydown', listener, true)
       layers.splice(layers.indexOf(id), 1)
+      queueMicrotask(syncHistory)
       document.body.style.overflow = overflow
       opener?.focus?.({ preventScroll: true })
     }

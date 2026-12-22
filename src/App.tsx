@@ -3,7 +3,7 @@ import { AppContext, ROUTE_NAMES, ROUTES, type AppContextValue, type Layer, type
 import { Icon, Logo, type IconName } from './components/icons'
 import { Lightbox } from './components/photos'
 import { JournalEditor, TxEditor } from './components/records'
-import { hasLayer } from './components/ui'
+import { hasLayer, navigate } from './components/ui'
 import { repository, undoStack, type UndoAction } from './db/repository'
 import { dueRecurringRules, recurringToTransaction } from './domain/recurring/scheduler'
 import type { PinRecord } from './domain/security/pinLock'
@@ -88,11 +88,16 @@ export default function App() {
 
   useEffect(() => {
     const listener = () => { setRoute(readRoute()); setLayers([]); window.scrollTo(0, 0) }
+    const dismiss = () => setNotice(null)
     window.addEventListener('hashchange', listener)
-    return () => window.removeEventListener('hashchange', listener)
+    window.addEventListener('folio-layer-open', dismiss)
+    return () => {
+      window.removeEventListener('hashchange', listener)
+      window.removeEventListener('folio-layer-open', dismiss)
+    }
   }, [])
 
-  const go = useCallback((next: Route) => { setLayers([]); if (location.hash === `#${next}`) window.scrollTo(0, 0); else location.hash = next }, [])
+  const go = useCallback((next: Route) => { setLayers([]); if (location.hash === `#${next}`) window.scrollTo(0, 0); else navigate(next) }, [])
   const openDay = useCallback((next: string) => { setDate(next); go('today') }, [go])
   const open = useCallback((layer: Layer) => setLayers((current) => [...current, layer]), [])
   const write = useCallback(() => { go('today'); window.setTimeout(() => { const node = document.getElementById('cin'); node?.focus(); node?.scrollIntoView({ block: 'center' }) }, 60) }, [go])
@@ -161,7 +166,11 @@ export default function App() {
       if (layer.kind === 'journal') return <JournalEditor key={index} record={layer.record} onClose={close} />
       return <Lightbox key={index} ids={layer.ids} index={layer.index} onClose={close} />
     })}
-    {palette && <CommandPalette onClose={() => setPalette(false)} write={write} />}
+    {palette && <CommandPalette undo={() => {
+      const last = undoStack.peek()
+      if (last) void undo(last)
+      else toast('没有可以撤销的操作')
+    }} onClose={() => setPalette(false)} write={write} />}
     {notice && <div className="toast" role="status" key={notice.id}><span>{notice.message}</span>{notice.action && <button type="button" onClick={() => { if (notice.action) void undo(notice.action) }}>撤销</button>}</div>}
   </AppContext.Provider>
 }

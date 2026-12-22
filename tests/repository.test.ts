@@ -121,6 +121,29 @@ describe('LedgerRepository 同步边界', () => {
   let repo: LedgerRepository
   let dbCounter = 0
 
+  it('找回后双向合并不再删除，未找回和过期墓碑不复活', async () => {
+    const now = Date.now()
+    const old = now - 31 * 86400000
+    const stamp = now + 1000
+    const before = { ...empty(), transactions: [makeTx('a', '午餐'), makeTx('b', '交通')], journalEntries: [makeJournal('j', '日落')] }
+    const deleted = { ...empty(),
+      transactions: [makeTx('a', '午餐', stamp, now), makeTx('b', '交通', now, now), makeTx('c', '过期', old, old)],
+      journalEntries: [{ ...makeJournal('j', '日落', stamp, now), assetIds: ['photo'] }],
+      assets: [makeAsset('photo', 'pic', stamp, now)]
+    }
+    await repo.mergeSnapshot(deleted)
+    await repo.restoreDeleted({ transactions: ['a', 'c'], journals: ['j'] })
+    const restored = await repo.snapshot()
+    for (const book of [mergeLedgers(restored, deleted), mergeLedgers(deleted, restored)]) {
+      const result = mergeLedgers(book.snapshot, before).snapshot
+      expect(result.transactions.find((item) => item.id === 'a')?.deletedAt).toBeNull()
+      expect(result.transactions.filter((item) => item.deletedAt).map((item) => item.id).sort()).toEqual(['b', 'c'])
+      expect(result.journalEntries[0].updatedAt).toBeGreaterThan(stamp)
+      expect(result.journalEntries[0].deletedAt).toBeNull()
+      expect(result.assets[0].deletedAt).toBeNull()
+    }
+  })
+
   it('本机草稿和图片不进备份或同步，合并保留，清空移除', async () => {
     await database.drafts.put({ key: 'today', value: { input: '私有草稿', photos: [makeAsset('草稿图片', 'draft')] } })
     const book = await repo.snapshot()
