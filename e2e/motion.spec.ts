@@ -201,3 +201,98 @@ test('提示条还在淡出时又关掉大图：影子收在同一个容器里�
   expect(hosts).toEqual([['toast-out', 'lb-out']])
   await expect(app.locator('exit-shadow')).toHaveCount(0)
 })
+
+/** 影子一放上页面就量下来，量的是它第一眼的样子。 */
+async function shadows(app: Page, selector: string, measure: (node: HTMLElement) => unknown) {
+  await app.evaluate(([target, code]) => {
+    const seen: unknown[] = []
+    const counted = new Set<Node>()
+    Object.assign(window, { seen })
+    const look = new Function(`return (${code})`)() as (node: HTMLElement) => unknown
+    new MutationObserver((changes) => {
+      for (const node of changes.flatMap((change) => [...change.addedNodes])) if (node instanceof HTMLElement) {
+        const hit = node.matches(target) ? node : node.querySelector<HTMLElement>(target)
+        if (hit && !counted.has(hit)) { counted.add(hit); seen.push(look(hit)) }
+      }
+    }).observe(document.body, { childList: true, subtree: true })
+  }, [selector, measure.toString()] as const)
+  return () => app.evaluate(() => (window as unknown as { seen: unknown[] }).seen)
+}
+
+test('入账时正在收起的确认卡，下拉框还是刚才选的分类和账户', async ({ app }) => {
+  await app.fill('#cin', '打车 20 元 支付宝')
+  const picks = app.locator('.review select')
+  await expect(picks).not.toHaveCount(0)
+  const chosen = await picks.evaluateAll((nodes) => nodes.map((node) => (node as HTMLSelectElement).selectedIndex))
+  expect(chosen.some((index) => index > 0)).toBe(true)
+  const seen = await shadows(app, '[data-leaving="review"]', (node) => [...node.querySelectorAll('select')].map((pick) => pick.selectedIndex))
+  await confirm(app).click()
+  await expect(app.locator('.review')).toHaveCount(0)
+  expect(await seen()).toEqual([chosen])
+})
+
+test('弹层开着时藏起来的提示条，到时间直接撤掉，不在底部闪一下', async ({ app }) => {
+  await record(app, '测试午饭 26 元')
+  await app.clock.runFor(6000)
+  await expect(app.locator('.toast')).toHaveCount(0)
+  await lunch(app).click()
+  await app.locator('.drw .money input, .drw input[inputmode=decimal]').first().fill('0')
+  await app.locator('.drw').getByRole('button', { name: '保存' }).click()
+  await expect(app.locator('.toast')).toBeHidden()
+  await expect(app.locator('.toast')).toHaveCount(1)
+  const seen = await shadows(app, '.toast-out', () => 'toast')
+  await app.clock.runFor(6000)
+  await expect(app.locator('.toast')).toHaveCount(0)
+  expect(await seen()).toEqual([])
+})
+
+test('解锁时淡出的锁屏，内容还在原来的位置', async ({ app }) => {
+  await go(app, 'settings', 'lock')
+  await app.locator('#pin').fill('2468')
+  await app.getByLabel('再输一次 PIN').fill('2468')
+  await app.getByRole('button', { name: '保存 PIN' }).click()
+  await app.getByRole('button', { name: '立即上锁' }).click()
+  const place = (node: Element) => { const box = node.getBoundingClientRect(); return [box.left, box.top, box.width, box.height].map(Math.round) }
+  const before = await app.locator('.lock h1').evaluate(place)
+  const seen = await shadows(app, '.lock-out h1', place)
+  await app.locator('.lock input').fill('2468')
+  await app.keyboard.press('Enter')
+  await expect(app.locator('.lock')).toHaveCount(0)
+  expect(await seen()).toEqual([before])
+})
+
+test('最近删除一次找回很多条，只收起最上面几行', async ({ app }) => {
+  await record(app, Array.from({ length: 30 }, (_, index) => `测试第${index + 1}笔 ${index + 1} 元`).join('\n'))
+  await app.evaluate(async () => {
+    const open = indexedDB.open('folio-db')
+    const db = await new Promise<IDBDatabase>((done) => { open.onsuccess = () => done(open.result) })
+    const work = db.transaction('transactions', 'readwrite')
+    const all = work.objectStore('transactions')
+    all.getAll().onsuccess = (event) => { for (const item of (event.target as IDBRequest).result) if (item.note.includes('测试第')) all.put({ ...item, deletedAt: Date.now() }) }
+    await new Promise((done) => { work.oncomplete = done })
+    db.close()
+  })
+  await app.reload()
+  await go(app, 'settings', 'bin')
+  await expect(app.locator('#set-bin .grow')).toHaveCount(30)
+  const seen = await shadows(app, '[data-leaving]', () => 'row')
+  await app.getByRole('button', { name: /全部找回/ }).click()
+  await expect(app.locator('#set-bin .grow')).toHaveCount(0)
+  expect(await seen()).toHaveLength(12)
+})
+
+test('确认卡还在展开时跳到里面的按钮，内容不会先滚上去再滑走', async ({ app }) => {
+  await watch(app, .05)
+  await app.fill('#cin', '午餐 31 元')
+  await expect(app.locator('.grow.moving')).toHaveCount(1)
+  const moved = await app.evaluate(() => {
+    const button = [...document.querySelectorAll<HTMLElement>('.review .btn.pri')].at(-1)!
+    const review = button.closest('.review')!
+    const gap = () => Math.round(review.getBoundingClientRect().top - document.querySelector('.composer')!.getBoundingClientRect().top)
+    const before = gap()
+    button.focus()
+    button.scrollIntoView()
+    return gap() - before
+  })
+  expect(moved).toBe(0)
+})

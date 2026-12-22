@@ -91,6 +91,9 @@ function ghostOf(node: HTMLElement): HTMLElement {
   const ghost = document.implementation.createHTMLDocument('').importNode(node, true)
   const copies = ghost.querySelectorAll('img')
   node.querySelectorAll('img').forEach((image, index) => copies[index].replaceWith(snapshotOf(image)))
+  // 复制节点不带下拉框当前选中的那项，不补上会在淡出时跳回第一项
+  const picks = ghost.querySelectorAll('select')
+  node.querySelectorAll('select').forEach((pick, index) => { picks[index].selectedIndex = pick.selectedIndex })
   ghost.setAttribute('aria-hidden', 'true')
   ghost.inert = true
   for (const item of [ghost, ...ghost.querySelectorAll('*')]) {
@@ -115,7 +118,8 @@ export function useExit(ref: RefObject<HTMLElement | null>) {
     // 刚关又打开同一种弹层：上一张还没淡完的影子直接撤掉
     for (const old of document.querySelectorAll(`exit-shadow > .${node.classList[0]}-out`)) drop(old)
     return () => {
-      if (quiet() || document.visibilityState === 'hidden') return
+      // 本来就藏着的（弹层开着时的提示条）不用淡出
+      if (quiet() || document.visibilityState === 'hidden' || getComputedStyle(node).display === 'none') return
       const ghost = ghostOf(node)
       // 开发模式会假卸载一次，节点还在页面上就不用放影子
       queueMicrotask(() => {
@@ -128,7 +132,9 @@ export function useExit(ref: RefObject<HTMLElement | null>) {
   }, [ref])
 }
 
-interface List { ready: boolean; scope?: string; next?: string }
+interface List { ready: boolean; scope?: string; next?: string; leaving: number }
+/** 一次去掉很多行（全部找回）时，只收起最上面这些，其余直接拿掉。 */
+const LEAVING_MAX = 12
 const ListContext = createContext<List | null>(null)
 
 /**
@@ -137,7 +143,7 @@ const ListContext = createContext<List | null>(null)
  */
 export function Rows({ scope, stagger, children, ...rest }: ComponentProps<'div'> & { scope?: string; stagger?: boolean }) {
   const ref = useRef<HTMLDivElement>(null)
-  const list = useRef<List>({ ready: false, scope }).current
+  const list = useRef<List>({ ready: false, scope, leaving: 0 }).current
   list.next = scope
   useLayoutEffect(() => { list.scope = scope }, [list, scope])
   useLayoutEffect(() => {
@@ -162,12 +168,14 @@ export function Grow({ id, children }: { id: string; children: ReactNode }) {
       if (run) { node.classList.add('moving'); run.onfinish = run.oncancel = () => { if (!node.getAnimations().some((item) => item.id === 'grow' && item.playState !== 'finished')) node.classList.remove('moving') } }
     }
     return () => {
-      if (!live() || quiet() || document.visibilityState === 'hidden') return
+      if (!live() || quiet() || document.visibilityState === 'hidden' || list.leaving >= LEAVING_MAX) return
+      list.leaving++
       const ghost = ghostOf(node)
       ghost.dataset.leaving = id
       ghost.classList.add('moving')
       node.before(ghost)
       queueMicrotask(() => {
+        list.leaving--
         // 整页一起走了，或者开发模式的假卸载：不用收
         if (node.isConnected || !ghost.isConnected) { ghost.remove(); return }
         const run = ghost.animate([{ gridTemplateRows: '1fr', opacity: 1 }, { gridTemplateRows: '1fr', opacity: 0, offset: .46, easing: EASE }, { gridTemplateRows: '0fr', opacity: 0 }], { duration: 260, fill: 'forwards' })

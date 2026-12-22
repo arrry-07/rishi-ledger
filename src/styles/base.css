@@ -113,6 +113,7 @@ input.num::placeholder { font: .875rem var(--body); }
 .hb .v { text-align: right; line-height: 1.3; }
 .hb .v small { color: var(--mu); font-size: .82rem; margin-left: 5px; display: inline-block; }
 .hb .x { display: block; font: 400 .8rem var(--body); color: var(--mu); }
+.hb .x.bad { color: var(--bad); }
 .foot-note { font-size: .875rem; color: var(--mu); margin-top: 10px; }
 .quote { font-family: var(--disp); font-weight: var(--disp-w); font-size: 1.15rem; margin: 10px 0; }
 .msg { font-size: .9rem; padding: 10px 12px; background: var(--sf2); border-radius: 8px; margin-top: 10px; }
@@ -207,11 +208,11 @@ exit-shadow .drw-out, exit-shadow .palb { animation: away .15s ease both !import
 .pall .grp { font-size: .82rem; color: var(--mu); padding: 10px 14px 4px; }
 :is(.toast, .toast-out) { position: fixed; left: 50%; bottom: 28px; transform: translateX(-50%); z-index: 90; background: var(--ink); color: var(--bg); padding: 9px 12px 9px 18px; min-height: 48px; border-radius: 12px; display: flex; gap: 14px; align-items: center; box-shadow: 0 14px 34px -16px rgba(0, 0, 0, .45); animation: tup .24s cubic-bezier(.2, .7, .2, 1); max-width: calc(100% - 32px); width: max-content; }
 body:has([aria-modal='true'], .review) .toast:not(:has(button)) { display: none; }
-:is(.toast, .toast-out).above-review, body:has([aria-modal='true']) .toast:has(button) { top: calc(16px + env(safe-area-inset-top, 0px)); bottom: auto; }
+:is(.toast, .toast-out).above-review, body:has([aria-modal='true']) :is(.toast, .toast-out):has(button) { top: calc(16px + env(safe-area-inset-top, 0px)); bottom: auto; }
 :is(.toast, .toast-out) button { font-weight: 600; min-height: 32px; padding: 0 12px; border-radius: 7px; background: color-mix(in oklab, var(--bg) 18%, transparent); white-space: nowrap; }
 @keyframes tup { from { opacity: 0; transform: translate(-50%, 12px); } }
 :is(.lock, .lock-out) { position: fixed; inset: 0; z-index: 100; display: grid; place-items: center; background: var(--bg); padding: 20px; }
-.lock > div { width: min(320px, 100%); display: grid; gap: 14px; text-align: center; justify-items: center; }
+:is(.lock, .lock-out) > div { width: min(320px, 100%); display: grid; gap: 14px; text-align: center; justify-items: center; }
 :is(.lock, .lock-out) .logo { width: 44px; height: 44px; color: var(--ac); }
 :is(.lock, .lock-out) input { text-align: center; letter-spacing: .4em; height: 48px; }
 :is(.lock, .lock-out) .btn { width: 100%; }
@@ -259,7 +260,8 @@ body:has([aria-modal='true'], .review) .toast:not(:has(button)) { display: none;
 /* 共用动效，脚本部分在 motion.tsx */
 .grow { display: grid; grid-template-rows: 1fr; }
 .grow > div { min-height: 0; }
-.grow.moving { overflow: hidden; }
+/* clip 不能被滚动：用 hidden 时，焦点或读屏跳进来会把里面的内容往上滚，按钮随后又滑走，点了不算 */
+.grow.moving { overflow: hidden; overflow: clip; }
 .ink { display: inline-block; white-space: pre; animation: ink .24s cubic-bezier(.2, .7, .2, 1) both; }
 @keyframes ink { from { opacity: 0; transform: translateY(6px); } }
 /* 折叠展开：浏览器不支持时照旧直接打开 */

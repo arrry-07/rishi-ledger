@@ -143,7 +143,10 @@ test.describe('洞察', () => {
     await expect(where.locator('.hb .icon')).toHaveCount(4)
     await expect(where).toContainText('余额')
     const budget = app.locator('section.card').filter({ hasText: '分类预算' })
-    await expect(budget.locator('.hb').filter({ hasText: '餐饮' })).toContainText('超了 ¥100')
+    const beyond = budget.locator('.hb').filter({ hasText: '餐饮' }).locator('.x')
+    await expect(beyond).toHaveText('超了 ¥100')
+    // 和旁边变红的进度条同一个颜色
+    expect(await beyond.evaluate((node) => getComputedStyle(node).color === getComputedStyle(node.parentElement!.querySelector('.run i, .t i')!).backgroundColor)).toBe(true)
   })
 
   test('最大的几笔是账目行，点开可以编辑', async ({ app }) => {
