@@ -2,7 +2,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http'
 import { Readable } from 'node:stream'
 import type { Connect, Plugin } from 'vite'
 import { postChat, relayAI } from './worker/aiRelay'
-import { baseHeaders, parseBearerToken } from './worker/http'
+import { baseHeaders } from './worker/http'
 
 /** 页面请求的固定路径；真正的接口地址放在请求头里，这样设置页改了地址不用重启服务。 */
 const PATH = '/local-api/chat/completions'
@@ -29,8 +29,10 @@ export function forward(incoming: IncomingMessage, response: ServerResponse): vo
   try { target = new URL(`${base.replace(/\/+$/, '')}/chat/completions`) } catch { return fail(response, 400, '接口地址不对') }
   if (target.protocol !== 'http:' || !LOOPBACK.has(target.hostname)) return fail(response, 403, '只能转发到本机地址')
   if (target.username || target.password || target.search || target.hash) return fail(response, 400, '接口地址不能包含凭据、查询或片段')
-  const token = parseBearerToken(incoming.headers.authorization ?? null)
-  if (incoming.headers.authorization && !token) return fail(response, 401, 'Key 格式不对')
+  const auth = incoming.headers.authorization?.trim()
+  const bearer = /^Bearer(?:[ \t]+(.*))?$/i.exec(auth ?? '')
+  const token = bearer?.[1]?.trim() || null
+  if ((auth && !bearer) || (token && /[\x00-\x1f\x7f]/.test(token))) return fail(response, 401, 'Key 格式不对')
   void respond(incoming, response, req => postChat(req, target.href, token))
 }
 
@@ -48,6 +50,13 @@ async function respond(incoming: IncomingMessage, response: ServerResponse, hand
   const skipRest = () => { skipping = true; incoming.resume() }
   const body = new ReadableStream<Uint8Array>({
     start(controller) {
+      // 断连时可能没有 end/error，主动结束等待读取的 Web 流。
+      aborter.signal.addEventListener('abort', () => {
+        skipping = true
+        controller.error(aborter.signal.reason)
+      }, { once: true })
+      incoming.once('aborted', () => aborter.abort())
+      incoming.once('close', () => { if (!incoming.complete) aborter.abort() })
       incoming.on('data', (chunk: Buffer) => {
         if (skipping) return
         controller.enqueue(new Uint8Array(chunk))

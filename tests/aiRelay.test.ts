@@ -1,4 +1,5 @@
-import { createServer, request as httpRequest, type Server } from 'node:http'
+import { createServer, request as httpRequest, IncomingMessage, ServerResponse, type Server } from 'node:http'
+import { Socket } from 'node:net'
 import type { AddressInfo } from 'node:net'
 import type { D1Database } from '@cloudflare/workers-types'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
@@ -18,11 +19,43 @@ const make = (headers: Record<string, string> = {}, body: BodyInit | null = BODY
 const errorMessage = async (response: Response) => ((await response.json()) as { error: { message: string } }).error.message
 
 describe('智谱转发规则', () => {
-  it('分块响应中的 Key 跨块也要打码，首段及时返回', async () => {
+  it.each(['1', 'null', 'k'])('短 Key %s 不替换成功响应中的普通字段或数值', async key => {
+    const json = '{"ok":true,"index":1,"logprobs":null}'
+    const res = await relayAI(make({ Authorization: 'Bearer ' + key }), async () =>
+      new Response(json, { headers: { 'Content-Type': 'application/json' } }))
+    expect(await res.text()).toBe(json)
+  })
+
+  it.each([
+    ['Application/JSON ; charset="utf-8"; format=test', 'application/json'],
+    ['application/problem+json; profile=test', 'application/problem+json'],
+    ['TEXT/EVENT-STREAM; other=test', 'text/event-stream'],
+    ['text/html; type=application/json', 'text/plain']
+  ])('按媒体类型规范化 %s 并剔除上游参数', async (input, output) => {
+    const res = await relayAI(make(), async () => new Response('{}', { headers: { 'Content-Type': input } }))
+    expect(res.headers.get('Content-Type')).toBe(output + '; charset=utf-8')
+  })
+
+  it('智谱接受旧版可见字符组成的 Key', async () => {
+    const send = okSend()
+    const Authorization = 'Bearer demo:id=value'
+    expect((await relayAI(make({ Authorization }), send)).status).toBe(200)
+    expect(new Headers(send.mock.calls[0][1]?.headers).get('Authorization')).toBe(Authorization)
+  })
+
+  it('上游跳转时即使正文取消失败，也返回有安全头的 502', async () => {
+    const body = new ReadableStream({ cancel() { throw new Error('broken redirect body') } })
+    const res = await handleRequest(make(), {} as Env, async () => new Response(body, { status: 307 }))
+    expect(res.status).toBe(502)
+    expect(res.headers.get('Cache-Control')).toBe('no-store')
+    expect(await errorMessage(res)).toContain('跳转')
+  })
+
+  it('智谱分块错误响应中的 Key 跨块也要打码，首段及时返回', async () => {
     const encoder = new TextEncoder()
     let source!: ReadableStreamDefaultController<Uint8Array>
     const body = new ReadableStream<Uint8Array>({ start(controller) { source = controller } })
-    const res = await relayAI(make(), async () => new Response(body, { headers: { 'Content-Type': 'text/event-stream' } }))
+    const res = await relayAI(make(), async () => new Response(body, { status: 429, headers: { 'Content-Type': 'text/event-stream' } }))
     const reader = res.body!.getReader()
     source.enqueue(encoder.encode('data: 开始\n\n'))
     const decoder = new TextDecoder()
@@ -225,6 +258,24 @@ describe('经 Worker 入口路由', () => {
 })
 
 describe('Vite 中间件适配', () => {
+  it.each(['aborted', 'close', 'response-close'])('上传中途断开且没有 end 或 error 时，请求体读取会结束（%s）', async event => {
+    const incoming = new IncomingMessage(new Socket())
+    incoming.method = 'POST'
+    incoming.headers = { host: 'localhost', origin: 'http://localhost', authorization: 'Bearer demo', 'content-type': 'application/json' }
+    const response = new ServerResponse(incoming)
+    const send = okSend()
+    const finished = vi.fn()
+    const pending = relay(incoming, response, send).then(finished)
+    incoming.emit('data', Buffer.from('{'))
+    if (event === 'response-close') response.emit('close')
+    else incoming.emit(event)
+    await new Promise(resolve => setImmediate(resolve))
+    expect(finished).toHaveBeenCalledOnce()
+    await pending
+    expect(response.statusCode).toBe(499)
+    expect(send).not.toHaveBeenCalled()
+  })
+
   let server: Server
   let port = 0
   let send = okSend()

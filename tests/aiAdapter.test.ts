@@ -12,6 +12,21 @@ const mock = (response: () => Response | Promise<Response>) => { const spy = vi.
 afterEach(() => { vi.unstubAllGlobals() })
 
 describe('解析方式', () => {
+  it('本机 Key 只去掉首尾空白，全空白按未填处理', async () => {
+    const spy = mock(() => reply('ok'))
+    for (const apiKey of ['  demo:id=value  ', '   ']) {
+      await testAIConnection({ ...local, local: { ...MAGPIE, apiKey } })
+    }
+    expect(spy.mock.calls.map(([, init]) => new Headers(init.headers).get('Authorization'))).toEqual(['Bearer demo:id=value', null])
+  })
+
+  it('读取带参数和大小写变化的 +json 错误', async () => {
+    mock(() => new Response('{"error":{"message":"请求格式不对"}}', {
+      status: 422, headers: { 'Content-Type': 'Application/Problem+JSON ; charset="utf-8"' }
+    }))
+    expect((await testAIConnection(local)).message).toContain('请求格式不对')
+  })
+
   it('旧配置没有 mode，启用过的算自带 Key', () => {
     expect(modeOf(undefined)).toBe('zhipu')
     expect(modeOf(EMPTY_CONFIG)).toBe('zhipu')
