@@ -10,10 +10,10 @@ import { useLayer } from './ui'
 
 export type PhotoOwner = { kind: 'tx'; record: Transaction } | { kind: 'journal'; record: JournalEntry }
 
-export async function savePhotos(owner: PhotoOwner, assetIds: string[], added: MediaAsset[], removed: string[]): Promise<void> {
-  const stamp = Date.now()
-  if (owner.kind === 'tx') await repository.saveTransaction({ ...owner.record, assetIds, updatedAt: stamp }, added, removed)
-  else await repository.saveJournal({ ...owner.record, assetIds, updatedAt: stamp }, added, removed)
+async function savePhotos(owner: PhotoOwner, added: MediaAsset[], removed: string[]): Promise<void> {
+  const edit = { id: owner.record.id, changes: {} }
+  if (owner.kind === 'tx') await repository.saveTransaction(edit, added, removed)
+  else await repository.saveJournal(edit, added, removed)
 }
 
 export function PhotoInput({ onFiles, children, className = 'mini' }: { onFiles: (files: File[]) => void; children: ReactNode; className?: string }) {
@@ -55,7 +55,7 @@ export function AddPhotos({ owner }: { owner: PhotoOwner }) {
   const add = async (files: File[]) => {
     try {
       const assets = await filesToAssets(files, ix.assets)
-      await savePhotos(owner, [...new Set([...owner.record.assetIds ?? [], ...assets.map((item) => item.id)])], assets.filter((item) => !ix.asset(item.id)), [])
+      await savePhotos(owner, assets, [])
       await refresh()
       toast(`加了 ${assets.length} 张图片`, true)
     } catch (error) { toast(error instanceof Error ? error.message : '图片没有存上') }
@@ -80,11 +80,14 @@ export function Lightbox({ ids, index, onClose }: { ids: string[]; index: number
   const transaction = transactions[0]
   const remove = async () => {
     if (!asset) return
-    const without = (list: string[] | undefined) => (list ?? []).filter((id) => id !== asset.id)
-    const last = journals.length + transactions.length <= 1 ? [asset.id] : []
-    if (journal) await savePhotos({ kind: 'journal', record: journal }, without(journal.assetIds), [], last)
-    else if (transaction) await savePhotos({ kind: 'tx', record: transaction }, without(transaction.assetIds), [], last)
-    else await repository.softDeleteAsset(asset.id)
+    try {
+      if (journal) await savePhotos({ kind: 'journal', record: journal }, [], [asset.id])
+      else if (transaction) await savePhotos({ kind: 'tx', record: transaction }, [], [asset.id])
+      else await repository.softDeleteAsset(asset.id)
+    } catch (error) {
+      toast(error instanceof Error ? error.message : '图片没有移除')
+      return
+    }
     if (live.length === 1) onClose()
     await refresh()
     toast('图片已移除', true)

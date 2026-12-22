@@ -10,7 +10,7 @@ export function recentlyDeleted(item: SyncFields, now = Date.now()): boolean {
   return Boolean(item.deletedAt && item.deletedAt >= now - 30 * 86400000)
 }
 
-interface RecordEdit<T> { id: string; changes: Partial<T>; draftKey: string }
+interface RecordEdit<T> { id: string; changes: Partial<T>; draftKey?: string }
 
 export interface DayNote { mood: number; line: string }
 export const DAY_PREFIX = 'day:'
@@ -798,7 +798,7 @@ export class LedgerRepository {
         if (!existing || existing.deletedAt) throw new Error('这条记录已删除')
         const ids = (existing.assetIds ?? []).filter((id) => !removedIds.includes(id))
         record = { ...existing, ...input.changes, assetIds: [...new Set([...ids, ...added.map((item) => item.id)])], updatedAt: nextStamp(existing.updatedAt) }
-        await drafts.delete(input.draftKey)
+        if (input.draftKey) await drafts.delete(input.draftKey)
       } else record = input
       await table.put(record)
       // 只删除用户明确移除、且此刻没有其他记录引用的图片。

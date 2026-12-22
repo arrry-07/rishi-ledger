@@ -39,3 +39,31 @@ test('另一标签设置或更换 PIN 后，本页立即锁定并使用最新 PI
   await expect(app.locator('.lock')).toBeVisible()
   await other.close()
 })
+
+for (const action of ['补图', '星标']) {
+  test(`记事快捷${action}不会覆盖另一标签刚改的标题`, async ({ app }) => {
+    await record(app, '去海边看日出')
+    const row = app.locator('.day .jr.fresh')
+    await expect(row).toHaveCount(1)
+    await app.evaluate(async () => {
+      const db = await new Promise<IDBDatabase>((resolve) => {
+        const open = indexedDB.open('folio-db')
+        open.onsuccess = () => resolve(open.result)
+      })
+      const tx = db.transaction('journalEntries', 'readwrite')
+      const store = tx.objectStore('journalEntries')
+      const all = store.getAll()
+      all.onsuccess = () => {
+        const journal = all.result.find((item) => !item.id.startsWith('demo-'))
+        store.put({ ...journal, title: '后来改的标题', updatedAt: Date.now() + 10000 })
+      }
+      await new Promise<void>((resolve) => { tx.oncomplete = () => resolve() })
+      db.close()
+    })
+    if (action === '补图') {
+      await row.locator('input[type=file]').setInputFiles(await picture(app, 'pink'))
+      await expect(row.locator('img')).toHaveCount(1)
+    } else await row.getByRole('button', { name: /有意义/ }).click()
+    await expect(row.locator('.ttl')).toHaveText('后来改的标题')
+  })
+}
