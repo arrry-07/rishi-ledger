@@ -28,9 +28,9 @@ function Notices() {
   const skip = async (rule: RecurringRule) => { await repository.skipRecurringRule(rule, today); await refresh(); toast(`这次先跳过${rule.title}`, true) }
   if (!due.length && !stale && !syncNotice) return null
   return <div className="notices">
-    {syncNotice && <div className="notice"><Icon name="save" /><span>{syncNotice}</span><button type="button" className="btn small" onClick={() => { go('settings'); window.setTimeout(() => document.getElementById('set-cloud')?.scrollIntoView(), 60) }}>去设置</button></div>}
+    {syncNotice && <div className="notice"><Icon name="save" /><span>{syncNotice}</span><button type="button" className="btn small" onClick={() => go('settings', 'set-cloud')}>去设置</button></div>}
     {due.map((rule) => <div className="notice" key={rule.id}><Icon name="repeat" /><span><b>{rule.title}</b>，{yuan(rule.amountCents)}，今天要记入吗？</span><button type="button" className="btn small ghost" onClick={() => void skip(rule)}>跳过</button><button type="button" className="btn small" onClick={() => void post(rule)}>入账</button></div>)}
-    {stale && <div className="notice"><Icon name="save" /><span>{days === null ? '还没有备份过，数据只在这个浏览器里。' : `上次备份是 ${days} 天前。`}</span><button type="button" className="btn small" onClick={() => { go('settings'); window.setTimeout(() => document.getElementById('set-backup')?.scrollIntoView(), 60) }}>去备份</button></div>}
+    {stale && <div className="notice"><Icon name="save" /><span>{days === null ? '还没有备份过，数据只在这个浏览器里。' : `上次备份是 ${days} 天前。`}</span><button type="button" className="btn small" onClick={() => go('settings', 'set-backup')}>去备份</button></div>}
   </div>
 }
 

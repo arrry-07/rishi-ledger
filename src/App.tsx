@@ -3,7 +3,7 @@ import { AppContext, ROUTE_NAMES, ROUTES, type AppContextValue, type Layer, type
 import { Icon, Logo, type IconName } from './components/icons'
 import { Lightbox } from './components/photos'
 import { JournalEditor, TxEditor } from './components/records'
-import { hasLayer, navigate } from './components/ui'
+import { hasLayer, layerHistoryPending, navigate } from './components/ui'
 import { repository, undoStack, type UndoAction } from './db/repository'
 import { dueRecurringRules, recurringToTransaction } from './domain/recurring/scheduler'
 import type { PinRecord } from './domain/security/pinLock'
@@ -57,7 +57,11 @@ export default function App() {
   const [syncState, setSyncState] = useState<CloudSyncState>(() => cloudSync.getState())
 
   const refresh = useCallback(async () => setSnapshot(await repository.snapshot()), [])
-  const toast = useCallback((message: string, undoable = false) => setNotice({ id: Date.now(), message, action: undoable ? undoStack.peek() : undefined }), [])
+  const toast = useCallback((message: string, undoable = false) => {
+    const next = { id: Date.now(), message, action: undoable ? undoStack.peek() : undefined }
+    // 整本撤销仅在这条提示里可用，自动入账等后续消息不能抢走它。
+    setNotice((current) => current?.action?.scope === 'ledger' && next.action?.scope !== 'ledger' ? current : next)
+  }, [])
   useEffect(() => { if (!notice) return; const timer = window.setTimeout(() => setNotice(null), 5200); return () => window.clearTimeout(timer) }, [notice])
 
   useEffect(() => {
@@ -133,10 +137,15 @@ export default function App() {
       setJump(undefined)
       return true
     }
-    if (reveal()) return
     const observer = new MutationObserver(() => { if (reveal()) observer.disconnect() })
-    observer.observe(document.body, { childList: true, subtree: true })
-    return () => observer.disconnect()
+    // popstate 返回后浏览器还会恢复滚动位置，等退栈结束后的绘制帧再定位。
+    let frame: number
+    const settle = () => {
+      if (layerHistoryPending()) { frame = requestAnimationFrame(settle); return }
+      if (!reveal()) observer.observe(document.body, { childList: true, subtree: true })
+    }
+    frame = requestAnimationFrame(settle)
+    return () => { cancelAnimationFrame(frame); observer.disconnect() }
   }, [jump, route, locked, palette, layers])
   const openDay = useCallback((next: string) => { setDate(next); go('today') }, [go])
   const open = useCallback((layer: Layer) => setLayers((current) => [...current, layer]), [])

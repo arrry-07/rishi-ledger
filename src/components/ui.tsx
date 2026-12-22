@@ -45,58 +45,71 @@ export function Star({ on, onClick, label, className = '' }: { on: boolean; onCl
 const layers: Array<{ close: () => void }> = []
 // 弹层只在当前位置叠加同 URL 的历史项，页面（包括未来的设置子页）仍由 hash 导航。
 const depth = () => Number(history.state?.folioDepth ?? 0)
-let returning: { depth: number; destination?: string } | undefined
-let activeDepth = 0
+interface ReturnTrip { origin: string; target: number; destination?: string; timer: number; retried: boolean }
+let returning: ReturnTrip | undefined
+export function layerHistoryPending() { return Boolean(returning) }
 
-function unwind(count: number, target: number, destination?: string) {
-  returning = { depth: target, destination }
-  history.go(-count)
+function finish(trip: ReturnTrip, timedOut = false) {
+  if (returning !== trip) return
+  window.clearTimeout(trip.timer)
+  returning = undefined
+  // 浏览器忽略了 go 或跳到了不同的历史项时，不再猜测剩余距离。
+  if (timedOut && depth()) history.replaceState({ ...history.state, folioDepth: 0 }, '')
+  if (trip.destination !== undefined) {
+    if (location.hash !== trip.destination) location.hash = trip.destination
+  } else if (!timedOut) syncHistory()
+}
+
+function unwind(target: number, destination?: string) {
+  const trip: ReturnTrip = { origin: location.hash, target, destination, timer: 0, retried: false }
+  returning = trip
+  // 有些浏览器会丢弃或合并历史操作。超时只解除等待，不重复发出后退。
+  trip.timer = window.setTimeout(() => finish(trip, true), 750)
+  history.go(target - depth())
 }
 
 function syncHistory() {
   if (returning) return
   const count = depth()
   if (count > layers.length) {
-    unwind(count - layers.length, layers.length)
+    unwind(layers.length)
     return
   }
   if (!count && layers.length) history.replaceState({ ...history.state, folioDepth: 0 }, '')
   for (let i = count; i < layers.length; i++) history.pushState({ ...history.state, folioDepth: i + 1 }, '')
-  activeDepth = layers.length
 }
 
 export function navigate(hash: string) {
   const target = hash.startsWith('#') ? hash : '#' + hash
   if (returning) returning.destination = target
-  else if (depth()) unwind(depth(), 0, target)
+  else if (depth()) unwind(0, target)
   else if (target !== location.hash) location.hash = target
 }
 
 window.addEventListener('popstate', () => {
-  // hash 和普通链接也会同步触发 popstate，但只有真正退回原历史项才有深度标记。
-  if (returning) {
-    if (history.state?.folioDepth !== returning.depth) {
-      returning.destination = location.hash
+  const trip = returning
+  if (trip) {
+    // 链接和直接写 hash 都可能在旧的 go 之前生效，最后一次导航优先。
+    if (history.state?.folioDepth === undefined && location.hash !== trip.origin) {
+      trip.destination = location.hash
       return
     }
-    const { destination } = returning
-    returning = undefined
-    activeDepth = depth()
-    if (destination !== undefined) navigate(destination)
-    else syncHistory()
+    // Firefox 可能从新 hash 回到原弹层。仅在确认仍在同页的旧弹层时补退一次。
+    if (trip.destination !== undefined && location.hash === trip.origin && depth() > trip.target && !trip.retried) {
+      trip.retried = true
+      history.go(trip.target - depth())
+      return
+    }
+    finish(trip, depth() !== trip.target || location.hash !== trip.origin)
     return
   }
-  if (activeDepth && history.state?.folioDepth === undefined) {
-    // 点击关闭和 React 清理之间直接跳页，新 hash 已额外压入一项。
-    unwind(activeDepth + 1, 0, location.hash)
-    return
-  }
-  activeDepth = depth()
-  if (activeDepth < layers.length) layers.at(-1)?.close()
-  else if (!layers.length && activeDepth) syncHistory()
+  // 浏览器自主跨格前进/后退：以落点为准，绝不再发 go。前进到已关闭的弹层也不重开。
+  const keep = depth() < layers.length ? depth() : 0
+  if (depth() !== keep) history.replaceState({ ...history.state, folioDepth: keep }, '')
+  for (const layer of layers.slice(keep).reverse()) layer.close()
 })
 // 刷新不会重开弹层。
-if (depth()) syncHistory()
+if (depth()) history.replaceState({ ...history.state, folioDepth: 0 }, '')
 
 export function hasLayer(): boolean { return layers.length > 0 }
 
