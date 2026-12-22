@@ -552,4 +552,25 @@ describe('LedgerRepository 同步边界', () => {
     expect(restored.assets.find((item) => item.id === 'a-old')?.deletedAt).toBeNull()
     expect(restored.meta.find((item) => item.key === 'day:2026-12-20')?.value).toEqual({ mood: 5, line: '好' })
   })
+
+  it('慢时钟修改已同步的未来时间记录，再同步不会被覆盖', async () => {
+    const future = Date.now() + 600000
+    const tx = makeTx('future', '原始', future)
+    await repo.putTransaction(tx)
+    await repo.putTransaction({ ...tx, note: '修订', updatedAt: Date.now() })
+    await repo.mergeSnapshot({ transactions: [tx] }, { recordUndo: false })
+    expect((await repo.snapshot()).transactions[0].note).toBe('修订')
+  })
+
+  it('两标签基于同一目标先存后取，撤销取出保留另一笔', async () => {
+    const goal = makeGoal('goal')
+    await repo.putSavingsGoal(goal)
+    for (const amount of [800, -300]) {
+      await repo.putSavingsGoal({ ...goal, updatedAt: Date.now(), currentCents: goal.currentCents + amount,
+        deposits: [...goal.deposits, { id: String(amount), amountCents: amount, date: '2026-12-21' }] })
+    }
+    expect((await repo.snapshot()).savingsGoals[0].currentCents).toBe(5500)
+    await stack.pop()
+    expect((await repo.snapshot()).savingsGoals[0].currentCents).toBe(5800)
+  })
 })

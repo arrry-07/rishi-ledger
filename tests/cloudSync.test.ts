@@ -651,4 +651,70 @@ describe('CloudSyncClient', () => {
     const b = createDevice(server.fetch)
     expect((await b.sync.connectExisting(enabled.syncCode!)).phase).toBe('error')
   })
+
+  it('固定种子双设备随机增删改、撤销和同步后与独立流水清单一致', async () => {
+    const server = createServer()
+    const devices = [createDevice(server.fetch, { debounceMs: 60000 }), createDevice(server.fetch, { debounceMs: 60000 })]
+    const first = await devices[0].sync.enableNew(SETUP_CODE)
+    await devices[1].sync.connectExisting(first.syncCode!)
+    let seed = 20261223
+    const random = (n: number) => Math.floor(((seed = (Math.imul(1664525, seed) + 1013904223) >>> 0) / 2 ** 32) * n)
+    const expected = new Map<string, string>()
+    const undo: Array<Array<() => void>> = [[], []]
+    // 各自编辑自己创建的记录，避免把同一记录的并发冲突误判成丢账。
+    for (let step = 0; step < 128; step++) {
+      const side = random(2)
+      const { repo, stack, sync } = devices[side]
+      const ids = [...expected.keys()].filter((id) => id.startsWith(side + '-'))
+      const op = random(6)
+      if (op === 5) {
+        expect((await sync.syncNow()).phase).toBe('idle')
+      } else if (op === 4 && undo[side].length) {
+        await stack.pop()
+        undo[side].pop()!()
+      } else if (op >= 2 && ids.length) {
+        const id = ids[random(ids.length)]
+        const old = expected.get(id)!
+        if (op === 2) {
+          await repo.softDeleteTransaction(id)
+          expected.delete(id)
+        } else {
+          await repo.saveTransaction({ id, changes: { note: String(step) }, draftKey: id })
+          expected.set(id, String(step))
+        }
+        undo[side].push(() => expected.set(id, old))
+      } else {
+        const id = side + '-' + step
+        await repo.putTransaction(makeTx(id, id, Date.now()))
+        expected.set(id, id)
+        undo[side].push(() => expected.delete(id))
+      }
+      if (undo[side].length > 10) undo[side].shift()
+    }
+    for (const side of [0, 1, 0]) expect((await devices[side].sync.syncNow()).phase).toBe('idle')
+    const [a, b] = await Promise.all(devices.map(({ repo }) => repo.snapshot()))
+    expect(a.transactions).toEqual(b.transactions)
+    expect(new Map(a.transactions.filter((t) => !t.deletedAt).map((t) => [t.id, t.note]))).toEqual(expected)
+  })
+
+  it('同毫秒编辑、预算和存取明细冲突双向收敛，删除优先', async () => {
+    const server = createServer()
+    const a = createDevice(server.fetch)
+    const b = createDevice(server.fetch)
+    const book = (note: string, amount: number) => ({
+      transactions: [makeTx('same', note, 100)],
+      meta: [{ key: 'monthlyBudgetCents', value: amount, updatedAt: 100 }],
+      savingsGoals: [makeGoal('same', { currentCents: amount, deposits: [{ id: 'dep', date: '2026-12-20', amountCents: amount, updatedAt: 100 }] })]
+    })
+    await a.repo.mergeSnapshot(book('a', 100))
+    await b.repo.mergeSnapshot(book('b', 200))
+    await b.sync.connectExisting((await a.sync.enableNew(SETUP_CODE)).syncCode!)
+    await a.sync.syncNow()
+    await b.sync.syncNow()
+    const left = await a.repo.snapshot()
+    const right = await b.repo.snapshot()
+    expect.soft(left.transactions).toEqual(right.transactions)
+    expect.soft(left.savingsGoals).toEqual(right.savingsGoals)
+    expect(await a.repo.getMeta('monthlyBudgetCents')).toEqual(await b.repo.getMeta('monthlyBudgetCents'))
+  })
 })

@@ -2,7 +2,7 @@ import type { Table } from 'dexie'
 import { db, openDatabase } from './database'
 import { createDemoLedger, withoutUnchangedDemo } from './demoSeed'
 import { SCHEMA_VERSION, type FolioDB } from './schema'
-import { mergeLedgers } from '../domain/sync/mergeEngine'
+import { mergeGoalDeposits, mergeLedgers } from '../domain/sync/mergeEngine'
 import type { Account, AppMetaRecord, Category, JournalEntry, LedgerSnapshot, MediaAsset, RecurringRule, SavingsDeposit, SavingsGoal, SyncFields, Transaction } from '../domain/types'
 
 export function recentlyDeleted(item: SyncFields, now = Date.now()): boolean {
@@ -331,7 +331,7 @@ export class LedgerRepository {
     await this.ready()
     const previous = await this.database.transaction('rw', table, async () => {
       const existing = await table.get(record.id)
-      await table.put(record)
+      await table.put(existing ? { ...record, updatedAt: Math.max(record.updatedAt, existing.updatedAt + 1) } : record)
       return existing
     })
     this.stack.push({
@@ -539,7 +539,8 @@ export class LedgerRepository {
           ? { ...item, updatedAt: goal.updatedAt, deletedAt: item.deletedAt ?? null }
           : item
       ))
-      const nextGoal: SavingsGoal = { ...goal, deposits }
+      const updatedAt = existing ? Math.max(existing.updatedAt + 1, goal.updatedAt) : goal.updatedAt
+      const nextGoal = mergeGoalDeposits({ ...goal, updatedAt, deposits }, existing)
       await this.database.savingsGoals.put(nextGoal)
       return { previous: existing, written: nextGoal }
     })
