@@ -5,6 +5,13 @@ import { parseWechatCsv } from '../src/domain/csv/wechatParser'
 import { parseAlipayCsv } from '../src/domain/csv/alipayParser'
 
 describe('bill CSV import', () => {
+  it('区分缺列、错误日期、选错平台和没有有效交易', async () => {
+    await expect(parseWechatCsv('交易时间,金额(元)\n2026-12-01,3')).rejects.toThrow('收支')
+    await expect(parseWechatCsv('交易时间,金额,收支\n2026-02-30,3,支出')).rejects.toThrow('日期')
+    await expect(parseWechatCsv('支付宝交易明细\n交易时间,金额,收支\n2026-12-01,3,支出')).rejects.toThrow('支付宝')
+    await expect(parseWechatCsv('交易时间,金额,收支\n2026-12-01,3,交易关闭')).rejects.toThrow('没有可导入')
+  })
+
   it('parses a UTF-8 BOM WeChat export and filters closed rows', async () => {
     const csv = '\uFEFF微信支付账单\n交易时间,交易类型,交易对方,商品,收/支,金额(元),当前状态,交易单号\n2026-12-20 08:20:00,商户消费,早餐店,豆浆,支出,6.50,支付成功,wx-1\n2026-12-20 09:20:00,商户消费,已关闭,测试,支出,9.00,交易关闭,wx-2'
     const parsed = await parseWechatCsv(csv)
