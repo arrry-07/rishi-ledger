@@ -13,9 +13,9 @@
 
 ## 二、色彩小改
 只降彩度，不换色相大方向，不动底色、主蓝、红、绿和图表蓝。值已用官方脚本在两套底色上算过，全部通过，不要手调：
-- 纸本 food #af7242 social #8e4864 digital #6b73b4 learn #196c45 move #1789a3 home #7f5e09 fun #7f4e83
-- 夜读 food #ab6f3e social #8b486a digital #7178ba learn #5faa7e move #04829c home #b09d50 fun #bd86bd
-- 设置三色 纸本 #8a5a2b #2f6673 #6d4a66；夜读各提亮到对卡片底对比 ≥4.5。瑞士不变。
+- 纸本 food #af7242 social #8e4864 digital #6b73b4 learn #196c45 move #1789a3 home #7f5e09 fun #7f4e83 other #877c66
+- 夜读 food #ab6f3e social #a8467a digital #7178ba learn #5faa7e move #04829c home #b09d50 fun #bd86bd other #897e6a
+- 设置三色 纸本 #8a5a2b #2f6673 #6d4a66；夜读 #c4935f #72aab8 #b890b0（对卡片底 ≥4.5，选中底上也 ≥4.5）。瑞士不变。
 
 ## 三、动效
 依据 `ui-motion-picker`（全文 C:/Users/Administrator/.claude/skills/synced/71309473-c562-4dbe-bbe5-371d2a0de144_400a1f53-e552-4e9b-b2fb-1469cf52c3ac/ui-motion-picker/SKILL.md）：全部手写 CSS 或 WAAPI，不装库；一页最多一个抢眼的，其余是微交互；数据、表单、列表不放循环动画；悬停要有触屏替代；手机上检查流畅度。

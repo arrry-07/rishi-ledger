@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs'
+import { readdirSync, readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { CATEGORY_LOOKS, categoryLook } from '../src/lib/categoryLook'
 import { ACCENTS, accentIndex } from '../src/lib/look'
@@ -60,6 +60,12 @@ describe('分类图标表', () => {
   })
 })
 
+it('样式和组件里没有用到已经删掉的图标色', () => {
+  const files = readdirSync('src', { recursive: true, encoding: 'utf8' }).filter((name) => /\.(css|tsx?)$/.test(name))
+  const used = new Set(files.flatMap((name) => [...readFileSync(`src/${name}`, 'utf8').matchAll(/var\(--(i-\w+)/g)].map((match) => match[1])))
+  expect([...used].filter((name) => !(name in THEMES.paper))).toEqual([])
+})
+
 describe.each(Object.entries(THEMES))('%s 的颜色', (_name, color) => {
   const categories = ['food', 'social', 'digital', 'learn', 'move', 'home', 'fun', 'other'].map((id) => color[`c-${id}`])
   it('相邻两个分类色看得出区别，色弱也行，对底色不低于 3:1', () => {
@@ -73,7 +79,9 @@ describe.each(Object.entries(THEMES))('%s 的颜色', (_name, color) => {
   })
   it('文字不低于 4.5:1，图标不低于 3:1', () => {
     for (const [text, under] of [['ink', 'bg'], ['ink', 'sf'], ['ink', 'sf2'], ['mu', 'bg'], ['mu', 'sf'], ['bad', 'sf'], ['in', 'sf'], ['deep', 'wash'], ['deep', 'bg'], ['acx', 'ac0']]) expect(contrast(color[text], color[under]), `${text} 在 ${under} 上`).toBeGreaterThanOrEqual(4.5)
-    for (const name of ['gold', 'rose', 'teal', 'violet', 'green', 'plum', 'grey']) expect(contrast(color[`i-${name}`], color.sf), name).toBeGreaterThanOrEqual(3)
+    // rose、violet 已删；留下的按正文的标准要求，比原来的 3:1 严
+    expect(Object.keys(color).filter((name) => name.startsWith('i-')).sort()).toEqual(['i-gold', 'i-green', 'i-grey', 'i-plum', 'i-teal'])
+    for (const name of ['gold', 'teal', 'green', 'plum', 'grey']) expect(contrast(color[`i-${name}`], color.sf), name).toBeGreaterThanOrEqual(4.5)
     for (const line of ['ctl', 'chart']) expect(contrast(color[line], color.sf), line).toBeGreaterThanOrEqual(3)
   })
 })

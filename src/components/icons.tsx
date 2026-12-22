@@ -71,7 +71,7 @@ export function Icon({ name, small, className = '', color }: Props & { className
   return <svg className={kind} viewBox="0 0 24 24" aria-hidden="true" style={color ? cssVars({ '--c': color }) : undefined}>{isLine(name) ? LINES[name] : <path d={small ? shape : `${shape}${fine ?? ''}`} />}</svg>
 }
 
-/** 带颜色的图标。color 传 CSS 颜色：分类用 var(--c-xx)，设置用 var(--i-xx)。瑞士主题一律墨色。 */
+/** 带颜色的图标。color 传 CSS 颜色：分类用 --c-*，设置用 --i-*。瑞士主题一律墨色。 */
 export function Duo({ name, color, small }: Props & { color: string }) {
   return <Icon name={name} small={small} className="duo" color={color} />
 }

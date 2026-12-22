@@ -3,7 +3,9 @@
    --ink 正文，--mu 次要文字，--ac 主色（可被用户的强调色替换），--deep 主色文字，--wash 选中底
    --bad 只表示出了问题；--in 收入；支出用 --ink。
    --chart / --chart2 图表固定色，不跟强调色变。
-   --c-* 分类色：只给账目、预算、图表。--i-* 图标色：只给导航和设置。两组不混用。 */
+   --c-* 分类色：只给账目、预算、图表，值用脚本算过，不要手调。
+   --i-* 设置图标按组用三色：gold 记账赭，teal 数据黛青，plum 外观和隐私酱紫，另有 grey 备用；导航用 --mu，不在这里。
+   --i-green 只剩攒钱页在用。 */
 :root {
   --rs: 1;
   --fs: 1;
@@ -31,20 +33,18 @@
   --bad: #b3261e;
   --chart: #2d62ba;
   --chart2: #a3bce6;
-  --c-food: #d37b2b;
-  --c-social: #c55d8a;
-  --c-digital: #9184e6;
-  --c-learn: #118453;
-  --c-move: #319db7;
-  --c-home: #8c6700;
-  --c-fun: #89428e;
-  --c-other: #7b7466;
-  --i-gold: #b98812;
-  --i-rose: #c4566c;
-  --i-teal: #1590a8;
-  --i-violet: #8569cf;
+  --c-food: #af7242;
+  --c-social: #8e4864;
+  --c-digital: #6b73b4;
+  --c-learn: #196c45;
+  --c-move: #1789a3;
+  --c-home: #7f5e09;
+  --c-fun: #7f4e83;
+  --c-other: #877c66;
+  --i-gold: #8a5a2b;
+  --i-teal: #2f6673;
   --i-green: #287445;
-  --i-plum: #8a477f;
+  --i-plum: #6d4a66;
   --i-grey: #746c5d;
   --heat: 1;
   --disp: 'LXGW WenKai', 'KaiTi', 'Songti SC', serif;
@@ -87,9 +87,7 @@
   --c-fun: #cc65ea;
   --c-other: #767676;
   --i-gold: #1a1a1a;
-  --i-rose: #1a1a1a;
   --i-teal: #1a1a1a;
-  --i-violet: #1a1a1a;
   --i-green: #1a1a1a;
   --i-plum: #1a1a1a;
   --i-grey: #1a1a1a;
@@ -124,20 +122,18 @@
   --bad: #f28b7a;
   --chart: #86acea;
   --chart2: #46699f;
-  --c-food: #b76409;
-  --c-social: #b24a82;
-  --c-digital: #7a6dca;
-  --c-learn: #44a975;
-  --c-move: #00829c;
-  --c-home: #b89b16;
-  --c-fun: #c87dcb;
-  --c-other: #8f8778;
-  --i-gold: #d3a53a;
-  --i-rose: #e27f90;
-  --i-teal: #35b3ca;
-  --i-violet: #a596ee;
+  --c-food: #ab6f3e;
+  --c-social: #a8467a;
+  --c-digital: #7178ba;
+  --c-learn: #5faa7e;
+  --c-move: #04829c;
+  --c-home: #b09d50;
+  --c-fun: #bd86bd;
+  --c-other: #897e6a;
+  --i-gold: #c4935f;
+  --i-teal: #72aab8;
   --i-green: #4db27c;
-  --i-plum: #c283b8;
+  --i-plum: #b890b0;
   --i-grey: #a89e8b;
   --heat: .7;
   --lift: none;
