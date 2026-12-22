@@ -144,9 +144,18 @@ export function ImportPanel() {
     const count = await repository.putBatch(rows, [], importBatchId)
     await refresh(); setPreview(null); toast(`导入了 ${count} 笔，重复的已跳过`, count > 0)
   }
-  const liveIds = new Set([...ix.tx, ...ix.journals].map((item) => item.id))
-  const batches = snapshot.meta.filter((item) => item.key.startsWith('batch:')).map((item) => ({ key: item.key, value: item.value as Batch }))
-    .filter(({ value }) => [...value.transactionIds ?? [], ...value.journalIds ?? []].some((id) => liveIds.has(id))).sort((a, b) => (b.value.createdAt ?? 0) - (a.value.createdAt ?? 0)).slice(0, 5)
+  const liveTransactions = new Map(ix.tx.map((item) => [item.id, item]))
+  const liveJournals = new Set(ix.journals.map((item) => item.id))
+  const batches = snapshot.meta.filter((item) => item.key.startsWith('batch:')).map(({ key, value }) => {
+    const batch = value as Batch
+    const transactionIds = batch.transactionIds?.filter((id) => {
+      const tx = liveTransactions.get(id)
+      return tx && (!tx.importBatchId || key === `batch:${tx.importBatchId}`)
+    })
+    const journalIds = batch.journalIds?.filter((id) => liveJournals.has(id))
+    return { key, value: { ...batch, transactionIds, journalIds } }
+  }).filter(({ value }) => value.transactionIds?.length || value.journalIds?.length)
+    .sort((a, b) => (b.value.createdAt ?? 0) - (a.value.createdAt ?? 0)).slice(0, 5)
   const revert = async (key: string) => { await repository.revertImportBatch(key.slice('batch:'.length)); await refresh(); toast('这一批已撤销', true) }
   const list = preview?.added.slice(0, LISTED) ?? []
   return <>

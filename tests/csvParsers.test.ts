@@ -67,4 +67,11 @@ describe('bill CSV import', () => {
     await expect(parseWechatCsv(header + '2026-12-01,支出,1,"早餐')).rejects.toThrow('引号')
   })
 
+  it('已删除的导入指纹允许重导，活动记录和同文件重复仍跳过', async () => {
+    const rows = (await parseWechatCsv('交易时间,收/支,金额,交易单号\n2026-12-01,支出,5,A\n2026-12-02,支出,5,B')).rows
+    const existing = rows.map((row, index) => ({ ...row, deletedAt: index === 0 ? 100 : null }))
+    const result = deduplicateTransactions([...rows, rows[0]], existing)
+    expect(result.added).toEqual([rows[0]])
+    expect(result.duplicates).toHaveLength(2)
+  })
 })

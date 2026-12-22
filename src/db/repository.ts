@@ -910,8 +910,16 @@ export class LedgerRepository {
       }
       const existingTx = await this.database.transactions.bulkGet(transactions.map((item) => item.id))
       // 导入预览期间别的标签可能已保存甚至编辑同一笔。
-      const keep = transactions.map((item, index) => !item.fingerprint || !existingTx[index])
-      transactions = transactions.filter((_, index) => keep[index])
+      const prevTx: Array<Transaction | undefined> = []
+      transactions = transactions.flatMap((item, index) => {
+        const previous = existingTx[index]
+        if (item.fingerprint && previous && !previous.deletedAt) return []
+        prevTx.push(previous)
+        if (item.fingerprint && previous) {
+          return [{ ...item, deletedAt: null, updatedAt: nextStamp(previous.updatedAt, previous.deletedAt, item.updatedAt) }]
+        }
+        return [item]
+      })
       if (!transactions.length && !journals.length) return
       const existingJournals = await this.database.journalEntries.bulkGet(journals.map((item) => item.id))
       const existingAssets = await this.database.assets.bulkGet(assets.map((item) => item.id))
@@ -928,7 +936,7 @@ export class LedgerRepository {
         value: { transactionIds: transactions.map((item) => item.id), journalIds: journals.map((item) => item.id), createdAt: Date.now() },
         updatedAt: nextStamp()
       })
-      return { prevTx: existingTx.filter((_, index) => keep[index]), prevJournals: existingJournals, fresh: freshAssets }
+      return { prevTx, prevJournals: existingJournals, fresh: freshAssets }
     })
     if (!result) return 0
     const { prevTx, prevJournals, fresh } = result
@@ -974,8 +982,10 @@ export class LedgerRepository {
       if (!value) return undefined
       const txIds = value.transactionIds ?? []
       const journalIds = value.journalIds ?? []
-      const previousTransactions = (await this.database.transactions.bulkGet(txIds)).filter((item): item is Transaction => Boolean(item))
-      const previousJournals = (await this.database.journalEntries.bulkGet(journalIds)).filter((item): item is JournalEntry => Boolean(item))
+      const previousTransactions = (await this.database.transactions.bulkGet(txIds)).filter((item): item is Transaction =>
+        Boolean(item && !item.deletedAt && (!item.importBatchId || item.importBatchId === batchId)))
+      const previousJournals = (await this.database.journalEntries.bulkGet(journalIds)).filter((item): item is JournalEntry => Boolean(item && !item.deletedAt))
+      if (!previousTransactions.length && !previousJournals.length) return
       const stamp = nextStamp(...previousTransactions.map((item) => item.updatedAt), ...previousJournals.map((item) => item.updatedAt))
       await this.database.transactions.bulkPut(previousTransactions.map((item) => ({ ...item, deletedAt: stamp, updatedAt: stamp })))
       await this.database.journalEntries.bulkPut(previousJournals.map((item) => ({ ...item, deletedAt: stamp, updatedAt: stamp })))

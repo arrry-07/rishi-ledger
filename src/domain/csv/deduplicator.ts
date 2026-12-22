@@ -65,11 +65,11 @@ export async function transactionFingerprint(input: {
   return sha256Hex(raw)
 }
 
-export function deduplicateTransactions(items: ImportedTransaction[], existingFingerprints: Iterable<string | { fingerprint?: string; type: FlowType }>): DeduplicationResult {
+export function deduplicateTransactions(items: ImportedTransaction[], existingFingerprints: Iterable<string | { fingerprint?: string; type: FlowType; deletedAt?: number | null }>): DeduplicationResult {
   const existing = new Map<string, FlowType | undefined>()
   for (const row of existingFingerprints) {
     if (typeof row === 'string') existing.set(row, undefined)
-    else if (row.fingerprint) existing.set(row.fingerprint, row.type)
+    else if (row.fingerprint && !row.deletedAt) existing.set(row.fingerprint, row.type)
   }
   const seen = new Set<string>()
   const added: ImportedTransaction[] = []

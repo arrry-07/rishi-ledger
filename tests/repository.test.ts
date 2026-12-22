@@ -712,4 +712,20 @@ describe('LedgerRepository 同步边界', () => {
     expect(book.journalEntries[0]).toMatchObject({ tags: [], assetIds: [], linkedTxIds: [] })
     expect(book.savingsGoals[0]).toMatchObject({ currentCents: 5000, deposits: [] })
   })
+  it.each(['undo', 'revert'])('CSV %s 后可重导同一笔，保留活动记录并压过旧墓碑', async (mode) => {
+    const item = { ...makeTx('import-one', '导入原文', Date.now() + 5000), fingerprint: 'one', importBatchId: 'initial' }
+    await repo.putBatch([item], [], 'initial')
+    if (mode === 'undo') await stack.pop()
+    else await repo.revertImportBatch('initial')
+    const deleted = await repo.snapshot()
+    expect(deleted.transactions[0].deletedAt).toBeTruthy()
+    const again = { ...item, updatedAt: Date.now(), importBatchId: 'again' }
+    expect(await repo.putBatch([again], [], 'again')).toBe(1)
+    await repo.mergeSnapshot(deleted, { recordUndo: false })
+    expect((await repo.snapshot()).transactions).toMatchObject([{ id: item.id, deletedAt: null, importBatchId: 'again' }])
+    await repo.revertImportBatch('initial')
+    expect((await repo.snapshot()).transactions[0].deletedAt).toBeNull()
+    await repo.revertImportBatch('again')
+    expect((await repo.snapshot()).transactions[0].deletedAt).toBeTruthy()
+  })
 })

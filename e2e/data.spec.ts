@@ -84,3 +84,27 @@ test('ZIP 少图会报告数量，文字账照常恢复，坏账本不写入', a
   await expect(app.locator('.toast')).toContainText('没有恢复')
   await expect(app.locator('#row-reset')).toContainText('18 笔账')
 })
+
+test('同一 CSV 撤销和撤销整批后均可重导，活动流水仍去重', async ({ app }) => {
+  await go(app, 'settings', 'import')
+  const card = app.locator('#set-import')
+  const pick = () => card.locator('input[type=file]').setInputFiles({
+    name: 'wechat.csv', mimeType: 'text/csv', buffer: Buffer.from('交易时间,收/支,金额,交易单号\n2026-12-01,支出,5,A')
+  })
+  const save = async () => {
+    await pick()
+    await expect(card).toContainText('新增 1 笔')
+    await card.getByRole('button', { name: '确认导入' }).click()
+    await expect(app.locator('.toast')).toContainText('导入了 1 笔')
+    await expect(card.getByRole('button', { name: '撤销这一批' })).toHaveCount(1)
+  }
+  await save()
+  await undo(app)
+  await expect(app.locator('#row-reset')).toContainText('17 笔账')
+  await save()
+  await card.getByRole('button', { name: '撤销这一批' }).click()
+  await expect(app.locator('#row-reset')).toContainText('17 笔账')
+  await save()
+  await pick()
+  await expect(card).toContainText('新增 0 笔，重复 1 笔')
+})
