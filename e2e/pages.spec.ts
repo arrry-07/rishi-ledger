@@ -154,3 +154,57 @@ test.describe('洞察', () => {
     await expect(app.getByRole('dialog', { name: '编辑账目' })).toBeVisible()
   })
 })
+
+test.describe('回顾', () => {
+  const echoCard = (app: Page) => app.locator('.rg > aside .card').nth(1)
+  const write = async (app: Page, date: string, text: string) => {
+    await app.fill('#cin', text)
+    await app.fill('.review input[type=date]', date)
+    await app.click('.review .pri')
+    await expect(app.locator('.review')).toHaveCount(0)
+  }
+
+  test('时间线每天一张卡片，没记心情的格子是空心的', async ({ app }) => {
+    await go(app, 'review')
+    await expect(app.locator('.tday .bdy.card')).toHaveCount(await app.locator('.tday').count())
+    const paint = (selector: string) => app.locator(selector).first().evaluate((node) => getComputedStyle(node).backgroundColor)
+    await expect(app.locator('.mg button')).toHaveCount(84)
+    expect(await paint('.mg button.blank:not(:disabled)')).toBe('rgba(0, 0, 0, 0)')
+    expect(await paint('.mg button:not(.blank)')).not.toBe('rgba(0, 0, 0, 0)')
+  })
+
+  test('不满一个月不翻往日回响；满了才翻，能回到那天', async ({ app }) => {
+    await go(app, 'review')
+    await expect(echoCard(app)).toContainText('记满一个月后')
+    await go(app, 'today')
+    await write(app, '2026-11-21', '第一次爬上了南山')
+    await go(app, 'review')
+    await expect(echoCard(app)).toContainText('记满一个月后')
+    await go(app, 'today')
+    await write(app, '2026-11-20', '在操场看了很久的晚霞')
+    await go(app, 'review')
+    await expect(echoCard(app)).toContainText('30 天前你写过')
+    await expect(echoCard(app)).toContainText('晚霞')
+    await echoCard(app).getByRole('button', { name: '看看那天' }).click()
+    await expect(app.locator('h1')).toHaveAccessibleName(/^11月20日/)
+  })
+
+  test('时间线滚进视口时淡入一次；减少动态效果时什么都不藏', async ({ app }) => {
+    await app.setViewportSize({ width: 390, height: 640 })
+    await go(app, 'review')
+    const last = app.locator('.tl [data-day]').last()
+    await expect(last).toHaveClass('wait')
+    await expect(app.locator('.tl [data-day]').first()).not.toHaveClass('wait')
+    await last.scrollIntoViewIfNeeded()
+    await expect(last).not.toHaveClass('wait')
+    await app.locator('.tags').getByRole('button', { name: '#成长' }).click()
+    await app.locator('.tags').getByRole('button', { name: '全部' }).click()
+    await app.evaluate(() => window.scrollTo(0, 0))
+    await expect(last).not.toHaveClass('wait')
+    await app.emulateMedia({ reducedMotion: 'reduce' })
+    await go(app, 'today')
+    await go(app, 'review')
+    await expect(app.locator('.tl [data-day]').first()).toBeVisible()
+    await expect(app.locator('.tl .wait')).toHaveCount(0)
+  })
+})

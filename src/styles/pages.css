@@ -93,43 +93,47 @@
 .pot details { margin-top: 14px; }
 .pot summary { cursor: pointer; color: var(--mu); padding: 6px 0; }
 
-/* 回顾：左侧竖向时间线 */
-.rg { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: calc(24px * var(--gap)) calc(32px * var(--gap)); align-items: start; }
-.rg > aside { display: grid; gap: calc(20px * var(--gap)); }
+/* 回顾：左侧竖向时间线，每天一张卡片；右栏沿用今日页右栏的样式 */
+.rg { display: grid; grid-template-columns: minmax(0, 1fr) 308px; gap: calc(24px * var(--gap)) 36px; align-items: start; }
+.rg > aside { grid-template-columns: minmax(0, 1fr); }
 .searchbox { position: relative; margin-bottom: 12px; }
 .searchbox .icon { position: absolute; left: 14px; top: 14px; color: var(--mu); }
 .searchbox input[type='search'] { height: 46px; background: var(--sf); padding-left: 42px; border-radius: var(--r-ctl); }
 .tags { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 10px; }
-.tags button { min-height: 34px; padding: 0 13px; border-radius: 999px; border: 1px solid var(--ln); font-size: .875rem; }
-[data-look='swiss'] .tags button { border-radius: var(--r-ctl); }
-.tags button[aria-pressed='true'] { background: var(--ink); color: var(--bg); border-color: var(--ink); }
+.tags button { min-height: 34px; padding: 0 13px; border-radius: 999px; border: 1px solid var(--ln); background: var(--sf); font-size: .875rem; }
+[data-look='swiss'] .tags button { border-radius: var(--r-ctl); border-color: var(--edge); }
+.tags button[aria-pressed='true'] { background: var(--wash); color: var(--deep); border-color: transparent; font-weight: 600; }
+[data-look='swiss'] .tags button[aria-pressed='true'] { background: var(--ink); color: var(--bg); }
 .tl { position: relative; --axis: 72px; }
 .tl::before { content: ''; position: absolute; left: var(--axis); top: 24px; bottom: 0; width: 1px; background: color-mix(in oklab, var(--ink) 30%, var(--ln)); }
-.tlm { position: relative; padding: 14px 0 4px calc(var(--axis) + 26px); display: flex; justify-content: space-between; align-items: baseline; }
+.tl .wait { opacity: 0; }
+.tlm { position: relative; padding: 14px 0 0 calc(var(--axis) + 26px); display: flex; justify-content: space-between; align-items: baseline; }
 .tlm h2 { font-size: 1.3rem; }
 .tlm span { font-size: .875rem; color: var(--mu); }
 .tlm::before { content: ''; position: absolute; left: calc(var(--axis) - 5px); top: 23px; width: 11px; height: 11px; background: var(--ink); border-radius: 2px; }
-.tday { position: relative; display: grid; grid-template-columns: var(--axis) minmax(0, 1fr); padding: 12px 0 0; }
-.tday::before { content: ''; position: absolute; left: calc(var(--axis) - 5px); top: 25px; width: 11px; height: 11px; border-radius: 50%; background: var(--bg); border: 2px solid var(--ink); }
+.tday { position: relative; display: grid; grid-template-columns: var(--axis) minmax(0, 1fr); padding: calc(12px * var(--gap)) 0 0; }
+.tday::before { content: ''; position: absolute; left: calc(var(--axis) - 5px); top: calc(12px * var(--gap) + 15px); width: 11px; height: 11px; border-radius: 50%; background: var(--bg); border: 2px solid var(--ink); }
 .tday.hi::before { background: var(--ac); border-color: var(--ac); }
-.tday .dd { font-size: 2rem; line-height: 1; padding-top: 4px; align-self: start; }
-.tday .dd:hover { color: var(--ac); }
+.tday .dd { font-size: 2rem; line-height: 1; padding-top: 6px; align-self: start; color: var(--ac); }
+.tday .dd:hover { color: var(--deep); }
 .tday .dd small { display: block; font: 400 .85rem var(--body); color: var(--mu); margin-top: 6px; }
-.tday .bdy { margin-left: 26px; border-bottom: 1px solid var(--ln); }
-.tday:last-of-type .bdy { border-bottom: 0; }
+.tday .bdy { margin-left: 26px; padding: 0 18px; }
 .tday .jr, .tday .tx { border-bottom: 0; }
-.tday .jr { padding: 0 0 8px; }
 .tday .jr .ttl { font-size: 1.3rem; }
 .tday .jr .bd { font-size: 1.06rem; line-height: 1.7; }
-.tday .tx { padding: 8px 4px 8px 0; }
-.tday .dsum { font-size: .84rem; color: var(--mu); padding: 2px 0 14px; }
-.mg { display: grid; grid-auto-flow: column; grid-template-columns: repeat(12, minmax(0, 1fr)); grid-template-rows: repeat(7, auto); gap: 4px; }
-.mg button, .mlegend i { border-radius: 3px; background: color-mix(in oklab, var(--ac) calc(1% * var(--p, 0)), var(--sf2)); }
+.tday .bdy > * + * { border-top: 1px solid var(--ln); }
+.tday .bdy > .ph { border-top: 0; margin: 0; padding: 4px 0 10px; }
+.tday .dsum { font-size: .84rem; color: var(--mu); padding: 8px 0 10px; }
+/* 心情格：固定图表蓝的深浅，没记录画空心 */
+.mg { display: grid; margin-top: 12px; grid-auto-flow: column; grid-template-columns: repeat(12, minmax(0, 1fr)); grid-template-rows: repeat(7, auto); gap: 4px; }
+.mg button, .mlegend i { border-radius: 3px; background: color-mix(in oklab, var(--chart) calc(1% * var(--p, 0)), var(--sf2)); }
+.mg button.blank, .mlegend i.blank { background: none; border: 1px solid color-mix(in oklab, var(--ctl) 55%, var(--sf)); }
 .mg button { aspect-ratio: 1; }
+.mg button.tdy { outline: 2px solid var(--ac); outline-offset: 1px; }
 .mg button:disabled { opacity: 0; }
-.mlegend { display: flex; align-items: center; gap: 6px; font-size: .82rem; color: var(--mu); margin-top: 10px; }
+.mlegend { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; font-size: .82rem; color: var(--mu); margin-top: 10px; }
 .mlegend i { width: 12px; height: 12px; }
-.otd .t { font-family: var(--disp); font-weight: var(--disp-w); font-size: 1.25rem; line-height: 1.5; }
+.mlegend i.blank { margin-left: 8px; }
 .wall { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 
 /* 抽屉和卡片里的一行 */
@@ -183,7 +187,7 @@
   .cc .marks i.got { width: 5px; height: 5px; }
   .tl { --axis: 50px; }
   .tlm { padding-left: calc(var(--axis) + 20px); }
-  .tday .bdy { margin-left: 20px; }
+  .tday .bdy { margin-left: 20px; padding: 0 14px; }
   .tday .dd { font-size: 1.6rem; }
   .row > .lb2 { width: 100%; }
   .row > input:not([type='range']):not([type='checkbox']), .row > select { max-width: none; }
