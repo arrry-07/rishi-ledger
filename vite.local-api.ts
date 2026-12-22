@@ -1,8 +1,8 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
-import { request } from 'node:http'
 import { Readable } from 'node:stream'
 import type { Connect, Plugin } from 'vite'
-import { relayAI } from './worker/aiRelay'
+import { postChat, relayAI } from './worker/aiRelay'
+import { baseHeaders, parseBearerToken } from './worker/http'
 
 /** 页面请求的固定路径；真正的接口地址放在请求头里，这样设置页改了地址不用重启服务。 */
 const PATH = '/local-api/chat/completions'
@@ -10,7 +10,7 @@ const AI_PATH = '/api/ai/chat'
 const LOOPBACK = new Set(['127.0.0.1', 'localhost', '[::1]'])
 
 function fail(response: ServerResponse, status: number, message: string): void {
-  response.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' })
+  response.writeHead(status, Object.fromEntries(baseHeaders({ 'Content-Type': 'application/json; charset=utf-8' })))
   response.end(JSON.stringify({ error: { message } }))
 }
 
@@ -28,18 +28,18 @@ export function forward(incoming: IncomingMessage, response: ServerResponse): vo
   let target: URL
   try { target = new URL(`${base.replace(/\/+$/, '')}/chat/completions`) } catch { return fail(response, 400, '接口地址不对') }
   if (target.protocol !== 'http:' || !LOOPBACK.has(target.hostname)) return fail(response, 403, '只能转发到本机地址')
-  const { authorization } = incoming.headers
-  const upstream = request(target, { method: 'POST', headers: { 'Content-Type': 'application/json', ...(authorization ? { Authorization: authorization } : {}) } }, (result) => {
-    response.writeHead(result.statusCode ?? 502, { 'Content-Type': result.headers['content-type'] ?? 'application/json' })
-    result.pipe(response)
-  })
-  upstream.on('error', () => { if (response.headersSent) response.destroy(); else fail(response, 502, '本机接口没有响应，请确认 Magpie 或本地模型服务已经打开') })
-  response.on('close', () => upstream.destroy())
-  incoming.pipe(upstream)
+  if (target.username || target.password || target.search || target.hash) return fail(response, 400, '接口地址不能包含凭据、查询或片段')
+  const token = parseBearerToken(incoming.headers.authorization ?? null)
+  if (incoming.headers.authorization && !token) return fail(response, 401, 'Key 格式不对')
+  void respond(incoming, response, req => postChat(req, target.href, token))
 }
 
 /** 把 Node 请求交给线上 Worker 用的同一份转发实现，再把结果流式写回。 */
-export async function relay(incoming: IncomingMessage, response: ServerResponse, send: typeof fetch = fetch): Promise<void> {
+export function relay(incoming: IncomingMessage, response: ServerResponse, send?: typeof fetch): Promise<void> {
+  return respond(incoming, response, req => relayAI(req, send))
+}
+
+async function respond(incoming: IncomingMessage, response: ServerResponse, handle: (request: Request) => Promise<Response>): Promise<void> {
   const { host } = incoming.headers
   if (!host) return fail(response, 400, '请求不完整')
   const aborter = new AbortController()
@@ -68,12 +68,12 @@ export async function relay(incoming: IncomingMessage, response: ServerResponse,
       headers.set(name, Array.isArray(value) ? value.join(', ') : value)
     }
     const hasBody = incoming.method !== 'GET' && incoming.method !== 'HEAD'
-    const result = await relayAI(new Request(`http://${host}${AI_PATH}`, {
+    const result = await handle(new Request(`http://${host}${AI_PATH}`, {
       method: incoming.method,
       headers,
       signal: aborter.signal,
       ...(hasBody ? { body, duplex: 'half' } : {})
-    } as RequestInit), send)
+    } as RequestInit))
     const out: Record<string, string> = {}
     result.headers.forEach((value, name) => {
       // fetch 已经解压过正文，长度和编码头不再有效
@@ -94,8 +94,13 @@ export async function relay(incoming: IncomingMessage, response: ServerResponse,
 
 export function localApiProxy(): Plugin {
   const use = (middlewares: Connect.Server) => {
-    middlewares.use(PATH, forward)
-    middlewares.use(AI_PATH, (incoming, response) => { void relay(incoming, response) })
+    middlewares.use((incoming, response, next) => {
+      const path = incoming.url?.split('?', 1)[0] ?? ''
+      if (path === PATH) return forward(incoming, response)
+      if (path === AI_PATH) return void relay(incoming, response)
+      if (/^\/(?:api|local-api)(?:\/|$)/.test(path)) return fail(response, 404, '接口不存在')
+      next()
+    })
   }
   return {
     name: 'rishi-local-api',

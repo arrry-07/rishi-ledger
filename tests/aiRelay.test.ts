@@ -18,6 +18,64 @@ const make = (headers: Record<string, string> = {}, body: BodyInit | null = BODY
 const errorMessage = async (response: Response) => ((await response.json()) as { error: { message: string } }).error.message
 
 describe('智谱转发规则', () => {
+  it('分块响应中的 Key 跨块也要打码，首段及时返回', async () => {
+    const encoder = new TextEncoder()
+    let source!: ReadableStreamDefaultController<Uint8Array>
+    const body = new ReadableStream<Uint8Array>({ start(controller) { source = controller } })
+    const res = await relayAI(make(), async () => new Response(body, { headers: { 'Content-Type': 'text/event-stream' } }))
+    const reader = res.body!.getReader()
+    source.enqueue(encoder.encode('data: 开始\n\n'))
+    const decoder = new TextDecoder()
+    expect(decoder.decode((await reader.read()).value)).toBe('data: 开始\n\n')
+    source.enqueue(encoder.encode('data: ' + KEY.slice(0, 6)))
+    source.enqueue(encoder.encode(KEY.slice(6) + '\n\n'))
+    source.close()
+    let output = ''
+    for (;;) {
+      const chunk = await reader.read()
+      if (chunk.done) break
+      output += decoder.decode(chunk.value)
+    }
+    expect(output).toBe('data: ***\n\n')
+  })
+
+  it('上游报错正文和类型不回显 Key，拒绝作为本站 HTML 执行', async () => {
+    const res = await relayAI(make(), async () => new Response('bad ' + KEY, {
+      status: 502, headers: { 'Content-Type': 'text/html; x=' + KEY }
+    }))
+    expect(res.status).toBe(502)
+    expect.soft(await res.text()).not.toContain(KEY)
+    expect.soft(res.headers.get('Content-Type')).toBe('text/plain; charset=utf-8')
+    expect(res.headers.get('Content-Security-Policy')).toContain("default-src 'none'")
+  })
+
+  it('中途取消不会发出请求或误报上游掉线', async () => {
+    const aborter = new AbortController()
+    const send = okSend()
+    const request = new Request(make(), { signal: aborter.signal })
+    aborter.abort()
+    expect((await relayAI(request, send)).status).toBe(499)
+    expect(send).not.toHaveBeenCalled()
+  })
+
+  it('转发限时 90 秒，超时中断上游并给出 504', async () => {
+    const timeout = vi.spyOn(AbortSignal, 'timeout').mockReturnValue(AbortSignal.abort(new DOMException('', 'TimeoutError')))
+    const send = vi.fn<typeof fetch>(async (_, init) => {
+      init?.signal?.throwIfAborted()
+      return new Response('unexpected')
+    })
+    vi.stubGlobal('fetch', send)
+    try {
+      const res = await handleRequest(make(), {} as Env)
+      expect(res.status).toBe(504)
+      expect(timeout).toHaveBeenCalledWith(90_000)
+      expect(send.mock.calls[0][1]?.signal?.aborted).toBe(true)
+    } finally {
+      vi.unstubAllGlobals()
+      timeout.mockRestore()
+    }
+  })
+
   it('只收 POST，其余 405 并声明 Allow', async () => {
     const send = okSend()
     for (const method of ['GET', 'PUT', 'DELETE']) {

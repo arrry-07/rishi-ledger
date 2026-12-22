@@ -6,6 +6,7 @@ export type HeadersArg = ConstructorParameters<typeof Headers>[0]
 export function baseHeaders(extra?: HeadersArg): Headers {
   const headers = new Headers(extra)
   headers.set('Cache-Control', 'no-store')
+  headers.set('Content-Security-Policy', "default-src 'none'; frame-ancestors 'none'; base-uri 'none'")
   headers.set('X-Content-Type-Options', 'nosniff')
   headers.set('X-Frame-Options', 'DENY')
   headers.set('Referrer-Policy', 'no-referrer')

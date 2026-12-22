@@ -156,7 +156,7 @@ async function handleDelete(request: Request, env: Env, ledgerId: string): Promi
   return emptyResponse(204)
 }
 
-export async function handleRequest(request: Request, env: Env, send: typeof fetch = fetch): Promise<Response> {
+export async function handleRequest(request: Request, env: Env, send?: typeof fetch): Promise<Response> {
   const url = new URL(request.url)
   if (url.pathname !== '/api' && !url.pathname.startsWith('/api/')) {
     if (!env.ASSETS) return jsonResponse(404, { error: 'not_found' })
