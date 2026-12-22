@@ -38,7 +38,7 @@ function DeletedCard() {
     toast('已找回', true)
   })
   return <div className="card" id="set-deleted">
-    <div className="ch"><h2>最近删除</h2>{rows.length > 0 && <button type="button" className="btn small" disabled={saving} onClick={() => void restore(rows)}>全部找回</button>}</div>
+    <div className="ch"><h2>最近删除</h2>{rows.length > 0 && <button type="button" className="btn small" disabled={saving} onClick={() => { if (window.confirm(`确定找回全部 ${rows.length} 条账目和记事吗？`)) void restore(rows) }}>全部找回</button>}</div>
     <p className="mu">最近 30 天删除的账目和记事，共 {rows.length} 条。照片只能从保存过原图的设备找回。</p>
     {rows.map((item) => <div className="li" key={item.id}>
       <div>{'amountCents' in item ? `${item.note} · ${yuan(item.amountCents)}` : item.title}

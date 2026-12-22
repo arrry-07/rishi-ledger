@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { ROUTE_NAMES, ROUTES, useApp } from '../../app-context'
+import { undoStack } from '../../db/repository'
 import { useLayer } from '../../components/ui'
 import { transactionNetCents } from '../../domain/money'
 import { dayLabel, todayISO } from '../../lib/date'
@@ -15,10 +16,11 @@ export function CommandPalette({ onClose, write, undo }: { undo: () => void; onC
   const list = useRef<HTMLDivElement>(null)
   const word = query.trim().toLowerCase()
   const jump = (id: string) => go('settings', id)
+  const last = undoStack.peekRecord()
   const commands: Item[] = [
     { group: '命令', text: '写一段话记账', hint: 'N', run: write },
     { group: '命令', text: '补一条', hint: '', run: () => open({ kind: 'compose', date: todayISO() }) },
-    { group: '命令', text: '撤销上一步', hint: '', run: undo },
+    ...(last ? [{ group: '命令', text: '撤销上一步', hint: last.label, run: undo }] : []),
     ...ROUTES.map((item, index) => ({ group: '命令', text: `去${ROUTE_NAMES[item]}`, hint: String(index + 1), run: () => go(item) })),
     ...SKINS.map((item) => ({ group: '命令', text: `风格：${item.name}`, hint: '', run: () => setLook({ skin: item.id }) })),
     { group: '命令', text: '备份和导出', hint: '', run: () => jump('set-backup') },

@@ -257,7 +257,7 @@ export function BackupCard() {
   }
   // 同步文件和二维码都不带图片内容、API Key 和 PIN
   const light = async () => ({ ...(await archive()).withoutSecrets(snapshot), assets: [] })
-  const sync = async () => { try { const result = await bindDirectoryAndSync(await light()); await repository.mergeSnapshot(result.snapshot); setMessage(`${result.message}。图片请用 ZIP 搬。`); await backedUp() } catch (error) { if (!(error instanceof DOMException && error.name === 'AbortError')) setMessage(reason(error, '目录同步没有完成')) } }
+  const sync = async () => { try { const result = await bindDirectoryAndSync(await light()); await repository.mergeSnapshot(result.snapshot); toast('同步文件夹已合并', true); setMessage(`${result.message}。图片请用 ZIP 搬。`); await backedUp() } catch (error) { if (!(error instanceof DOMException && error.name === 'AbortError')) setMessage(reason(error, '目录同步没有完成')) } }
   const show = async (list: QrChunk[], index: number) => { const chunk = list[index]; if (chunk) setShown({ chunk, url: await qrDataUrl(chunk) }) }
   const makeQr = async () => { try { const list = await encodeQrChunksWithPassword(await light(), password); setChunks(list); await show(list, 0); setMessage(password ? '已加密，另一台设备要输入同一个口令。' : '没有加密，建议先设一个口令。') } catch (error) { setMessage(reason(error, '二维码没有生成')) } }
   const merge = async () => { try { await repository.mergeSnapshot(await decodeQrChunksWithPassword(parseQrPayloads(paste), openPassword)); await refresh(); setPaste(''); setMessage(''); toast('另一台设备的账本已合并', true) } catch (error) { setMessage(reason(error, '口令没有读出来')) } }
@@ -346,9 +346,7 @@ export function DataCard() {
       : '载入演示账本会替换这个浏览器里的全部记录，继续吗？'
     if (!window.confirm(prompt)) return
     if (syncState.enabled) await cloudSync.disconnect()
-    const before = await repository.snapshot()
-    await repository.clearLedger(); await repository.seedDemo(true); await repository.ensureBasics()
-    repository.rememberUndo('演示账本已载入', before)
+    await repository.seedDemo(true); await repository.ensureBasics()
     await refresh(); toast('演示账本已载入', true)
   }
   const clear = async () => {

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { AppContext, ROUTE_NAMES, ROUTES, type AppContextValue, type Layer, type Route } from './app-context'
 import { Icon, Logo, type IconName } from './components/icons'
 import { Lightbox } from './components/photos'
@@ -34,6 +34,24 @@ export default function App() {
   const [layers, setLayers] = useState<Layer[]>([])
   const [palette, setPalette] = useState(false)
   const [notice, setNotice] = useState<{ id: number; message: string; action?: UndoAction } | null>(null)
+  const noticeRef = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    const node = noticeRef.current
+    if (!notice?.action || !node) return
+    const position = () => {
+      const review = document.querySelector('.review')
+      node.classList.remove('above-review')
+      if (!review) return
+      const card = review.getBoundingClientRect()
+      const bar = node.getBoundingClientRect()
+      if (bar.top < card.bottom && bar.bottom > card.top && bar.left < card.right && bar.right > card.left) node.classList.add('above-review')
+    }
+    const observer = new ResizeObserver(position)
+    observer.observe(document.body)
+    position()
+    window.addEventListener('scroll', position, true)
+    return () => { observer.disconnect(); window.removeEventListener('scroll', position, true) }
+  }, [notice])
   const [locked, setLocked] = useState<boolean | null>(null)
   const [failure, setFailure] = useState('')
   const [syncState, setSyncState] = useState<CloudSyncState>(() => cloudSync.getState())
@@ -189,10 +207,10 @@ export default function App() {
       return <Lightbox key={index} ids={layer.ids} index={layer.index} onClose={close} />
     })}
     {palette && <CommandPalette undo={() => {
-      const last = undoStack.peek()
+      const last = undoStack.peekRecord()
       if (last) void undo(last)
       else toast('没有可以撤销的操作')
     }} onClose={() => setPalette(false)} write={write} />}
-    {notice && <div className="toast" role="status" key={notice.id}><span>{notice.message}</span>{notice.action && <button type="button" onClick={() => { if (notice.action) void undo(notice.action) }}>撤销</button>}</div>}
+    {notice && <div ref={noticeRef} className="toast" role="status" key={notice.id}><span>{notice.message}</span>{notice.action && <button type="button" onClick={() => { if (notice.action) void undo(notice.action) }}>撤销</button>}</div>}
   </AppContext.Provider>
 }

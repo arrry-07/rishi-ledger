@@ -25,6 +25,8 @@ export interface SetMetaOptions {
 export type ClearLedgerMode = 'local' | 'tombstone'
 
 export interface ClearLedgerOptions {
+  /** 只有接入同步时自动清除演示数据才保留本机草稿且不创建撤销点。 */
+  automaticDemoCleanup?: boolean
   /** 'local'（默认）：清表并可断开同步，兼容离线恢复旧备份；'tombstone'：保留墓碑与新时间戳，防止旧远端复活。 */
   mode?: ClearLedgerMode
   /** 「只清这台」时用于断开同步状态/定时器的钩子。 */
@@ -32,6 +34,7 @@ export interface ClearLedgerOptions {
 }
 
 export interface UndoAction {
+  scope?: 'ledger' | 'settings'
   label: string
   undo: () => Promise<void>
 }
@@ -40,6 +43,8 @@ export class UndoStack {
   private actions: UndoAction[] = []
 
   push(action: UndoAction): void {
+    // 整本替换后，原账本的操作不再适用。整本撤销只供当次提示条使用。
+    if (action.scope === 'ledger') this.clear()
     this.actions = [...this.actions.slice(-9), action]
   }
 
@@ -56,6 +61,13 @@ export class UndoStack {
     this.actions = this.actions.filter((item) => item !== action)
     await action.undo()
     return true
+  }
+
+  clear(): void { this.actions = [] }
+
+  peekRecord(): UndoAction | undefined {
+    const action = this.peek()
+    return action?.scope ? undefined : action
   }
 
   peek(): UndoAction | undefined { return this.actions.at(-1) }
@@ -373,6 +385,13 @@ export class LedgerRepository {
     const demo = createDemoLedger()
     const previous = await this.database.transaction('rw', this.database.tables, async () => {
       const before = await this.readAllTables()
+      if (force) {
+        await this.writeAllTables({ ...demo, assets: [], meta: [
+          { key: 'demoMode', value: 'loaded', updatedAt: nextStamp() },
+          { key: 'schemaVersion', value: SCHEMA_VERSION, updatedAt: nextStamp() }
+        ] })
+        return before
+      }
       await Promise.all([
         this.database.accounts.bulkPut(demo.accounts),
         this.database.categories.bulkPut(demo.categories),
@@ -384,7 +403,7 @@ export class LedgerRepository {
       ])
       return before
     })
-    if (force) this.stack.push({ label: '演示账本已载入', undo: async () => { await this.restoreSnapshotAsNewChanges(previous) } })
+    if (force) this.rememberUndo('演示账本已载入', previous)
   }
 
   /** 账户和分类是记账的前提：缺了就补默认项，已有的一律不动。 */
@@ -396,8 +415,8 @@ export class LedgerRepository {
   }
 
   /** 把撤销点设在整份账本上，用于连续几步的整体替换。 */
-  rememberUndo(label: string, snapshot: LedgerSnapshot): void {
-    this.stack.push({ label, undo: async () => { await this.restoreSnapshotAsNewChanges(snapshot) } })
+  private rememberUndo(label: string, snapshot: LedgerSnapshot): void {
+    this.stack.push({ scope: 'ledger', label, undo: async () => { await this.restoreSnapshotAsNewChanges(snapshot) } })
   }
 
   async clearLedger(options: ClearLedgerOptions = {}): Promise<void> {
@@ -407,7 +426,8 @@ export class LedgerRepository {
     await this.database.transaction('rw', this.database.tables, async () => {
       previous = await this.readAllTables()
       if (mode === 'local') {
-        await Promise.all(this.database.tables.map((table) => table.clear()))
+        const tables = this.database.tables.filter((table) => !options.automaticDemoCleanup || table.name !== 'drafts')
+        await Promise.all(tables.map((table) => table.clear()))
         await this.database.meta.put({ key: 'demoMode', value: 'cleared', updatedAt: nextStamp() })
         await this.database.meta.put({ key: 'schemaVersion', value: SCHEMA_VERSION, updatedAt: nextStamp() })
         await this.ensureBasicsInTx()
@@ -464,7 +484,8 @@ export class LedgerRepository {
     if (mode === 'local' && options.disconnectSync) {
       await options.disconnectSync()
     }
-    this.stack.push({ label: '本地账本已清空', undo: async () => { await this.restoreSnapshotAsNewChanges(previous) } })
+    if (options.automaticDemoCleanup) this.stack.clear()
+    else this.rememberUndo('本地账本已清空', previous)
     this.notifyChanged()
   }
 
@@ -478,7 +499,7 @@ export class LedgerRepository {
       await this.writeAllTables(merged)
     })
     if (options.recordUndo !== false) {
-      this.stack.push({ label: '同步合并已完成', undo: async () => { await this.restoreSnapshotAsNewChanges(local) } })
+      this.rememberUndo('同步合并已完成', local)
       this.notifyChanged()
     }
   }
@@ -903,7 +924,7 @@ export class LedgerRepository {
     })
     if (options.recordUndo === false) return
     this.stack.push({
-      label: '设置已更新',
+      scope: 'settings', label: '设置已更新',
       undo: async () => {
         await this.database.transaction('rw', this.database.meta, async () => {
           const latest = await this.database.meta.get(key)

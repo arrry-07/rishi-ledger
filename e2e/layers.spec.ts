@@ -51,6 +51,13 @@ test('最近删除逐条及全部找回账目、记事和图片', async ({ app }
   await expect(restore).toHaveCount(2)
   await restore.first().click()
   await expect(restore).toHaveCount(1)
+  await app.evaluate(() => {
+    window.confirm = (message) => { document.body.dataset.question = String(message); return false }
+  })
+  await card.getByText('全部找回').click()
+  await expect(app.locator('body')).toHaveAttribute('data-question', /1 条/)
+  await expect(restore).toHaveCount(1)
+  await app.evaluate(() => { window.confirm = () => true })
   await card.getByText('全部找回').click()
   await expect(restore).toHaveCount(0)
   await go(app, 'today')

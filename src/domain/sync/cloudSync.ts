@@ -235,7 +235,7 @@ export class CloudSyncClient {
     if (demoMode !== 'loaded') return
     this.suppressChange = true
     try {
-      await this.repo.clearLedger({ mode: 'local' })
+      await this.repo.clearLedger({ mode: 'local', automaticDemoCleanup: true })
       if (preserveConfig) await this.persistConfig(preserveConfig)
     } finally {
       this.suppressChange = false

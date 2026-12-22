@@ -406,9 +406,11 @@ describe('CloudSyncClient', () => {
 
     await a.repo.seedDemo()
     expect(await a.repo.getMeta('demoMode')).toBe('loaded')
+    await a.database.drafts.put({ key: 'today', value: '本机未完成' })
     const enabled = await a.sync.enableNew(SETUP_CODE)
     expect(enabled.phase).toBe('idle')
     expect(await a.repo.getMeta('demoMode')).toBe('cleared')
+    expect((await a.database.drafts.get('today'))?.value).toBe('本机未完成')
     expect(liveTxIds(await a.repo.snapshot())).toEqual([])
 
     await a.repo.putTransaction(makeTx('real-1', '真账', Date.now() + 100))
