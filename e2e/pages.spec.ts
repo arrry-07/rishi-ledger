@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test'
-import { expect, go, record, test } from './app'
+import { expect, go, picture, record, test } from './app'
 
 /** 月历、洞察、回顾、攒钱四页 v3 版面的行为。 */
 
@@ -312,4 +312,48 @@ test('减少动态效果时，四页没有任何动画和过渡在跑', async ({
   await app.locator('.pot').getByRole('button', { name: '存入' }).click()
   await expect(app.locator('.pot [role=progressbar]')).toHaveAttribute('aria-valuenow', '44')
   expect(await app.evaluate(() => document.querySelector('main')!.getAnimations({ subtree: true }).length)).toBe(0)
+})
+
+test.describe('功能清单里其他测试没点到的入口', () => {
+  test('月历抽屉「打开这一天」翻到那天', async ({ app }) => {
+    await go(app, 'calendar')
+    await app.click('.cc[aria-label^="12月15日"]')
+    await app.getByRole('button', { name: '打开这一天' }).click()
+    await expect(app.locator('h1')).toHaveAccessibleName(/^12月15日/)
+  })
+
+  test('回顾「加照片」打开补记抽屉并带上图片', async ({ app }) => {
+    await go(app, 'review')
+    await app.locator('.vh input[type=file]').setInputFiles(await picture(app, 'teal'))
+    await expect(app.getByRole('dialog', { name: '记一条' }).locator('.ph img')).toHaveCount(1)
+  })
+
+  test('回顾超过四十天时「再往前看」', async ({ app }) => {
+    const entries = Array.from({ length: 45 }, (_, index) => {
+      const date = new Date(Date.UTC(2026, 8, 1 + index)).toISOString().slice(0, 10)
+      return { id: `old-${index}`, date, title: `第 ${index + 1} 天`, body: `第 ${index + 1} 天`, tags: [], assetIds: [], highlight: false, updatedAt: 1, deletedAt: null }
+    })
+    await go(app, 'settings', 'backup')
+    await app.locator('#set-backup input[type=file]').setInputFiles({ name: 'backup.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({ transactions: [], journalEntries: entries })) })
+    await expect(app.locator('.toast')).toContainText('备份已合并')
+    await go(app, 'review')
+    await expect(app.locator('.tday')).toHaveCount(40)
+    await app.getByRole('button', { name: '再往前看' }).click()
+    await expect(app.getByRole('button', { name: '再往前看' })).toHaveCount(0)
+    expect(await app.locator('.tday').count()).toBeGreaterThan(45)
+  })
+
+  test('洞察换成周报、深色图片，能导出；「去存一笔」到攒钱页看存取记录', async ({ app }) => {
+    await go(app, 'insights')
+    await app.getByRole('button', { name: '近 7 天' }).click()
+    await expect(app.locator('.rpt h2')).toContainText('这七天')
+    await app.getByRole('button', { name: '深色' }).click()
+    const download = app.waitForEvent('download')
+    await app.getByRole('button', { name: '导出图片' }).click()
+    expect((await download).suggestedFilename()).toBe('日拾-2026-12-14-2026-12-20.png')
+    await app.getByRole('button', { name: '去存一笔' }).click()
+    await app.locator('.pot summary').click()
+    await expect(app.locator('.pot details .li')).toHaveCount(1)
+    await expect(app.locator('.pot details .li')).toContainText('存入')
+  })
 })

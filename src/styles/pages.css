@@ -30,6 +30,7 @@
 .cc .marks i.got, .leg i.got { width: calc(5.5px + var(--q, 28) * .06px); height: calc(5.5px + var(--q, 28) * .06px); background: var(--in); }
 .leg { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; color: var(--mu); font-size: .875rem; margin-top: 14px; }
 .leg .grad { width: 120px; height: 10px; border-radius: 99px; border: 1px solid var(--ln); background: linear-gradient(90deg, var(--sf), color-mix(in oklab, var(--chart) calc(46% * var(--heat)), var(--sf))); }
+[data-look='night'] .leg .grad { background: linear-gradient(90deg, var(--sf), color-mix(in oklab, var(--chart) calc(57.5% * var(--heat)), var(--sf))); }
 .leg > span:nth-child(n + 4) { display: inline-flex; align-items: center; gap: 5px; margin-left: 10px; }
 
 /* 抽屉里的当天清单，和今日页同一套卡片 */
