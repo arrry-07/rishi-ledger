@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useApp } from '../../app-context'
-import { ComposerCard, DraftReview, QueryAnswer, useComposer } from '../../components/composer'
+import { ComposerCard, DraftReview, hasPendingEntry, QueryAnswer, useComposer } from '../../components/composer'
 import { Icon } from '../../components/icons'
 import { JournalRow, TxRow } from '../../components/records'
 import { cssVars, Empty, InkTitle, MoodPicker, Rolling, Stepper } from '../../components/ui'
+import { db } from '../../db/database'
 import { repository } from '../../db/repository'
 import { dueRecurringRules, recurringToTransaction } from '../../domain/recurring/scheduler'
 import { findHistoricalEcho } from '../../domain/report/echoes'
@@ -87,6 +88,14 @@ export function TodayPage({ date, setDate }: { date: string; setDate: (date: str
   const isToday = date === today
   const [fresh, setFresh] = useState<string[]>([])
   const composer = useComposer(date, (saved) => { setFresh(saved.ids); if (saved.date !== date) setDate(saved.date) })
+  const [otherDrafts, setOtherDrafts] = useState<string[]>([])
+  useEffect(() => {
+    let alive = true
+    void db.drafts.where('key').startsWith('today:').filter((row) => row.key !== 'today:' + date && hasPendingEntry(row.value)).primaryKeys()
+      .then((keys) => { if (alive) setOtherDrafts(keys.map((key) => key.slice(6)).reverse()) })
+      .catch(() => { if (alive) toast('其他日期的草稿读取失败') })
+    return () => { alive = false }
+  }, [date, toast])
   const items = ix.txOn(date)
   const journals = ix.journalsOn(date)
   const echo = findHistoricalEcho(ix.journals, date)
@@ -94,13 +103,16 @@ export function TodayPage({ date, setDate }: { date: string; setDate: (date: str
   const setMood = async (mood: number) => { await repository.patchDay(date, { mood: mood || -1 }); await refresh() }
   const clear = async () => {
     if (!window.confirm('会清空这个浏览器里的全部记录，包括你后来自己记的。继续吗？')) return
-    await repository.clearLedger(); composer.reset(); await refresh(); toast('已经清空，从今天开始记', true)
+    await repository.clearLedger(); setOtherDrafts([]); composer.reset(); await refresh(); toast('已经清空，从今天开始记', true)
   }
   return <div className="view">
     <header className="vh">
       <div><p className="sub">{date.slice(0, 4)}年，{longWeekday(date)}{isToday && '，今天'}</p><InkTitle text={dayLabel(date)} /><DayLine date={date} /></div>
       <div className="acts"><MoodPicker value={ix.moodOf(date)} onChange={(mood) => void setMood(mood)} /><Stepper unit="天" label="回到今天" showReset={!isToday} onStep={(amount) => setDate(addDays(date, amount))} onReset={() => setDate(today)} /></div>
     </header>
+    {otherDrafts.length > 0 && <div className="notice"><span>其他日期还有未入账的草稿</span>
+      {otherDrafts.map((day) => <button type="button" key={day} className="link" onClick={() => setDate(day)}>{day.slice(0, 4)}年{dayLabel(day)}的草稿</button>)}
+    </div>}
     {isToday && <Notices />}
     <div className={`tg ${composer.draft || composer.answer ? 'drafting' : ''}`}>
       <ComposerCard c={composer} title={isToday ? '今天发生了什么？' : `补记 ${dayLabel(date)}`} />

@@ -34,14 +34,24 @@ export interface Saved { date: string; ids: string[] }
 interface Shown { input: string; photos: MediaAsset[]; date: string; mode: 'natural' | 'manual'; draft: Draft | null }
 const unchanged = (a: Shown, b: Shown) => a.input === b.input && a.photos === b.photos && a.date === b.date && a.mode === b.mode && a.draft === b.draft
 
+function emptyComposer(date: string) {
+  return {
+    date, mode: 'natural' as 'natural' | 'manual', input: '', draft: null as Draft | null,
+    photos: [] as MediaAsset[],
+    manual: { type: 'expense' as 'expense' | 'income', amount: '', category: '', account: '', note: '', worthy: false }
+  }
+}
+
+type ComposerDraft = ReturnType<typeof emptyComposer>
+export function hasPendingEntry(value: unknown): boolean {
+  const data = value as ComposerDraft
+  return Boolean(data.input?.trim() || data.draft || data.photos?.length || data.manual?.amount || data.manual?.note || data.manual?.worthy)
+}
+
 /** 记一笔的全部状态：今日页和「补一条」抽屉共用。 */
 export function useComposer(initial: string, onSaved: (saved: Saved) => void, drawer = false) {
   const { snapshot, ix, refresh, toast } = useApp()
-  const local = useLocalDraft(`${drawer ? 'compose' : 'today'}:${initial}`, {
-    date: initial, mode: 'natural' as 'natural' | 'manual', input: '', draft: null as Draft | null,
-    photos: [] as MediaAsset[],
-    manual: { type: 'expense' as 'expense' | 'income', amount: '', category: '', account: '', note: '', worthy: false }
-  })
+  const local = useLocalDraft(`${drawer ? 'compose' : 'today'}:${initial}`, emptyComposer(initial))
   const { date, mode, input, draft, photos, manual } = local.value
   const setInput = local.field('input')
   const setDraft = local.field('draft')
@@ -90,7 +100,12 @@ export function useComposer(initial: string, onSaved: (saved: Saved) => void, dr
     setBusy(false)
   }
   const reset = () => { cancel(); local.clear(); setAnswer(null) }
-  const afterCommit = () => { cancel(); local.reset(); setAnswer(null) }
+  const afterCommit = (remaining?: ComposerDraft) => {
+    cancel()
+    local.reset(remaining)
+    setAnswer(null)
+    refocus.current = !drawer && (mode === 'manual' || matchMedia('(pointer: fine)').matches)
+  }
   const setMode = (next: 'natural' | 'manual') => { cancel(); local.field('mode')(next); setAnswer(null) }
 
   const addFiles = async (files: File[]) => {
@@ -156,10 +171,11 @@ export function useComposer(initial: string, onSaved: (saved: Saved) => void, dr
     if (!draft || busy || reading) return
     const { transactions, journals } = toRecords(draft, snapshot, photos.map((item) => item.id), draft.date === todayISO())
     if (!transactions.length && !journals.length) { toast('还没有可以入账的内容'); return }
-    await repository.putBatch(transactions, journals, uid('batch'), freshPhotos(), local.key)
-    afterCommit()
+    const keepManual = manual.amount || manual.note || manual.worthy || manual.category || manual.account || manual.type !== 'expense'
+    const remaining = keepManual ? { ...local.value, input: '', draft: null, photos: [] } : undefined
+    await repository.putBatch(transactions, journals, uid('batch'), freshPhotos(), local.key, remaining)
+    afterCommit(remaining)
     await refresh()
-    refocus.current = !drawer
     onSaved({ date: draft.date, ids: [...transactions, ...journals].map((item) => item.id) })
     toast(`记下了${transactions.length ? ` ${transactions.length} 笔账` : ''}${transactions.length && journals.length ? '、' : journals.length ? ' ' : ''}${journals.length ? `${journals.length} 条记事` : ''}`, true)
   })
@@ -169,11 +185,12 @@ export function useComposer(initial: string, onSaved: (saved: Saved) => void, dr
     if (amountCents <= 0) { toast('先填一个大于 0 的金额'); return }
     const category = manual.category ? categoryFor(snapshot.categories, manual.category, manual.type) : pickable(ix.categories, manual.type)[0]
     const id = uid('tx')
+    const remaining = { ...local.value, manual: { ...manual, amount: '', note: '', worthy: false }, photos: [] }
     await repository.putBatch([{
       id, date, time: date === todayISO() ? nowHM() : '', type: manual.type, amountCents, categoryId: category?.id ?? '', accountId: accountFor(snapshot.accounts, manual.account)?.id ?? '',
       note: manual.note.trim() || category?.name || '日常消费', tags: [], worthy: manual.worthy, source: 'manual', assetIds: photos.map((item) => item.id), updatedAt: Date.now(), deletedAt: null
-    }], [], uid('batch'), freshPhotos(), local.key)
-    afterCommit()
+    }], [], uid('batch'), freshPhotos(), local.key, remaining)
+    afterCommit(remaining)
     await refresh()
     onSaved({ date, ids: [id] })
     toast('记下了 1 笔账', true)
@@ -198,7 +215,7 @@ export function useComposer(initial: string, onSaved: (saved: Saved) => void, dr
   const imageDropped = Boolean(imageRead && !imageRead.error && !sameAsRead)
 
   const setDate = (next: string) => local.change({ date: next, draft: draft ? { ...draft, date: next } : null })
-  return { ready: local.ready, dirty: local.dirty, reset, saving, cancel, setDate, date, mode, setMode, input, setInput, busy, listening, listen, live, draft, setDraft, answer, setAnswer, photos, setPhotos, addFiles, recognize, commit, manual, setManual, saveManual, parseMode, canRead, readPhotos, reading, imageError, imageDropped }
+  return { ready: local.ready, dirty: local.dirty && hasPendingEntry(local.value), reset, saving, cancel, setDate, date, mode, setMode, input, setInput, busy, listening, listen, live, draft, setDraft, answer, setAnswer, photos, setPhotos, addFiles, recognize, commit, manual, setManual, saveManual, parseMode, canRead, readPhotos, reading, imageError, imageDropped }
 }
 
 export type Composer = ReturnType<typeof useComposer>

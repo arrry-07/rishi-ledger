@@ -122,6 +122,33 @@ describe('LedgerRepository 同步边界', () => {
   let repo: LedgerRepository
   let dbCounter = 0
 
+  it('入账事务写回另一种方式的未提交内容', async () => {
+    const keep = { input: '晚餐', manual: { amount: '' } }
+    await database.drafts.put({ key: 'today', value: { ...keep, manual: { amount: '9' } } })
+    await repo.putBatch([makeTx('lunch', '午餐')], [], 'partial', [], 'today', keep)
+    expect((await database.drafts.get('today'))?.value).toEqual(keep)
+  })
+
+  it('保存编辑草稿时按最新记录增删图片，不删别人后来加的或共用的图', async () => {
+    const images = ['shared', 'mine', 'later'].map((id) => makeAsset(id, id))
+    await repo.saveJournal({ ...makeJournal('j', '新标题'), highlight: true, assetIds: ['shared', 'mine', 'later'] }, images)
+    await repo.putTransaction({ ...makeTx('tx', '共享图片'), assetIds: ['shared'] })
+    await repo.saveJournal({ id: 'j', changes: { body: '修改正文' }, draftKey: 'journal:j' }, [makeAsset('more', 'more')], ['mine', 'shared'])
+    const result = await repo.snapshot()
+    expect(result.journalEntries[0]).toMatchObject({ title: '新标题', body: '修改正文', highlight: true, assetIds: ['later', 'more'] })
+    expect(result.assets.filter((asset) => asset.deletedAt).map((asset) => asset.id)).toEqual(['mine'])
+  })
+
+  it('演示替换只保留一次整账撤销，命令面板没有旧操作', async () => {
+    await repo.putTransaction(makeTx('original', '原账'))
+    await repo.seedDemo(true)
+    expect(stack.peek()?.label).toBe('演示账本已载入')
+    expect(stack.peekRecord()).toBeUndefined()
+    await stack.pop()
+    expect(await stack.pop()).toBeUndefined()
+    expect((await repo.snapshot()).transactions.filter((item) => !item.deletedAt).map((item) => item.id)).toEqual(['original'])
+  })
+
   it('入账事务同时移除已使用的草稿，其他入口不受影响', async () => {
     await database.drafts.bulkPut([{ key: 'today', value: '午饭' }, { key: 'compose', value: '晚饭' }])
     await repo.putBatch([makeTx('lunch', '午饭')], [], 'lunch', [], 'today')

@@ -9,6 +9,8 @@ export function recentlyDeleted(item: SyncFields, now = Date.now()): boolean {
   return Boolean(item.deletedAt && item.deletedAt >= now - 30 * 86400000)
 }
 
+interface RecordEdit<T> { id: string; changes: Partial<T>; draftKey: string }
+
 export interface DayNote { mood: number; line: string }
 export const DAY_PREFIX = 'day:'
 
@@ -688,20 +690,36 @@ export class LedgerRepository {
   }
 
   /** 保存一条记录以及它新增、移除的照片，撤销时一起还原。 */
-  private async saveWithPhotos<T extends Transaction | JournalEntry>(table: Table<T, string>, record: T, added: MediaAsset[], removedIds: string[], label: string): Promise<void> {
+  private async saveWithPhotos<T extends Transaction | JournalEntry>(table: Table<T, string>, input: T | RecordEdit<T>, added: MediaAsset[], removedIds: string[], label: string): Promise<void> {
     await this.ready()
-    const touched = [...added.map((item) => item.id), ...removedIds]
-    const { previous, before, known, removedStamp } = await this.database.transaction('rw', [table, this.database.assets], async () => {
-      const existing = await table.get(record.id as never)
-      const beforeAssets = (await this.database.assets.bulkGet(touched)).filter((item): item is MediaAsset => Boolean(item))
-      const knownIds = new Set(beforeAssets.map((item) => item.id))
-      const stamp = nextStamp(...beforeAssets.map((item) => item.updatedAt))
+    const { transactions, journalEntries, assets, drafts } = this.database
+    const { record, previous, before, known, removedStamp, touched } = await this.database.transaction('rw', [transactions, journalEntries, assets, drafts], async () => {
+      const existing = await table.get(input.id as never)
+      let record: T
+      if ('changes' in input) {
+        if (!existing || existing.deletedAt) throw new Error('这条记录已删除')
+        const ids = (existing.assetIds ?? []).filter((id) => !removedIds.includes(id))
+        record = { ...existing, ...input.changes, assetIds: [...new Set([...ids, ...added.map((item) => item.id)])], updatedAt: nextStamp(existing.updatedAt) }
+        await drafts.delete(input.draftKey)
+      } else record = input
       await table.put(record)
-      await this.database.assets.bulkPut([
-        ...added,
-        ...beforeAssets.filter((item) => removedIds.includes(item.id)).map((item) => ({ ...item, deletedAt: stamp, updatedAt: nextStamp(item.updatedAt, stamp) }))
-      ])
-      return { previous: existing, before: beforeAssets, known: knownIds, removedStamp: stamp }
+      // 只删除用户明确移除、且此刻没有其他记录引用的图片。
+      const removed = new Set(removedIds.filter((id) => existing?.assetIds?.includes(id)))
+      if (removed.size) {
+        const keep = (entry: Transaction | JournalEntry) => { if (!entry.deletedAt) entry.assetIds?.forEach((id) => removed.delete(id)) }
+        await transactions.each(keep)
+        await journalEntries.each(keep)
+      }
+      const candidates = [...added.map((item) => item.id), ...removed]
+      const current = (await assets.bulkGet(candidates)).filter((item): item is MediaAsset => Boolean(item))
+      const known = new Set(current.map((item) => item.id))
+      const newPhotos = added.filter((item) => !known.has(item.id))
+      const before = current.filter((item) => removed.has(item.id) || item.deletedAt)
+      const stamp = nextStamp(...before.map((item) => item.updatedAt))
+      const changes = before.map((item) => ({ ...item, deletedAt: removed.has(item.id) ? stamp : null, updatedAt: stamp }))
+      await assets.bulkPut([...newPhotos, ...changes])
+      const touched = [...newPhotos, ...changes].map((item) => item.id)
+      return { record, previous: existing, before, known, removedStamp: stamp, touched }
     })
     const freshAdded = added.filter((item) => !known.has(item.id))
     this.stack.push({
@@ -732,11 +750,11 @@ export class LedgerRepository {
     this.notifyChanged()
   }
 
-  async saveTransaction(record: Transaction, added: MediaAsset[] = [], removedIds: string[] = []): Promise<void> {
+  async saveTransaction(record: Transaction | RecordEdit<Transaction>, added: MediaAsset[] = [], removedIds: string[] = []): Promise<void> {
     await this.saveWithPhotos(this.database.transactions, record, added, removedIds, '账目已保存')
   }
 
-  async saveJournal(record: JournalEntry, added: MediaAsset[] = [], removedIds: string[] = []): Promise<void> {
+  async saveJournal(record: JournalEntry | RecordEdit<JournalEntry>, added: MediaAsset[] = [], removedIds: string[] = []): Promise<void> {
     await this.saveWithPhotos(this.database.journalEntries, record, added, removedIds, '记事已保存')
   }
 
@@ -785,10 +803,13 @@ export class LedgerRepository {
     await this.softDeleteRecord(this.database.journalEntries, id, '记事已删除')
   }
 
-  async putBatch(transactions: Transaction[], journals: JournalEntry[], batchId: string, assets: MediaAsset[] = [], draftKey?: string): Promise<void> {
+  async putBatch(transactions: Transaction[], journals: JournalEntry[], batchId: string, assets: MediaAsset[] = [], draftKey?: string, remainingDraft?: unknown): Promise<void> {
     await this.ready()
     const { prevTx, prevJournals, fresh } = await this.database.transaction('rw', [this.database.transactions, this.database.journalEntries, this.database.assets, this.database.meta, this.database.drafts], async () => {
-      if (draftKey) await this.database.drafts.delete(draftKey)
+      if (draftKey) {
+        if (remainingDraft === undefined) await this.database.drafts.delete(draftKey)
+        else await this.database.drafts.put({ key: draftKey, value: remainingDraft })
+      }
       const existingTx = await this.database.transactions.bulkGet(transactions.map((item) => item.id))
       const existingJournals = await this.database.journalEntries.bulkGet(journals.map((item) => item.id))
       const existingAssets = await this.database.assets.bulkGet(assets.map((item) => item.id))

@@ -45,25 +45,38 @@ export function JournalRow({ item, fresh, large, gallery, linked = [] }: { item:
 function useEditor<T extends object>(owner: PhotoOwner, initial: T) {
   const { ix, toast } = useApp()
   const local = useLocalDraft(`${owner.kind}:${owner.record.id}`, {
-    form: initial, ids: owner.record.assetIds ?? [], added: [] as MediaAsset[]
+    changes: {} as Partial<T>, removed: [] as string[], added: [] as MediaAsset[]
   })
-  const { form, ids, added } = local.value
-  const set = (patch: Partial<T>) => local.field('form')((current) => ({ ...current, ...patch }))
+  const { changes = {} as Partial<T>, removed = [], added } = local.value
+  const form = { ...initial, ...changes }
+  const set = (patch: Partial<T>) => {
+    const next = { ...changes, ...patch }
+    for (const key of Object.keys(patch) as Array<keyof T>) {
+      if (Object.is(next[key], initial[key])) delete next[key]
+    }
+    local.change({ changes: next })
+  }
   const lock = useSaveLock()
+  const original = owner.record.assetIds ?? []
+  const ids = [...new Set([...original, ...added.map((item) => item.id)])].filter((id) => !removed.includes(id))
   const known = ids.map((id) => ix.asset(id) ?? added.find((item) => item.id === id)).filter((item): item is MediaAsset => Boolean(item))
   const add = async (files: File[]) => {
     try {
-      const assets = await filesToAssets(files, [...ix.assets, ...added])
-      local.field('added')((current) => [...current, ...assets.filter((item) => !ix.asset(item.id) && !current.some((entry) => entry.id === item.id))])
-      local.field('ids')((current) => [...new Set([...current, ...assets.map((item) => item.id)])])
+      const photos = await filesToAssets(files, [...ix.assets, ...added])
+      local.change({
+        added: [...added, ...photos.filter((item) => !original.includes(item.id) && !added.some((entry) => entry.id === item.id))],
+        removed: removed.filter((id) => !photos.some((item) => item.id === id))
+      })
     } catch (error) { toast(error instanceof Error ? error.message : '图片没有读出来') }
   }
-  const usedElsewhere = (id: string) => ix.journals.some((item) => item.id !== owner.record.id && item.assetIds.includes(id)) || ix.tx.some((item) => item.id !== owner.record.id && item.assetIds?.includes(id))
+  const remove = (id: string) => local.change({
+    added: added.filter((item) => item.id !== id),
+    removed: original.includes(id) ? [...removed, id] : removed
+  })
   return {
-    form, set, ...lock, ready: local.ready, clear: local.clear, dirty: local.dirty, ids,
-    added: added.filter((item) => ids.includes(item.id)),
-    removed: (owner.record.assetIds ?? []).filter((id) => !ids.includes(id) && !usedElsewhere(id)),
-    field: <div className="f full"><span>图片</span><PendingPhotos assets={known} onRemove={(id) => local.field('ids')((current) => current.filter((item) => item !== id))} /><PhotoInput className="btn small ghost" onFiles={(files) => void add(files)}><Icon name="photo" />加图片</PhotoInput></div>
+    form, set, ...lock, ready: local.ready, clear: local.clear, reset: local.reset, dirty: local.dirty,
+    changes, draftKey: local.key, added, removed,
+    field: <div className="f full"><span>图片</span><PendingPhotos assets={known} onRemove={remove} /><PhotoInput className="btn small ghost" onFiles={(files) => void add(files)}><Icon name="photo" />加图片</PhotoInput></div>
   }
 }
 
@@ -80,9 +93,12 @@ export function TxEditor({ record, onClose }: { record: Transaction; onClose: ()
   const save = async () => {
     const amountCents = toCents(form.amount)
     if (amountCents <= 0) { toast('金额要大于 0'); return }
-    const { amount: _amount, tagText, ...rest } = form
-    await repository.saveTransaction({ ...rest, amountCents, note: form.note.trim() || ix.category(form.categoryId)?.name || '未命名', tags: splitTags(tagText), assetIds: photos.ids, updatedAt: Date.now() }, photos.added, photos.removed)
-    photos.clear(); await refresh(); onClose(); toast('改好了', true)
+    const { amount, tagText, ...changes } = photos.changes
+    if (amount !== undefined) changes.amountCents = amountCents
+    if (tagText !== undefined) changes.tags = splitTags(tagText)
+    if (changes.note !== undefined) changes.note = form.note.trim() || ix.category(form.categoryId)?.name || '未命名'
+    await repository.saveTransaction({ id: record.id, changes, draftKey: photos.draftKey }, photos.added, photos.removed)
+    photos.reset(); await refresh(); onClose(); toast('改好了', true)
   }
   const remove = async () => { await repository.softDeleteTransaction(record.id); photos.clear(); await refresh(); onClose(); toast('删掉了一笔', true) }
   return <Drawer title="编辑账目" sub={dayLabel(record.date)} onClose={onClose}>
@@ -100,7 +116,7 @@ export function TxEditor({ record, onClose }: { record: Transaction; onClose: ()
         <label className="check full"><input type="checkbox" checked={form.worthy} onChange={(event) => set({ worthy: event.target.checked })} />值得的花费，放进回顾</label>
         {photos.field}
       </div>
-      <EditorActions saving={photos.saving} clear={photos.dirty ? photos.clear : undefined} onDelete={() => void photos.run(remove)} onClose={onClose} />
+      <EditorActions saving={photos.saving} clear={photos.dirty ? photos.clear : undefined} onDelete={() => void photos.run(remove)} onClose={() => { photos.clear(); onClose() }} />
     </form>
   </Drawer>
 }
@@ -113,9 +129,13 @@ export function JournalEditor({ record, onClose }: { record: JournalEntry; onClo
   const save = async () => {
     const title = form.title.trim() || form.body.trim().slice(0, 18)
     if (!title) { toast('写几个字再保存'); return }
-    const { tagText, ...rest } = form
-    await repository.saveJournal({ ...rest, title, body: form.body.trim(), mood: form.mood?.trim() || undefined, tags: splitTags(tagText), assetIds: photos.ids, updatedAt: Date.now() }, photos.added, photos.removed)
-    photos.clear(); await refresh(); onClose(); toast('改好了', true)
+    const { tagText, ...changes } = photos.changes
+    if (tagText !== undefined) changes.tags = splitTags(tagText)
+    if (changes.title !== undefined) changes.title = title
+    if (changes.body !== undefined) changes.body = form.body.trim()
+    if ('mood' in changes) changes.mood = form.mood?.trim() || undefined
+    await repository.saveJournal({ id: record.id, changes, draftKey: photos.draftKey }, photos.added, photos.removed)
+    photos.reset(); await refresh(); onClose(); toast('改好了', true)
   }
   const remove = async () => { await repository.softDeleteJournal(record.id); photos.clear(); await refresh(); onClose(); toast('删掉了一条记事', true) }
   return <Drawer title="编辑记事" sub={dayLabel(record.date)} onClose={onClose}>
@@ -130,7 +150,7 @@ export function JournalEditor({ record, onClose }: { record: JournalEntry; onClo
         <label className="check full"><input type="checkbox" checked={form.highlight} onChange={(event) => set({ highlight: event.target.checked })} />有意义的事</label>
         {photos.field}
       </div>
-      <EditorActions saving={photos.saving} clear={photos.dirty ? photos.clear : undefined} onDelete={() => void photos.run(remove)} onClose={onClose} />
+      <EditorActions saving={photos.saving} clear={photos.dirty ? photos.clear : undefined} onDelete={() => void photos.run(remove)} onClose={() => { photos.clear(); onClose() }} />
     </form>
   </Drawer>
 }

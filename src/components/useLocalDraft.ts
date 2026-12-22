@@ -26,10 +26,11 @@ export function useLocalDraft<T extends object>(key: string, initial: T) {
     return () => { alive = false; current.active = false }
   }, [key, toast])
 
-  const reset = () => {
+  // 入账事务已同步写回剩余内容，此处只更新界面。
+  const reset = (remaining?: T) => {
     current.generation++
-    current.value = initial
-    if (current.active) { setValue(initial); setDirty(false) }
+    current.value = remaining ?? initial
+    if (current.active) { setValue(current.value); setDirty(Boolean(remaining)) }
   }
   const clear = () => {
     reset()
