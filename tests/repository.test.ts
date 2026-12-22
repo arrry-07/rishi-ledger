@@ -1,4 +1,5 @@
 import 'fake-indexeddb/auto'
+import Dexie from 'dexie'
 import { exportLedgerZip, importLedgerZip, serializeLedger } from '../src/domain/sync/archiveZip'
 import { decodeQrChunks, encodeQrChunks } from '../src/domain/sync/qrTransfer'
 import { prepareCloudSnapshot } from '../src/domain/sync/cloudCrypto'
@@ -665,6 +666,36 @@ describe('LedgerRepository 同步边界', () => {
     expect((await repo.snapshot()).savingsGoals[0].currentCents).toBe(800)
     await stack.pop()
     expect((await repo.snapshot()).savingsGoals[0].currentCents).toBe(0)
+  })
+
+
+  it.each([1, 2])('从 v%i 升级保留图片、明细和只有记事的账本，不注入演示流水', async (version) => {
+    const name = `upgrade-${version}`
+    const old = new Dexie(name)
+    old.version(version).stores({
+      accounts: 'id', categories: 'id', transactions: 'id', journalEntries: 'id', assets: 'id',
+      recurringRules: 'id', savingsGoals: 'id', meta: 'key'
+    })
+    await old.table('accounts').put(makeAccount('account-bank', '原有账户'))
+    await old.table('journalEntries').put(makeJournal('mine', '过去的记事'))
+    await old.table('assets').put(makeAsset('image', 'test'))
+    await old.table('savingsGoals').put(makeGoal('mine'))
+    await old.table('meta').put({ key: 'schemaVersion', value: version, updatedAt: 1 })
+    old.close()
+    const upgraded = new FolioDB(name)
+    try {
+      const ledger = new LedgerRepository(upgraded, new UndoStack())
+      await ledger.seedDemo()
+      await ledger.ensureBasics()
+      const result = await ledger.snapshot()
+      expect(result.journalEntries.find((row) => row.id === 'mine')?.title).toBe('过去的记事')
+      expect(await result.assets[0].blob.text()).toBe('img-image')
+      expect(result.savingsGoals.find((row) => row.id === 'mine')?.deposits).toHaveLength(1)
+      expect.soft(result.accounts.find((row) => row.id === 'account-bank')?.name).toBe('原有账户')
+      expect(result.transactions).toHaveLength(0)
+    } finally {
+      await upgraded.delete()
+    }
   })
 
 })

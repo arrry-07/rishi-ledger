@@ -427,12 +427,17 @@ export class LedgerRepository {
 
   async seedDemo(force = false): Promise<void> {
     await this.ready()
-    if (!force && (await this.database.meta.get('demoMode'))?.value === 'cleared') return
-    if (!force && (await this.database.transactions.count()) > 0) return
-    const demo = createDemoLedger()
     const previous = await this.database.transaction('rw', this.database.tables, async () => {
-      const before = await this.readAllTables()
+      if (!force) {
+        // 旧版本可能只有记事、账户或存款，从未创建流水和演示标记。
+        if (await this.database.meta.get('demoMode')) return
+        for (const table of this.database.tables) {
+          if (table.name !== 'meta' && await table.count()) return
+        }
+      }
+      const demo = createDemoLedger()
       if (force) {
+        const before = await this.readAllTables()
         const applied = { ...demo, assets: [], meta: [
           ...before.meta.filter((row) => row.key === 'pinAuth'),
           { key: 'demoMode', value: 'loaded', updatedAt: demo.accounts[0].updatedAt },
