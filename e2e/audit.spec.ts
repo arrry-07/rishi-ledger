@@ -76,6 +76,7 @@ test('本月至今只比上月同期，大幅变化改报差额', async ({ app }
     await expect(app.locator('.review')).toHaveCount(0)
   }
   await go(app, 'insights')
+  await expect(app.locator('.sfig .card').nth(1).locator('b')).toHaveText('¥120')
   const expense = app.locator('.sfig .delta').nth(1)
   await expect(expense).toContainText('上月同期 ¥10')
   await expect(expense).toContainText('多 ¥30')

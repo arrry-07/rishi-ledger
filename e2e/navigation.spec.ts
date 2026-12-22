@@ -43,3 +43,22 @@ test('命令面板等目标挂载后聚焦和滚动', async ({ app }) => {
   await app.getByText('备份和导出', { exact: true }).click()
   await expect(app.locator('#set-backup')).toBeInViewport()
 })
+
+test('关闭抽屉后零到一毫秒改 hash，连续八次不丢导航', async ({ app }) => {
+  test.setTimeout(60000)
+  await go(app, 'calendar')
+  for (let i = 0; i < 8; i++) {
+    await app.click('.cc.tdy')
+    await app.locator('.drw .dh button').evaluate((button: HTMLButtonElement, delay) => {
+      button.click()
+      setTimeout(() => { location.hash = 'review' }, delay)
+    }, i % 2)
+    await expect(app.locator('.tl')).toBeVisible()
+    await app.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))))
+    await expect(app).toHaveURL(/#review$/)
+    await app.goBack()
+    await expect(app.locator('.cal')).toBeVisible()
+  }
+  await app.goBack()
+  await expect(app.locator('#cin')).toBeVisible()
+})
