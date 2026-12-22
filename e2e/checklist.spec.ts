@@ -12,7 +12,10 @@ const table = <T>(app: Page, name: string) => app.evaluate(async (store) => {
   db.close()
   return rows
 }, name) as Promise<T[]>
-const allowClipboard = (app: Page) => app.context().grantPermissions(['clipboard-read', 'clipboard-write'])
+/** Chrome 要先给剪贴板权限；Firefox 和 WebKit 没有这项权限可给，读剪贴板还会弹确认，改成记下写进去的文字。 */
+const allowClipboard = (app: Page) => app.context().browser()?.browserType().name() === 'chromium'
+  ? app.context().grantPermissions(['clipboard-read', 'clipboard-write'])
+  : app.evaluate(() => { let text = ''; Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (next: string) => { text = next }, readText: async () => text } }) })
 const clipboard = (app: Page) => app.evaluate(() => navigator.clipboard.readText())
 
 test.describe('今日', () => {
@@ -146,7 +149,8 @@ test.describe('设置', () => {
     await expect(card.getByRole('status')).toContainText('Key')
   })
 
-  test('同步文件夹：选一个文件夹，写进去再合并', async ({ app }) => {
+  test('同步文件夹：选一个文件夹，写进去再合并', async ({ app, browserName }) => {
+    test.skip(browserName === 'webkit', 'Safari 不能选文件夹，也不能往内置文件夹直接写，页面上本来就不给用')
     await app.evaluate(() => { Object.assign(window, { showDirectoryPicker: () => navigator.storage.getDirectory() }) })
     await go(app, 'settings', 'backup')
     await app.locator('#set-backup').getByRole('button', { name: '选择文件夹' }).click()

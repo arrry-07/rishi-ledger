@@ -547,7 +547,8 @@ test.describe('云同步界面', () => {
     await expect(card.getByRole('status')).toHaveCount(0)
   })
 
-  test('没有原生识别时，两处扫码都能读出应用自己生成的二维码', async ({ app }) => {
+  test('没有原生识别时，两处扫码都能读出应用自己生成的二维码', async ({ app, browserName }) => {
+    test.skip(browserName === 'webkit', 'Playwright 的 WebKit 没有 captureStream，没法用画布假装相机；扫码逻辑见 tests/qrCamera.test.ts')
     await mockCloudLedger(app)
     const card = await enableSync(app)
     await card.getByRole('button', { name: '显示' }).click()

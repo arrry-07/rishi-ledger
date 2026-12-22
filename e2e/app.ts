@@ -18,10 +18,12 @@ export const test = base.extend<{ app: Page }>({
     await use(disk)
     await disk.close()
   },
-  app: async ({ page, baseURL }, use) => {
+  app: async ({ page, baseURL, browserName }, use) => {
     const problems: string[] = []
+    // 用例故意给坏字体时，Firefox 会往控制台报字体错误，别的浏览器不报
+    const badFont = (text: string) => browserName === 'firefox' && text.includes('downloadable font: rejected by sanitizer')
     page.on('pageerror', (error) => problems.push(`页面异常：${error}`))
-    page.on('console', (message) => { if (message.type() === 'error' && !message.location().url.includes('/local-api/') && !message.location().url.includes('/api/ai/chat') && !message.location().url.includes('/api/ledger')) problems.push(`控制台报错：${message.text()}`) })
+    page.on('console', (message) => { if (message.type() === 'error' && !badFont(message.text()) && !message.location().url.includes('/local-api/') && !message.location().url.includes('/api/ai/chat') && !message.location().url.includes('/api/ledger')) problems.push(`控制台报错：${message.text()} ${message.location().url}`) })
     page.on('dialog', (dialog) => void dialog.accept())
     await page.route((url) => url.protocol.startsWith('http') && url.origin !== baseURL, (route) => { problems.push(`访问了外部地址：${route.request().url()}`); return route.abort() })
     await page.clock.install({ time: NOW })

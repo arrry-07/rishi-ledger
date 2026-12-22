@@ -123,6 +123,8 @@ test.describe('记下', () => {
     await confirm(app).click()
     await expect(app.locator('.day')).toContainText('周末爬山')
     await expect(app.locator('.day')).toContainText('排队很久')
+    // 从草稿恢复的图片入账后要真的显示得出来，Safari 曾经是坏图
+    await expect.poll(() => app.locator('.day .ph img').first().evaluate((image: HTMLImageElement) => image.naturalWidth)).toBe(320)
   })
 
   test('大模型列好清单后问一句账，清单和改过的内容还在', async ({ app }) => {

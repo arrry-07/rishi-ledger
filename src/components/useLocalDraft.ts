@@ -2,6 +2,17 @@ import { useLayoutEffect, useMemo, useRef, useState, type SetStateAction } from 
 import { useApp } from '../app-context'
 import { db } from '../db/database'
 
+/**
+ * 草稿里的图片先复制到内存。入账时会在同一步里删草稿、存图片，
+ * Safari 的图片还指着草稿那份文件，草稿一删就读不出来，要重开浏览器才恢复。
+ */
+async function detach<T>(value: T): Promise<T> {
+  if (value instanceof Blob) return new Blob([await value.arrayBuffer()], { type: value.type }) as T
+  if (Array.isArray(value)) return await Promise.all(value.map(detach)) as T
+  if (value?.constructor !== Object) return value
+  return Object.fromEntries(await Promise.all(Object.entries(value).map(async ([name, item]) => [name, await detach(item)]))) as T
+}
+
 /** 按编辑入口和日期切换草稿。读取完成才允许输入，避免慢读覆盖刚写的字。 */
 export function useLocalDraft<T extends object>(key: string, initial: T) {
   const { toast } = useApp()
@@ -17,7 +28,7 @@ export function useLocalDraft<T extends object>(key: string, initial: T) {
     setLoaded('')
     setValue(current.value)
     setDirty(false)
-    void db.drafts.get(key).then((row) => {
+    void db.drafts.get(key).then(detach).then((row) => {
       if (!alive || !row) return
       current.value = row.value as T
       setValue(current.value)
