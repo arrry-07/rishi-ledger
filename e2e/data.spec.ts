@@ -161,3 +161,30 @@ test('解锁校验途中另一标签再次上锁，旧校验结果不能解锁',
   await expect(app.locator('.lock')).toBeVisible()
   await other.close()
 })
+
+test('PIN 还没验完就切到后台，回来仍要解锁', async ({ app }) => {
+  await go(app, 'settings', 'lock')
+  await app.locator('#pin').fill('1357')
+  await app.locator('#pin-again').fill('1357')
+  await app.getByRole('button', { name: '保存 PIN' }).click()
+  await expect(app.locator('.toast')).toContainText('隐私锁已设好')
+  await app.getByRole('button', { name: '立即上锁' }).click()
+  await app.evaluate(() => {
+    const derive = crypto.subtle.deriveBits.bind(crypto.subtle)
+    crypto.subtle.deriveBits = async (...args) => {
+      await new Promise<void>((resume) => Object.assign(window, { finishCheck: resume }))
+      return derive(...args)
+    }
+  })
+  await app.locator('.lock input').fill('1357')
+  await app.getByRole('button', { name: '解锁' }).click()
+  await app.waitForFunction(() => 'finishCheck' in window)
+  await app.evaluate(() => {
+    Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'hidden' })
+    document.dispatchEvent(new Event('visibilitychange'))
+    Reflect.deleteProperty(document, 'visibilityState')
+  })
+  await app.evaluate(() => (window as unknown as { finishCheck: () => void }).finishCheck())
+  await app.waitForTimeout(300)
+  await expect(app.locator('.lock')).toBeVisible()
+})

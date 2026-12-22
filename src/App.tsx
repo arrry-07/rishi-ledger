@@ -105,7 +105,12 @@ export default function App() {
     }
   }, [snapshot, pin])
   useEffect(() => {
-    const listener = () => { if (document.visibilityState === 'hidden' && pin) setLocked(true) }
+    const listener = () => {
+      if (document.visibilityState !== 'hidden' || !pin) return
+      setLocked(true)
+      // 换一张锁屏，离开前还没验完的 PIN 作废
+      setLockVersion((version) => version + 1)
+    }
     document.addEventListener('visibilitychange', listener)
     return () => document.removeEventListener('visibilitychange', listener)
   }, [pin])
