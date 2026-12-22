@@ -85,7 +85,7 @@ describe('bill CSV import', () => {
     ].join('\n')
     const { rows } = await parseAlipayCsv(csv)
     const old = await Promise.all(['alipay|order|M1', 'alipay|order|M2', 'alipay|order|M3', 'alipay|2026-12-02|10:18|500|店|话费充值 · 店']
-      .map(async (raw) => ({ fingerprint: await sha256Hex(raw), type: 'transfer' as const })))
+      .map(async (raw, index) => ({ fingerprint: await sha256Hex(raw), type: 'transfer' as const, date: rows[index].date, time: rows[index].time })))
     expect(deduplicateTransactions(rows, old).added).toEqual([])
     expect(deduplicateTransactions(rows, [{ ...old[0], type: 'expense' }]).added).toHaveLength(4)
   })
@@ -99,11 +99,26 @@ describe('bill CSV import', () => {
     ].join('\n'))
     const existing = [
       { fingerprint: await sha256Hex('wechat|2026-12-03|12:34|1000||话费充值'), type: 'transfer' as const },
-      { fingerprint: await sha256Hex('wechat|order|A'), type: 'transfer' as const },
+      { fingerprint: await sha256Hex('wechat|order|A'), type: 'transfer' as const, date: '2026-12-03', time: '12:35' },
       { fingerprint: await sha256Hex('wechat|order|B'), type: 'expense' as const }
     ]
     expect(deduplicateTransactions(rows, existing).added).toEqual([rows[2]])
     expect(deduplicateTransactions(rows, [...existing, rows[2]]).added).toEqual([])
+  })
+
+  it('充值类原单不挡同单号的退款，同分钟整分和非整分两笔都保留', async () => {
+    const header = '交易时间,交易类型,商品,收/支,金额,交易单号\n'
+    const bill = async (row: string) => (await parseWechatCsv(header + row)).rows
+    const paid = await bill('2026-12-03 12:34:56,消费,话费充值,支出,10,A')
+    const refund = await bill('2026-12-05 09:00:01,退款,话费充值,收入,10,A')
+    expect.soft(deduplicateTransactions(refund, paid).added).toHaveLength(1)
+    // 旧版把原单记成内部转账，并漏掉退款
+    expect.soft(deduplicateTransactions(refund, paid.map((row) => ({ ...row, type: 'transfer' as const }))).added).toHaveLength(1)
+    const whole = await bill('2026-12-03 12:34:00,消费,咖啡,支出,10,')
+    const later = await bill('2026-12-03 12:34:25,消费,咖啡,支出,10,')
+    expect.soft(deduplicateTransactions(later, whole).added).toHaveLength(1)
+    const old = [{ fingerprint: await sha256Hex('wechat|2026-12-03|12:34|1000||咖啡'), type: 'expense' as const }]
+    expect(deduplicateTransactions([...whole, ...later], old).added).toEqual([])
   })
 
   it('微信和支付宝接受前导加号金额', async () => {

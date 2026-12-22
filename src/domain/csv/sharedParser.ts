@@ -141,9 +141,8 @@ export async function parseCsvWithOptions(input: string | ArrayBuffer | Uint8Arr
     const counterparty = row[indexes.counterparty] ?? ''
     const orderNo = indexes.orderNo >= 0 ? row[indexes.orderNo] : undefined
     const original = { platform: options.platform, orderNo, date: dateTime.date, time: dateTime.time, amountCents, counterparty, note }
-    const preciseTime = dateTime.seconds === '00' ? dateTime.time : `${dateTime.time}:${dateTime.seconds}`
     const fingerprint = await transactionFingerprint({
-      ...original, time: preciseTime, platform: refund ? `${options.platform}:refund` : options.platform
+      ...original, time: `${dateTime.time}:${dateTime.seconds}`, platform: refund ? `${options.platform}:refund` : options.platform
     })
     output.push({
       id: `import-${fingerprint.slice(0, 16)}`,
@@ -160,6 +159,7 @@ export async function parseCsvWithOptions(input: string | ArrayBuffer | Uint8Arr
       status,
       fingerprint,
       ...await readLegacy(row),
+      legacyMatchesTime: refund && Boolean(orderNo),
       source: options.source
     })
   }
