@@ -92,29 +92,22 @@ export function createDemoLedger(today = new Date()): DemoLedger {
   return { accounts, categories, transactions: tx, journalEntries: journals, recurringRules, savingsGoals }
 }
 
-/** 旧账本的 demoMode 写入稍晚于生成时间。用各行相对模板的时间偏移还原生成时刻，
- * 取出现次数最多的值，不用最后编辑时间推测用户是否改过。新账本直接记录生成时刻。
- * 必须 ID、日期、金额、图片等全部字段都与原始模板一致才排除，无法确认的保留。
- * 不修改输入，网络成功前只把此视图交给原有加密上传流程。 */
+// 撤销会重写时间戳，跨时区会改变示例日期。按 ID 对照模板，只比较业务内容，
+// 同样忽略存入明细里的日期与时间戳。对象键顺序不影响比较，数组保持原顺序。
+function content(row: SyncFields) {
+  return JSON.stringify(row, (key, value) => {
+    if (['updatedAt', 'deletedAt', 'date', 'deadline'].includes(key)) return undefined
+    return value && typeof value === 'object' && !Array.isArray(value)
+      ? Object.fromEntries(Object.keys(value).sort().map((name) => [name, value[name]])) : value
+  })
+}
+
 export function withoutUnchangedDemo(book: LedgerSnapshot): LedgerSnapshot {
   const flag = book.meta.find((row) => row.key === 'demoMode')
   if (flag?.value !== 'loaded') return book
-  const initial = createDemoLedger(new Date(flag.updatedAt))
-  const votes = new Map<number, number>([[flag.updatedAt, 1]])
-  for (const name of Object.keys(initial) as Array<keyof DemoLedger>) {
-    const times = new Map(book[name].map((row) => [row.id, row.updatedAt]))
-    for (const row of initial[name]) {
-      const time = times.get(row.id)
-      if (time === undefined) continue
-      const stamp = time + (flag.updatedAt - row.updatedAt)
-      if (stamp <= flag.updatedAt) votes.set(stamp, (votes.get(stamp) ?? 0) + 1)
-    }
-  }
-  const stamp = [...votes].sort((a, b) => b[1] - a[1])[0][0]
-  const seed = createDemoLedger(new Date(stamp))
-  const same = (a: SyncFields, b: SyncFields) => JSON.stringify(a) === JSON.stringify(b)
+  const seed = createDemoLedger()
   const keep = <T extends SyncFields>(rows: T[], originals: T[]) =>
-    rows.filter((row) => !originals.some((example) => example.id === row.id && same(row, example)))
+    rows.filter((row) => !originals.some((example) => example.id === row.id && content(row) === content(example)))
   return {
     ...book,
     transactions: keep(book.transactions, seed.transactions),
@@ -125,12 +118,12 @@ export function withoutUnchangedDemo(book: LedgerSnapshot): LedgerSnapshot {
     accounts: book.accounts.map((row) => {
       const example = seed.accounts.find((entry) => entry.id === row.id)
       if (!example || row.initialBalanceCents !== example.initialBalanceCents) return row
-      return { ...row, initialBalanceCents: 0, updatedAt: same(row, example) ? 0 : row.updatedAt }
+      return { ...row, initialBalanceCents: 0, updatedAt: content(row) === content(example) ? 0 : row.updatedAt }
     }),
     categories: book.categories.map((row) => {
       const example = seed.categories.find((entry) => entry.id === row.id)
       if (!example || row.monthlyBudgetCents !== example.monthlyBudgetCents) return row
-      return { ...row, monthlyBudgetCents: null, updatedAt: same(row, example) ? 0 : row.updatedAt }
+      return { ...row, monthlyBudgetCents: null, updatedAt: content(row) === content(example) ? 0 : row.updatedAt }
     }),
     meta: book.meta.map((row) => row === flag ? { ...flag, value: 'cleared', updatedAt: Date.now() } : row)
   }

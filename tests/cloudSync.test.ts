@@ -487,6 +487,55 @@ describe('CloudSyncClient', () => {
     expect(cloud.assets).toHaveLength(0)
   })
 
+  it.each(['清空后撤销', '跨时区'])('%s再创建或接入，不上传演示行、不覆盖云端预算和期初', async (scenario) => {
+    const server = createServer()
+    const zone = scenario === '跨时区' ? vi.spyOn(Date.prototype, 'getTimezoneOffset') : undefined
+    const setup = async () => {
+      const device = createDevice(server.fetch)
+      // 模拟从 UTC+14 到 UTC−10，确保目标与存入明细的日期也变化。
+      zone?.mockReturnValue(-840)
+      await device.repo.seedDemo()
+      zone?.mockReturnValue(600)
+      if (scenario === '清空后撤销') {
+        await device.repo.clearLedger()
+        await device.stack.pop()
+      }
+      return device
+    }
+    const a = await setup()
+    const enabled = await a.sync.enableNew(SETUP_CODE)
+    expect(enabled.phase).toBe('idle')
+    const clean = await a.repo.snapshot()
+    expect(clean.categories.find((x) => x.id === 'cat-food')).toMatchObject({ monthlyBudgetCents: null, updatedAt: 0 })
+    expect(clean.accounts.find((x) => x.id === 'account-bank')).toMatchObject({ initialBalanceCents: 0, updatedAt: 0 })
+    await a.database.categories.update('cat-food', { monthlyBudgetCents: 4321, updatedAt: 42 })
+    await a.database.accounts.update('account-bank', { initialBalanceCents: 12345, updatedAt: 42 })
+    await a.sync.syncNow()
+    const b = await setup()
+    expect((await b.sync.connectExisting(enabled.syncCode!)).phase).toBe('idle')
+    const c = createDevice(server.fetch)
+    expect((await c.sync.connectExisting(enabled.syncCode!)).phase).toBe('idle')
+    zone?.mockRestore()
+    for (const snapshot of [clean, await b.repo.snapshot(), await c.repo.snapshot()]) {
+      expect([...snapshot.transactions, ...snapshot.journalEntries, ...snapshot.recurringRules, ...snapshot.savingsGoals]).toEqual([])
+      if (snapshot === clean) continue
+      expect(snapshot.categories.find((x) => x.id === 'cat-food')?.monthlyBudgetCents).toBe(4321)
+      expect(snapshot.accounts.find((x) => x.id === 'account-bank')?.initialBalanceCents).toBe(12345)
+    }
+  })
+
+  it('演示账改金额、账户改名都保留，只有未改动的演示期初归零', async () => {
+    const a = createDevice(createServer().fetch)
+    await a.repo.seedDemo()
+    const tx = (await a.repo.snapshot()).transactions[0]
+    await a.database.transactions.update(tx.id, { amountCents: 1234 })
+    await a.database.accounts.update('account-bank', { name: '自用账户', updatedAt: 123 })
+    await a.sync.enableNew(SETUP_CODE)
+    const book = await a.repo.snapshot()
+    expect(book.transactions).toMatchObject([{ id: tx.id, amountCents: 1234 }])
+    expect(book.accounts.find((x) => x.id === 'account-bank')).toMatchObject({ name: '自用账户', initialBalanceCents: 0, updatedAt: 123 })
+  })
+
   it('版本号兼容弱 ETag，其他写法一律不认', () => {
     expect(parseRevisionEtag('"3"')).toBe(3)
     expect(parseRevisionEtag('W/"3"')).toBe(3)
