@@ -122,7 +122,7 @@ npm run test:e2e    # 浏览器回归，先 build，用电脑上已装的 Chrome
 | `e2e/` | 浏览器回归 |
 | `tests/parserCorpus.ts` | 解析器的测试句和期望结果 |
 
-技术栈：React 19、TypeScript、Vite、Dexie、Tailwind CSS。更多背景见 [解析器问题与修复记录](docs/parser-issues.md) 和 [界面规格](docs/ui-v3.md)。
+技术栈：React 19、TypeScript、Vite、Dexie、Tailwind CSS。更多背景见 [解析器问题与修复记录](docs/parser-issues.md) 和 [界面规范](docs/DESIGN_SPEC.md)。
 
 ## 许可证
 

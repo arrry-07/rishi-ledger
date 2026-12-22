@@ -2,7 +2,7 @@ import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState
 
 /**
  * 全站共用动效，由 kit.tsx 一起导出。进 180–240ms、退 120–160ms，只动 transform、opacity、clip-path，
- * 展开收起动 grid 行高。规则和清单见 docs/ui-style-2.md 第三节。
+ * 展开收起动 grid 行高。规则见 docs/DESIGN_SPEC.md。
  */
 const EASE = 'cubic-bezier(.2, .7, .2, 1)'
 const IN = 220
