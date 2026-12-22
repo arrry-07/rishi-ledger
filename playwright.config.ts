@@ -4,6 +4,9 @@ import { defineConfig } from '@playwright/test'
 // 几个工作树同时跑时用 E2E_PORT 错开端口
 const PORT = Number(process.env.E2E_PORT) || 4187
 
+/** 平时用 Chrome；E2E_BROWSER=firefox 或 webkit 时换 Playwright 自带的浏览器，要先 npx playwright install。 */
+const BROWSER = process.env.E2E_BROWSER as 'firefox' | 'webkit' | undefined
+
 export default defineConfig({
   testDir: 'e2e',
   fullyParallel: true,
@@ -15,7 +18,7 @@ export default defineConfig({
   reporter: process.env.CI ? [['list'], ['github'], ['html', { open: 'never' }]] : 'list',
   use: {
     baseURL: `http://127.0.0.1:${PORT}`,
-    channel: 'chrome',
+    ...(BROWSER ? { browserName: BROWSER } : { channel: 'chrome' }),
     viewport: { width: 1440, height: 900 },
     locale: 'zh-CN',
     timezoneId: 'Asia/Shanghai',

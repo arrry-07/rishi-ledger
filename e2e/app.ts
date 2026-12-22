@@ -11,6 +11,13 @@ export const NOW = new Date('2026-12-20T12:00:00+08:00')
  * 模拟接口故意返回的错误除外，浏览器会把它记进控制台。
  */
 export const test = base.extend<{ app: Page }>({
+  // WebKit 的隐私环境不让 IndexedDB 存图片，换成用完就删的临时磁盘环境，和真实 Safari 一样
+  context: async ({ context, playwright, browserName, baseURL, viewport, locale, timezoneId, serviceWorkers, hasTouch, isMobile, contextOptions }, use) => {
+    if (browserName !== 'webkit') return use(context)
+    const disk = await playwright.webkit.launchPersistentContext('', { ...contextOptions, baseURL, viewport, locale, timezoneId, serviceWorkers, hasTouch, isMobile })
+    await use(disk)
+    await disk.close()
+  },
   app: async ({ page, baseURL }, use) => {
     const problems: string[] = []
     page.on('pageerror', (error) => problems.push(`页面异常：${error}`))
