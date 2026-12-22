@@ -10,7 +10,7 @@ import { toCents } from '../domain/money'
 import type { MediaAsset } from '../domain/types'
 import { cssVars } from '../lib/css'
 import { dayLabel, nowHM, rangeLabel, todayISO } from '../lib/date'
-import { countRecords, liveDraft, needsCheck, toDraft, toRecords, withoutRow, type Draft, type DraftJournal, type DraftTx } from '../lib/draft'
+import { countRecords, handAdded, liveDraft, needsCheck, toDraft, toRecords, withoutRow, type Draft, type DraftJournal, type DraftTx } from '../lib/draft'
 import { uid, yuan } from '../lib/format'
 import { accountFor, categoryFor, pickable } from '../lib/ledger'
 import { filesToAssets } from '../lib/photos'
@@ -93,8 +93,9 @@ export function useComposer(initial: string, onSaved: (saved: Saved) => void, dr
   const photoNote = (tags: string[]): JournalDraft => ({ id: '', date, title: `${dayLabel(date)}的照片`, body: '', tags, highlight: false, linkedTransactionIndexes: [], source: 'local' })
   const relist = (previous: Draft | null) => {
     const { text, tags } = takeTags(input)
-    const read: ParseResult = text ? parseNaturalLanguage(text, context) : { kind: 'entry', source: 'local', rawText: '', transactions: [], journals: photos.length ? [photoNote(tags)] : [] }
-    return read.kind === 'query' ? null : liveDraft(previous, read, snapshot, date, tags)
+    const read: ParseResult = text ? parseNaturalLanguage(text, context) : { kind: 'entry', source: 'local', rawText: '', transactions: [], journals: photos.length && !previous?.journals.some((item) => !item.read) ? [photoNote(tags)] : [] }
+    const next = read.kind === 'query' ? handAdded(previous) : liveDraft(previous, read, snapshot, date, tags)
+    return next && { ...next, from: input }
   }
   // 边写边列：文字、照片或日期一变就重新列。大模型列出来的不动
   useLayoutEffect(() => {
@@ -133,7 +134,7 @@ export function useComposer(initial: string, onSaved: (saved: Saved) => void, dr
     if (!text) {
       if (!photos.length) return
       setAnswer(null)
-      setDraft(canRead ? toDraft({ kind: 'entry', source: 'local', rawText: '', transactions: [], journals: [photoNote(tags)] }, snapshot, date, []) : relist(null))
+      setDraft(canRead ? { ...toDraft({ kind: 'entry', source: 'local', rawText: '', transactions: [], journals: [photoNote(tags)] }, snapshot, date, []), from: input } : relist(null))
       return
     }
     // 取消过清单、文字没变，再点一次就重新列出来
@@ -148,7 +149,7 @@ export function useComposer(initial: string, onSaved: (saved: Saved) => void, dr
         : await parseWithAIFallback(text, config, context, undefined, controller.signal)
       if (controller.signal.aborted || !shown.current || !unchanged(now, shown.current)) return
       if (error) toast(`这次用了本地规则：${error}`)
-      if (result.kind === 'query' && result.query) { setDraft(null); setAnswer({ query: result.query, result: queryTransactions(ix.tx, result.query, snapshot.categories, snapshot.accounts), notices: result.notices }) }
+      if (result.kind === 'query' && result.query) { const kept = handAdded(draft); setDraft(kept && { ...kept, from: input }); setAnswer({ query: result.query, result: queryTransactions(ix.tx, result.query, snapshot.categories, snapshot.accounts), notices: result.notices }) }
       else { setAnswer(null); setDraft({ ...toDraft(result, snapshot, date, tags), from: input }) }
     } finally { if (request.current === controller) { request.current = null; setBusy(false) } }
   }
@@ -285,6 +286,8 @@ export function ComposerCard({ c, bare, placeholder }: { c: Composer; bare?: boo
   const manual = c.mode === 'manual'
   const listed = !manual && c.draft !== null
   const asking = c.live?.kind === 'query'
+  // 手动加过行时清单还在，查账的按钮也要露出来；外发的方式由清单里的提示来问
+  const query = asking && !manual && !c.canRead
   const main = () => {
     if (manual) return void c.saveManual()
     if (!c.input.trim() && !c.photos.length) return document.getElementById(id)?.focus()
@@ -295,7 +298,7 @@ export function ComposerCard({ c, bare, placeholder }: { c: Composer; bare?: boo
     event.preventDefault()
     event.stopPropagation()
     if (c.saving || c.busy || c.reading || event.repeat) return
-    void (manual ? c.saveManual() : c.draft ? c.commit() : c.recognize())
+    void (manual ? c.saveManual() : c.draft && !query ? c.commit() : c.recognize())
   }
   const sends = c.canRead && !manual && !listed && !c.busy && c.live !== null
   return <section className={`say composer ${bare ? 'bare' : 'card'}`} aria-label="记一笔" inert={c.saving} onKeyDown={onKey}>
@@ -308,7 +311,7 @@ export function ComposerCard({ c, bare, placeholder }: { c: Composer; bare?: boo
       {!manual && <Tool label="语音输入" className={c.listening ? 'live' : ''} onClick={c.listen}><Icon name="mic" /><span>{c.listening ? '在听' : '说话'}</span></Tool>}
       <Tool className="words" onClick={() => c.setMode(manual ? 'natural' : 'manual')}><Icon name="form" /><span>{manual ? '写一段话' : '逐项填'}</span></Tool>
       {c.dirty && !listed && <button type="button" className="quiet" onClick={c.reset}>清空草稿</button>}
-      {!listed && <Button kind="pri" disabled={c.busy || c.saving} title="Ctrl + 回车" onClick={main}>{c.busy ? '识别中' : asking && !manual ? '查账' : '记下'}</Button>}
+      {(!listed || query) && <Button kind="pri" disabled={c.busy || c.saving} title="Ctrl + 回车" onClick={main}>{c.busy ? '识别中' : asking && !manual ? '查账' : '记下'}</Button>}
     </div>
     {listed && <DraftReview c={c} bare={bare} />}
   </section>
@@ -334,12 +337,15 @@ function DraftReview({ c, bare }: { c: Composer; bare?: boolean }) {
   const tags = [...new Set([...draft.tx, ...draft.journals].flatMap((item) => item.tags))]
   const count = countRecords(draft)
   const checking = needsCheck(draft)
-  const stale = !draft.live && draft.from !== undefined && draft.from !== c.input
+  // 会自己跟着文字重列的不用提示。没记下原文的是旧版本留下的清单，分不清文字改没改过
+  const known = draft.from !== undefined
+  const stale = !(draft.live && !c.canRead) && (known ? draft.from !== c.input : c.input.trim() !== '')
+  const again = c.live?.kind === 'query' ? '查账' : '重新识别'
   return <section className="review" aria-label="等你确认" ref={(node) => { if (node && !node.dataset.seen) { node.dataset.seen = '1'; if (!draft.live) node.scrollIntoView({ block: 'nearest', behavior: 'smooth' }) } }}>
     <h2>会记成这样<small>{draft.source === 'ai' ? '这次用大模型识别，' : ''}带虚线的可以点开改</small><button type="button" className="quiet" onClick={c.reset}>清空草稿</button></h2>
     {!bare && <InlineFeedback />}
     {draft.notices?.map((text) => <p className="hintline bad" key={text} role="status">{text}</p>)}
-    {stale && <div className="hintline"><span>文字后来改过，下面还是按原来那段列的。</span><Button small disabled={c.busy || c.reading} onClick={() => void c.recognize()}>重新识别</Button></div>}
+    {stale && <div className="hintline"><span>{known ? '文字后来改过，下面还是按原来那段列的。' : '下面是之前列的，不会跟着文字变。'}{c.live && c.canRead && `点「${again}」会发给${RECEIVER[c.parseMode]}。`}</span>{(c.live || c.photos.length > 0) && <Button small disabled={c.busy || c.reading} onClick={() => void c.recognize()}>{again}</Button>}</div>}
     {draft.fromImage && c.photos.length > 0 && <details className="shots"><summary>看原图，对照金额</summary><div>{c.photos.map((item) => <Shot key={item.id} asset={item} />)}</div></details>}
     {draft.tx.map((item) => {
       const badge = ix.badge(categoryFor(ix.categories, item.category, item.type === 'income' ? 'income' : 'expense')?.id ?? '', item.type)

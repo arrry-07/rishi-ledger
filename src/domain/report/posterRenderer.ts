@@ -1,6 +1,9 @@
 import type { ReportSummary } from './aggregator'
 import { formatCents } from '../money'
 
+/** 海报的数字字体名。和界面用的分开，导出后界面上的数字才不会跟着变。 */
+export const POSTER_NUMBER = 'Newsreader Poster'
+
 export interface PosterOptions {
   theme: 'paper' | 'charcoal'
   scale?: number
@@ -22,7 +25,7 @@ export function renderReportPoster(summary: ReportSummary, options: PosterOption
   const muted = options.theme === 'charcoal' ? '#C4BAA6' : '#4D473C'
   const accent = options.theme === 'charcoal' ? '#F09B7D' : '#A03821'
   const title = '"LXGW WenKai", "Noto Serif SC", Georgia, serif'
-  const number = '"Newsreader Variable", Georgia, serif'
+  const number = `"${POSTER_NUMBER}", "Newsreader Variable", Georgia, serif`
   const body = '"Noto Sans SC Variable", "Microsoft YaHei", system-ui, sans-serif'
   context.fillStyle = accent
   context.fillRect(48, 48, 54, 4)

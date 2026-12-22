@@ -166,10 +166,12 @@ export default function App() {
   useEffect(() => {
     const listener = (event: KeyboardEvent) => {
       if (locked) return
-      const typing = (event.target as HTMLElement).closest?.('input, textarea, select')
+      // 单选、勾选和滑块不是在打字，字母和数字键照常用；方向键留给它们自己
+      const field = (event.target as HTMLElement).closest?.('input, textarea, select')
+      const typing = field && !field.matches('[type=radio], [type=checkbox], [type=range]')
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') { event.preventDefault(); if (!hasLayer()) setPalette(true); return }
       if (typing || event.ctrlKey || event.metaKey || event.altKey || hasLayer()) return
-      const step = event.key === 'ArrowLeft' ? -1 : event.key === 'ArrowRight' ? 1 : 0
+      const step = field ? 0 : event.key === 'ArrowLeft' ? -1 : event.key === 'ArrowRight' ? 1 : 0
       const index = ROUTES.findIndex((_, at) => event.key === String(at + 1))
       if (index >= 0) go(ROUTES[index])
       else if (event.key === '/') { event.preventDefault(); setPalette(true) }

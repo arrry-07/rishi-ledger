@@ -118,7 +118,8 @@
   .rpt .ctl { justify-content: flex-start; }
 }
 @media (max-width: 860px) {
-  .sfig { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .sfig { display: flex; flex-wrap: wrap; }
+  .sfig > div { flex: 1 1 calc(50% - 8px * var(--gap)); min-width: min-content; }
   .sg { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 600px) {

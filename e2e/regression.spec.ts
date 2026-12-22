@@ -197,8 +197,10 @@ test.describe('回看', () => {
     await expect(app.getByRole('dialog')).toContainText('天文馆')
     await app.keyboard.press('Enter')
     await expect(app.locator('h1')).toHaveAccessibleName(/^12月10日/)
+    await expect(app.locator('.bigday')).toHaveText('10')
     await app.keyboard.press('t')
     await expect(app.locator('h1')).toHaveAccessibleName(/^12月20日/)
+    await expect(app.locator('.bigday')).toHaveText('20')
   })
 })
 

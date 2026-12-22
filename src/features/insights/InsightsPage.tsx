@@ -1,3 +1,4 @@
+import posterNumber from '@fontsource-variable/newsreader/files/newsreader-latin-opsz-normal.woff2?url'
 import { useEffect, useState } from 'react'
 import { useApp } from '../../app-context'
 import { PageHead, Rolling, Seg, Stepper } from '../../components/ui'
@@ -5,7 +6,7 @@ import { repository } from '../../db/repository'
 import { calculateAccountBalances, netWorthCents } from '../../domain/money'
 import { polishReportClosing, type AIConfig } from '../../domain/nlp/aiAdapter'
 import { aggregateReport, markdownReport } from '../../domain/report/aggregator'
-import { renderReportPoster } from '../../domain/report/posterRenderer'
+import { POSTER_NUMBER, renderReportPoster } from '../../domain/report/posterRenderer'
 import { openGoals, savingsPlan } from '../../domain/savings/plan'
 import type { Transaction } from '../../domain/types'
 import { cssVars } from '../../lib/css'
@@ -81,10 +82,13 @@ function Report({ month }: { month: string }) {
   const poster = async () => {
     try {
       const sample = `日拾${full.closing}${full.topCategories.map((item) => item.name).join('')}${full.highlights.map((item) => item.title).join('')}支出落在这些地方值得记住这一段的净结余`
-      // 海报保留原来的字体（粗体文楷、带视觉尺寸的数字），界面用不到，导出时才载入
-      await Promise.all([import('lxgw-wenkai-webfont/lxgwwenkai-bold.css'), import('@fontsource-variable/newsreader/opsz.css')])
-      await Promise.all(['700 42px "LXGW WenKai"', '400 17px "Noto Sans SC Variable"', '500 64px "Newsreader Variable"'].map((font) => document.fonts.load(font, `${sample}¥0123456789`)))
-      downloadBlob(await renderReportPoster(full, { theme }), `日拾-${from}-${to}.png`); toast('图片已导出')
+      // 海报保留原来的字体（粗体文楷、带视觉尺寸的数字），界面用不到，导出时才载入。数字字体另起名字，不顶替界面上的
+      const css = await Promise.allSettled([import('lxgw-wenkai-webfont/lxgwwenkai-bold.css')])
+      if (![...document.fonts].some((font) => font.family.includes(POSTER_NUMBER))) document.fonts.add(new FontFace(POSTER_NUMBER, `url(${posterNumber})`, { weight: '200 800' }))
+      const fonts = await Promise.allSettled(['700 42px "LXGW WenKai"', '400 17px "Noto Sans SC Variable"', `500 64px "${POSTER_NUMBER}"`].map((font) => document.fonts.load(font, `${sample}¥0123456789`)))
+      downloadBlob(await renderReportPoster(full, { theme }), `日拾-${from}-${to}.png`)
+      // 断网时字体可能下载不到，图照样导出
+      toast([...css, ...fonts].some((item) => item.status === 'rejected') ? '图片已导出，有的字体没下载下来，用了系统字体' : '图片已导出')
     } catch (error) { toast(error instanceof Error ? error.message : '图片没有导出来') }
   }
   return <section className="card wide rpt">

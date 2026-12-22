@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useApp } from '../../app-context'
 import { Button, Card, Pick, Row } from '../../components/kit'
 import { Seg } from '../../components/ui'
@@ -18,13 +18,20 @@ const PRESET_NOTE: Record<LocalPreset, string> = {
 }
 const PRESETS = [['magpie', 'Magpie DeepSeek'], ['model', '本地模型']] as const
 
+const filled = (saved: AIConfig | undefined): AIConfig => saved ? { ...EMPTY_CONFIG, ...saved, mode: modeOf(saved), zhipu: zhipuPoint(saved) } : EMPTY_CONFIG
+
 export function ReadPanel() {
   const { snapshot, refresh } = useApp()
-  const [config, setConfig] = useState<AIConfig>(() => {
-    const saved = snapshot.meta.find((item) => item.key === 'aiConfig')?.value as AIConfig | undefined
-    return saved ? { ...EMPTY_CONFIG, ...saved, mode: modeOf(saved), zhipu: zhipuPoint(saved) } : EMPTY_CONFIG
-  })
+  const known = snapshot.meta.find((item) => item.key === 'aiConfig')?.value as AIConfig | undefined
+  const [config, setConfig] = useState<AIConfig>(() => filled(known))
   const [message, setMessage] = useState('')
+  const [models, setModels] = useState(false)
+  // 另一个标签页可能刚改过：以库里的为准，免得保存时用旧的盖掉
+  useEffect(() => {
+    let alive = true
+    void repository.getMeta<AIConfig>('aiConfig').then((saved) => { if (alive && JSON.stringify(saved) !== JSON.stringify(known)) setConfig(filled(saved)) })
+    return () => { alive = false }
+  }, [])
   const mode = modeOf(config)
   const preset = config.preset ?? 'magpie'
   const offline = mode === 'local' && preset === 'model'
@@ -45,7 +52,7 @@ export function ReadPanel() {
     <Card>
       {mode === 'zhipu' && <>
         <Row wide title="智谱 Key" hint="只存在这台设备上，不进备份和同步，其他设备要各填一次" htmlFor="ai-zhipu-key"><input id="ai-zhipu-key" type="password" autoComplete="off" placeholder="粘贴到这里" value={zhipu.apiKey} onChange={(event) => setZhipu({ apiKey: event.target.value })} /><a className="btn" href={ZHIPU_KEYS_URL} target="_blank" rel="noreferrer">去申请</a></Row>
-        <details><summary>换模型</summary>
+        <details open={models} onToggle={(event) => setModels(event.currentTarget.open)}><summary>换模型</summary>
           <Row wide title="文字模型" htmlFor="ai-zhipu-model"><input id="ai-zhipu-model" type="text" placeholder={ZHIPU.model} value={zhipu.model} onChange={(event) => setZhipu({ model: event.target.value })} /></Row>
           <Row wide title="图片模型" htmlFor="ai-zhipu-image"><input id="ai-zhipu-image" type="text" placeholder={ZHIPU.imageModel} value={zhipu.imageModel} onChange={(event) => setZhipu({ imageModel: event.target.value })} /></Row>
         </details>
@@ -58,7 +65,7 @@ export function ReadPanel() {
         <Row wide title="Key" hint="只存在这台设备上，不进备份和同步" htmlFor="ai-key"><input id="ai-key" type="password" autoComplete="off" placeholder={mode === 'local' ? '可以不填' : '粘贴到这里'} value={point.apiKey} onChange={(event) => set({ apiKey: event.target.value })} /></Row>
         {mode === 'local' && <Row wide title="思考强度" hint={offline ? '模型不支持就选「不指定」' : '越高越慢，默认「中」'}><Seg label="思考强度" value={point.effort ?? ''} options={offline ? OFFLINE_EFFORTS : DEEPSEEK_EFFORTS} onChange={(effort) => set({ effort })} /></Row>}
       </>}
-      <div className="do-row"><Button kind="pri" onClick={() => void save()}>保存</Button>{mode !== 'rules' && <Button onClick={() => void test()}>测试连接</Button>}{mode === 'zhipu' && <Button onClick={() => setZhipu({ model: ZHIPU.model, imageModel: ZHIPU.imageModel })}>恢复默认模型</Button>}{mode === 'local' && <Button onClick={() => put(offline ? { offline: OFFLINE } : { local: MAGPIE })}>{offline ? '清空' : '恢复默认'}</Button>}</div>
+      <div className="do-row"><Button kind="pri" onClick={() => void save()}>保存</Button>{mode !== 'rules' && <Button onClick={() => void test()}>测试连接</Button>}{mode === 'zhipu' && <Button onClick={() => { setZhipu({ model: ZHIPU.model, imageModel: ZHIPU.imageModel }); setModels(true); setMessage('已换回默认模型，点「保存」生效。') }}>恢复默认模型</Button>}{mode === 'local' && <Button onClick={() => put(offline ? { offline: OFFLINE } : { local: MAGPIE })}>{offline ? '清空' : '恢复默认'}</Button>}</div>
       {message && <p className="msg" role="status">{message}</p>}
     </Card>
   </>

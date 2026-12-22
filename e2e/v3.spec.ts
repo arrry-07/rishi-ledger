@@ -1,7 +1,20 @@
-import { confirm, expect, go, record, test } from './app'
+import { confirm, expect, go, picture, record, test } from './app'
+import type { Page } from '@playwright/test'
 
 const entry = JSON.stringify({ kind: 'entry', transactions: [{ type: 'expense', amount: 22, category: '交通', account: '微信', note: '打车' }], journals: [] })
 const SECTIONS = ['budget', 'accounts', 'repeat', 'read', 'backup', 'bin', 'sync', 'move', 'import', 'look', 'lock', 'keys', 'reset']
+
+/** 填上智谱 Key，转发换成假的：每次都认成同一笔打车。返回发出去的内容。 */
+async function useZhipu(app: Page) {
+  const sent: string[] = []
+  await app.route('**/api/ai/chat', (route) => { sent.push(route.request().postData() ?? ''); return route.fulfill({ json: { choices: [{ message: { content: entry } }] } }) })
+  await go(app, 'settings', 'read')
+  await app.locator('#set-read').getByLabel('智谱 Key').fill('test-key')
+  await app.locator('#set-read').getByRole('button', { name: '保存' }).click()
+  await expect(app.locator('#row-read')).toHaveText('识别方式智谱')
+  await go(app, 'today')
+  return sent
+}
 
 test.describe('记下', () => {
   test('本地规则边写边列，点一次入账，不发请求', async ({ app }) => {
@@ -53,24 +66,114 @@ test.describe('记下', () => {
   })
 
   test('会外发的方式：点第一次才发、只列出来，点第二次才入账', async ({ app }) => {
-    let sent = 0
-    await app.route('**/api/ai/chat', (route) => { sent++; return route.fulfill({ json: { choices: [{ message: { content: entry } }] } }) })
-    await go(app, 'settings', 'read')
-    await app.locator('#set-read').getByLabel('智谱 Key').fill('test-key')
-    await app.locator('#set-read').getByRole('button', { name: '保存' }).click()
-    await expect(app.locator('#row-read')).toHaveText('识别方式智谱')
-    await go(app, 'today')
+    const sent = await useZhipu(app)
     await app.locator('#cin').pressSequentially('打车 22 元')
     await expect(app.locator('.say')).toContainText('会把这段话发给智谱')
     await expect(app.locator('.review')).toHaveCount(0)
-    expect(sent).toBe(0)
+    expect(sent).toHaveLength(0)
     await app.locator('.say .btn.pri').click()
     await expect(app.locator('.review')).toContainText('这次用大模型识别')
-    expect(sent).toBe(1)
+    expect(sent).toHaveLength(1)
     await expect(app.locator('.day .tx', { hasText: '打车' })).toHaveCount(0)
     await app.locator('.say .btn.pri').click()
     await expect(app.locator('.day .tx', { hasText: '打车' })).toHaveCount(1)
-    expect(sent).toBe(1)
+    expect(sent).toHaveLength(1)
+  })
+
+  test('本地列好清单再开智谱：接着写的字有提示，点了才发，不会悄悄丢掉', async ({ app }) => {
+    await app.fill('#cin', '午餐 26 元')
+    await expect(app.locator('.review .line')).toHaveCount(1)
+    const sent = await useZhipu(app)
+    await expect(app.locator('.review .line')).toHaveCount(1)
+    await expect(app.locator('.review')).not.toContainText('文字后来改过')
+    await app.locator('#cin').press('End')
+    await app.locator('#cin').pressSequentially('，打车 22 元')
+    await expect(app.locator('.review')).toContainText('文字后来改过，下面还是按原来那段列的。点「重新识别」会发给智谱。')
+    expect(sent).toHaveLength(0)
+    await app.getByRole('button', { name: '重新识别' }).click()
+    await expect(app.locator('.review').getByLabel('备注')).toHaveValue('打车')
+    expect(sent).toHaveLength(1)
+    expect(sent[0]).toContain('午餐 26 元，打车 22 元')
+  })
+
+  test('开着智谱只附图列出清单，再写的字也能识别', async ({ app }) => {
+    const sent = await useZhipu(app)
+    await app.locator('.composer input[type=file]').setInputFiles(await picture(app, 'teal'))
+    await expect(app.locator('.composer .ph img')).toHaveCount(1)
+    await app.locator('.say .btn.pri').click()
+    await expect(app.locator('.review').getByLabel('记事标题')).toHaveValue('12月20日的照片')
+    await app.fill('#cin', '打车 22 元')
+    await app.getByRole('button', { name: '重新识别' }).click()
+    await expect(app.locator('.review').getByLabel('备注')).toHaveValue('打车')
+    await expect(app.locator('.review')).toContainText('1 张图片会挂在第一笔账上')
+    expect(sent).toHaveLength(1)
+    await confirm(app).click()
+    await expect(app.locator('.day .tx', { hasText: '打车' })).toHaveCount(1)
+    await expect(app.locator('.day .ph img')).toHaveCount(1)
+  })
+
+  test('手动加过一笔再改成查账：那一笔还在，也能查', async ({ app }) => {
+    await app.fill('#cin', '午餐 26 元')
+    await app.getByRole('button', { name: '加一笔' }).click()
+    await app.locator('.review .line').last().getByLabel('备注').fill('键盘')
+    await app.locator('.review .line').last().getByLabel('金额').fill('50')
+    await app.fill('#cin', '本月餐饮花了多少')
+    await expect(app.locator('.review .line')).toHaveCount(1)
+    await app.getByRole('button', { name: '查账', exact: true }).click()
+    await expect(app.locator('.answer')).toContainText('餐饮支出')
+    await expect(confirm(app)).toHaveText('记下这 1 条')
+    await confirm(app).click()
+    await expect(app.locator('.day .tx', { hasText: '键盘' })).toContainText('50.00')
+  })
+
+  test('清单里每一项都能改，改的都入账', async ({ app }) => {
+    await app.fill('#cin', '午餐 26 元。和同学聊得很开心 #朋友')
+    const bill = app.locator('.review .line').filter({ has: app.getByLabel('金额') }).first()
+    const note = app.locator('.review .line').filter({ has: app.getByLabel('记事标题') }).first()
+    await expect(app.locator('.review')).toContainText('标签：#')
+    await expect(app.locator('.review .belong')).toContainText('#朋友')
+    await bill.getByLabel('备注').fill('和同学吃饭')
+    await bill.getByLabel('分类').selectOption('社交聚餐')
+    await bill.getByLabel('账户').selectOption('支付宝')
+    if (await bill.getByLabel('值得的花费').getAttribute('aria-pressed') !== 'true') await bill.getByLabel('值得的花费').click()
+    await note.getByLabel('记事标题').fill('聊到很晚')
+    if (await note.getByLabel('有意义的事').getAttribute('aria-pressed') !== 'true') await note.getByLabel('有意义的事').click()
+    await app.getByRole('button', { name: '加一笔' }).click()
+    const added = app.locator('.review .line').filter({ has: app.getByLabel('金额') }).last()
+    await added.getByTitle('切换收入 / 支出').click()
+    await expect(added.getByTitle('切换收入 / 支出')).toHaveText('收入')
+    await added.getByLabel('备注').fill('卖旧书')
+    await added.getByLabel('金额').fill('45')
+    await app.getByRole('button', { name: '加记事' }).click()
+    await app.locator('.review').getByLabel('记事标题').last().fill('加的一条')
+    await app.locator('.review').getByLabel('记到哪一天').fill('2026-12-18')
+    await expect(confirm(app)).toHaveText('记下这 4 条')
+    await confirm(app).click()
+    await expect(app.locator('.bigday')).toHaveText('18')
+    const day = app.locator('.day')
+    await expect(day.locator('.tx', { hasText: '和同学吃饭' })).toContainText('社交聚餐，支付宝')
+    await expect(day.locator('.tx', { hasText: '和同学吃饭' }).locator('.star, [data-icon=star], .icon').first()).toBeVisible()
+    await expect(day.locator('.tx', { hasText: '卖旧书' })).toContainText('+45.00')
+    await expect(day).toContainText('聊到很晚')
+    await expect(day).toContainText('加的一条')
+  })
+
+  test('逐项填能选分类、标值得', async ({ app }) => {
+    await app.getByRole('button', { name: '逐项填' }).click()
+    await app.getByLabel('金额（元）').fill('12.5')
+    await app.locator('.manual').getByLabel('分类').selectOption('交通出行')
+    await app.locator('.manual').getByLabel('备注').fill('公交')
+    await app.getByLabel('值得的花费').check()
+    await app.locator('.say .btn.pri').click()
+    const saved = await app.evaluate(async () => {
+      const open = indexedDB.open('folio-db')
+      const db = await new Promise<IDBDatabase>((resolve) => { open.onsuccess = () => resolve(open.result) })
+      const read = db.transaction('transactions').objectStore('transactions').getAll()
+      const rows = await new Promise<Array<{ note: string; amountCents: number; categoryId: string; worthy: boolean }>>((resolve) => { read.onsuccess = () => resolve(read.result) })
+      db.close()
+      return rows.find((item) => item.note === '公交')
+    })
+    expect(saved).toMatchObject({ amountCents: 1250, categoryId: 'cat-transport', worthy: true })
   })
 })
 
@@ -216,4 +319,63 @@ test('旧的强调色「靛」按默认蓝显示，设置里不再列出', async
   await app.getByRole('radio', { name: '强调色：柿' }).check()
   await app.reload()
   await expect(app.getByRole('radio', { name: '强调色：柿' })).toBeChecked()
+})
+
+test('花了上百万、字号调大，手机上六页也不横向滚动', async ({ app }) => {
+  await app.setViewportSize({ width: 360, height: 780 })
+  await record(app, '买设备 1234567.89 元')
+  await app.evaluate(() => localStorage.setItem('rishi-look', JSON.stringify({ skin: 'paper', fs: 1.15 })))
+  await app.reload()
+  for (const route of ['today', 'calendar', 'insights', 'review', 'savings', 'settings'] as const) {
+    await go(app, route)
+    if (route === 'insights') await expect(app.locator('.sfig')).toContainText('¥1,23')
+    await expect.poll(() => app.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), route).toBe(0)
+  }
+})
+
+test('点过风格单选后，单键快捷键照常用', async ({ app }) => {
+  await go(app, 'settings', 'look')
+  await app.getByRole('radio', { name: '夜读' }).check()
+  await expect(app.locator('html')).toHaveAttribute('data-look', 'night')
+  await app.keyboard.press('2')
+  await expect(app.locator('.cal')).toBeVisible()
+})
+
+test('总预算超了有文字，不只变红', async ({ app }) => {
+  await go(app, 'settings', 'budget')
+  const total = app.getByLabel('每月总预算')
+  await expect(total).toHaveValue('3,650')
+  // 按 Tab 进来直接打字是替换，不是接在 3650 后面
+  await app.locator('#set-budget h2').first().focus()
+  await app.keyboard.press('Tab')
+  await expect(total).toBeFocused()
+  await app.keyboard.type('100')
+  await app.keyboard.press('Enter')
+  await expect(app.locator('#row-budget')).toContainText('每月 ¥100')
+  await expect(app.locator('.total')).toContainText('已花 ¥666，超了 ¥566')
+})
+
+test('恢复默认模型：展开给人看，提示要保存', async ({ app }) => {
+  await go(app, 'settings', 'read')
+  const card = app.locator('#set-read')
+  await card.getByText('换模型').click()
+  await card.getByLabel('文字模型').fill('other')
+  await card.getByText('换模型').click()
+  await card.getByRole('button', { name: '恢复默认模型' }).click()
+  await expect(card.getByLabel('文字模型')).toBeVisible()
+  await expect(card.getByLabel('文字模型')).toHaveValue('glm-4.7-flash')
+  await expect(card.getByRole('status')).toContainText('点「保存」生效')
+})
+
+test('字体下载不到时海报照样导出，界面上的数字字体不变', async ({ app }) => {
+  await go(app, 'insights')
+  const digits = () => app.evaluate(() => { const probe = document.createElement('span'); probe.style.cssText = 'font:500 200px "Newsreader Variable";position:absolute'; probe.textContent = '0123456789'; document.body.append(probe); const { width } = probe.getBoundingClientRect(); probe.remove(); return width })
+  await app.evaluate(() => document.fonts.load('500 20px "Newsreader Variable"', '0123456789'))
+  const before = await digits()
+  await app.route(/noto-sans-sc.*woff2/, (route) => route.fulfill({ status: 200, contentType: 'font/woff2', body: '' }))
+  const download = app.waitForEvent('download')
+  await app.getByRole('button', { name: '导出图片' }).click()
+  expect((await download).suggestedFilename()).toMatch(/\.png$/)
+  await expect(app.locator('.toast')).toContainText('用了系统字体')
+  expect(await digits()).toBe(before)
 })

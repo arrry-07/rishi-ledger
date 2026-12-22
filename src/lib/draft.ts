@@ -7,7 +7,7 @@ import { uid } from './format'
 /** 确认卡里的可编辑草稿。金额保留成文本，输入到一半时不会被改写。 */
 export interface DraftTx { id: string; type: Transaction['type']; amount: string; category: string; account: string; targetAccount?: string; note: string; tags: string[]; worthy: boolean; time: string; journalId?: string; check?: string; read?: ReadTx }
 export interface DraftJournal { id: string; title: string; body: string; mood?: string; tags: string[]; highlight: boolean; read?: ReadJournal }
-export interface Draft { date: string; source: 'local' | 'ai'; tx: DraftTx[]; journals: DraftJournal[]; notices?: string[]; fromImage?: boolean; from?: string; live?: Live }
+export interface Draft { date: string; source: 'local' | 'ai'; tx: DraftTx[]; journals: DraftJournal[]; notices?: string[]; fromImage?: boolean; /** 列出这张清单时输入框里的原文，后来改过就提示重新识别。 */ from?: string; live?: Live }
 
 /** 本地规则最初读出的内容。边写边列时用它认出哪些是用户自己改的。 */
 type ReadTx = Pick<DraftTx, 'type' | 'amount' | 'category' | 'account' | 'targetAccount' | 'note' | 'worthy' | 'check'>
@@ -48,13 +48,15 @@ const readTx = ({ type, amount, category, account, targetAccount, note, worthy, 
 const readJournal = ({ title, body, highlight }: DraftJournal): ReadJournal => ({ title, body, highlight })
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
 
-/** 新旧两批行配对：先找读出来一模一样的，剩下的按先后顺序对上。 */
-function pair<T extends { read?: object }>(rows: T[], before: T[]): Array<T | undefined> {
+/** 新旧两批行配对：先找读出来一模一样的，剩下的按先后顺序找说的是同一件事的。 */
+function pair<T extends { read?: object }>(rows: T[], before: T[], alike: (row: T, old: T) => boolean): Array<T | undefined> {
   const left = [...before]
   const take = (test: (item: T) => boolean) => { const at = left.findIndex(test); return at < 0 ? undefined : left.splice(at, 1)[0] }
   const exact = rows.map((row) => take((item) => same(item.read, row.read)))
-  return exact.map((found) => found ?? left.shift())
+  return exact.map((found, index) => found ?? take((item) => alike(rows[index], item)))
 }
+/** 名目或金额还有一样没变，才算还是那一笔；两样都换了就是另一笔，不能带着原来的星标和账户。 */
+const sameBill = (row: DraftTx, old: DraftTx) => row.read?.note === old.read?.note || row.read?.amount === old.read?.amount
 
 /** 用户改过、而原话这一项没有变的，保留用户改的；其余用新读出来的。 */
 function keepEdits<T extends { id: string; read?: R }, R extends object>(row: T, old: T | undefined): T {
@@ -72,15 +74,18 @@ function keepEdits<T extends { id: string; read?: R }, R extends object>(row: T,
  */
 export function liveDraft(previous: Draft | null, result: ParseResult, snapshot: LedgerSnapshot, date: string, extraTags: string[]): Draft | null {
   const fresh = toDraft(result, snapshot, date, extraTags)
-  const dropped = [...previous?.live?.dropped ?? []]
+  const before = previous?.live ? keepPhotoNote(previous, result) : undefined
+  // 文字全删掉就是重新写，去掉过什么不用再记
+  const listed = new Set(fresh.journals.map((item) => JSON.stringify(readJournal(item))))
+  const gone = (before?.live?.dropped ?? []).filter((item) => result.rawText.trim() || listed.has(item))
+  const dropped = [...gone]
   const present = (read: object) => { const at = dropped.indexOf(JSON.stringify(read)); if (at < 0) return true; dropped.splice(at, 1); return false }
-  const before = previous?.live ? previous : undefined
   const freshJournals = fresh.journals.map((item) => ({ ...item, read: readJournal(item) })).filter((item) => present(item.read))
-  const oldJournals = pair(freshJournals, before?.journals.filter((item) => item.read) ?? [])
+  const oldJournals = pair(freshJournals, before?.journals.filter((item) => item.read) ?? [], () => true)
   const journals = freshJournals.map((item, index) => keepEdits(item, oldJournals[index]))
   const renamed = new Map(freshJournals.map((item, index) => [item.id, journals[index].id]))
   const freshTx = fresh.tx.map((item) => ({ ...item, read: readTx(item) })).filter((item) => present(item.read))
-  const oldTx = pair(freshTx, before?.tx.filter((item) => item.read) ?? [])
+  const oldTx = pair(freshTx, before?.tx.filter((item) => item.read) ?? [], sameBill)
   const tx = freshTx.map((item, index) => {
     const old = oldTx[index]
     const merged = keepEdits(item, old)
@@ -90,9 +95,23 @@ export function liveDraft(previous: Draft | null, result: ParseResult, snapshot:
   })
   tx.push(...(before?.tx.filter((item) => !item.read) ?? []) as typeof tx)
   journals.push(...(before?.journals.filter((item) => !item.read) ?? []) as typeof journals)
-  if (!tx.length && !journals.length && !before?.live?.dropped.length) return null
+  if (!tx.length && !journals.length && !gone.length) return null
   const picked = before && before.date !== before.live?.said
-  return { ...fresh, tx, journals, date: picked ? before.date : fresh.date, live: { said: fresh.date, dropped: before?.live?.dropped ?? [] } }
+  return { ...fresh, tx, journals, date: picked ? before.date : fresh.date, live: { said: fresh.date, dropped: gone } }
+}
+
+/** 只有照片时列出的「某天的照片」，用户改过标题或星标，再写字也要留着：当成手动加的。 */
+function keepPhotoNote(previous: Draft, result: ParseResult): Draft {
+  if (!result.rawText.trim() || previous.from?.trim() !== '') return previous
+  return { ...previous, journals: previous.journals.map((item) => item.read && !same(readJournal(item), item.read) ? { ...item, read: undefined } : item) }
+}
+
+/** 文字变成查账的句子时，从文字里列出来的行撤下，手动加的留着；没有手动加的就整张撤下。 */
+export function handAdded(draft: Draft | null): Draft | null {
+  if (!draft?.live) return null
+  const tx = draft.tx.filter((item) => !item.read)
+  const journals = draft.journals.filter((item) => !item.read)
+  return tx.length || journals.length ? { ...draft, tx, journals, notices: undefined, live: { ...draft.live, dropped: [] } } : null
 }
 
 /** 去掉一行。边写边列时记住去掉的是什么，接着打字不会又冒出来。 */

@@ -68,6 +68,8 @@ test.describe('读取图片', () => {
       await attach(app, 'teal')
       await app.getByRole('button', { name: '读取图片' }).click()
       await expect(app.locator('.composer [role=alert]')).toContainText('可能不支持图片')
+      // 报错是红字，不能和普通说明一样灰
+      expect(await app.evaluate(() => { const probe = document.createElement('i'); probe.style.color = 'var(--bad)'; document.body.append(probe); const red = getComputedStyle(probe).color; probe.remove(); return getComputedStyle(document.querySelector('.composer [role=alert]')!).color === red })).toBe(true)
       await expect(app.locator('.review')).toHaveCount(0)
       await expect(app.locator('#cin')).toHaveValue('午餐 26 元')
       await expect(app.locator('.composer .ph > div')).toHaveCount(1)

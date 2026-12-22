@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { createDemoLedger } from '../src/db/demoSeed'
 import { parseNaturalLanguage } from '../src/domain/nlp/localParser'
 import type { LedgerSnapshot } from '../src/domain/types'
-import { countRecords, liveDraft, needsCheck, toRecords, withoutRow, type Draft } from '../src/lib/draft'
+import { countRecords, handAdded, liveDraft, needsCheck, toRecords, withoutRow, type Draft } from '../src/lib/draft'
 
 const demo = createDemoLedger(new Date('2026-12-22T12:00:00+08:00'))
 const snapshot: LedgerSnapshot = { ...demo, assets: [], meta: [] }
@@ -64,6 +64,36 @@ describe('边写边列', () => {
     const saved = toRecords(next, snapshot, [], true)
     expect(saved.transactions[0].linkedJournalId).toBe(saved.journals[0].id)
     expect(saved.transactions[0]).not.toHaveProperty('read')
+  })
+
+  it('去掉过的行，文字全删掉重写同一句会重新列出来', () => {
+    const typed = type(null, '咖啡 18 元')!
+    const none = withoutRow(typed, typed.tx[0].id)
+    expect(type(none, '咖啡 18 元')!.tx).toEqual([])
+    expect(type(none, '')).toBeNull()
+    expect(type(type(none, ''), '咖啡 18 元')!.tx).toHaveLength(1)
+  })
+
+  it('整句换成另一笔，不带着原来的星标和账户', () => {
+    const mine = edit(type(null, '咖啡 18 元')!, 0, { worthy: true, account: '支付宝' })
+    expect(type(mine, '地铁 4 元')!.tx[0]).toMatchObject({ note: '地铁', worthy: false, account: '微信' })
+    expect(type(mine, '咖啡 20 元')!.tx[0]).toMatchObject({ amount: '20', worthy: true, account: '支付宝' })
+  })
+
+  it('变成查账句子时只留手动加的行', () => {
+    const typed = type(null, '午餐 26 元')!
+    const added: Draft = { ...typed, tx: [...typed.tx, { id: 'mine', type: 'expense', amount: '5', category: '其他', account: '微信', note: '手动', tags: [], worthy: false, time: '' }] }
+    expect(handAdded(added)!.tx.map((item) => item.note)).toEqual(['手动'])
+    expect(handAdded(typed)).toBeNull()
+    expect(handAdded({ ...added, live: undefined })).toBeNull()
+  })
+
+  it('照片记事改过标题，再写字也还在；没改过就让位给写的内容', () => {
+    const photo = { kind: 'entry' as const, source: 'local' as const, rawText: '', transactions: [], journals: [{ id: '', date: DATE, title: '12月22日的照片', body: '', tags: [], highlight: false, linkedTransactionIndexes: [], source: 'local' as const }] }
+    const listed = { ...liveDraft(null, photo, snapshot, DATE, [])!, from: '' }
+    expect(type(listed, '门票 30 元')!.journals).toEqual([])
+    const named = { ...listed, journals: [{ ...listed.journals[0], title: '周末爬山', highlight: true }] }
+    expect(type(named, '门票 30 元')!.journals).toMatchObject([{ title: '周末爬山', highlight: true }])
   })
 
   it('条数只算真会入账的', () => {

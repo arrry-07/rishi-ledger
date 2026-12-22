@@ -71,6 +71,8 @@ export function SettingsPage({ section }: { section?: string }) {
   const narrow = useNarrow()
   const chosen = sectionOf(section)?.id
   const shown = chosen ?? (narrow ? undefined : 'budget')
+  // 离开设置就忘掉，下次进来从头看
+  useEffect(() => () => { left = undefined }, [])
   // 回到目录：先回原来的位置，焦点落在刚才那一行
   useLayoutEffect(() => {
     if (chosen || !left) return

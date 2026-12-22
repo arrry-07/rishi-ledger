@@ -183,7 +183,7 @@ export function ResetPanel() {
     toast(next.phase === 'idle' ? '本地和云端都已清空' : '本地已清空，联网后会自动同步到云端', true)
   }
   return <>
-    <p className="aside">{isDemo ? '现在这些是演示数据，' : ''}一共有 {ix.tx.length} 笔账、{ix.journals.length} 条记事、{ix.assets.length} 张图片。</p>
+    <p className="aside">{isDemo ? '账本里有演示数据，连同你自己记的，' : ''}一共有 {ix.tx.length} 笔账、{ix.journals.length} 条记事、{ix.assets.length} 张图片。</p>
     <Card><Row title="看演示账本" hint="载入 30 天的示例，会换掉现在的内容，可以撤销"><Button disabled={saving} onClick={() => void run(demo)}>载入</Button></Row></Card>
     <Card title="清空全部">
       <Row title="只清这台" hint="这个浏览器里的都删掉。开着云同步时会先断开，云端和其他设备不受影响"><Button kind="danger" disabled={saving} onClick={() => void run(clearHere)}>清空这台…</Button></Row>

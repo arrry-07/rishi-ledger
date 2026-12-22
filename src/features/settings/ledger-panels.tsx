@@ -15,12 +15,13 @@ export function BudgetPanel() {
   const month = todayISO().slice(0, 7)
   const items = ix.txIn(month)
   const spent = flow(items, 'expense')
+  const beyond = ix.budgetCents ? spent - ix.budgetCents : 0
   const saveTotal = async (cents: number) => { await repository.setMeta(BUDGET_KEY, cents); await refresh(); toast('每月总预算已更新', true) }
   const saveCategory = async (category: Category, cents: number) => { await repository.putCategory({ ...category, monthlyBudgetCents: cents || null, updatedAt: Date.now() }); await refresh(); toast(`${category.name}预算已更新`, true) }
   return <>
     <Card>
-      <div className="total"><label htmlFor="budget">每月总预算</label><span className="yen">¥<MoneyInput id="budget" grouped cents={ix.budgetCents} placeholder="不限" onSave={(cents) => void saveTotal(cents)} /></span><span className="mu">{Number(month.slice(5))}月已花 {wholeYuan(spent)}</span></div>
-      <Meter thin value={ix.budgetCents ? spent / ix.budgetCents * 100 : 0} color={ix.budgetCents && spent > ix.budgetCents ? 'var(--bad)' : undefined} />
+      <div className="total"><label htmlFor="budget">每月总预算</label><span className="yen">¥<MoneyInput id="budget" grouped cents={ix.budgetCents} placeholder="不限" onSave={(cents) => void saveTotal(cents)} /></span><span className={beyond > 0 ? 'bad' : 'mu'}>{Number(month.slice(5))}月已花 {wholeYuan(spent)}{beyond > 0 && `，超了 ${wholeYuan(beyond)}`}</span></div>
+      <Meter thin value={ix.budgetCents ? spent / ix.budgetCents * 100 : 0} color={beyond > 0 ? 'var(--bad)' : undefined} />
     </Card>
     <Card title="分类预算">{pickable(ix.categories, 'expense').map((item) => {
       const used = flow(items.filter((entry) => entry.categoryId === item.id), 'expense')
