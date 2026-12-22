@@ -574,11 +574,11 @@ export class CloudSyncClient {
   async clearLocalAndCloud(): Promise<CloudSyncState> {
     // 先拉取其他设备已上传的记录，清空时才能给它们也写入墓碑。
     const code = this.config?.syncCode
-    if (this.isOnline()) await this.syncNow()
+    const pulled = this.isOnline() && (await this.syncNow()).phase === 'idle'
     if (!code || !await this.isCurrent(code)) return this.forgetConnection(code)
     this.suppressChange = true
     try {
-      await this.repo.clearLedger({ mode: 'tombstone' })
+      await this.repo.clearLedger({ mode: 'tombstone', pendingCloudClearAt: pulled ? undefined : this.now() })
     } finally {
       this.suppressChange = false
     }

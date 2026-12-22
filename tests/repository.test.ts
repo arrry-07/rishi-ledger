@@ -654,4 +654,17 @@ describe('LedgerRepository 同步边界', () => {
     }
     expect(await repo.snapshot()).toEqual(before)
   })
+
+  it('本机撤销存入不能复活另一设备刚撤销的存入', async () => {
+    const first = makeGoal('goal')
+    await repo.putSavingsGoal(first)
+    await repo.putSavingsGoal({ ...first, currentCents: 5800, deposits: [...first.deposits, { id: 'mine', amountCents: 800, date: '2026-12-22' }] })
+    const now = Date.now()
+    const remote = { ...first, updatedAt: now, currentCents: 0, deposits: [{ ...first.deposits[0], deletedAt: now, updatedAt: now }] }
+    await repo.mergeSnapshot({ savingsGoals: [remote] }, { recordUndo: false })
+    expect((await repo.snapshot()).savingsGoals[0].currentCents).toBe(800)
+    await stack.pop()
+    expect((await repo.snapshot()).savingsGoals[0].currentCents).toBe(0)
+  })
+
 })

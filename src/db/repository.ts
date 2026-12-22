@@ -30,6 +30,8 @@ export interface SetMetaOptions {
 export type ClearLedgerMode = 'local' | 'tombstone'
 
 export interface ClearLedgerOptions {
+  /** 离线全清时，联网后补清远端早于此刻、尚未拉取的记录。 */
+  pendingCloudClearAt?: number
   /** 'local'（默认）：清表并可断开同步，兼容离线恢复旧备份；'tombstone'：保留墓碑与新时间戳，防止旧远端复活。 */
   mode?: ClearLedgerMode
   /** 「只清这台」时用于断开同步状态/定时器的钩子。 */
@@ -83,6 +85,7 @@ function nextStamp(...timestamps: Array<number | null | undefined>): number {
   return Math.max(Date.now(), floor + 1)
 }
 
+const PENDING_CLEAR = 'pendingCloudClearAt'
 const PRIVATE_META_KEYS = new Set(['aiConfig', 'pinAuth', 'cloudSync'])
 
 function isSyncedMetaKey(key: string): boolean {
@@ -121,6 +124,24 @@ function buildDefaultBasics(updatedAt = 0): { accounts: Account[]; categories: C
   }))
   const categories = [...base.categories.map((item) => ({ ...item, monthlyBudgetCents: null, updatedAt, deletedAt: null })), ...extra]
   return { accounts, categories }
+}
+
+function clearUnseenRows(local: LedgerSnapshot, remote: LedgerSnapshot, cutoff: number): void {
+  for (const key of ['accounts', 'categories', 'transactions', 'journalEntries', 'recurringRules', 'savingsGoals'] as const) {
+    const known = new Set(local[key].map((row) => row.id))
+    for (const row of remote[key]) {
+      if (!known.has(row.id) && !row.deletedAt && row.updatedAt <= cutoff) {
+        local[key].push({ ...row, deletedAt: cutoff, updatedAt: cutoff + 1 } as never)
+      }
+    }
+  }
+  const known = new Set(local.meta.map((row) => row.key))
+  for (const row of remote.meta) {
+    if (!known.has(row.key) && row.updatedAt <= cutoff) {
+      local.meta.push({ ...row, value: clearedMetaValue(row.key), updatedAt: cutoff + 1 })
+    }
+  }
+  local.meta = local.meta.filter((row) => row.key !== PENDING_CLEAR)
 }
 
 function recurringId(ruleId: string, date: string): string {
@@ -491,6 +512,7 @@ export class LedgerRepository {
         return { ...goal, deposits, deletedAt: goal.deletedAt ?? goalStamp, updatedAt: goalStamp }
       })
       const meta: AppMetaRecord[] = previous.meta.filter((item) => PRIVATE_META_KEYS.has(item.key))
+      if (options.pendingCloudClearAt) meta.push({ key: PENDING_CLEAR, value: options.pendingCloudClearAt, updatedAt: stamp })
       meta.push({ key: 'schemaVersion', value: SCHEMA_VERSION, updatedAt: stamp })
       meta.push({ key: 'demoMode', value: 'cleared', updatedAt: stamp })
       for (const item of previous.meta) {
@@ -539,7 +561,7 @@ export class LedgerRepository {
       const current = await this.database.meta.get('cloudSync')
       const saved = current?.value as typeof value
       if (saved?.syncCode !== expectedCode) return false
-      if (!value) await this.database.meta.delete('cloudSync')
+      if (!value) await this.database.meta.bulkDelete(['cloudSync', PENDING_CLEAR])
       else {
         const revision = Math.max(saved.revision ?? 0, value.revision ?? 0) || null
         await this.database.meta.put({ key: 'cloudSync', value: { ...value, revision }, updatedAt: nextStamp(current?.updatedAt) })
@@ -557,6 +579,8 @@ export class LedgerRepository {
       if (options.expectedSyncCode) {
         const saved = local.meta.find((row) => row.key === 'cloudSync')?.value as { syncCode: string } | undefined
         if (saved?.syncCode !== options.expectedSyncCode) return
+        const pending = local.meta.find((row) => row.key === PENDING_CLEAR)
+        if (pending) clearUnseenRows(local, incoming, pending.value as number)
       }
       const merged = mergeLedgers(local, incoming).snapshot
       await this.writeAllTables(merged)
@@ -633,14 +657,13 @@ export class LedgerRepository {
             }
           }
           const concurrent = (current?.deposits ?? []).filter((item) => !prevById.has(item.id) && !writtenById.has(item.id))
-          const extraLiveCents = liveDepositSum(concurrent)
           restored.push(...concurrent)
-          await this.database.savingsGoals.put({
+          await this.database.savingsGoals.put(mergeGoalDeposits({
             ...previous,
-            currentCents: previous.currentCents + extraLiveCents,
+            currentCents: previous.currentCents - liveDepositSum(previous.deposits) + liveDepositSum(restored),
             deposits: restored,
             updatedAt: stamp
-          })
+          }, current))
         })
         this.notifyChanged()
       }

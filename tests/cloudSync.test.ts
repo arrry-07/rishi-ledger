@@ -777,4 +777,37 @@ describe('CloudSyncClient', () => {
     expect(liveTxIds(await b.repo.snapshot())).toEqual([])
   })
 
+  it('离线清空后恢复联网时旧账不回流，清空后新记的保留', async () => {
+    const server = createServer()
+    let online = true
+    const a = createDevice(server.fetch, { isOnline: () => online, debounceMs: 60000 })
+    const b = createDevice(server.fetch)
+    await b.sync.connectExisting((await a.sync.enableNew(SETUP_CODE)).syncCode!)
+    await b.repo.putTransaction(makeTx('before', '离线前', 1))
+    await b.sync.syncNow()
+    online = false
+    expect((await a.sync.clearLocalAndCloud()).phase).toBe('offline')
+    await a.repo.putTransaction(makeTx('after', '刚记的', Date.now()))
+    online = true
+    await a.sync.syncNow()
+    await b.sync.syncNow()
+    expect(liveTxIds(await b.repo.snapshot())).toEqual(['after'])
+  })
+
+  it('两标签同库并发上传遇到版本冲突，最终各笔只保留一份', async () => {
+    const server = createServer()
+    const a = createDevice(server.fetch, { debounceMs: 60000 })
+    const old = await a.sync.enableNew(SETUP_CODE)
+    const repo = new LedgerRepository(a.database, new UndoStack())
+    const tab = new CloudSyncClient({ repository: repo, fetch: server.fetch, endpoint: 'https://rishi-ledger.example/api/ledger', debounceMs: 60000 })
+    cleanup.push(async () => tab.dispose())
+    await tab.init()
+    await Promise.all([repo.putTransaction(makeTx('a', '第一笔', 1)), a.repo.putTransaction(makeTx('b', '第二笔', 2))])
+    const synced = await Promise.all([tab.syncNow(), a.sync.syncNow()])
+    expect(synced.map((state) => state.phase)).toEqual(['idle', 'idle'])
+    const reader = createDevice(server.fetch)
+    await reader.sync.connectExisting(old.syncCode!)
+    expect(liveTxIds(await reader.repo.snapshot())).toEqual(['a', 'b'])
+  })
+
 })

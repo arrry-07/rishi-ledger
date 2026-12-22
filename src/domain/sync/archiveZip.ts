@@ -3,7 +3,7 @@ import { LedgerSizeError, MAX_ARCHIVE_BYTES, MAX_LEDGER_BYTES } from './ledgerIn
 import { strToU8, unzipSync, zipSync } from 'fflate'
 import type { LedgerSnapshot } from '../types'
 
-const PRIVATE_META = new Set(['aiConfig', 'pinAuth', 'cloudSync'])
+const PRIVATE_META = new Set(['aiConfig', 'pinAuth', 'cloudSync', 'pendingCloudClearAt'])
 
 /** 离开本机的数据不带 API Key 和 PIN 记录。 */
 export function withoutSecrets(snapshot: LedgerSnapshot): LedgerSnapshot {
