@@ -1,12 +1,7 @@
 import type { Account, AccountBalance, Transaction } from './types'
 
-const CURRENCY_FORMATTER = new Intl.NumberFormat('zh-CN', {
-  style: 'currency',
-  currency: 'CNY',
-  currencyDisplay: 'narrowSymbol',
-  minimumFractionDigits: 2,
-  maximumFractionDigits: 2
-})
+const WHOLE = new Intl.NumberFormat('zh-CN')
+const FRACTIONAL = new Intl.NumberFormat('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 
 export function toCents(value: string | number): number {
   if (typeof value === 'number') {
@@ -23,12 +18,16 @@ export function fromCents(cents: number): number {
   return cents / 100
 }
 
-export function formatCents(cents: number, showPlus = false): string {
+// 编辑框不带货币符号和分组符，输入过程中保留用户原文。
+export function inputCents(cents: number): string {
+  return fromCents(cents).toFixed(cents % 100 ? 2 : 0)
+}
+
+export function formatCents(cents: number, showPlus = false, symbol = '¥'): string {
   const safe = Number.isFinite(cents) ? Math.round(cents) : 0
-  const formatted = CURRENCY_FORMATTER.format(Math.abs(safe) / 100)
-  if (safe < 0) return `-${formatted}`
-  if (showPlus && safe > 0) return `+${formatted}`
-  return formatted
+  const sign = safe < 0 ? '−' : showPlus && safe > 0 ? '+' : ''
+  const formatter = safe % 100 ? FRACTIONAL : WHOLE
+  return sign + symbol + formatter.format(Math.abs(safe) / 100)
 }
 
 export function formatSignedCents(cents: number): string {

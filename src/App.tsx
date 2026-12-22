@@ -1,9 +1,9 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { AppContext, ROUTE_NAMES, ROUTES, type AppContextValue, type Layer, type Route } from './app-context'
 import { Icon, Logo, type IconName } from './components/icons'
 import { Lightbox } from './components/photos'
 import { JournalEditor, TxEditor } from './components/records'
-import { hasLayer } from './components/ui'
+import { hasLayer, layerHistoryPending, navigate } from './components/ui'
 import { repository, undoStack, type UndoAction } from './db/repository'
 import { dueRecurringRules, recurringToTransaction } from './domain/recurring/scheduler'
 import type { PinRecord } from './domain/security/pinLock'
@@ -21,6 +21,8 @@ import { addDays, shiftMonth, todayISO } from './lib/date'
 import { buildIndex } from './lib/ledger'
 import { SKINS, useLook } from './lib/look'
 
+interface Notice { id: number; message: string; action?: UndoAction; after?: Notice }
+
 const readRoute = (): Route => ROUTES.find((item) => item === location.hash.slice(1)) ?? 'today'
 const CYCLE = SKINS.filter((item) => item.id !== 'auto')
 
@@ -33,14 +35,39 @@ export default function App() {
   const [insightMonth, setInsightMonth] = useState(() => todayISO().slice(0, 7))
   const [layers, setLayers] = useState<Layer[]>([])
   const [palette, setPalette] = useState(false)
-  const [notice, setNotice] = useState<{ id: number; message: string; action?: UndoAction } | null>(null)
+  const [notice, setNotice] = useState<Notice | null>(null)
+  const noticeRef = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    const node = noticeRef.current
+    if (!notice?.action || !node) return
+    const position = () => {
+      const review = document.querySelector('.review')
+      node.classList.remove('above-review')
+      if (!review) return
+      const card = review.getBoundingClientRect()
+      const bar = node.getBoundingClientRect()
+      if (bar.top < card.bottom && bar.bottom > card.top && bar.left < card.right && bar.right > card.left) node.classList.add('above-review')
+    }
+    const observer = new ResizeObserver(position)
+    observer.observe(document.body)
+    position()
+    window.addEventListener('scroll', position, true)
+    return () => { observer.disconnect(); window.removeEventListener('scroll', position, true) }
+  }, [notice])
   const [locked, setLocked] = useState<boolean | null>(null)
   const [failure, setFailure] = useState('')
   const [syncState, setSyncState] = useState<CloudSyncState>(() => cloudSync.getState())
 
   const refresh = useCallback(async () => setSnapshot(await repository.snapshot()), [])
-  const toast = useCallback((message: string, undoable = false) => setNotice({ id: Date.now(), message, action: undoable ? undoStack.peek() : undefined }), [])
-  useEffect(() => { if (!notice) return; const timer = window.setTimeout(() => setNotice(null), 5200); return () => window.clearTimeout(timer) }, [notice])
+  const toast = useCallback((message: string, undoable = false, automatic = false) => {
+    const next = { id: Date.now(), message, action: undoable ? undoStack.peek() : undefined }
+    setNotice((current) => automatic && current?.action?.scope === 'ledger' ? { ...current, after: next } : next)
+  }, [])
+  useEffect(() => {
+    if (!notice) return
+    const timer = window.setTimeout(() => setNotice((current) => current?.after ?? null), 5200)
+    return () => window.clearTimeout(timer)
+  }, [notice?.id])
 
   useEffect(() => {
     let prevPhase = cloudSync.getState().phase
@@ -83,25 +110,57 @@ export default function App() {
     const due = dueRecurringRules(snapshot.recurringRules, today).filter((rule) => rule.autoPost && !posted.current.has(rule.id))
     if (!due.length) return
     due.forEach((rule) => posted.current.add(rule.id))
-    void Promise.all(due.map((rule) => repository.postRecurringRule(rule, recurringToTransaction(rule, today), today))).then(refresh).then(() => toast(`${due.length} 条固定收支已自动入账`, due.length === 1))
+    void Promise.all(due.map((rule) => repository.postRecurringRule(rule, recurringToTransaction(rule, today), today))).then(refresh).then(() => toast(`${due.length} 条固定收支已自动入账`, due.length === 1, true))
   }, [snapshot, refresh, toast])
 
   useEffect(() => {
     const listener = () => { setRoute(readRoute()); setLayers([]); window.scrollTo(0, 0) }
+    const dismiss = () => setNotice(null)
     window.addEventListener('hashchange', listener)
-    return () => window.removeEventListener('hashchange', listener)
+    window.addEventListener('folio-layer-open', dismiss)
+    return () => {
+      window.removeEventListener('hashchange', listener)
+      window.removeEventListener('folio-layer-open', dismiss)
+    }
   }, [])
 
-  const go = useCallback((next: Route) => { setLayers([]); if (location.hash === `#${next}`) window.scrollTo(0, 0); else location.hash = next }, [])
+  const [jump, setJump] = useState<{ page: Route; id: string }>()
+  const go = useCallback((next: Route, target?: string) => {
+    setLayers([])
+    setJump(target ? { page: next, id: target } : undefined)
+    if (location.hash === `#${next}`) window.scrollTo(0, 0)
+    navigate(next)
+  }, [])
+  // 页面和本机草稿可能分两次挂载。只在目标就绪且弹层已关闭后操作。
+  useEffect(() => {
+    if (!jump || jump.page !== route || locked || palette || layers.length) return
+    const reveal = () => {
+      const node = document.getElementById(jump.id)
+      if (!node) return false
+      if (jump.id === 'cin') node.focus({ preventScroll: true })
+      node.scrollIntoView({ block: jump.id === 'cin' ? 'center' : 'start' })
+      setJump(undefined)
+      return true
+    }
+    const observer = new MutationObserver(() => { if (reveal()) observer.disconnect() })
+    // popstate 返回后浏览器还会恢复滚动位置，等退栈结束后的绘制帧再定位。
+    let frame: number
+    const settle = () => {
+      if (layerHistoryPending()) { frame = requestAnimationFrame(settle); return }
+      if (!reveal()) observer.observe(document.body, { childList: true, subtree: true })
+    }
+    frame = requestAnimationFrame(settle)
+    return () => { cancelAnimationFrame(frame); observer.disconnect() }
+  }, [jump, route, locked, palette, layers])
   const openDay = useCallback((next: string) => { setDate(next); go('today') }, [go])
   const open = useCallback((layer: Layer) => setLayers((current) => [...current, layer]), [])
-  const write = useCallback(() => { go('today'); window.setTimeout(() => { const node = document.getElementById('cin'); node?.focus(); node?.scrollIntoView({ block: 'center' }) }, 60) }, [go])
+  const write = useCallback(() => go('today', 'cin'), [go])
   const nextSkin = useCallback(() => { const next = CYCLE[(CYCLE.findIndex((item) => item.id === look.skin) + 1) % CYCLE.length]; setLook({ skin: next.id }); toast(`风格：${next.name}`) }, [look.skin, setLook, toast])
   const undo = async (action: UndoAction) => { setNotice(null); const done = await undoStack.undo(action); await refresh(); if (done) toast('已撤销') }
   const lock = useCallback(() => setLocked(Boolean(pin)), [pin])
 
   const ix = useMemo(() => snapshot && buildIndex(snapshot), [snapshot])
-  const context = useMemo<AppContextValue | null>(() => snapshot && ix && { snapshot, ix, look, setLook, refresh, toast, go, openDay, open, lock, hasPin: Boolean(pin), syncState }, [snapshot, ix, look, setLook, refresh, toast, go, openDay, open, lock, pin, syncState])
+  const context = useMemo<AppContextValue | null>(() => snapshot && ix && { snapshot, ix, look, setLook, refresh, toast, feedback: notice?.action ? undefined : notice?.message, go, openDay, open, lock, hasPin: Boolean(pin), syncState }, [snapshot, ix, look, setLook, refresh, toast, go, openDay, open, lock, pin, syncState, notice])
 
   useEffect(() => {
     const listener = (event: KeyboardEvent) => {
@@ -116,7 +175,7 @@ export default function App() {
       else if (event.key.toLowerCase() === 'n') { event.preventDefault(); write() }
       else if (event.key.toLowerCase() === 's') nextSkin()
       else if (event.key.toLowerCase() === 't') { const today = todayISO(); setCalendarMonth(today.slice(0, 7)); setInsightMonth(today.slice(0, 7)); openDay(today) }
-      else if (event.key === '?') { go('settings'); window.setTimeout(() => document.getElementById('set-keys')?.scrollIntoView(), 60) }
+      else if (event.key === '?') go('settings', 'set-keys')
       else if (step && route === 'today') setDate((current) => addDays(current, step))
       else if (step && route === 'calendar') setCalendarMonth((current) => shiftMonth(current, step))
       else if (step && route === 'insights') setInsightMonth((current) => shiftMonth(current, step))
@@ -161,7 +220,11 @@ export default function App() {
       if (layer.kind === 'journal') return <JournalEditor key={index} record={layer.record} onClose={close} />
       return <Lightbox key={index} ids={layer.ids} index={layer.index} onClose={close} />
     })}
-    {palette && <CommandPalette onClose={() => setPalette(false)} write={write} />}
-    {notice && <div className="toast" role="status" key={notice.id}><span>{notice.message}</span>{notice.action && <button type="button" onClick={() => { if (notice.action) void undo(notice.action) }}>撤销</button>}</div>}
+    {palette && <CommandPalette undo={() => {
+      const last = undoStack.peekRecord()
+      if (last) void undo(last)
+      else toast('没有可以撤销的操作')
+    }} onClose={() => setPalette(false)} write={write} />}
+    {notice && <div ref={noticeRef} className="toast" role="status" key={notice.id}><span>{notice.message}</span>{notice.action && <button type="button" onClick={() => { if (notice.action) void undo(notice.action) }}>撤销</button>}</div>}
   </AppContext.Provider>
 }

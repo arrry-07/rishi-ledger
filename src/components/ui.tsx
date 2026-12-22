@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import { useApp } from '../app-context'
 import { MOODS } from '../lib/ledger'
 import { yuan } from '../lib/format'
 import { Icon, Moon } from './icons'
@@ -41,7 +42,74 @@ export function Star({ on, onClick, label, className = '' }: { on: boolean; onCl
 }
 
 /** 弹层栈：Esc 只关最上面一层；有弹层时全局单键快捷键停用。 */
-const layers: symbol[] = []
+const layers: Array<{ close: () => void }> = []
+// 弹层只在当前位置叠加同 URL 的历史项，页面（包括未来的设置子页）仍由 hash 导航。
+const depth = () => Number(history.state?.folioDepth ?? 0)
+interface ReturnTrip { origin: string; target: number; destination?: string; timer: number; retried: boolean }
+let returning: ReturnTrip | undefined
+export function layerHistoryPending() { return Boolean(returning) }
+
+function finish(trip: ReturnTrip, timedOut = false) {
+  if (returning !== trip) return
+  window.clearTimeout(trip.timer)
+  returning = undefined
+  // 浏览器忽略了 go 或跳到了不同的历史项时，不再猜测剩余距离。
+  if (timedOut && depth()) history.replaceState({ ...history.state, folioDepth: 0 }, '')
+  if (trip.destination !== undefined && location.hash !== trip.destination) location.hash = trip.destination
+  else syncHistory()
+}
+
+function unwind(target: number, destination?: string) {
+  const trip: ReturnTrip = { origin: location.hash, target, destination, timer: 0, retried: false }
+  returning = trip
+  // 有些浏览器会丢弃或合并历史操作。超时只解除等待，不重复发出后退。
+  trip.timer = window.setTimeout(() => finish(trip, true), 750)
+  history.go(target - depth())
+}
+
+function syncHistory() {
+  if (returning) return
+  const count = depth()
+  if (count > layers.length) {
+    unwind(layers.length)
+    return
+  }
+  if (!count && layers.length) history.replaceState({ ...history.state, folioDepth: 0 }, '')
+  for (let i = count; i < layers.length; i++) history.pushState({ ...history.state, folioDepth: i + 1 }, '')
+}
+
+export function navigate(hash: string) {
+  const target = hash.startsWith('#') ? hash : '#' + hash
+  if (returning) returning.destination = target
+  else if (depth()) unwind(0, target)
+  else if (target !== location.hash) location.hash = target
+}
+
+window.addEventListener('popstate', () => {
+  const trip = returning
+  if (trip) {
+    // 链接和直接写 hash 都可能在旧的 go 之前生效，最后一次导航优先。
+    if (history.state?.folioDepth === undefined && location.hash !== trip.origin) {
+      trip.destination = location.hash
+      return
+    }
+    // Firefox 可能从新 hash 回到原弹层。仅在确认仍在同页的旧弹层时补退一次。
+    if (trip.destination !== undefined && location.hash === trip.origin && depth() > trip.target && !trip.retried) {
+      trip.retried = true
+      history.go(trip.target - depth())
+      return
+    }
+    finish(trip, depth() !== trip.target || location.hash !== trip.origin)
+    return
+  }
+  // 浏览器自主跨格前进/后退：以落点为准，绝不再发 go。前进到已关闭的弹层也不重开。
+  const keep = depth() < layers.length ? depth() : 0
+  if (depth() !== keep) history.replaceState({ ...history.state, folioDepth: keep }, '')
+  for (const layer of layers.slice(keep).reverse()) layer.close()
+})
+// 刷新不重开弹层，先退回同页的基项。
+if (depth()) unwind(0)
+
 export function hasLayer(): boolean { return layers.length > 0 }
 
 export function useLayer(onClose: () => void, onKey?: (event: KeyboardEvent) => void) {
@@ -49,8 +117,10 @@ export function useLayer(onClose: () => void, onKey?: (event: KeyboardEvent) => 
   const handlers = useRef({ onClose, onKey })
   handlers.current = { onClose, onKey }
   useEffect(() => {
-    const id = Symbol('layer')
+    const id = { close: () => handlers.current.onClose() }
     layers.push(id)
+    window.dispatchEvent(new Event('folio-layer-open'))
+    queueMicrotask(syncHistory)
     const opener = document.activeElement as HTMLElement | null
     const overflow = document.body.style.overflow
     document.body.style.overflow = 'hidden'
@@ -71,11 +141,17 @@ export function useLayer(onClose: () => void, onKey?: (event: KeyboardEvent) => 
     return () => {
       window.removeEventListener('keydown', listener, true)
       layers.splice(layers.indexOf(id), 1)
+      queueMicrotask(syncHistory)
       document.body.style.overflow = overflow
       opener?.focus?.({ preventScroll: true })
     }
   }, [])
   return ref
+}
+
+export function InlineFeedback() {
+  const { feedback } = useApp()
+  return feedback ? <p className="msg" role="status">{feedback}</p> : null
 }
 
 export function Drawer({ title, sub, wide, onClose, children }: { title: string; sub?: ReactNode; wide?: boolean; onClose: () => void; children: ReactNode }) {
@@ -84,6 +160,7 @@ export function Drawer({ title, sub, wide, onClose, children }: { title: string;
     <div ref={ref} className={`drw ${wide ? 'wide' : ''}`} role="dialog" aria-modal="true" aria-label={title} tabIndex={-1}>
       <div className="dh"><div>{sub && <p className="mu">{sub}</p>}<h2>{title}</h2></div><button type="button" className="ib" aria-label="关闭" onClick={onClose}><Icon name="close" /></button></div>
       {children}
+      <InlineFeedback />
     </div>
   </div>
 }
@@ -111,8 +188,8 @@ export function PageHead({ sub, title, long, children }: { sub: ReactNode; title
 
 export function Stepper({ unit, label, showReset, onStep, onReset }: { unit: string; label: string; showReset: boolean; onStep: (amount: number) => void; onReset: () => void }) {
   return <>
-    <button type="button" className="ib" aria-label={`前一${unit}`} onClick={() => onStep(-1)}><Icon name="left" /></button>
     {showReset && <button type="button" className="pill" onClick={onReset}>{label}</button>}
+    <button type="button" className="ib" aria-label={`前一${unit}`} onClick={() => onStep(-1)}><Icon name="left" /></button>
     <button type="button" className="ib" aria-label={`后一${unit}`} onClick={() => onStep(1)}><Icon name="right" /></button>
   </>
 }

@@ -1,4 +1,4 @@
-import type { Account, Category, JournalEntry, RecurringRule, SavingsGoal, Transaction } from '../domain/types'
+import type { LedgerSnapshot, SyncFields, Account, Category, JournalEntry, RecurringRule, SavingsGoal, Transaction } from '../domain/types'
 import { toCents } from '../domain/money'
 
 function dateOnly(date: Date): string {
@@ -12,8 +12,6 @@ function addDays(date: Date, amount: number): string {
   return dateOnly(next)
 }
 
-const now = () => Date.now()
-
 export interface DemoLedger {
   accounts: Account[]
   categories: Category[]
@@ -24,7 +22,7 @@ export interface DemoLedger {
 }
 
 export function createDemoLedger(today = new Date()): DemoLedger {
-  const timestamp = now()
+  const timestamp = today.getTime()
   const accounts: Account[] = [
     { id: 'account-wechat', name: '微信', kind: 'wechat', initialBalanceCents: toCents(420), includeInNetWorth: true, sortOrder: 1, updatedAt: timestamp, deletedAt: null },
     { id: 'account-alipay', name: '支付宝', kind: 'alipay', initialBalanceCents: toCents(1680), includeInNetWorth: true, sortOrder: 2, updatedAt: timestamp, deletedAt: null },
@@ -92,4 +90,41 @@ export function createDemoLedger(today = new Date()): DemoLedger {
   ]
   const savingsGoals: SavingsGoal[] = [{ id: 'goal-trip', name: '去海边看一次日落', targetCents: toCents(3000), currentCents: toCents(1280), deadline: addDays(today, 92), linkedAccountId: 'account-bank', deposits: [{ id: 'deposit-1', date: addDays(today, -20), amountCents: toCents(500), note: '月初留出的部分' }], updatedAt: timestamp, deletedAt: null }]
   return { accounts, categories, transactions: tx, journalEntries: journals, recurringRules, savingsGoals }
+}
+
+// 撤销会重写时间戳，跨时区会改变示例日期。按 ID 对照模板，只比较业务内容，
+// 同样忽略存入明细里的日期与时间戳。对象键顺序不影响比较，数组保持原顺序。
+function content(row: SyncFields) {
+  return JSON.stringify(row, (key, value) => {
+    if (['updatedAt', 'deletedAt', 'date', 'deadline'].includes(key)) return undefined
+    return value && typeof value === 'object' && !Array.isArray(value)
+      ? Object.fromEntries(Object.keys(value).sort().map((name) => [name, value[name]])) : value
+  })
+}
+
+export function withoutUnchangedDemo(book: LedgerSnapshot): LedgerSnapshot {
+  const flag = book.meta.find((row) => row.key === 'demoMode')
+  if (flag?.value !== 'loaded') return book
+  const seed = createDemoLedger()
+  const keep = <T extends SyncFields>(rows: T[], originals: T[]) =>
+    rows.filter((row) => !originals.some((example) => example.id === row.id && content(row) === content(example)))
+  return {
+    ...book,
+    transactions: keep(book.transactions, seed.transactions),
+    journalEntries: keep(book.journalEntries, seed.journalEntries),
+    recurringRules: keep(book.recurringRules, seed.recurringRules),
+    savingsGoals: keep(book.savingsGoals, seed.savingsGoals),
+    // 默认项的时间戳归零，不能盖过另一台设备上的真实余额或预算。
+    accounts: book.accounts.map((row) => {
+      const example = seed.accounts.find((entry) => entry.id === row.id)
+      if (!example || row.initialBalanceCents !== example.initialBalanceCents) return row
+      return { ...row, initialBalanceCents: 0, updatedAt: content(row) === content(example) ? 0 : row.updatedAt }
+    }),
+    categories: book.categories.map((row) => {
+      const example = seed.categories.find((entry) => entry.id === row.id)
+      if (!example || row.monthlyBudgetCents !== example.monthlyBudgetCents) return row
+      return { ...row, monthlyBudgetCents: null, updatedAt: content(row) === content(example) ? 0 : row.updatedAt }
+    }),
+    meta: book.meta.map((row) => row === flag ? { ...flag, value: 'cleared', updatedAt: Date.now() } : row)
+  }
 }

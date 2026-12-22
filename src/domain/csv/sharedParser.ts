@@ -24,12 +24,15 @@ function indexOfColumn(header: string[], names: string[]): number {
   return header.findIndex((cell) => names.some((name) => cell.replace(/\s/g, '').includes(name)))
 }
 
-function parseDateTime(value: string): { date: string; time: string } {
+function parseDateTime(value: string): { date: string; time: string } | null {
   const normalized = value.replace(/[.]/g, '-').replace(/年|月/g, '-').replace(/日/g, ' ').trim()
   const match = normalized.match(/(\d{4})[-/](\d{1,2})[-/](\d{1,2})\s*(\d{1,2})?:?(\d{2})?/) 
-  if (!match) return { date: new Date().toISOString().slice(0, 10), time: '12:00' }
+  if (!match) return null
+  const date = `${match[1]}-${match[2].padStart(2, '0')}-${match[3].padStart(2, '0')}`
+  const parsed = new Date(date)
+  if (!Number.isFinite(parsed.getTime()) || !parsed.toISOString().startsWith(date)) return null
   return {
-    date: `${match[1]}-${match[2].padStart(2, '0')}-${match[3].padStart(2, '0')}`,
+    date,
     time: `${(match[4] ?? '12').padStart(2, '0')}:${(match[5] ?? '00').padStart(2, '0')}`
   }
 }
@@ -53,7 +56,11 @@ export async function parseCsvWithOptions(input: string | ArrayBuffer | Uint8Arr
   const decoded = decodeLedgerFile(input)
   const rows = parseCsvRows(decoded.text)
   const headerIndex = findHeaderIndex(rows, [...options.columns.date, ...options.columns.amount, ...options.columns.type])
-  if (headerIndex < 0) return { rows: [], encoding: decoded.encoding }
+  if (!rows.length) throw new Error('文件为空，请选择账单 CSV 文件。')
+  if (headerIndex < 0) throw new Error('找不到账单表头，请选择微信或支付宝导出的 CSV 文件，需包含交易时间、收支和金额。')
+  const title = rows.slice(0, headerIndex).flat().join(' ')
+  if (options.platform === 'wechat' && /支付宝.*(交易|账单)/.test(title)) throw new Error('这是支付宝账单，请切换到支付宝后再选择文件。')
+  if (options.platform === 'alipay' && /微信支付.*(交易|账单)/.test(title)) throw new Error('这是微信账单，请切换到微信后再选择文件。')
   const header = rows[headerIndex]
   const indexes = {
     date: indexOfColumn(header, options.columns.date),
@@ -65,6 +72,8 @@ export async function parseCsvWithOptions(input: string | ArrayBuffer | Uint8Arr
     orderNo: indexOfColumn(header, options.columns.orderNo),
     status: indexOfColumn(header, options.columns.status)
   }
+  const missing = [indexes.date < 0 && '交易时间', indexes.type < 0 && '收支', indexes.amount < 0 && '金额'].filter(Boolean)
+  if (missing.length) throw new Error(`账单表头缺少${missing.join('、')}列。`)
   const output: ImportedTransaction[] = []
   for (const row of rows.slice(headerIndex + 1)) {
     const dateValue = row[indexes.date] ?? ''
@@ -72,9 +81,10 @@ export async function parseCsvWithOptions(input: string | ArrayBuffer | Uint8Arr
     const status = row[indexes.status] ?? ''
     const typeValue = row[indexes.type] ?? ''
     if (!dateValue || !amountValue || /交易关闭|已全额退款|不计收支|失败|撤销/.test(`${status}${typeValue}`)) continue
-    const dateTime = parseDateTime(indexes.time >= 0 ? `${dateValue} ${row[indexes.time] ?? ''}` : dateValue)
+    const dateTime = parseDateTime(indexes.time >= 0 && indexes.time !== indexes.date ? `${dateValue} ${row[indexes.time] ?? ''}` : dateValue)
     const numericAmount = amountValue.replace(/[¥￥,\s元]/g, '')
     if (!Number.isFinite(Number(numericAmount)) || Number(numericAmount) <= 0) continue
+    if (!dateTime) throw new Error('交易日期无效，请检查账单的交易时间列。')
     const note = [row[indexes.note] ?? '', row[indexes.counterparty] ?? ''].filter(Boolean).join(' · ')
     const type = inferType(typeValue, note)
     const counterparty = row[indexes.counterparty] ?? ''
@@ -97,5 +107,6 @@ export async function parseCsvWithOptions(input: string | ArrayBuffer | Uint8Arr
       source: options.source
     })
   }
+  if (!output.length) throw new Error('没有可导入的交易，请检查金额和交易状态，已关闭或撤销的交易会跳过。')
   return { rows: output, encoding: decoded.encoding }
 }

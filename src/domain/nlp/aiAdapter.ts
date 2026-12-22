@@ -110,8 +110,11 @@ function misplacedJson(value: unknown): string {
   try { JSON.parse(text); return text } catch { return '' }
 }
 
-async function chat(route: Route, body: Record<string, unknown>, timeoutMs = route.timeoutMs): Promise<string> {
+async function chat(route: Route, body: Record<string, unknown>, timeoutMs = route.timeoutMs, signal?: AbortSignal): Promise<string> {
   const controller = new AbortController()
+  const abort = () => controller.abort()
+  if (signal?.aborted) abort()
+  signal?.addEventListener('abort', abort)
   const timer = setTimeout(() => controller.abort(), timeoutMs)
   try {
     // 要 JSON 的请求才会带 response_format；智谱不支持它，发之前去掉，答案靠提示词和后面的校验
@@ -154,6 +157,7 @@ async function chat(route: Route, body: Record<string, unknown>, timeoutMs = rou
     if (error instanceof TypeError) throw new Error('连不上接口，或被浏览器的跨域限制拦住')
     throw error
   } finally {
+    signal?.removeEventListener('abort', abort)
     clearTimeout(timer)
   }
 }
@@ -274,12 +278,12 @@ function readJson(content: string): unknown {
 }
 
 /** 先备好本地结果，模型出任何问题都退回它。 */
-export async function parseWithAIFallback(input: string, config: AIConfig | undefined, context: NLPContext = {}, timeoutMs?: number): Promise<AIResponse> {
+export async function parseWithAIFallback(input: string, config: AIConfig | undefined, context: NLPContext = {}, timeoutMs?: number, signal?: AbortSignal): Promise<AIResponse> {
   const local = parseNaturalLanguage(input, context)
   const route = routeFor(config)
   if (!route) return { result: local, usedFallback: true }
   try {
-    const content = await chat(route, { temperature: 0, response_format: { type: 'json_object' }, messages: [{ role: 'system', content: systemPrompt(context) }, { role: 'user', content: input }] }, timeoutMs)
+    const content = await chat(route, { temperature: 0, response_format: { type: 'json_object' }, messages: [{ role: 'system', content: systemPrompt(context) }, { role: 'user', content: input }] }, timeoutMs, signal)
     const parsed = normalizeAIResult(readJson(content), input, context)
     if (!parsed) throw new Error('接口返回格式无法识别')
     return { result: parsed, usedFallback: false }
@@ -318,7 +322,7 @@ async function dataUrl(blob: Blob): Promise<string> {
  * 让多模态模型读图片里的账目。图片会发到设置里配置的接口，只能在用户点「读取图片」时调用。
  * 失败就抛出能直接给人看的原因；本地规则看不了图片，所以没有兜底结果。
  */
-export async function readImages(images: Blob[], note: string, config: AIConfig | undefined, context: NLPContext = {}, timeoutMs?: number): Promise<ParseResult> {
+export async function readImages(images: Blob[], note: string, config: AIConfig | undefined, context: NLPContext = {}, timeoutMs?: number, signal?: AbortSignal): Promise<ParseResult> {
   const route = routeFor(config, modeOf(config), true)
   if (!route) throw new Error(modeOf(config) === 'zhipu' ? '读图需要智谱 API Key，请到「设置 → 解析方式」填写' : '先到「设置 → 解析方式」选好接口，并把地址、模型和 Key 填完整')
   if (!images.length) throw new Error('先附上图片')
@@ -333,7 +337,7 @@ export async function readImages(images: Blob[], note: string, config: AIConfig 
   ]
   let value: unknown
   try {
-    value = readJson(await chat(route, { temperature: 0, response_format: { type: 'json_object' }, messages: [{ role: 'system', content: `${systemPrompt(context)}\n\n${IMAGE_RULES}` }, { role: 'user', content: parts }] }, timeoutMs ?? (route.plain ? IMAGE_TIMEOUT_LOCAL_MODEL : IMAGE_TIMEOUT)))
+    value = readJson(await chat(route, { temperature: 0, response_format: { type: 'json_object' }, messages: [{ role: 'system', content: `${systemPrompt(context)}\n\n${IMAGE_RULES}` }, { role: 'user', content: parts }] }, timeoutMs ?? (route.plain ? IMAGE_TIMEOUT_LOCAL_MODEL : IMAGE_TIMEOUT), signal))
   } catch (error) {
     if (error instanceof SyntaxError) throw new Error('接口返回的 JSON 不完整')
     if (error instanceof HttpError && error.status === 413) throw new Error(`${error.message}。图片太大了，少选几张再试`)
@@ -359,7 +363,7 @@ export async function polishReportClosing(summary: { periodLabel: string; income
   const route = routeFor(config)
   if (!route) return { text: local, usedFallback: true }
   try {
-    const text = await chat(route, { temperature: 0.4, messages: [{ role: 'system', content: '你是一个克制的中文编辑，只写一句温暖、具体、不夸张的周报结语，不出现任何 API、AI、模型或营销话术。' }, { role: 'user', content: JSON.stringify(summary) }] }, timeoutMs)
+    const text = await chat(route, { temperature: 0.4, messages: [{ role: 'system', content: '你是一个克制的中文编辑，只写一句温暖、具体、不夸张的报告结语，紧扣给定时段，净结余为负表示支出超过收入，不能当作总支出，不出现任何 API、AI、模型或营销话术。' }, { role: 'user', content: JSON.stringify(summary) }] }, timeoutMs)
     return { text, usedFallback: false }
   } catch {
     return { text: local, usedFallback: true }

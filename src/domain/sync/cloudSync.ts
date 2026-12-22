@@ -1,3 +1,4 @@
+import { withoutUnchangedDemo } from '../../db/demoSeed'
 import { repository as defaultRepository, type LedgerRepository } from '../../db/repository'
 import type { LedgerSnapshot, SavingsDeposit, SavingsGoal } from '../types'
 import {
@@ -230,16 +231,11 @@ export class CloudSyncClient {
     }, this.debounceMs)
   }
 
-  private async clearDemoIfLoaded(preserveConfig?: CloudSyncConfig): Promise<void> {
-    const demoMode = await this.repo.getMeta<string>('demoMode')
-    if (demoMode !== 'loaded') return
-    this.suppressChange = true
-    try {
-      await this.repo.clearLedger({ mode: 'local' })
-      if (preserveConfig) await this.persistConfig(preserveConfig)
-    } finally {
-      this.suppressChange = false
-    }
+  private async commitConnection(config: CloudSyncConfig, credentials: SyncCredentials, remote?: Partial<LedgerSnapshot>) {
+    const local = await this.repo.commitCloudConnection({ key: CLOUD_SYNC_META_KEY, value: config, updatedAt: this.now() }, remote)
+    this.credentials = credentials
+    this.config = config
+    return prepareCloudSnapshot(local)
   }
 
   private async getCredentials(syncCode: string): Promise<SyncCredentials> {
@@ -305,8 +301,7 @@ export class CloudSyncClient {
       const credentials = await deriveSyncCredentials(syncCode)
       this.setState({ phase: 'syncing', statusText: '正在开启云同步', error: null })
 
-      await this.clearDemoIfLoaded()
-      const local = await this.repo.snapshot()
+      const local = withoutUnchangedDemo(await this.repo.snapshot())
       const body = await encryptLedgerSnapshot(local, credentials.encryptionKey)
       const response = await this.fetchFn(this.endpoint, {
         method: 'PUT',
@@ -323,14 +318,12 @@ export class CloudSyncClient {
       }
       const revision = parseRevisionEtag(response.headers.get('ETag')) ?? 1
       const now = this.now()
-      this.credentials = credentials
-      await this.persistConfig({
-        enabled: true,
-        syncCode,
-        revision,
-        lastSyncedAt: now,
-        pendingUpload: false
-      })
+      const committed = await this.commitConnection({ enabled: true, syncCode, revision, lastSyncedAt: now, pendingUpload: false }, credentials)
+      // 首次上传期间仍可记账，有差异立即走正常增量同步。
+      if (hasUploadableDiff(local, committed)) {
+        this.setState({ enabled: true, syncCode, revision, pendingChanges: true })
+        return this.syncNow()
+      }
       return this.setState({
         enabled: true,
         phase: 'idle',
@@ -380,11 +373,7 @@ export class CloudSyncClient {
         lastSyncedAt: this.now(),
         pendingUpload: false
       }
-      // 远端校验解密成功后才清掉演示数据，避免输错同步码误删本地内容
-      await this.clearDemoIfLoaded(newConfig)
-      await this.repo.mergeSnapshot(remoteSnapshot, { recordUndo: false })
-      this.credentials = credentials
-      await this.persistConfig(newConfig)
+      const localCloud = await this.commitConnection(newConfig, credentials, remoteSnapshot)
       this.setState({
         enabled: true,
         phase: 'idle',
@@ -396,7 +385,6 @@ export class CloudSyncClient {
         error: null
       })
 
-      const localCloud = prepareCloudSnapshot(await this.repo.snapshot())
       if (hasUploadableDiff(remoteSnapshot, localCloud)) {
         return this.syncNow()
       }

@@ -21,8 +21,9 @@ export interface AppContextValue {
   look: Look
   setLook: (patch: Partial<Look>) => void
   refresh: () => Promise<void>
+  feedback?: string
   toast: (message: string, undoable?: boolean) => void
-  go: (route: Route) => void
+  go: (route: Route, target?: string) => void
   /** 在今日页打开某一天 */
   openDay: (date: string) => void
   /** 打开一层抽屉或大图，叠在已有的上面 */

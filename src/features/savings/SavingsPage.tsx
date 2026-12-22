@@ -1,9 +1,10 @@
 import { useState, type FormEvent } from 'react'
 import { useApp } from '../../app-context'
+import { useSaveLock } from '../../components/useLocalDraft'
 import { Icon } from '../../components/icons'
 import { Drawer, Empty, Field, PageHead, Seg } from '../../components/ui'
 import { repository } from '../../db/repository'
-import { toCents } from '../../domain/money'
+import { inputCents, toCents } from '../../domain/money'
 import { deadlineFor, openGoals, savingsPlan, type SavingsPlan } from '../../domain/savings/plan'
 import type { SavingsGoal } from '../../domain/types'
 import { addDays, dayLabel, daysBetween, nowHM, todayISO } from '../../lib/date'
@@ -92,7 +93,7 @@ function GoalCard({ goal, onEdit, onBuy }: { goal: SavingsGoal; onEdit: () => vo
 function GoalEditor({ goal, onClose }: { goal?: SavingsGoal; onClose: () => void }) {
   const { refresh, toast } = useApp()
   const today = todayISO()
-  const [form, setForm] = useState({ name: goal?.name ?? '', target: goal ? String(goal.targetCents / 100) : '', saved: '', by: 'date' as 'date' | 'daily', deadline: goal?.deadline ?? addDays(today, 90), daily: '' })
+  const [form, setForm] = useState({ name: goal?.name ?? '', target: goal ? inputCents(goal.targetCents) : '', saved: '', by: 'date' as 'date' | 'daily', deadline: goal?.deadline ?? addDays(today, 90), daily: '' })
   const set = (patch: Partial<typeof form>) => setForm((current) => ({ ...current, ...patch }))
   const targetCents = toCents(form.target)
   const savedCents = goal?.currentCents ?? Math.max(0, toCents(form.saved))
@@ -132,8 +133,9 @@ function GoalEditor({ goal, onClose }: { goal?: SavingsGoal; onClose: () => void
 
 function BuyDrawer({ goal, onClose }: { goal: SavingsGoal; onClose: () => void }) {
   const { snapshot, ix, refresh, toast } = useApp()
-  const [form, setForm] = useState({ amount: String(goal.targetCents / 100), categoryId: categoryFor(snapshot.categories, '购物').id, accountId: accountFor(snapshot.accounts, '').id })
+  const [form, setForm] = useState({ amount: inputCents(goal.targetCents), categoryId: categoryFor(snapshot.categories, '购物').id, accountId: accountFor(snapshot.accounts, '').id })
   const set = (patch: Partial<typeof form>) => setForm((current) => ({ ...current, ...patch }))
+  const { saving, run } = useSaveLock()
   const buy = async () => {
     const amountCents = toCents(form.amount)
     if (amountCents <= 0) { toast('填实际花了多少'); return }
@@ -141,11 +143,11 @@ function BuyDrawer({ goal, onClose }: { goal: SavingsGoal; onClose: () => void }
     await refresh(); onClose(); toast(`「${goal.name}」买到了，记下一笔支出`, true)
   }
   return <Drawer title={`买到了「${goal.name}」`} sub="会记一笔今天的支出，这个目标收进「已经买到」" onClose={onClose}>
-    <form onSubmit={submit(buy)}><div className="fgrid">
+    <form inert={saving} onSubmit={submit(() => run(buy))}><div className="fgrid">
       <Field label="实际花了（元）" full><input type="text" data-autofocus className="num" inputMode="decimal" value={form.amount} onChange={(event) => set({ amount: event.target.value })} /></Field>
       <Field label="分类"><select value={form.categoryId} onChange={(event) => set({ categoryId: event.target.value })}>{pickable(ix.categories, 'expense').map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></Field>
       <Field label="付款账户"><select value={form.accountId} onChange={(event) => set({ accountId: event.target.value })}>{ix.accounts.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></Field>
-    </div><div className="rva"><span className="sp" /><button type="button" className="btn" onClick={onClose}>取消</button><button type="submit" className="btn pri">记下来</button></div></form>
+    </div><div className="rva"><span className="sp" /><button type="button" className="btn" onClick={onClose}>取消</button><button type="submit" disabled={saving} className="btn pri">记下来</button></div></form>
   </Drawer>
 }
 

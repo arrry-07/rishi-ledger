@@ -119,6 +119,9 @@ main { padding: clamp(20px, 3.2vw, 44px) clamp(16px, 3.6vw, 52px) 80px; max-widt
 .ink span { display: inline-block; white-space: pre; animation: ink .3s cubic-bezier(.2, .7, .2, 1) both; }
 @keyframes ink { from { opacity: 0; transform: translateY(6px); filter: blur(4px); } }
 .vh { display: flex; align-items: flex-end; justify-content: space-between; gap: 14px 20px; flex-wrap: wrap; margin-bottom: calc(26px * var(--gap)); }
+@media (min-width: 1081px) {
+  .vh.long .acts { align-self: flex-start; }
+}
 .vh .sub { color: var(--mu); margin-bottom: 6px; }
 .vh > div:first-child { flex: 1 1 320px; }
 .acts { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
@@ -167,6 +170,8 @@ main { padding: clamp(20px, 3.2vw, 44px) clamp(16px, 3.6vw, 52px) 80px; max-widt
 .pall button.sel { background: var(--sf2); }
 .pall .grp { font-size: .82rem; color: var(--mu); padding: 10px 14px 4px; }
 .toast { position: fixed; left: 50%; bottom: 28px; transform: translateX(-50%); z-index: 90; background: var(--ink); color: var(--bg); padding: 11px 14px 11px 18px; border-radius: 12px; display: flex; gap: 14px; align-items: center; box-shadow: 0 14px 34px -16px rgba(0, 0, 0, .45); animation: tup .3s cubic-bezier(.2, .8, .2, 1); max-width: calc(100% - 32px); width: max-content; }
+body:has([aria-modal="true"], .review) .toast:not(:has(button)) { display: none; }
+.toast.above-review, body:has([aria-modal="true"]) .toast:has(button) { top: calc(16px + env(safe-area-inset-top, 0px)); bottom: auto; }
 .toast button { font-weight: 600; padding: 5px 10px; border-radius: 7px; background: color-mix(in oklab, var(--bg) 18%, transparent); white-space: nowrap; }
 @keyframes tup { from { opacity: 0; transform: translate(-50%, 12px); } }
 .lock { position: fixed; inset: 0; z-index: 100; display: grid; place-items: center; background: var(--bg); padding: 20px; }

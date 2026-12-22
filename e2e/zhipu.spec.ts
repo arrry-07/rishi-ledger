@@ -70,7 +70,7 @@ test.describe('智谱', () => {
     await expect(app.locator('.composer')).toContainText('发给智谱')
     const before = seen.length
     await app.getByRole('button', { name: '读取图片' }).click()
-    await expect(app.locator('.review').getByLabel('金额')).toHaveValue('87.5')
+    await expect(app.locator('.review').getByLabel('金额')).toHaveValue('87.50')
     const image = seen.slice(before).filter(isImage)
     expect(image.length).toBeGreaterThan(0)
     for (const item of image) {

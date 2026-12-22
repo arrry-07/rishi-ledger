@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { useApp } from '../../app-context'
 import { repository } from '../../db/repository'
-import { calculateAccountBalances, toCents } from '../../domain/money'
+import { calculateAccountBalances, inputCents, toCents } from '../../domain/money'
 import type { Account, Category, RecurringRule } from '../../domain/types'
 import { dayLabel, todayISO } from '../../lib/date'
 import { uid, yuan } from '../../lib/format'
@@ -9,7 +9,7 @@ import { BUDGET_KEY, pickable } from '../../lib/ledger'
 
 /** 失焦或回车时保存的金额输入。 */
 function MoneyInput({ id, cents, onSave, placeholder }: { id?: string; cents: number | null; onSave: (cents: number) => void; placeholder: string }) {
-  const initial = cents ? String(cents / 100) : ''
+  const initial = cents ? inputCents(cents) : ''
   const [text, setText] = useState(initial)
   useEffect(() => setText(initial), [initial])
   return <input id={id} type="text" className="num" inputMode="decimal" placeholder={placeholder} value={text} onChange={(event) => setText(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') event.currentTarget.blur() }} onBlur={() => { if (text !== initial) { const next = toCents(text); if (next >= 0) onSave(next) } }} />

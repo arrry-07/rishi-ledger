@@ -1,4 +1,7 @@
 import 'fake-indexeddb/auto'
+import { exportLedgerZip, importLedgerZip, serializeLedger } from '../src/domain/sync/archiveZip'
+import { decodeQrChunks, encodeQrChunks } from '../src/domain/sync/qrTransfer'
+import { prepareCloudSnapshot } from '../src/domain/sync/cloudCrypto'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { LedgerRepository, UndoStack } from '../src/db/repository'
 import { FolioDB } from '../src/db/schema'
@@ -118,6 +121,76 @@ describe('LedgerRepository 同步边界', () => {
   let stack: UndoStack
   let repo: LedgerRepository
   let dbCounter = 0
+
+  it('入账事务写回另一种方式的未提交内容', async () => {
+    const keep = { input: '晚餐', manual: { amount: '' } }
+    await database.drafts.put({ key: 'today', value: { ...keep, manual: { amount: '9' } } })
+    await repo.putBatch([makeTx('lunch', '午餐')], [], 'partial', [], 'today', keep)
+    expect((await database.drafts.get('today'))?.value).toEqual(keep)
+  })
+
+  it('保存编辑草稿时按最新记录增删图片，不删别人后来加的或共用的图', async () => {
+    const images = ['shared', 'mine', 'later'].map((id) => makeAsset(id, id))
+    await repo.saveJournal({ ...makeJournal('j', '新标题'), highlight: true, assetIds: ['shared', 'mine', 'later'] }, images)
+    await repo.putTransaction({ ...makeTx('tx', '共享图片'), assetIds: ['shared'] })
+    await repo.saveJournal({ id: 'j', changes: { body: '修改正文' }, draftKey: 'journal:j' }, [makeAsset('more', 'more')], ['mine', 'shared'])
+    const result = await repo.snapshot()
+    expect(result.journalEntries[0]).toMatchObject({ title: '新标题', body: '修改正文', highlight: true, assetIds: ['later', 'more'] })
+    expect(result.assets.filter((asset) => asset.deletedAt).map((asset) => asset.id)).toEqual(['mine'])
+  })
+
+  it('演示替换只保留一次整账撤销，命令面板没有旧操作', async () => {
+    await repo.putTransaction(makeTx('original', '原账'))
+    await repo.seedDemo(true)
+    expect(stack.peek()?.label).toBe('演示账本已载入')
+    expect(stack.peekRecord()).toBeUndefined()
+    await stack.pop()
+    expect(await stack.pop()).toBeUndefined()
+    expect((await repo.snapshot()).transactions.filter((item) => !item.deletedAt).map((item) => item.id)).toEqual(['original'])
+  })
+
+  it('入账事务同时移除已使用的草稿，其他入口不受影响', async () => {
+    await database.drafts.bulkPut([{ key: 'today', value: '午饭' }, { key: 'compose', value: '晚饭' }])
+    await repo.putBatch([makeTx('lunch', '午饭')], [], 'lunch', [], 'today')
+    expect(await database.drafts.toCollection().primaryKeys()).toEqual(['compose'])
+  })
+
+  it('找回后双向合并不再删除，未找回和过期墓碑不复活', async () => {
+    const now = Date.now()
+    const old = now - 31 * 86400000
+    const stamp = now + 1000
+    const before = { ...empty(), transactions: [makeTx('a', '午餐'), makeTx('b', '交通')], journalEntries: [makeJournal('j', '日落')] }
+    const deleted = { ...empty(),
+      transactions: [makeTx('a', '午餐', stamp, now), makeTx('b', '交通', now, now), makeTx('c', '过期', old, old)],
+      journalEntries: [{ ...makeJournal('j', '日落', stamp, now), assetIds: ['photo'] }],
+      assets: [makeAsset('photo', 'pic', stamp, now)]
+    }
+    await repo.mergeSnapshot(deleted)
+    await repo.restoreDeleted({ transactions: ['a', 'c'], journals: ['j'] })
+    const restored = await repo.snapshot()
+    for (const book of [mergeLedgers(restored, deleted), mergeLedgers(deleted, restored)]) {
+      const result = mergeLedgers(book.snapshot, before).snapshot
+      expect(result.transactions.find((item) => item.id === 'a')?.deletedAt).toBeNull()
+      expect(result.transactions.filter((item) => item.deletedAt).map((item) => item.id).sort()).toEqual(['b', 'c'])
+      expect(result.journalEntries[0].updatedAt).toBeGreaterThan(stamp)
+      expect(result.journalEntries[0].deletedAt).toBeNull()
+      expect(result.assets[0].deletedAt).toBeNull()
+    }
+  })
+
+  it('本机草稿和图片不进备份或同步，合并保留，清空移除', async () => {
+    await database.drafts.put({ key: 'today', value: { input: '私有草稿', photos: [makeAsset('草稿图片', 'draft')] } })
+    const book = await repo.snapshot()
+    const zip = await importLedgerZip(await (await exportLedgerZip(book)).arrayBuffer())
+    expect(serializeLedger(book)).not.toMatch(/草稿/)
+    const qr = decodeQrChunks(encodeQrChunks(book))
+    expect(JSON.stringify([book, zip, qr, prepareCloudSnapshot(book)])).not.toMatch(/草稿/)
+    expect(book.assets).toHaveLength(0)
+    await repo.mergeSnapshot(empty())
+    expect(await database.drafts.get('today')).toBeDefined()
+    await repo.clearLedger()
+    expect(await database.drafts.count()).toBe(0)
+  })
 
   beforeEach(async () => {
     dbCounter += 1

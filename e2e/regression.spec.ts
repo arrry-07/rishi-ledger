@@ -46,8 +46,11 @@ test.describe('记账', () => {
 
   test('账户间转账不算收支', async ({ app }) => {
     const balance = app.locator('.fig.lead b')
+    await expect(balance).toHaveText('−¥26')
     await record(app, '午餐 31 元')
     await app.clock.runFor(2000)
+    // 确认卡会在刷新快照完成前消失，先确认午餐已计入，再取转账前的基准值。
+    await expect(balance).toHaveText('−¥57')
     const before = await balance.innerText()
     await app.fill('#cin', '银行卡转到支付宝 300 元')
     await app.click('.crow .btn.pri')

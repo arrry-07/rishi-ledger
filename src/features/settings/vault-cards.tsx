@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useApp } from '../../app-context'
+import { useSaveLock } from '../../components/useLocalDraft'
 import { Drawer, Seg } from '../../components/ui'
 import { repository } from '../../db/repository'
 import { parseAlipayCsv } from '../../domain/csv/alipayParser'
@@ -13,7 +14,7 @@ import { startQrCamera } from '../../domain/sync/qrCamera'
 import { decodeQrChunksWithPassword, encodeQrChunksWithPassword, parseQrPayloads, qrDataUrl, type QrChunk } from '../../domain/sync/qrTransfer'
 import type { LedgerSnapshot, Transaction } from '../../domain/types'
 import { dayLabel, todayISO, toISO } from '../../lib/date'
-import { downloadBlob, uid } from '../../lib/format'
+import { downloadBlob, uid, yuan } from '../../lib/format'
 import { accountFor, categoryFor } from '../../lib/ledger'
 
 const reason = (error: unknown, fallback: string) => error instanceof Error ? error.message : fallback
@@ -31,19 +32,27 @@ export function ImportCard() {
   const { snapshot, ix, refresh, toast } = useApp()
   const [platform, setPlatform] = useState<Platform>('wechat')
   const [preview, setPreview] = useState<Preview | null>(null)
+  const [problem, setProblem] = useState('')
+  const request = useRef(0)
+  const { saving, run } = useSaveLock()
+  const category = (item: ImportedTransaction) => categoryFor(snapshot.categories, item.category, item.type === 'income' ? 'income' : 'expense')
   const read = async (file: File) => {
+    const id = ++request.current
+    setProblem('')
+    setPreview(null)
     try {
+      if (!/\.csv$/i.test(file.name)) throw new Error('请选择 CSV 文件，压缩包需要先解压。')
       const buffer = await file.arrayBuffer()
       const parsed = platform === 'wechat' ? await parseWechatCsv(buffer) : await parseAlipayCsv(buffer)
       const { added, duplicates } = deduplicateTransactions(parsed.rows, snapshot.transactions.map((item) => item.fingerprint).filter((item): item is string => Boolean(item)))
-      setPreview({ platform, encoding: parsed.encoding, added, duplicates })
-    } catch (error) { setPreview(null); toast(reason(error, '这个文件读不出账单')) }
+      if (request.current === id) setPreview({ platform, encoding: parsed.encoding, added, duplicates })
+    } catch (error) { if (request.current === id) setProblem(reason(error, '这个文件读不出账单')) }
   }
   const confirm = async () => {
     if (!preview) return
     const importBatchId = uid('import')
     const rows = preview.added.map((item, index): Transaction => ({
-      id: item.id, date: item.date, time: item.time, type: item.type, amountCents: item.amountCents, categoryId: categoryFor(snapshot.categories, item.category, item.type === 'income' ? 'income' : 'expense').id, accountId: accountFor(snapshot.accounts, item.account).id,
+      id: item.id, date: item.date, time: item.time, type: item.type, amountCents: item.amountCents, categoryId: category(item).id, accountId: accountFor(snapshot.accounts, item.account).id,
       targetAccountId: item.targetAccount ? accountFor(snapshot.accounts, item.targetAccount).id : undefined, note: item.note, tags: ['账单导入'], worthy: false, source: item.source, fingerprint: item.fingerprint, importBatchId, updatedAt: Date.now() + index, deletedAt: null
     }))
     await repository.putBatch(rows, [], importBatchId)
@@ -54,8 +63,13 @@ export function ImportCard() {
     .filter(({ value }) => [...value.transactionIds ?? [], ...value.journalIds ?? []].some((id) => liveIds.has(id))).sort((a, b) => (b.value.createdAt ?? 0) - (a.value.createdAt ?? 0)).slice(0, 5)
   const revert = async (key: string) => { await repository.revertImportBatch(key.slice('batch:'.length)); await refresh(); toast('这一批已撤销', true) }
   return <div className="card" id="set-import"><h2>账单导入</h2><p className="mu">支持微信和支付宝导出的 CSV，编码自动识别。先看预览，确认后才写入。</p>
-    <div className="row"><span className="lb2">账单来源</span><Seg label="账单来源" value={platform} options={[['wechat', '微信'], ['alipay', '支付宝']]} onChange={(value) => { setPlatform(value); setPreview(null) }} /><FileButton accept=".csv,text/csv" onFile={(file) => void read(file)}>选择 CSV 文件</FileButton></div>
-    {preview && <div className="row"><span style={{ flex: '1 1 240px' }}>{preview.platform === 'wechat' ? '微信' : '支付宝'}账单（{preview.encoding}）：新增 {preview.added.length} 笔，其中内部转账 {preview.added.filter((item) => item.type === 'transfer').length} 笔；重复 {preview.duplicates.length} 笔会跳过。</span><button type="button" className="btn" onClick={() => setPreview(null)}>取消</button><button type="button" className="btn pri" disabled={!preview.added.length} onClick={() => void confirm()}>确认导入</button></div>}
+    <div className="row"><span className="lb2">账单来源</span><Seg label="账单来源" value={platform} options={[['wechat', '微信'], ['alipay', '支付宝']]} onChange={(value) => { request.current++; setPlatform(value); setPreview(null); setProblem('') }} /><FileButton accept=".csv,text/csv" onFile={(file) => void read(file)}>选择 CSV 文件</FileButton></div>
+    {problem && <p className="msg" role="alert">{problem}</p>}
+    {preview?.added.slice(0, 5).map((item) => <div className="li" key={item.id}>
+      <div>{item.note}<small>{item.date} {item.time} · {category(item).name}</small></div>
+      <span className="num">{{ expense: '支出', income: '收入', transfer: '转账' }[item.type]} {yuan(item.amountCents)}</span>
+    </div>)}
+    {preview && <div className="row"><span style={{ flex: '1 1 240px' }}>{preview.platform === 'wechat' ? '微信' : '支付宝'}账单（{preview.encoding}）：新增 {preview.added.length} 笔，其中内部转账 {preview.added.filter((item) => item.type === 'transfer').length} 笔；重复 {preview.duplicates.length} 笔会跳过。</span><button type="button" className="btn" onClick={() => setPreview(null)}>取消</button><button type="button" className="btn pri" disabled={saving || !preview.added.length} onClick={() => void run(confirm)}>确认导入</button></div>}
     {batches.map(({ key, value }) => <div className="li" key={key}><div>{key.startsWith('batch:import-') ? '账单导入' : '记账'}<small>{dayLabel(toISO(new Date(value.createdAt ?? 0)))}写入，{value.transactionIds?.length ?? 0} 笔账，{value.journalIds?.length ?? 0} 条记事</small></div><button type="button" className="btn small ghost" onClick={() => void revert(key)}>撤销这一批</button></div>)}
   </div>
 }
@@ -200,7 +214,7 @@ export function CloudSyncCard() {
       <div className="row"><span className="lb2">开启方式</span><Seg label="开启方式" value={tab} options={[['new', '首次开启'], ['join', '接入已有同步码']]} onChange={(value) => { setTab(value); setMessage('') }} /></div>
       {tab === 'new' ? <>
         <div className="row"><label className="lb2" htmlFor="cloud-setup">初始化口令</label><input id="cloud-setup" type="password" autoComplete="off" placeholder="部署时填写的 SETUP_CODE" value={setupCode} onChange={(event) => setSetupCode(event.target.value)} /></div>
-        <div className="row"><span className="lb2" /><button type="button" className="btn pri" disabled={busy || !setupCode.trim()} onClick={() => void enableNew()}>生成同步码并开启</button><span className="mu sm">若当前是演示账本，开启前会自动清掉演示数据，不会上传。</span></div>
+        <div className="row"><span className="lb2" /><button type="button" className="btn pri" disabled={busy || !setupCode.trim()} onClick={() => void enableNew()}>生成同步码并开启</button><span className="mu sm">只排除未修改的演示内容，开启成功后才清理本机演示数据。</span></div>
       </> : <>
         <div className="row"><label className="lb2" htmlFor="cloud-code-in">同步码</label><input id="cloud-code-in" type="password" autoComplete="off" placeholder="粘贴另一台设备的同步码" value={joinCode} onChange={(event) => setJoinCode(event.target.value)} /></div>
         <div className="row"><span className="lb2" /><button type="button" className="btn pri" disabled={busy || !joinCode.trim()} onClick={() => void connectExisting()}>连接并同步</button><button type="button" className="btn" onClick={() => setScanOpen(true)}>相机扫码</button></div>
@@ -243,7 +257,7 @@ export function BackupCard() {
   }
   // 同步文件和二维码都不带图片内容、API Key 和 PIN
   const light = async () => ({ ...(await archive()).withoutSecrets(snapshot), assets: [] })
-  const sync = async () => { try { const result = await bindDirectoryAndSync(await light()); await repository.mergeSnapshot(result.snapshot); setMessage(`${result.message}。图片请用 ZIP 搬。`); await backedUp() } catch (error) { if (!(error instanceof DOMException && error.name === 'AbortError')) setMessage(reason(error, '目录同步没有完成')) } }
+  const sync = async () => { try { const result = await bindDirectoryAndSync(await light()); await repository.mergeSnapshot(result.snapshot); toast('同步文件夹已合并', true); setMessage(`${result.message}。图片请用 ZIP 搬。`); await backedUp() } catch (error) { if (!(error instanceof DOMException && error.name === 'AbortError')) setMessage(reason(error, '目录同步没有完成')) } }
   const show = async (list: QrChunk[], index: number) => { const chunk = list[index]; if (chunk) setShown({ chunk, url: await qrDataUrl(chunk) }) }
   const makeQr = async () => { try { const list = await encodeQrChunksWithPassword(await light(), password); setChunks(list); await show(list, 0); setMessage(password ? '已加密，另一台设备要输入同一个口令。' : '没有加密，建议先设一个口令。') } catch (error) { setMessage(reason(error, '二维码没有生成')) } }
   const merge = async () => { try { await repository.mergeSnapshot(await decodeQrChunksWithPassword(parseQrPayloads(paste), openPassword)); await refresh(); setPaste(''); setMessage(''); toast('另一台设备的账本已合并', true) } catch (error) { setMessage(reason(error, '口令没有读出来')) } }
@@ -332,9 +346,7 @@ export function DataCard() {
       : '载入演示账本会替换这个浏览器里的全部记录，继续吗？'
     if (!window.confirm(prompt)) return
     if (syncState.enabled) await cloudSync.disconnect()
-    const before = await repository.snapshot()
-    await repository.clearLedger(); await repository.seedDemo(true); await repository.ensureBasics()
-    repository.rememberUndo('演示账本已载入', before)
+    await repository.seedDemo(true); await repository.ensureBasics()
     await refresh(); toast('演示账本已载入', true)
   }
   const clear = async () => {

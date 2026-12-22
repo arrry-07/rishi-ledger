@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type PointerEvent } from 'react'
-import { yuan, yuanRound } from '../../lib/format'
+import { yuan } from '../../lib/format'
 
 function useWidth() {
   const ref = useRef<HTMLDivElement>(null)
@@ -64,11 +64,11 @@ export function DailyChart({ points, mode, month }: { points: DayPoint[]; mode: 
           <rect x={index * step + step * .16} y={base - bar(item.expense)} width={step * .68} height={bar(item.expense)} rx={Math.min(3, step * .2)} style={{ fill: item.today || hover === index ? 'var(--out)' : 'color-mix(in oklab, var(--out) 62%, var(--sf2))' }} />
           {item.income > 0 && <circle cx={index * step + step / 2} cy={12} r={Math.min(5, step * .28)} style={{ fill: 'var(--in)' }} />}
         </g>)}
-        {average > 0 && <><line x1={0} x2={width} y1={base - bar(average)} y2={base - bar(average)} style={{ stroke: 'var(--ink)', strokeDasharray: '3 4', opacity: .55 }} /><text x={width - 2} y={base - bar(average) - 6} textAnchor="end" style={{ fill: 'var(--ink)' }}>日均 {yuanRound(average)}</text></>}
+        {average > 0 && <><line x1={0} x2={width} y1={base - bar(average)} y2={base - bar(average)} style={{ stroke: 'var(--ink)', strokeDasharray: '3 4', opacity: .55 }} /><text x={width - 2} y={base - bar(average) - 6} textAnchor="end" style={{ fill: 'var(--ink)' }}>日均 {yuan(average)}</text></>}
       </> : past.length > 0 && <>
         <path d={monotonePath(line)} fill="none" style={{ stroke: 'var(--ac)', strokeWidth: 2.2 }} strokeLinecap="round" />
         {line.length > 0 && <circle cx={(spot ?? line[line.length - 1]).x} cy={(spot ?? line[line.length - 1]).y} r={4.5} style={{ fill: 'var(--sf)', stroke: 'var(--ac)', strokeWidth: 2.2 }} />}
-        <text x={2} y={14} style={{ fill: 'var(--ink)' }}>最高 {yuanRound(low + span)}，最低 {yuanRound(low)}</text>
+        <text x={2} y={14} style={{ fill: 'var(--ink)' }}>最高 {yuan(low + span)}，最低 {yuan(low)}</text>
       </>}
       <line x1={0} x2={width} y1={base} y2={base} style={{ stroke: 'var(--ln)' }} />
       {labels.map((item) => <text key={item.day} x={(item.day - 1) * step + step / 2} y={height - 6} textAnchor="middle">{item.day}</text>)}
