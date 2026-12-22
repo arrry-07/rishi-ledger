@@ -21,6 +21,21 @@
 
 5. 点 **Save and Deploy**，等几分钟。成功后会给一个 `https://rishi-ledger.你的子域.workers.dev` 地址。
 
+## 发布前在本机验证
+
+先运行 `npm ci`、`npm run build` 和 `npx wrangler deploy --dry-run`。干跑只验证打包，还要验证运行时能加载 `worker/entry.ts`。入口只导出默认处理器，测试用的函数和常量留在 `worker/index.ts`。
+
+用空的临时目录作为 `--persist-to` 的值，两条命令要用同一个目录。下面的开启口令仅供本地测试，不能填真实值。仅使用已有的 `DB` 绑定，不需要创建数据库。
+
+```sh
+npx wrangler d1 migrations apply DB --local --persist-to ./output/local-d1
+npx wrangler dev --local --persist-to ./output/local-d1 --var SETUP_CODE:local-only-test
+```
+
+- 用随机测试令牌和假数据走一次创建、读取、带版本更新、旧版本冲突（412）和删除。删除带 `If-Match` 时只删除匹配版本，不带时维持现有客户端的幂等删除。账本上限为 1,800,000 字节。
+- `/api` 和 `/api/*` 由 Worker 优先处理，未知接口返回 404。API 的禁止缓存和安全头来自 `worker/http.ts`。静态页的 `public/_headers` 只允许本站脚本，禁用对象、嵌入与修改基址，保留自填模型接口和本机图片预览。
+- `npm run test:e2e -- e2e/offline.spec.ts --workers=1` 验证首屏字体、断网打开和升级。只补存首次加载过的字体片，其余按需缓存。新版本等旧标签页关闭后才激活并清理旧预缓存。
+
 ## 上线后检查
 
 - 打开地址能看到今日页，刷新后刚记的账还在。

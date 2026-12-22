@@ -9,8 +9,31 @@ export default defineConfig({
     react(),
     tailwindcss(),
     localApiProxy(),
+    {
+      name: 'cache-first-page-fonts',
+      apply: 'build',
+      // 交给 Vite 打进外部模块，页面无需允许内联脚本。首次接管前的字体请求由 Workbox 补存。
+      transformIndexHtml: {
+        order: 'pre',
+        handler: () => [{
+          tag: 'script', attrs: { type: 'module' },
+          children: `
+            if ('serviceWorker' in navigator && !navigator.serviceWorker.controller) {
+              navigator.serviceWorker.ready.then(async ({ active }) => {
+                await document.fonts.ready
+                const urlsToCache = performance.getEntriesByType('resource')
+                  .map(entry => new URL(entry.name))
+                  .filter(url => url.origin === location.origin && url.pathname.startsWith('/assets/') && url.pathname.endsWith('.woff2'))
+                  .map(url => [url.href, { cache: 'force-cache' }])
+                active.postMessage({ type: 'CACHE_URLS', payload: { urlsToCache } })
+              })
+            }
+          `
+        }]
+      }
+    },
     VitePWA({
-      registerType: 'autoUpdate',
+      registerType: 'prompt',
       includeAssets: ['icons/rishi.svg'],
       manifest: {
         name: '日拾',
@@ -25,9 +48,13 @@ export default defineConfig({
         ]
       },
       workbox: {
-        navigateFallbackDenylist: [/^\/api\//],
+        clientsClaim: true,
+        navigateFallbackDenylist: [/^\/(?:api|local-api)(?:[/?]|$)/],
         // 中文字体按字切成很多小片，用到哪片缓存哪片，不整包预载
-        runtimeCaching: [{ urlPattern: /\.woff2$/, handler: 'CacheFirst', options: { cacheName: 'fonts', expiration: { maxEntries: 400 } } }]
+        runtimeCaching: [{
+          urlPattern: ({ url, sameOrigin }) => sameOrigin && url.pathname.startsWith('/assets/') && url.pathname.endsWith('.woff2'),
+          handler: 'CacheFirst', options: { cacheName: 'fonts', expiration: { maxEntries: 400 } }
+        }]
       }
     })
   ],
