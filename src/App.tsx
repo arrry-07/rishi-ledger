@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { AppContext, ROUTE_NAMES, ROUTES, type AppContextValue, type Layer, type Route } from './app-context'
 import { Icon, Logo, type IconName } from './components/icons'
-import { Button, still, Tool } from './components/kit'
+import { Button, quiet, Tool, useGlide } from './components/kit'
 import { Lightbox } from './components/photos'
 import { JournalEditor, TxEditor } from './components/records'
 import { Toast } from './components/toast'
@@ -36,8 +36,9 @@ export default function App() {
   const [look, applyLook] = useLook()
   // 换主题时整页一起变，不让各处颜色先后跳
   const setLook = useCallback((patch: Partial<Look>) => {
-    if (patch.skin === undefined || still() || !document.startViewTransition) applyLook(patch)
-    else document.startViewTransition(() => flushSync(() => applyLook(patch)))
+    if (patch.skin === undefined || quiet() || !document.startViewTransition) applyLook(patch)
+    // 连着换时上一段会被打断，它的 ready 以失败告终，属于正常情况
+    else document.startViewTransition(() => flushSync(() => applyLook(patch))).ready.catch(() => {})
   }, [applyLook])
   const [snapshot, setSnapshot] = useState<LedgerSnapshot | null>(null)
   const [date, setDate] = useState(todayISO)
@@ -48,6 +49,8 @@ export default function App() {
   const [notice, setNotice] = useState<Notice | null>(null)
   const [locked, setLocked] = useState<boolean | null>(null)
   const [failure, setFailure] = useState('')
+  const rail = useGlide<HTMLElement>()
+  const bottom = useGlide<HTMLElement>()
   const [syncState, setSyncState] = useState<CloudSyncState>(() => cloudSync.getState())
 
   const refresh = useCallback(async () => setSnapshot(await repository.snapshot()), [])
@@ -201,7 +204,7 @@ export default function App() {
     <div className={`app ${look.slim ? 'slim' : ''}`}>
       <aside className="rail" aria-label="侧栏">
         <div className="brand"><Logo /><span className="word">日拾</span><Tool label={slim} onClick={() => setLook({ slim: !look.slim })}><Icon name="rail" /></Tool></div>
-        <nav className="nav" aria-label="主导航">{ROUTES.map(link)}</nav>
+        <nav ref={rail} className="nav" aria-label="主导航">{ROUTES.map(link)}</nav>
         <div className="foot">
           <a href="#settings/backup" title={backup}><Icon name="backup" /><span>{backup}</span></a>
           {pin && <button type="button" title="锁住日拾" onClick={lock}><Icon name="lock" /><span>锁住日拾</span></button>}
@@ -218,7 +221,7 @@ export default function App() {
         {route === 'savings' && <SavingsPage />}
         {route === 'settings' && <SettingsPage section={place.section} />}
       </main>
-      <nav className="tab" aria-label="底部导航">{tab('today')}{tab('calendar')}<Button kind="pri" className="rec" aria-label="记一笔" onClick={write}><Icon name="plus" /></Button>{tab('insights')}{tab('review')}</nav>
+      <nav ref={bottom} className="tab" aria-label="底部导航">{tab('today')}{tab('calendar')}<Button kind="pri" className="rec" aria-label="记一笔" onClick={write}><Icon name="plus" /></Button>{tab('insights')}{tab('review')}</nav>
     </div>
     {layers.map((layer, index) => {
       const close = () => setLayers((current) => current.filter((item) => item !== layer))

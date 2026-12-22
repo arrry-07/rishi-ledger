@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ComponentType } from 'react'
 import { useApp } from '../../app-context'
 import { Icon, Tile } from '../../components/icons'
+import { play } from '../../components/kit'
 import { hasLayer, layerHistoryPending } from '../../components/ui'
 import { backToIndex, NARROW } from '../../lib/settingsHistory'
 import { AccountsPanel, BudgetPanel, RepeatPanel } from './ledger-panels'
@@ -81,7 +82,17 @@ export function SettingsPage({ section }: { section?: string }) {
     if (narrow) window.scrollTo(0, top)
     document.getElementById(`row-${id}`)?.focus({ preventScroll: true })
   }, [chosen, narrow])
-  return <div className="view set">
+  // 手机上进详情从右边推进来，返回从左边推回来；电脑上目录不动，只有详情淡入
+  const page = useRef<HTMLDivElement>(null)
+  const last = useRef(shown)
+  useLayoutEffect(() => {
+    const from = last.current
+    last.current = shown
+    if (from === shown) return
+    const by = !narrow || (from && shown) ? '0' : shown ? '30%' : '-30%'
+    play(page.current?.querySelector(shown ? '.det' : '.idx'), [{ transform: `translateX(${by})`, opacity: 0 }, { transform: 'none', opacity: 1 }], { name: 'push' })
+  }, [shown, narrow])
+  return <div className="view set" ref={page}>
     {(!narrow || !chosen) && <Index current={shown} onLeave={(id) => { left = { top: window.scrollY, id } }} />}
     {shown && <Detail key={shown} id={shown} focus={chosen !== undefined} up={narrow} />}
   </div>

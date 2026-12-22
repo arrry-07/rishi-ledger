@@ -2,9 +2,9 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { useApp } from '../../app-context'
 import { ComposerCard, hasPendingEntry, QueryAnswer, useComposer } from '../../components/composer'
 import { Duo, Icon } from '../../components/icons'
-import { Button, Card, Meter, Tool, useSlip } from '../../components/kit'
+import { Button, Card, Grow, Ink, Meter, Rows, Tool, useSlip } from '../../components/kit'
 import { JournalRow, TxRow } from '../../components/records'
-import { MoodPicker } from '../../components/ui'
+import { MoodPicker, Rolling } from '../../components/ui'
 import { db } from '../../db/database'
 import { repository } from '../../db/repository'
 import { dueRecurringRules, recurringToTransaction } from '../../domain/recurring/scheduler'
@@ -135,8 +135,8 @@ export function TodayPage({ date, setDate }: { date: string; setDate: (date: str
     <div className="feed">
       {demo && <p className="demo"><span>这是演示数据，不是你的账。</span><button type="button" onClick={() => void clear()}>清空，从零开始</button></p>}
       <header className="head">
-        <div className="bigday" aria-hidden="true" data-slip>{Number(date.slice(8))}</div>
-        <div className="when" data-slip><h1 aria-label={`${dayLabel(date)}，${longWeekday(date)}`}>{longWeekday(date)}</h1><p className="on"><span>{monthLabel(date.slice(0, 7))}　</span>{lunar}{term && <b>{term}</b>}</p></div>
+        <div className="bigday" aria-hidden="true" data-slip><Ink text={String(Number(date.slice(8)))} /></div>
+        <div className="when" data-slip><h1 aria-label={`${dayLabel(date)}，${longWeekday(date)}`}><Ink text={longWeekday(date)} from={2} /></h1><p className="on"><span>{monthLabel(date.slice(0, 7))}　</span>{lunar}{term && <b>{term}</b>}</p></div>
         <div className="step"><button type="button" className={`pill ${isToday ? 'off' : ''}`} onClick={() => turn(today)}>回到今天</button><Tool ref={back} label="前一天" onClick={() => setDate(addDays(date, -1))}><Icon name="left" /></Tool><Tool label="后一天" onClick={() => setDate(addDays(date, 1))}><Icon name="right" /></Tool></div>
         <DayLine date={date} />
         <MoodPicker value={ix.moodOf(date)} onChange={(mood) => void setMood(mood)} />
@@ -144,13 +144,14 @@ export function TodayPage({ date, setDate }: { date: string; setDate: (date: str
       <Notices isToday={isToday} drafts={otherDrafts} onDraft={setDate} />
       <ComposerCard c={composer} placeholder={`${isToday ? '今天' : '这一天'}花了什么、遇到什么，写在一起就行。也可以问：本月餐饮花了多少`} />
       <QueryAnswer c={composer} />
-      <div className="day" data-slip>
-        {journals.length > 0 && <Card className="list" title="有意义的事"><div className="rows">{journals.map((item) => <JournalRow key={item.id} item={item} fresh={fresh.includes(item.id)} />)}</div></Card>}
-        <Card className="list" title={`${isToday ? '今天' : '这天'}的账`} extra={items.length > 0 && <span className="num spent">¥{listAmount(spent)}</span>}>
-          {items.length ? <div className="rows">{items.map((item) => <TxRow key={item.id} item={item} photos fresh={fresh.includes(item.id)} />)}</div> : <p className="none">没有记账。想起来了，写在上面就能补。</p>}
+      <Rows scope={date} className="day" data-slip>
+        {journals.length > 0 && <Grow id="notes"><Card className="list" title="有意义的事"><Rows scope={date} className="rows">{journals.map((item) => <Grow key={item.id} id={item.id}><JournalRow item={item} fresh={fresh.includes(item.id)} /></Grow>)}</Rows></Card></Grow>}
+        <Card className="list" title={`${isToday ? '今天' : '这天'}的账`} extra={items.length > 0 && <Rolling key={date} cents={spent} className="spent" format={(cents) => `¥${listAmount(cents)}`} />}>
+          <Rows scope={date} className="rows">{items.map((item) => <Grow key={item.id} id={item.id}><TxRow item={item} photos fresh={fresh.includes(item.id)} /></Grow>)}</Rows>
+          {!items.length && <p className="none">没有记账。想起来了，写在上面就能补。</p>}
           {income > 0 && <div className="sum"><span>收入<b className="in">{listAmount(income, true)}</b></span><span>结余<b className="net">{listAmount(left)}</b></span></div>}
         </Card>
-      </div>
+      </Rows>
       <Past key={date} date={date} onPick={turn} />
     </div>
     <aside className="sidecol" aria-label={`${Number(date.slice(5, 7))}月`}><Budget date={date} /><Week date={date} onPick={setDate} /><TodaySavings /><Echo date={date} /></aside>

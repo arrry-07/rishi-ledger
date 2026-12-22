@@ -1,5 +1,7 @@
 # 日拾界面 v3：最终规格
 
+图标、图标配色和动效以 `docs/ui-style-2.md` 为准，下面写的双色图标、`--i-*` 用于导航和动效时长已被它取代。
+
 2026-12-22 由用户确认。取代 `docs/DESIGN_SPEC.md`（已过期）和 `docs/ui-revamp-plan.md`。
 样子以融合稿为准：`site/v2/{base.css,shared.js,today.html,settings.html}`，打开 `today.html#few-light`、`settings.html#light` 查看。今日页状态：few many draft check photo ask notice over；设置项 id：budget accounts repeat read backup bin sync move import look lock keys reset，云同步开启后是 `#light-sync-on`。
 

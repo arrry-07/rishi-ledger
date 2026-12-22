@@ -16,7 +16,7 @@ import { accountFor, categoryFor, pickable } from '../lib/ledger'
 import { filesToAssets } from '../lib/photos'
 import { useLocalDraft, useSaveLock } from './useLocalDraft'
 import { Icon, Tile } from './icons'
-import { Button, Card, Tool } from './kit'
+import { Button, Card, Grow, Rows, Tool } from './kit'
 import { PendingPhotos, PhotoInput, Shot } from './photos'
 import { TxRow } from './records'
 import { Field, InlineFeedback, Star } from './ui'
@@ -316,7 +316,7 @@ export function ComposerCard({ c, bare, placeholder }: { c: Composer; bare?: boo
       {c.dirty && !listed && <button type="button" className="quiet" onClick={c.reset}>清空草稿</button>}
       {(!listed || query) && <Button kind="pri" disabled={c.busy || c.saving} title="Ctrl + 回车" onClick={main}>{c.busy ? '识别中' : asking && !manual ? '查账' : '记下'}</Button>}
     </div>
-    {listed && <DraftReview c={c} bare={bare} />}
+    <Rows scope={c.date}>{listed && <Grow id="review"><DraftReview c={c} bare={bare} /></Grow>}</Rows>
   </section>
 }
 
@@ -350,9 +350,9 @@ function DraftReview({ c, bare }: { c: Composer; bare?: boolean }) {
     {draft.notices?.map((text) => <p className="hintline bad" key={text} role="status">{text}</p>)}
     {stale && <div className="hintline"><span>{known ? '文字后来改过，下面还是按原来那段列的。' : '下面是之前列的，不会跟着文字变。'}{c.live && c.canRead && `点「${again}」会发给${RECEIVER[c.parseMode]}。`}</span>{(c.live || c.photos.length > 0) && <Button small disabled={c.busy || c.reading} onClick={() => void c.recognize()}>{again}</Button>}</div>}
     {draft.fromImage && c.photos.length > 0 && <details className="shots"><summary>看原图，对照金额</summary><div>{c.photos.map((item) => <Shot key={item.id} asset={item} />)}</div></details>}
-    {draft.tx.map((item) => {
+    <Rows className="lines" stagger>{draft.tx.map((item) => {
       const badge = ix.badge(categoryFor(ix.categories, item.category, item.type === 'income' ? 'income' : 'expense')?.id ?? '', item.type)
-      return <div className={`line ${item.check ? 'chk' : ''}`} key={item.id}>
+      return <Grow key={item.id} id={item.id}><div className={`line ${item.check ? 'chk' : ''}`}>
         <Tile name={badge.icon} color={badge.color} />
         <div className="what">
           <input type="text" className="ed name" aria-label="备注" placeholder={item.category || '备注'} style={width(item.note || item.category)} value={item.note} onChange={(event) => setTx(item.id, { note: event.target.value })} />
@@ -365,9 +365,9 @@ function DraftReview({ c, bare }: { c: Composer; bare?: boolean }) {
         <Star on={item.worthy} label="值得的花费" onClick={() => setTx(item.id, { worthy: !item.worthy })} />
         <Remove label="去掉这笔" onClick={() => c.setDraft(withoutRow(draft, item.id))} />
         {item.check && <p className="warn" id={`chk-${item.id}`}><Icon name="warn" /><span>请核对：{item.check}</span><button type="button" onClick={() => setTx(item.id, { check: undefined })}>没问题</button></p>}
-      </div>
+      </div></Grow>
     })}
-    {draft.journals.map((item) => <div className="line" key={item.id}>
+    {draft.journals.map((item) => <Grow key={item.id} id={item.id}><div className="line">
       <Tile name="review" color="var(--ac)" />
       <div className="what">
         <input type="text" className="ed own" aria-label="记事标题" placeholder="标题" style={width(item.title)} value={item.title} onChange={(event) => setJournal(item.id, { title: event.target.value })} />
@@ -377,7 +377,7 @@ function DraftReview({ c, bare }: { c: Composer; bare?: boolean }) {
       <span />
       <Star on={item.highlight} label="有意义的事" onClick={() => setJournal(item.id, { highlight: !item.highlight })} />
       <Remove label="去掉这条" onClick={() => c.setDraft(withoutRow(draft, item.id))} />
-    </div>)}
+    </div></Grow>)}</Rows>
     {(tags.length > 0 || c.photos.length > 0) && <p className="belong">{tags.length > 0 && `标签：${tags.map((tag) => `#${tag}`).join(' ')}　`}{c.photos.length > 0 && `${c.photos.length} 张图片会挂在${draft.journals.length ? '第一条记事' : '第一笔账'}上`}</p>}
     <footer>
       <Button small onClick={addTx}>加一笔</Button><Button small onClick={addJournal}>加记事</Button>

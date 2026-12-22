@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useApp } from '../../app-context'
-import { Button, Card, Meter, MoneyInput, Row, submit } from '../../components/kit'
+import { Button, Card, Grow, Meter, MoneyInput, Row, Rows, submit } from '../../components/kit'
 import { Field } from '../../components/ui'
 import { repository } from '../../db/repository'
 import { calculateAccountBalances, toCents } from '../../domain/money'
@@ -76,9 +76,9 @@ export function RepeatPanel() {
   const toggle = async (rule: RecurringRule) => { await repository.putRecurringRule({ ...rule, enabled: !rule.enabled, updatedAt: Date.now() }); await refresh(); toast(rule.enabled ? `${rule.title}已暂停` : `${rule.title}已启用`, true) }
   const remove = async (rule: RecurringRule) => { await repository.softDeleteRecurringRule(rule.id); await refresh(); toast(`${rule.title}已删除`, true) }
   return <>
-    <Card>{rules.length ? rules.map((item) => <Row key={item.id} badge={ix.badge(item.categoryId, item.type)} title={item.title} hint={<>{when(item)}，{ix.account(item.accountId)?.name}，<span className={item.type === 'income' ? 'in' : ''}>{listAmount(item.amountCents, item.type === 'income')}</span>{item.autoPost ? '，自动入账' : ''}{item.enabled ? '' : '，已暂停'}</>}>
+    <Card><Rows>{rules.map((item) => <Grow key={item.id} id={item.id}><Row badge={ix.badge(item.categoryId, item.type)} title={item.title} hint={<>{when(item)}，{ix.account(item.accountId)?.name}，<span className={item.type === 'income' ? 'in' : ''}>{listAmount(item.amountCents, item.type === 'income')}</span>{item.autoPost ? '，自动入账' : ''}{item.enabled ? '' : '，已暂停'}</>}>
       <Button small onClick={() => void toggle(item)}>{item.enabled ? '暂停' : '启用'}</Button><Button small onClick={() => void remove(item)}>删除</Button>
-    </Row>) : <Row title="还没有固定收支" hint="在下面加一条，到了日子会提醒你" />}</Card>
+    </Row></Grow>)}</Rows>{!rules.length && <Row title="还没有固定收支" hint="在下面加一条，到了日子会提醒你" />}</Card>
     <Card title="加一条"><form className="form" onSubmit={submit(add)}>
       <div className="grid">
         <Field label="名称"><input type="text" placeholder="比如话费" value={form.title} onChange={(event) => set({ title: event.target.value })} /></Field>

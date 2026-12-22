@@ -1,0 +1,189 @@
+import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type ComponentProps, type ReactNode, type RefObject } from 'react'
+
+/**
+ * 全站共用动效，由 kit.tsx 一起导出。进 180–240ms、退 120–160ms，只动 transform、opacity、clip-path，
+ * 展开收起动 grid 行高。规则和清单见 docs/ui-style-2.md 第三节。
+ */
+const EASE = 'cubic-bezier(.2, .7, .2, 1)'
+const IN = 220
+
+export const still = () => matchMedia('(prefers-reduced-motion: reduce)').matches
+
+/** 和 App.tsx 里的全局快捷键是同一张表；在输入框里打字不算，Esc 关弹层照常淡出也不算。 */
+function isShortcut(event: KeyboardEvent): boolean {
+  if (event.ctrlKey || event.metaKey) return /^(k|enter)$/i.test(event.key)
+  const field = (event.target as Element | null)?.closest?.('input, textarea, select')
+  return !event.altKey && !field?.matches(':not([type=radio], [type=checkbox], [type=range])') && /^([1-6/?nst]|ArrowLeft|ArrowRight)$/i.test(event.key)
+}
+// 快捷键触发的变化不加动画：从按下起，到下一次点按或别的按键为止。样式里的动画由 base.css 的 data-hush 关掉
+const root = document.documentElement
+window.addEventListener('keydown', (event) => { if (!/^(Control|Shift|Alt|Meta)$/.test(event.key)) root.toggleAttribute('data-hush', isShortcut(event)) }, true)
+window.addEventListener('pointerdown', () => root.removeAttribute('data-hush'), true)
+
+/** 现在不该有动画：系统要求减弱，或者是快捷键触发的。 */
+export const quiet = () => still() || root.hasAttribute('data-hush')
+
+/** 播一段动画。同一个节点上同名的上一段先停掉，连点时直接打断，不排队。 */
+export function play(node: Element | null | undefined, frames: Keyframe[], { name = 'play', duration = IN, delay = 0, easing = EASE }: { name?: string; duration?: number; delay?: number; easing?: string } = {}): Animation | undefined {
+  if (!node || quiet()) return undefined
+  for (const running of node.getAnimations()) if (running.id === name) running.cancel()
+  return node.animate(frames, { id: name, duration, delay, easing, fill: 'backwards' })
+}
+
+/** 选中时轻弹一下：星标、心情。 */
+export const pop = (node: Element | null | undefined) => play(node, [{ transform: 'none' }, { transform: 'scale(1.28)', offset: .4 }, { transform: 'none' }], { name: 'pop', easing: 'ease-in-out' })
+
+/** 换日期、换月时内容按方向轻移。只动 data-slip 标出来的部分，箭头留在原地，连点才点得准。 */
+export function useSlip<T extends HTMLElement>(key: string): RefObject<T | null> {
+  const ref = useRef<T>(null)
+  const last = useRef(key)
+  useLayoutEffect(() => {
+    const from = last.current
+    last.current = key
+    if (from === key) return
+    const by = key > from ? 18 : -18
+    for (const node of ref.current?.querySelectorAll('[data-slip]') ?? []) play(node, [{ transform: `translateX(${by}px)`, opacity: 0 }, { transform: 'none', opacity: 1 }], { name: 'slip', duration: 200 })
+  }, [key])
+  return ref
+}
+
+interface Box { left: number; top: number; width: number; height: number }
+/**
+ * 选中块滑过去。选中的样子画在 [aria-pressed=true] 或 [aria-current] 的 ::before 上，
+ * 位置始终由样式决定，这里只补从上一个滑过来的过程；连点时从半路接着走。
+ */
+export function useGlide<T extends HTMLElement>(): RefObject<T | null> {
+  const ref = useRef<T>(null)
+  const last = useRef<{ node: HTMLElement; run?: Animation; from?: Box }>(undefined)
+  useLayoutEffect(() => {
+    const node = ref.current?.querySelector<HTMLElement>('[aria-pressed="true"], [aria-current]')
+    const before = last.current
+    if (node === before?.node) return
+    last.current = node ? { node } : undefined
+    if (!node || !before?.node.isConnected || quiet()) return
+    const to = node.getBoundingClientRect()
+    const rest = before.node.getBoundingClientRect()
+    if (!to.width || !rest.width) return
+    // 上一段还没走完，就从它现在的位置出发
+    const done = before.run?.playState === 'running' ? before.run.effect?.getComputedTiming().progress ?? 1 : 1
+    const at = (key: keyof Box) => rest[key] + (1 - done) * ((before.from?.[key] ?? 0))
+    const from: Box = { left: at('left') - to.left, top: at('top') - to.top, width: at('width') - to.width, height: at('height') - to.height }
+    const run = node.animate([{ transform: `translate(${from.left}px, ${from.top}px) scale(${1 + from.width / to.width}, ${1 + from.height / to.height})` }, { transform: 'none' }], { id: 'glide', duration: IN, easing: EASE, pseudoElement: '::before' })
+    last.current = { node, run, from }
+  })
+  return ref
+}
+
+/** 图片现在的样子，画成同样大小的画布。 */
+function snapshotOf(image: HTMLImageElement): HTMLCanvasElement {
+  const { clientWidth, clientHeight } = image
+  const canvas = Object.assign(document.createElement('canvas'), { className: image.className, width: clientWidth * devicePixelRatio, height: clientHeight * devicePixelRatio })
+  canvas.style.cssText = `width: ${clientWidth}px; height: ${clientHeight}px`
+  if (image.complete && image.naturalWidth) canvas.getContext('2d')?.drawImage(image, 0, 0, canvas.width, canvas.height)
+  return canvas
+}
+
+/** 类名换掉的这些，页面上「有没有弹层、清单、提示条」的判断不会把影子算进去。 */
+const RENAMED = ['scrim', 'drw', 'pal', 'lb', 'lock', 'toast', 'review']
+/** 正在离开的节点的影子：不能点，去掉 id、名字和角色，读屏和查找都碰不到它。 */
+function ghostOf(node: HTMLElement): HTMLElement {
+  // 在空白文档里复制，图片不会重新加载；原图的临时地址马上就要释放，直接把现在的画面画下来
+  const ghost = document.implementation.createHTMLDocument('').importNode(node, true)
+  const copies = ghost.querySelectorAll('img')
+  node.querySelectorAll('img').forEach((image, index) => copies[index].replaceWith(snapshotOf(image)))
+  ghost.setAttribute('aria-hidden', 'true')
+  ghost.inert = true
+  for (const item of [ghost, ...ghost.querySelectorAll('*')]) {
+    for (const name of RENAMED) if (item.classList.contains(name)) item.classList.replace(name, `${name}-out`)
+    for (const name of ['id', 'for', 'role', 'aria-modal', 'aria-label', 'name']) item.removeAttribute(name)
+  }
+  return ghost
+}
+
+/** 撤掉一个影子；容器只有一个，里面空了一起撤。 */
+function drop(ghost: Element) {
+  const host = ghost.parentElement
+  ghost.remove()
+  if (!host?.childElementCount) host?.remove()
+}
+
+/** 弹层、提示条、锁屏的退场。一关就立刻卸载，历史和焦点按原来的时机处理；这里只留一份影子淡出去。 */
+export function useExit(ref: RefObject<HTMLElement | null>) {
+  useLayoutEffect(() => {
+    const node = ref.current
+    if (!node) return
+    // 刚关又打开同一种弹层：上一张还没淡完的影子直接撤掉
+    for (const old of document.querySelectorAll(`exit-shadow > .${node.classList[0]}-out`)) drop(old)
+    return () => {
+      if (quiet() || document.visibilityState === 'hidden') return
+      const ghost = ghostOf(node)
+      // 开发模式会假卸载一次，节点还在页面上就不用放影子
+      queueMicrotask(() => {
+        if (node.isConnected) return
+        const host = document.querySelector('exit-shadow') ?? document.body.appendChild(document.createElement('exit-shadow'))
+        host.append(ghost)
+        window.setTimeout(() => drop(ghost), 150)
+      })
+    }
+  }, [ref])
+}
+
+interface List { ready: boolean; scope?: string; next?: string }
+const ListContext = createContext<List | null>(null)
+
+/**
+ * 会增减行的列表，里面每一行用 Grow 包着：后来加的行撑开，去掉的行先淡出再收起。
+ * 第一次出现时不动；scope（比如日期）变了算换了一页，也不动。stagger：第一次出现时前 6 行依次浮现。
+ */
+export function Rows({ scope, stagger, children, ...rest }: ComponentProps<'div'> & { scope?: string; stagger?: boolean }) {
+  const ref = useRef<HTMLDivElement>(null)
+  const list = useRef<List>({ ready: false, scope }).current
+  list.next = scope
+  useLayoutEffect(() => { list.scope = scope }, [list, scope])
+  useLayoutEffect(() => {
+    list.ready = true
+    if (stagger) [...ref.current?.children ?? []].slice(0, 6).forEach((node, index) => play(node, [{ opacity: 0, transform: 'translateY(6px)' }, { opacity: 1, transform: 'none' }], { name: 'stagger', delay: index * 40 }))
+    return () => { list.ready = false }
+  }, [list])
+  return <ListContext value={list}><div ref={ref} {...rest}>{children}</div></ListContext>
+}
+
+/** Rows 里的一行。id 用来在撤销时认出还没收完的影子。 */
+export function Grow({ id, children }: { id: string; children: ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null)
+  const list = useContext(ListContext)
+  useLayoutEffect(() => {
+    const node = ref.current
+    if (!node || !list) return
+    const live = () => list.ready && list.scope === list.next
+    for (const item of node.parentElement?.children ?? []) if ((item as HTMLElement).dataset.leaving === id) item.remove()
+    if (live()) {
+      const run = play(node, [{ gridTemplateRows: '0fr', opacity: 0 }, { gridTemplateRows: '1fr', opacity: 1 }], { name: 'grow' })
+      if (run) { node.classList.add('moving'); run.onfinish = run.oncancel = () => { if (!node.getAnimations().some((item) => item.id === 'grow' && item.playState !== 'finished')) node.classList.remove('moving') } }
+    }
+    return () => {
+      if (!live() || quiet() || document.visibilityState === 'hidden') return
+      const ghost = ghostOf(node)
+      ghost.dataset.leaving = id
+      ghost.classList.add('moving')
+      node.before(ghost)
+      queueMicrotask(() => {
+        // 整页一起走了，或者开发模式的假卸载：不用收
+        if (node.isConnected || !ghost.isConnected) { ghost.remove(); return }
+        const run = ghost.animate([{ gridTemplateRows: '1fr', opacity: 1 }, { gridTemplateRows: '1fr', opacity: 0, offset: .46, easing: EASE }, { gridTemplateRows: '0fr', opacity: 0 }], { duration: 260, fill: 'forwards' })
+        run.onfinish = run.oncancel = () => ghost.remove()
+      })
+    }
+  }, [])
+  return <div ref={ref} className="grow"><div>{children}</div></div>
+}
+
+/** 标题逐字落墨。只在进页时播一次，播完换回纯文字，之后换日期不重播。from：排在第几个字后面。 */
+export function Ink({ text, from = 0 }: { text: string; from?: number }) {
+  const [playing, setPlaying] = useState(() => !quiet())
+  const first = useRef(text).current
+  useEffect(() => { if (text !== first) setPlaying(false) }, [text, first])
+  if (!playing || text !== first) return text
+  const letters = [...text]
+  return letters.map((letter, index) => <span key={index} className="ink" style={{ animationDelay: `${(from + index) * 40}ms` }} onAnimationEnd={index === letters.length - 1 ? () => setPlaying(false) : undefined}>{letter}</span>)
+}

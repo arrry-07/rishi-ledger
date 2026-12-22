@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react'
 import { useApp } from '../../app-context'
-import { Button, Card, Row } from '../../components/kit'
+import { Button, Card, Grow, Row, Rows } from '../../components/kit'
 import { PhotoStrip } from '../../components/photos'
 import { useSaveLock } from '../../components/useLocalDraft'
 import { Seg } from '../../components/ui'
@@ -93,13 +93,13 @@ export function BinPanel() {
   const { ix } = useApp()
   return <Card>
     <Row title={rows.length ? `一共 ${rows.length} 条` : '这里还没有东西'} hint={rows.length ? undefined : '删掉一笔账后会出现在这里'}><Button disabled={saving || !rows.length} onClick={() => { if (window.confirm(`确定找回全部 ${rows.length} 条账目和记事吗？`)) void restore(rows) }}>全部找回</Button></Row>
-    {rows.map((item) => {
+    <Rows>{rows.map((item) => {
       const bill = 'amountCents' in item
       const when = new Date(item.deletedAt!)
-      return <Row key={item.id} badge={bill ? ix.badge(item.categoryId, item.type === 'transfer' ? 'transfer' : undefined) : { icon: 'review', color: 'var(--ac)' }} title={bill ? `${item.note}　${listAmount(item.amountCents, item.type === 'income')}` : item.title} hint={`${dayLabel(item.date)}的${bill ? '账' : '记事'}，${dayLabel(toISO(when))}删除`} below={item.assetIds?.length ? <PhotoStrip ids={item.assetIds} /> : undefined}>
+      return <Grow key={item.id} id={item.id}><Row badge={bill ? ix.badge(item.categoryId, item.type === 'transfer' ? 'transfer' : undefined) : { icon: 'review', color: 'var(--ac)' }} title={bill ? `${item.note}　${listAmount(item.amountCents, item.type === 'income')}` : item.title} hint={`${dayLabel(item.date)}的${bill ? '账' : '记事'}，${dayLabel(toISO(when))}删除`} below={item.assetIds?.length ? <PhotoStrip ids={item.assetIds} /> : undefined}>
         <Button small disabled={saving} onClick={() => void restore([item])}>找回</Button>
-      </Row>
-    })}
+      </Row></Grow>
+    })}</Rows>
   </Card>
 }
 

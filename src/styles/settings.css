@@ -31,6 +31,7 @@
 
 .srow { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 16px; align-items: center; padding: calc(12px * var(--gap)) 0; }
 .srow + .srow, .det .card > h2 + .srow, .srow + details, .pick + .srow, .srow + .form, .srow + .code, .srow + .qr { border-top: 1px solid var(--ln); }
+.grow + .grow > div > .srow, .srow + div > .grow > div > .srow { border-top: 1px solid var(--ln); }
 .srow small { display: block; font-size: .84rem; color: var(--mu); }
 .srow.has-tile { grid-template-columns: 34px minmax(0, 1fr) auto; }
 .srow .below { grid-column: 1 / -1; }
