@@ -12,7 +12,7 @@ const QUESTION = [
   new RegExp(`${FLOW}(?:一共|总共|合计|大概)?(?:是|有)?多少`),
   // 没有问字的短句：本月支出合计、对比上月支出、今天花费
   new RegExp(`^(?:对比|比较|看看|查一?下|查查)?(?:${PERIOD}(?:和|跟|与|比)?){1,2}的?.{0,6}${FLOW}(?:合计|总计|总额|总共|对比|比较|结构|情况|明细)?[?？]?$`),
-  new RegExp(`${PERIOD}.{0,8}(?:多少)[?？]?$`)
+  new RegExp(`${PERIOD}.{0,8}(?:多少|花销几块)[?？]?$`)
 ]
 /** 叙述里的「多少」：没花多少钱、不记得花了多少。 */
 const NARRATIVE = /(?:没|没有|不用|花不了|用不了|要不了)(?:花|用|吃|喝|赚)?(?:了)?多少|不知道花|不记得花|忘了花|忘记花/
@@ -92,14 +92,14 @@ export function readQuery(input: string, now = new Date(), context: NLPContext =
   const byCategory = flow === 'income' || flow === 'expense'
   const words = input.replace(period?.word ?? '', '')
   const ask = words.search(/多少|几块|几笔/)
-  const hits = [...words.matchAll(/(收入|进账|赚)|(支出|花费|开销|开支|消费|花销|红包.{0,3}发了|发了.{0,4}红包)|(收(?:了|到)?(?=多少|几块|几笔))|([花付用](?:了|掉|出去)?(?=多少|几块|几笔))/g)]
+  const hits = [...words.matchAll(/(收入|进账|赚)|(支出|花费|开销|开支|消费|花销|红包.{0,3}发了|发了.{0,4}红包)|(收(?:了|到)?(?=多少|几块|几笔))|([花付用](?:了|掉|出去)?(?=(?:一共|总共|合计|大概)?(?:多少|几块|几笔)))/g)]
   const closest = (ask >= 0 ? hits.filter((hit) => hit.index < ask).at(-1) : hits.at(-1)) ?? hits[0]
   const direction = closest ? (closest[1] || closest[3] ? 'income' : 'expense') : inferFlow(words)
   const custom = byCategory ? customCategory(words, direction, context, true) : undefined
   const rest = custom ? input.replace(custom.name, '') : input
   const accounts = [...new Set(findAccounts(rest, context.accounts).map((item) => item.name))]
   const topic = rest.replace(period?.word ?? '', '').replace(new RegExp(accountPattern(context.accounts), 'g'), '')
-  const selected = byCategory && context.categoryRows ? direction ?? custom?.flow ?? flow : flow
+  const selected = byCategory ? direction ?? custom?.flow ?? flow : flow
   const category = custom?.name ?? (selected === 'expense' || selected === 'income' ? matchCategory(topic, selected, context, true) : undefined)
   const missed = category ? '' : customCategory(words, undefined, context, true)?.name ?? leftover(topic, [])
   return {
