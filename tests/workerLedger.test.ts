@@ -2,7 +2,6 @@ import { createHash } from 'node:crypto'
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { resolve } from 'node:path'
-import { pathToFileURL } from 'node:url'
 import type { D1Database, Fetcher } from '@cloudflare/workers-types'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { handleRequest, MAX_LEDGER_BYTES, type Env } from '../worker/index'
@@ -439,7 +438,8 @@ describe('Cloudflare Worker /api/ledger', () => {
 
   it('部署入口只导出 Worker 处理器，避免 workerd 把常量当处理器加载', async () => {
     const { main } = parseJsonc(readFileSync('wrangler.jsonc', 'utf8')) as { main: string }
-    const entry = await import(pathToFileURL(resolve(main)).href)
+    // 不能转成 file:// 地址：中文路径会被编码，vitest 找不到文件
+    const entry = await import(/* @vite-ignore */ resolve(main))
     expect(Object.keys(entry)).toEqual(['default'])
     expect(entry.default.fetch).toBeTypeOf('function')
   })

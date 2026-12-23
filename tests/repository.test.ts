@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { LedgerRepository, UndoStack } from '../src/db/repository'
 import { FolioDB } from '../src/db/schema'
 import { mergeLedgers } from '../src/domain/sync/mergeEngine'
+import { pendingDates, planRecurring } from '../src/domain/recurring/scheduler'
 import type { Account, Category, JournalEntry, LedgerSnapshot, MediaAsset, RecurringRule, SavingsGoal, Transaction } from '../src/domain/types'
 
 const empty = (): LedgerSnapshot => ({
@@ -329,13 +330,13 @@ describe('LedgerRepository 同步边界', () => {
     await stack.pop()
     await repo.mergeSnapshot(sPost, { recordUndo: false })
     expect((await repo.snapshot()).transactions.find((item) => item.id === 'tx-rec')?.deletedAt).toBeTruthy()
-    expect((await repo.snapshot()).recurringRules.find((item) => item.id === 'rule-1')?.lastTriggeredDate).toBeNull()
+    expect((await repo.snapshot()).recurringRules.find((item) => item.id === 'rule-1')!.lastTriggeredDate! < '2026-12-20').toBe(true)
 
     await repo.skipRecurringRule(rule, '2026-12-20')
     const sSkip = await repo.snapshot()
     await stack.pop()
     await repo.mergeSnapshot(sSkip, { recordUndo: false })
-    expect((await repo.snapshot()).recurringRules.find((item) => item.id === 'rule-1')?.lastTriggeredDate).toBeNull()
+    expect((await repo.snapshot()).recurringRules.find((item) => item.id === 'rule-1')!.lastTriggeredDate! < '2026-12-20').toBe(true)
 
     const a1 = makeAsset('asset-1', 'sha-1', t)
     await repo.saveTransaction(makeTx('tx-photo', '带图', t), [a1], [])
@@ -599,6 +600,94 @@ describe('LedgerRepository 同步边界', () => {
     await post('three')
     const again = await repo.snapshot()
     expect(mergeLedgers(first, again).snapshot.transactions.filter((row) => !row.deletedAt)).toHaveLength(1)
+  })
+
+  it('固定收支漏了几期就按原日期各记一笔，处理过的日子不再入账', async () => {
+    const rule = makeRule('rent', '房租')
+    const post = (date: string) => repo.postRecurringRule(rule, { ...makeTx('x', '房租'), date, source: 'recurring' }, date)
+    await repo.putRecurringRule(rule)
+    expect(await post('2026-11-01')).toBe(true)
+    expect(await post('2026-12-01')).toBe(true)
+    expect.soft(await post('2026-11-01')).toBe(false)
+    const book = await repo.snapshot()
+    expect(book.transactions.map((row) => row.date).sort()).toEqual(['2026-11-01', '2026-12-01'])
+    expect(book.recurringRules[0].lastTriggeredDate).toBe('2026-12-01')
+  })
+
+  it('另一台已记过的日子，补记不盖掉改过的金额，也不让删掉的回来', async () => {
+    const day = '2026-12-01'
+    await repo.mergeSnapshot({
+      recurringRules: [{ ...makeRule('kept', '话费'), autoPost: true }, { ...makeRule('gone', '会员'), autoPost: true }],
+      transactions: [
+        { ...makeTx(`recurring-kept-${day}`, '话费', 200), amountCents: 3500, source: 'recurring' },
+        { ...makeTx(`recurring-gone-${day}`, '会员', 200), deletedAt: 200, source: 'recurring' }
+      ]
+    }, { recordUndo: false })
+    for (const id of ['kept', 'gone']) {
+      const rule = (await database.recurringRules.get(id))!
+      expect.soft(await repo.postRecurringRule(rule, { ...makeTx('x', rule.title), source: 'recurring' }, day)).toBe(false)
+      expect.soft((await database.recurringRules.get(id))?.lastTriggeredDate).toBe(day)
+    }
+    expect((await database.transactions.get(`recurring-kept-${day}`))?.amountCents).toBe(3500)
+    expect((await database.transactions.get(`recurring-gone-${day}`))?.deletedAt).toBe(200)
+  })
+
+  it('撤销自动入账后不再补回来，撤销手动入账或跳过后提醒还在', async () => {
+    const day = '2026-12-01'
+    const today = '2026-12-05'
+    const seen = async (id: string) => pendingDates((await database.recurringRules.get(id))!, today)
+    // 旧规则：没有起始日，也没触发过
+    const old = { updatedAt: new Date('2026-11-20T09:00:00').getTime() }
+    for (const [id, autoPost] of [['auto', true], ['ask', false], ['skip', false]] as const) {
+      await repo.putRecurringRule({ ...makeRule(id, id), ...old, autoPost })
+      const rule = (await database.recurringRules.get(id))!
+      expect.soft(await seen(id)).toEqual([day])
+      if (id === 'skip') await repo.skipRecurringRule(rule, day)
+      else await repo.postRecurringRule(rule, { ...makeTx('x', id), source: 'recurring' }, day)
+      expect.soft(await seen(id)).toEqual([])
+      await stack.pop()
+      expect.soft(await seen(id)).toEqual(autoPost ? [] : [day])
+    }
+    expect((await repo.snapshot()).transactions.filter((row) => !row.deletedAt)).toEqual([])
+  })
+
+  it('同步后规则的起始日推后了，拿旧规则来补记也不入账', async () => {
+    const stale = { ...makeRule('rent', '房租'), autoPost: true, startDate: '2026-10-01', lastTriggeredDate: '2026-11-01' }
+    await repo.putRecurringRule({ ...stale, startDate: '2026-12-20', updatedAt: 200 })
+    expect(await repo.postRecurringRule(stale, { ...makeTx('x', '房租'), source: 'recurring' }, '2026-12-01')).toBe(false)
+    expect((await repo.snapshot()).transactions).toEqual([])
+  })
+
+  it('撤销跳过后旧规则照样先问，时钟快的设备也还在；连点跳过也能撤销', async () => {
+    const day = '2026-12-01'
+    const states = {
+      late: new Date('2026-11-20T09:00:00').getTime(),
+      skewed: new Date('2026-12-09T09:00:00').getTime()
+    }
+    for (const [id, updatedAt] of Object.entries(states)) {
+      await repo.putRecurringRule({ ...makeRule(id, id, updatedAt), autoPost: true })
+      const rule = (await database.recurringRules.get(id))!
+      await repo.skipRecurringRule(rule, day)
+      await repo.skipRecurringRule(rule, day)
+      await stack.pop()
+      const back = (await database.recurringRules.get(id))!
+      expect.soft(planRecurring([back], '2026-12-05', 'ready')).toEqual({ post: [], ask: [{ rule: back, dates: [day] }] })
+    }
+  })
+
+  it('恢复备份后跳过已有流水的那期，整本撤销时规则一起撤掉', async () => {
+    const day = '2026-12-01'
+    await repo.mergeSnapshot({
+      recurringRules: [{ ...makeRule('kept', '话费'), autoPost: true }],
+      transactions: [{ ...makeTx(`recurring-kept-${day}`, '话费', 200), source: 'recurring' }]
+    })
+    const restore = stack.peek()!
+    const rule = (await database.recurringRules.get('kept'))!
+    expect(await repo.postRecurringRule(rule, { ...makeTx('x', '话费'), source: 'recurring' }, day)).toBe(false)
+    await stack.undo(restore)
+    const book = await repo.snapshot()
+    expect(book.recurringRules.filter((row) => !row.deletedAt)).toEqual([])
+    expect(book.transactions.filter((row) => !row.deletedAt)).toEqual([])
   })
 
   it('不重复初始化演示分类，改名和删除后重开保留原值', async () => {

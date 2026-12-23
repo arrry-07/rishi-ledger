@@ -7,9 +7,8 @@ import { JournalRow, TxRow } from '../../components/records'
 import { MoodPicker, Rolling } from '../../components/ui'
 import { db } from '../../db/database'
 import { repository } from '../../db/repository'
-import { dueRecurringRules, recurringToTransaction } from '../../domain/recurring/scheduler'
+import { recurringToTransaction, type DueRule } from '../../domain/recurring/scheduler'
 import { findHistoricalEcho } from '../../domain/report/echoes'
-import type { RecurringRule } from '../../domain/types'
 import { addDays, dayLabel, longWeekday, monthLabel, todayISO, WEEKDAYS, weekday } from '../../lib/date'
 import { listAmount, wholeYuan, yuan } from '../../lib/format'
 import { flow, net } from '../../lib/ledger'
@@ -18,17 +17,23 @@ import { TodaySavings } from '../savings/SavingsPage'
 import { backupReminder, budgetFigures, echoNote, echoTitle, pastDays, syncReminder, weekSpending } from './figures'
 
 function Notices({ isToday, drafts, onDraft }: { isToday: boolean; drafts: string[]; onDraft: (date: string) => void }) {
-  const { snapshot, refresh, toast, go, syncState } = useApp()
+  const { snapshot, refresh, toast, go, syncState, dueRules } = useApp()
   const today = todayISO()
-  const due = useMemo(() => isToday ? dueRecurringRules(snapshot.recurringRules, today).filter((rule) => !rule.autoPost) : [], [snapshot.recurringRules, today, isToday])
+  const due = isToday ? dueRules : []
   const sync = isToday ? syncReminder(syncState) : null
   const backup = isToday ? backupReminder(snapshot) : null
-  const post = async (rule: RecurringRule) => { const saved = await repository.postRecurringRule(rule, recurringToTransaction(rule, today), today); await refresh(); if (saved) toast(`${rule.title}已入账`, true) }
-  const skip = async (rule: RecurringRule) => { await repository.skipRecurringRule(rule, today); await refresh(); toast(`这次先跳过${rule.title}`, true) }
+  const post = async ({ rule, dates }: DueRule) => {
+    let saved = 0
+    for (const day of dates) if (await repository.postRecurringRule(rule, recurringToTransaction(rule, day), day)) saved += 1
+    await refresh()
+    if (saved) toast(saved > 1 ? `${rule.title}记了 ${saved} 笔` : `${rule.title}已入账`, saved === 1)
+  }
+  const skip = async ({ rule, dates }: DueRule) => { await repository.skipRecurringRule(rule, dates[dates.length - 1]); await refresh(); toast(`这次先跳过${rule.title}`, true) }
+  const ask = (dates: string[]) => dates.length > 1 ? `${dayLabel(dates[0])}到${dayLabel(dates[dates.length - 1])}有 ${dates.length} 期没记，要补上吗？` : dates[0] === today ? '今天要记入吗？' : `${dayLabel(dates[0])}的还没记，要补上吗？`
   if (!due.length && !sync && !backup && !drafts.length) return null
   return <Card className="notices" label="提醒">
     {drafts.length > 0 && <div className="notice"><Icon name="form" /><span>其他日期还有未入账的草稿</span><span className="do">{drafts.map((day) => <Button small key={day} onClick={() => onDraft(day)}>{day.slice(0, 4) === today.slice(0, 4) ? '' : `${day.slice(0, 4)}年`}{dayLabel(day)}的草稿</Button>)}</span></div>}
-    {due.map((rule) => <div className="notice" key={rule.id}><Duo name="repeat" color="var(--i-gold)" /><span><b>{rule.title}</b> {yuan(rule.amountCents)}，今天要记入吗？</span><span className="do"><Button small onClick={() => void skip(rule)}>跳过</Button><Button small kind="pri" onClick={() => void post(rule)}>入账</Button></span></div>)}
+    {due.map((item) => <div className="notice" key={item.rule.id}><Duo name="repeat" color="var(--i-gold)" /><span><b>{item.rule.title}</b> {item.dates.length > 1 && '每期 '}{yuan(item.rule.amountCents)}，{ask(item.dates)}</span><span className="do"><Button small onClick={() => void skip(item)}>{item.dates.length > 1 ? '都跳过' : '跳过'}</Button><Button small kind="pri" onClick={() => void post(item)}>{item.dates.length > 1 ? '都入账' : '入账'}</Button></span></div>)}
     {sync && <div className="notice"><Duo name="sync" color="var(--i-teal)" /><span>{sync}</span><span className="do"><Button small onClick={() => go('settings', 'sync')}>查看</Button></span></div>}
     {backup && <div className="notice"><Duo name="backup" color="var(--i-teal)" /><span>{backup}</span><span className="do"><Button small onClick={() => go('settings', 'backup')}>去备份</Button></span></div>}
   </Card>

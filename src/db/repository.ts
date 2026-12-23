@@ -2,6 +2,7 @@ import type { Table } from 'dexie'
 import { db, openDatabase } from './database'
 import { createDemoLedger, withoutUnchangedDemo } from './demoSeed'
 import { SCHEMA_VERSION, type FolioDB } from './schema'
+import { beforeDate } from '../domain/recurring/scheduler'
 import { normalizeLedger, withLegacyLists } from '../domain/sync/ledgerInput'
 import { mergeGoalDeposits, mergeLedgers } from '../domain/sync/mergeEngine'
 import type { Account, AppMetaRecord, Category, JournalEntry, LedgerSnapshot, MediaAsset, RecurringRule, SavingsDeposit, SavingsGoal, SyncFields, Transaction } from '../domain/types'
@@ -767,30 +768,41 @@ export class LedgerRepository {
     await this.putSyncRecord(this.database.assets, asset, '照片已保存')
   }
 
-  async postRecurringRule(rule: RecurringRule, transaction: Transaction, today: string): Promise<boolean> {
+  /** 记下 date 那一期。已处理过，或别的设备已记过这一期，返回 false。 */
+  async postRecurringRule(rule: RecurringRule, transaction: Transaction, date: string): Promise<boolean> {
     await this.ready()
     const tables = [this.database.transactions, this.database.recurringRules]
-    if (transaction.source === 'recurring') transaction = { ...transaction, id: recurringId(rule.id, today) }
+    if (transaction.source === 'recurring') transaction = { ...transaction, id: recurringId(rule.id, date) }
     const result = await this.database.transaction('rw', tables, async () => {
       const existingRule = await this.database.recurringRules.get(rule.id)
-      if (!existingRule?.enabled || existingRule.deletedAt || existingRule.lastTriggeredDate === today) return
+      if (!existingRule?.enabled || existingRule.deletedAt || (existingRule.lastTriggeredDate && existingRule.lastTriggeredDate >= date)) return
+      // 传进来的规则可能是同步前读的，起始日以库里的为准
+      if (existingRule.startDate && date < existingRule.startDate) return
       const existingTx = await this.database.transactions.get(transaction.id)
       const nextStampValue = nextStamp(existingRule.updatedAt, existingTx?.updatedAt)
+      const nextRule: RecurringRule = { ...existingRule, startDate: existingRule.startDate ?? date, lastTriggeredDate: date, updatedAt: nextStampValue }
+      await this.database.recurringRules.put(nextRule)
+      // 这一期已经有流水：改过的不盖掉，自动入账也不让删掉的回来
+      const keep = existingTx && (!existingTx.deletedAt || existingRule.autoPost)
+      if (keep) return { previousRule: existingRule, previousTx: existingTx, nextRule, saved: false }
       transaction = { ...transaction, updatedAt: Math.max(transaction.updatedAt, nextStampValue) }
       await this.database.transactions.put(transaction)
-      await this.database.recurringRules.put({ ...existingRule, lastTriggeredDate: today, updatedAt: nextStampValue })
-      return { previousRule: existingRule, previousTx: existingTx, ruleStamp: nextStampValue }
+      return { previousRule: existingRule, previousTx: existingTx, nextRule, saved: true }
     })
     if (!result) return false
-    const { previousRule, previousTx, ruleStamp } = result
+    const { previousRule, previousTx, nextRule, saved } = result
     // 只把本机从这次恢复的规则实际生成的版本纳入整本撤销。同步来的流水和后续修改照常保留。
     const applied = this.stack.appliedLedger()
     if (applied && previousRule.autoPost) {
       const index = applied.recurringRules.findIndex((row) => row.id === rule.id && sameJson(row, previousRule))
       if (index >= 0) {
-        applied.recurringRules[index] = { ...previousRule, lastTriggeredDate: today, updatedAt: ruleStamp }
-        applied.transactions.push({ ...transaction, assetIds: transaction.assetIds ?? [] })
+        applied.recurringRules[index] = nextRule
+        if (saved) applied.transactions.push({ ...transaction, assetIds: transaction.assetIds ?? [] })
       }
+    }
+    if (!saved) {
+      this.notifyChanged()
+      return false
     }
     this.stack.push({
       label: `${rule.title} 已入账`,
@@ -800,10 +812,12 @@ export class LedgerRepository {
             this.database.transactions.get(transaction.id),
             this.database.recurringRules.get(rule.id)
           ])
-          const stamp = nextStamp(currentTx?.updatedAt, transaction.updatedAt, currentRule?.updatedAt, ruleStamp, previousRule.updatedAt)
+          const stamp = nextStamp(currentTx?.updatedAt, transaction.updatedAt, currentRule?.updatedAt, nextRule.updatedAt)
           if (previousTx) await this.database.transactions.put({ ...previousTx, updatedAt: stamp })
           else await this.database.transactions.put({ ...(currentTx ?? transaction), deletedAt: stamp, updatedAt: stamp })
-          await this.database.recurringRules.put({ ...previousRule, updatedAt: stamp })
+          // 自动入账撤销后当作跳过，否则下次打开又补回来
+          const restored = previousRule.autoPost ? { ...previousRule, lastTriggeredDate: currentRule?.lastTriggeredDate ?? date } : beforeDate(previousRule, date)
+          await this.database.recurringRules.put({ ...restored, updatedAt: stamp })
         })
         this.notifyChanged()
       }
@@ -812,21 +826,25 @@ export class LedgerRepository {
     return true
   }
 
-  async skipRecurringRule(rule: RecurringRule, today: string): Promise<void> {
+  /** 跳过到 date 为止还没处理的几期。 */
+  async skipRecurringRule(rule: RecurringRule, date: string): Promise<void> {
     await this.ready()
-    const { previous, skipStamp } = await this.database.transaction('rw', this.database.recurringRules, async () => {
+    const skipped = await this.database.transaction('rw', this.database.recurringRules, async () => {
       const existing = (await this.database.recurringRules.get(rule.id)) ?? { ...rule }
+      if (existing.lastTriggeredDate && existing.lastTriggeredDate >= date) return
       const stamp = nextStamp(existing.updatedAt)
-      await this.database.recurringRules.put({ ...existing, lastTriggeredDate: today, updatedAt: stamp })
+      await this.database.recurringRules.put({ ...existing, startDate: existing.startDate ?? date, lastTriggeredDate: date, updatedAt: stamp })
       return { previous: existing, skipStamp: stamp }
     })
+    if (!skipped) return
+    const { previous, skipStamp } = skipped
     this.stack.push({
       label: `${rule.title} 已跳过`,
       undo: async () => {
         await this.database.transaction('rw', this.database.recurringRules, async () => {
           const current = await this.database.recurringRules.get(rule.id)
           const undoStamp = nextStamp(current?.updatedAt, skipStamp, previous.updatedAt)
-          await this.database.recurringRules.put({ ...previous, updatedAt: undoStamp })
+          await this.database.recurringRules.put({ ...beforeDate(previous, date), updatedAt: undoStamp })
         })
         this.notifyChanged()
       }

@@ -1,4 +1,5 @@
 import { createContext, useContext } from 'react'
+import type { DueRule } from './domain/recurring/scheduler'
 import type { CloudSyncState } from './domain/sync/cloudSync'
 import type { JournalEntry, LedgerSnapshot, Transaction } from './domain/types'
 import type { LedgerIndex } from './lib/ledger'
@@ -31,6 +32,8 @@ export interface AppContextValue {
   lock: () => void
   hasPin: boolean
   syncState: CloudSyncState
+  /** 到期等用户决定的固定收支 */
+  dueRules: DueRule[]
 }
 
 export const AppContext = createContext<AppContextValue | null>(null)
