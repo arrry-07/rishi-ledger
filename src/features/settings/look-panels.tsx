@@ -4,7 +4,7 @@ import { Button, Card, Row, submit } from '../../components/kit'
 import { Seg } from '../../components/ui'
 import { useSaveLock } from '../../components/useLocalDraft'
 import { repository } from '../../db/repository'
-import { hashPin, lockChannel } from '../../domain/security/pinLock'
+import { hashPin, lockChannel, verifyPin, type PinRecord } from '../../domain/security/pinLock'
 import { cssVars } from '../../lib/css'
 import { todayISO } from '../../lib/date'
 import { ACCENTS, resolveSkin, SKINS, type Skin } from '../../lib/look'
@@ -33,18 +33,37 @@ export function LookPanel() {
 export function LockPanel() {
   const { refresh, toast, lock, hasPin } = useApp()
   const { saving, run } = useSaveLock()
+  const [now, setNow] = useState('')
   const [pin, setPin] = useState('')
   const [again, setAgain] = useState('')
+  const clear = () => { setNow(''); setPin(''); setAgain('') }
+  /** 换和关之前先认现在的 PIN；以本机数据库为准，别的标签页可能刚改过。 */
+  const allowed = async () => {
+    const record = await repository.getMeta<PinRecord | null>('pinAuth')
+    if (!record || await verifyPin(now, record)) return true
+    setNow(''); toast('现在的 PIN 不对'); return false
+  }
   const save = () => run(async () => {
     if (!/^\d{4,6}$/.test(pin) || pin !== again) { toast('PIN 要是两次一致的 4 到 6 位数字'); return }
+    if (!await allowed()) return
     await repository.setMeta('pinAuth', await hashPin(pin), { recordUndo: false })
     lockChannel?.postMessage('lock')
-    await refresh(); setPin(''); setAgain(''); toast('隐私锁已设好，离开页面会自动锁上')
+    await refresh(); clear(); toast('隐私锁已设好，离开页面会自动锁上')
   })
+  const turnOff = () => run(async () => {
+    if (!await allowed()) return
+    // 写一条空记录而不是删掉：撤销清空、合并这类整本操作时，现在没有的记录会被旧快照带回来
+    await repository.setMeta('pinAuth', null, { recordUndo: false })
+    lockChannel?.postMessage('off')
+    await refresh(); clear(); toast('隐私锁已关掉')
+  })
+  const field = (id: string, title: string, value: string, set: (value: string) => void, placeholder: string, autoComplete = 'new-password') =>
+    <Row wide title={title} htmlFor={id}><input id={id} type="password" autoComplete={autoComplete} inputMode="numeric" maxLength={6} placeholder={placeholder} value={value} onChange={(event) => set(event.target.value.replace(/\D/g, ''))} /></Row>
   return <Card><form onSubmit={submit(save)}>
-    <Row wide title={hasPin ? '换一个 PIN' : 'PIN'} htmlFor="pin"><input id="pin" type="password" autoComplete="new-password" inputMode="numeric" maxLength={6} placeholder="4 到 6 位数字" value={pin} onChange={(event) => setPin(event.target.value.replace(/\D/g, ''))} /></Row>
-    <Row wide title="再输一次 PIN" htmlFor="pin-again"><input id="pin-again" type="password" autoComplete="new-password" inputMode="numeric" maxLength={6} placeholder="和上面一样" value={again} onChange={(event) => setAgain(event.target.value.replace(/\D/g, ''))} /></Row>
-    <div className="do-row"><Button type="submit" kind="pri" disabled={saving}>保存 PIN</Button><Button disabled={!hasPin || saving} title={hasPin ? undefined : '设好 PIN 后可用'} onClick={lock}>立即上锁</Button></div>
+    {hasPin && field('pin-now', '现在的 PIN', now, setNow, '换掉或关闭都要先输对', 'current-password')}
+    {field('pin', hasPin ? '换一个 PIN' : 'PIN', pin, setPin, '4 到 6 位数字')}
+    {field('pin-again', '再输一次 PIN', again, setAgain, '和上面一样')}
+    <div className="do-row"><Button type="submit" kind="pri" disabled={saving}>保存 PIN</Button><Button disabled={!hasPin || saving} title={hasPin ? undefined : '设好 PIN 后可用'} onClick={lock}>立即上锁</Button>{hasPin && <Button disabled={saving} onClick={() => void turnOff()}>关闭隐私锁</Button>}</div>
   </form></Card>
 }
 

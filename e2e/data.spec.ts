@@ -27,6 +27,7 @@ test('另一标签设置或更换 PIN 后，本页立即锁定并使用最新 PI
   await other.goto('/')
   await go(other, 'settings', 'lock')
   for (const code of ['1357', '2468']) {
+    if (code === '2468') await other.locator('#pin-now').fill('1357')
     await other.locator('#pin').fill(code)
     await other.locator('#pin-again').fill(code)
     await other.getByRole('button', { name: '保存 PIN' }).click()
