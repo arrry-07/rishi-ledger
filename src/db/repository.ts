@@ -3,6 +3,7 @@ import type { Table } from 'dexie'
 import { db, openDatabase } from './database'
 import { availableName, LedgerRuleError, nextOrder, unusedByRules } from '../domain/ledgerRules'
 import { initialBalanceFor } from '../domain/money'
+import { todayISO } from '../lib/date'
 import { createDemoLedger, withoutUnchangedDemo } from './demoSeed'
 import { SCHEMA_VERSION, type FolioDB } from './schema'
 import { beforeDate, editedRule, recurringFields, type RuleEdit } from '../domain/recurring/scheduler'
@@ -48,7 +49,7 @@ export interface UndoAction {
   applied?: LedgerSnapshot
   scope?: 'ledger' | 'settings'
   label: string
-  undo: () => Promise<void>
+  undo: () => Promise<void | boolean>
 }
 
 export class UndoStack {
@@ -62,8 +63,7 @@ export class UndoStack {
 
   async pop(): Promise<UndoAction | undefined> {
     const action = this.actions.at(-1)
-    if (action) await this.undo(action)
-    return action
+    return action && await this.undo(action) ? action : undefined
   }
 
   /** 撤销指定的那一步，即使后面又有别的改动。 */
@@ -71,8 +71,7 @@ export class UndoStack {
     if (!this.actions.includes(action)) return false
     if (action.scope === 'ledger') this.clear()
     else this.actions = this.actions.filter((item) => item !== action)
-    await action.undo()
-    return true
+    return (await action.undo()) !== false
   }
 
   clear(): void { this.actions = [] }
@@ -119,6 +118,22 @@ function liveDepositSum(deposits: SavingsDeposit[]): number {
 
 function sameJson(a: unknown, b: unknown): boolean {
   return JSON.stringify(a) === JSON.stringify(b)
+}
+
+function undoRule(today: string) {
+  return (previous: RecurringRule, written: RecurringRule, current: RecurringRule): RecurringRule | undefined => {
+    const restored = beforeDate(previous, today)
+    // 入账和跳过都会推进处理日期，旧规则首次处理还会补起始日。
+    const advanced = current.lastTriggeredDate && current.lastTriggeredDate > (written.lastTriggeredDate ?? '')
+    const expected = { ...written, updatedAt: current.updatedAt }
+    if (advanced) {
+      expected.lastTriggeredDate = current.lastTriggeredDate
+      expected.startDate ??= current.startDate
+    }
+    if (!sameJson(expected, current)) return
+    if (!advanced) return restored
+    return { ...restored, startDate: previous.startDate === written.startDate ? current.startDate : previous.startDate, lastTriggeredDate: current.lastTriggeredDate }
+  }
 }
 
 function buildDefaultBasics(updatedAt = 0): { accounts: Account[]; categories: Category[] } {
@@ -434,7 +449,7 @@ export class LedgerRepository {
 
   private async writeRecord<T extends SyncFields>(
     table: Table<T, string>, label: string, prepare: () => Promise<T>, related: Table[] = [],
-    undoBase: (previous: T) => T = row => row
+    undoBase?: (previous: T, written: T, current: T) => T | undefined
   ): Promise<T> {
     await this.ready()
     const { previous, record } = await this.database.transaction('rw', [table, ...related], async () => {
@@ -447,16 +462,24 @@ export class LedgerRepository {
     this.stack.push({
       label,
       undo: async () => {
-        await this.database.transaction('rw', table, async () => {
+        const changed = await this.database.transaction('rw', table, async () => {
           const current = await table.get(record.id)
           // 同步改过内容时不覆盖。连续撤销会重写时间戳，不能只比时间。
-          if ((table.name === 'accounts' || table.name === 'categories') &&
-              current && !sameJson({ ...current, updatedAt: record.updatedAt }, record)) return
+          let restored = previous
+          if (undoBase && previous) {
+            if (!current) return false
+            restored = undoBase(previous, record, current)
+            if (!restored) return false
+          } else if (table.name === 'accounts' || table.name === 'categories' || table.name === 'recurringRules') {
+            if (!current || !sameJson({ ...current, updatedAt: record.updatedAt }, record)) return false
+          }
           const stamp = nextStamp(current?.updatedAt, record.updatedAt, previous?.updatedAt)
-          if (previous) await table.put({ ...undoBase(previous), updatedAt: stamp })
+          if (restored) await table.put({ ...restored, updatedAt: stamp })
           else await table.put({ ...(current ?? record), deletedAt: stamp, updatedAt: stamp })
+          return true
         })
-        this.notifyChanged()
+        if (changed) this.notifyChanged()
+        return changed
       }
     })
     this.notifyChanged()
@@ -907,13 +930,14 @@ export class LedgerRepository {
 
   async putRecurringRule(rule: RecurringRule): Promise<void> {
     const { recurringRules, accounts, categories } = this.database
+    const today = todayISO()
     await this.writeRecord(recurringRules, '固定收支规则已保存', async () => {
       if (rule.enabled) {
         if ((await accounts.get(rule.accountId))?.deletedAt) throw new LedgerRuleError('inactive_account')
         if ((await categories.get(rule.categoryId))?.deletedAt) throw new LedgerRuleError('inactive_category')
       }
       return rule
-    }, [accounts, categories])
+    }, [accounts, categories], undoRule(today))
   }
 
   editRecurringRule(id: string, changes: RuleEdit, today: string): Promise<RecurringRule> {
@@ -926,7 +950,7 @@ export class LedgerRepository {
       if (!account || account.deletedAt) throw new LedgerRuleError('inactive_account')
       if (!category || category.deletedAt || category.flow !== next.type || category.id === 'cat-transfer') throw new LedgerRuleError('inactive_category')
       return { ...next, updatedAt: nextStamp() }
-    }, [accounts, categories], previous => beforeDate(previous, today))
+    }, [accounts, categories], undoRule(today))
   }
 
   async softDeleteRecurringRule(id: string): Promise<void> {

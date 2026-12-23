@@ -8,6 +8,7 @@ import { LedgerRepository, UndoStack } from '../src/db/repository'
 import { FolioDB } from '../src/db/schema'
 import { netWorthCents } from '../src/domain/money'
 import { accountFor, buildIndex, categoryFor, linkedTransactions } from '../src/lib/ledger'
+import { addDays, todayISO } from '../src/lib/date'
 import { CATEGORY_COLORS, CATEGORY_ICONS } from '../src/lib/categoryLook'
 import { mergeLedgers } from '../src/domain/sync/mergeEngine'
 import { pendingDates, planRecurring } from '../src/domain/recurring/scheduler'
@@ -126,6 +127,47 @@ describe('LedgerRepository 同步边界', () => {
   let stack: UndoStack
   let repo: LedgerRepository
   let dbCounter = 0
+
+  it.each([true, false])('另一台跳过一期后撤销本机改金额，保留处理进度（旧规则 %s）', async legacy => {
+    await repo.ensureBasics()
+    const day = '2026-12-01'
+    const rule = { ...makeRule('r', '餐费', new Date('2026-11-20T12:00:00').getTime()), ...(!legacy && { startDate: '2026-11-20' }) }
+    await repo.putRecurringRule(rule)
+    const edited = await repo.editRecurringRule('r', { amountCents: 6800 }, day)
+    const remote = { ...edited, startDate: edited.startDate ?? day, lastTriggeredDate: day, updatedAt: edited.updatedAt + 1 }
+    await repo.mergeSnapshot({ recurringRules: [remote] }, { recordUndo: false })
+    expect(await stack.undo(stack.peek()!)).toBe(true)
+    const [restored] = (await repo.snapshot()).recurringRules
+    expect(restored).toMatchObject({ amountCents: 3000, startDate: remote.startDate, lastTriggeredDate: day })
+    expect(restored.updatedAt).toBeGreaterThan(remote.updatedAt)
+    expect(pendingDates(restored, day)).toEqual([])
+  })
+
+  it('另一台也改了金额时撤销返回失败，不覆盖同步也不发成功通知', async () => {
+    await repo.ensureBasics()
+    await repo.putRecurringRule(makeRule('r', '餐费'))
+    const edited = await repo.editRecurringRule('r', { amountCents: 6800 }, '2026-12-01')
+    const remote = { ...edited, amountCents: 8300, lastTriggeredDate: '2026-12-01', updatedAt: edited.updatedAt + 1 }
+    await repo.mergeSnapshot({ recurringRules: [remote] }, { recordUndo: false })
+    const changed = vi.fn()
+    repo.onChange(changed)
+    const action = stack.peek()!
+    expect(await stack.undo(action)).toBe(false)
+    expect(stack.peek()).not.toBe(action)
+    expect(changed).not.toHaveBeenCalled()
+    expect((await repo.snapshot()).recurringRules).toEqual([remote])
+  })
+
+  it('无起始日的旧规则暂停再撤销，漏期仍先问', async () => {
+    const today = todayISO()
+    const start = addDays(today, -2)
+    const rule = { ...makeRule('r', '早餐', new Date(start + 'T12:00:00').getTime()), cadence: 'daily' as const, autoPost: true }
+    await repo.putRecurringRule(rule)
+    await repo.putRecurringRule({ ...rule, enabled: false, updatedAt: Date.now() })
+    expect(await stack.undo(stack.peek()!)).toBe(true)
+    const [restored] = (await repo.snapshot()).recurringRules
+    expect(planRecurring([restored], today, 'ready')).toEqual({ post: [], ask: [{ rule: restored, dates: [start, addDays(start, 1), today] }] })
+  })
 
   it('从旧备份读名字时忽略首尾空白，恢复后再合并旧墓碑仍在用', async () => {
     await repo.ensureBasics()

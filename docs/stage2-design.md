@@ -84,6 +84,7 @@
 
 - 设置页编辑用 `editRecurringRule(id, changes, todayISO())`。只传改过的字段，支持 `title`、`type`、`amountCents`、`categoryId`、`accountId`、`cadence`、`dayOfPeriod`、`autoPost`。每日填 1，每周周一到周日填 1–7，每月填 1–31，短月按月末处理。改收支方向同时选同方向分类。
 - 周期或日期变动时提示旧漏期不再提醒。不要传入旧表单的时间戳、起始日或已处理日期。新增、暂停和重新启用沿用 `putRecurringRule`，重新启用时要处理账户和分类已停用的情况。
+- 撤销编辑时，若同步只推进了入账或跳过的日期，保留进度并还原本机编辑。若同步还改了规则内容，放弃这次撤销，`undoStack.undo(action)` 返回 `false`，界面不显示「已撤销」。
 
 ### 账目和记事
 
