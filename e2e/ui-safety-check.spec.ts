@@ -89,3 +89,100 @@ test('预算拒绝只有标点、货币符号和非法千分位的金额', async
     await expect(app.locator('#row-budget')).toContainText('每月 ¥3,650')
   }
 })
+
+test('目录同步和备份恢复等待期间另一页清空账本，迟到回调不得复活旧数据', async ({ app }) => {
+  await record(app, '迟到旧账 88 元')
+  await go(app, 'settings', 'backup')
+  const jsonDownload = app.waitForEvent('download')
+  await app.getByRole('button', { name: '下载 JSON' }).click()
+  const backupText = readFileSync(await (await jsonDownload).path(), 'utf8')
+
+  await app.evaluate((content) => {
+    const win = window as unknown as Record<string, unknown>
+    win.__dirWritten = false
+    win.__dirGate = new Promise<void>((resolve) => { win.__releaseDir = resolve })
+    win.showDirectoryPicker = async () => {
+      await (win.__dirGate as Promise<void>)
+      return {
+        async getFileHandle() {
+          return {
+            async getFile() { return new File([content], 'ledger.json', { type: 'application/json' }) },
+            async createWritable() {
+              win.__dirWritten = true
+              return { async write() {}, async close() {} }
+            }
+          }
+        }
+      }
+    }
+  }, backupText)
+  await go(app, 'settings', 'reset')
+  await go(app, 'settings', 'backup')
+  await app.getByRole('button', { name: '选择文件夹' }).click()
+
+  const other = await app.context().newPage()
+  await other.clock.install({ time: NOW })
+  await other.goto('/')
+  await go(other, 'settings', 'reset')
+  await other.getByRole('button', { name: '清空这台…' }).click()
+  await other.getByRole('dialog').getByRole('button', { name: '清空这台' }).click()
+  await expect(other.locator('.toast')).toContainText('已经清空')
+
+  await app.evaluate(() => { ((window as unknown as Record<string, () => void>).__releaseDir)() })
+  await expect(app.locator('#set-backup .msg')).toContainText('账本已在别处更换')
+  expect(await app.evaluate(() => (window as unknown as Record<string, boolean>).__dirWritten)).toBe(false)
+  await other.reload()
+  await go(other, 'today')
+  await expect(other.locator('.day .tx')).toHaveCount(0)
+
+  // 再测备份恢复在读取期间另一页清空：
+  await go(app, 'settings', 'backup')
+  await app.evaluate(() => {
+    const win = window as unknown as Record<string, unknown>
+    const origText = File.prototype.text
+    win.__fileGate = new Promise<void>((resolve) => { win.__releaseFile = resolve })
+    File.prototype.text = async function () {
+      await (win.__fileGate as Promise<void>)
+      File.prototype.text = origText
+      return origText.call(this)
+    }
+  })
+  const input = app.locator('#set-backup input[type="file"]')
+  await input.setInputFiles({ name: 'backup.json', mimeType: 'application/json', buffer: Buffer.from(backupText, 'utf8') })
+  await go(other, 'settings', 'reset')
+  await other.getByRole('button', { name: '清空这台…' }).click()
+  await other.getByRole('dialog').getByRole('button', { name: '清空这台' }).click()
+  await expect(other.locator('.toast')).toContainText('已经清空')
+  await app.evaluate(() => { ((window as unknown as Record<string, () => void>).__releaseFile)() })
+  await expect(app.locator('.toast')).toContainText('账本已在别处更换')
+  await other.reload()
+  await go(other, 'today')
+  await expect(other.locator('.day .tx')).toHaveCount(0)
+  await other.close()
+})
+
+test('离开今日页后在途图片压缩回调到达，不得销毁设置页的整本清空撤销', async ({ app }) => {
+  await record(app, '保留这笔 42 元')
+  await app.evaluate(() => {
+    const win = window as unknown as Record<string, unknown>
+    const orig = window.createImageBitmap.bind(window)
+    win.__imgGate = new Promise<void>((resolve) => { win.__releaseImg = resolve })
+    window.createImageBitmap = async (...args: Parameters<typeof createImageBitmap>) => {
+      await (win.__imgGate as Promise<void>)
+      window.createImageBitmap = orig
+      return orig(...args)
+    }
+  })
+  const png1x1 = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+X2dIAAAAASUVORK5CYII=', 'base64')
+  await app.locator('.composer input[type="file"]').setInputFiles({ name: 'receipt.png', mimeType: 'image/png', buffer: png1x1 })
+  await go(app, 'settings', 'reset')
+  await app.getByRole('button', { name: '清空这台…' }).click()
+  await app.getByRole('dialog').getByRole('button', { name: '清空这台' }).click()
+  await expect(app.locator('.toast')).toContainText('已经清空')
+  await app.evaluate(() => { ((window as unknown as Record<string, () => void>).__releaseImg)() })
+  await app.waitForTimeout(150)
+  await app.locator('.toast').getByRole('button', { name: '撤销', exact: true }).click()
+  await expect(app.locator('.toast')).toContainText('已撤销')
+  await go(app, 'today')
+  await expect(app.locator('.day')).toContainText('保留这笔')
+})

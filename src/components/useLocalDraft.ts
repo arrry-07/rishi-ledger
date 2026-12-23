@@ -103,19 +103,18 @@ export function useLocalDraft<T extends object>(key: string, initial: T, options
     current.ownerEpoch = null
     current.generation++
     current.version++
-    undoStack.clear()
-    if (current.active) {
-      setLoaded('')
-      current.value = current.initial
-      setValue(current.initial)
-      setDirty(false)
-      onConflictRef.current?.()
-    }
+    undoStack.clearEpoch(staleEpoch)
+    if (!current.active) return
+    setLoaded('')
+    current.value = current.initial
+    setValue(current.initial)
+    setDirty(false)
+    onConflictRef.current?.()
     await refresh().catch(() => {})
     if (current.active && current.wipeEpoch === draftWipeEpoch) {
       await load(true)
     }
-    if (notify && current.wipeEpoch === draftWipeEpoch) {
+    if (notify && current.active && current.wipeEpoch === draftWipeEpoch) {
       toast('账本已在别处更换，已刷新当前内容')
     }
   }

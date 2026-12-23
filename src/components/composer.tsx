@@ -123,7 +123,7 @@ export function useComposer(initial: string, onSaved: (saved: Saved) => void, dr
     setAnswer(null)
     void local.clear().then((cleared) => {
       if (!cleared) return
-      undoStack.push({ label: '清空草稿', undo: () => local.restore(saved, cleared) })
+      undoStack.push({ label: '清空草稿', epoch: cleared.epoch, undo: () => local.restore(saved, cleared) })
       toast('草稿已清空', true)
     })
   }

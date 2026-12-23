@@ -1,7 +1,7 @@
 import { useEffect, useRef, type ReactNode } from 'react'
 import { Button } from '../../components/kit'
 import { Drawer } from '../../components/ui'
-import { repository } from '../../db/repository'
+import { repository, snapshotEpoch } from '../../db/repository'
 import { startQrCamera } from '../../domain/sync/qrCamera'
 import type { LedgerSnapshot } from '../../domain/types'
 import { todayISO } from '../../lib/date'
@@ -13,8 +13,9 @@ export const reason = (error: unknown, fallback: string) => error instanceof Err
 export async function saveZip(snapshot?: LedgerSnapshot): Promise<void> {
   const { exportLedgerZip } = await import('../../domain/sync/archiveZip')
   const latest = snapshot ?? await repository.snapshot()
+  const expectedEpoch = snapshotEpoch(latest)
   downloadBlob(await exportLedgerZip(latest), `日拾备份-${todayISO()}.zip`)
-  await repository.setMeta('lastBackupAt', Date.now())
+  await repository.setMeta('lastBackupAt', Date.now(), { expectedEpoch, recordUndo: false })
 }
 
 export function FileButton({ accept, onFile, kind, children }: { accept: string; onFile: (file: File) => void; kind?: 'pri'; children: ReactNode }) {

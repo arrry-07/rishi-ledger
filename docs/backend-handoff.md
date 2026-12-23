@@ -2,6 +2,13 @@
 
 同步码和[账号登录](#最简登录客户端交接)均已上线，入口在「设置 → 账号和同步」。现有生产库已建 `accounts`，无需重复执行迁移。未完成的实测见[长期规划](ROADMAP.md#32-做了但没有实测)。
 
+## 2026-12-23 界面审查上线（PR #25）
+
+[PR #25](https://github.com/arrry-07/rishi-ledger/pull/25) 将界面审查全部 13 个改动包（87 项，分三批提交 `f6704d6`、`fec081c`、`2a9a313`）合入 `master`（[`918d4be`](https://github.com/arrry-07/rishi-ledger/commit/918d4be)），同步移除已被 [ROADMAP.md](ROADMAP.md) 取代的旧 `docs/IMPLEMENTATION_PLAN.md`。本次无 D1 迁移、无 Worker 接口或云端密文格式改动。
+
+- **CI 与自动部署**：PR #25 CI（run `51371509134`）与合并后 `master` CI（run `51373551171`）均全绿，类型检查 0 错、单测 815 通过 / 2 跳过、浏览器回归全过；`Workers Builds: rishi-ledger`（run `158725514752`）自动构建部署成功。构建移除了粗体文楷字体文件，并重导 4 张主屏 PNG 图标。
+- **线上只读验证**：首页返回 200（`theme-color=#f4f0e8`，主 JS/CSS 哈希与本地产物一致），`/icons/rishi.svg` 与 `/icons/icon-192.png` 返回 200，未登录 `/api/account` 返回 401，`/api/account/login` 返回 405；临时浏览器核验无横向溢出且刷新后记账持久化正常。未实测真机、iPhone Safari、真实智谱 Key、真实摄像头扫码、真实微信/支付宝账单及真实生产账号跨设备写入同步。
+
 ## 2026-12-23 登录版上线与 CI 修复
 
 [PR #23](https://github.com/arrry-07/rishi-ledger/pull/23) 合入路线图。[PR #24](https://github.com/arrry-07/rishi-ledger/pull/24) 将登录版和阶段 2 第一批功能合入 `master`（[`01c9d5b`](https://github.com/arrry-07/rishi-ledger/commit/01c9d5b)），随后 [`ca3e650`](https://github.com/arrry-07/rishi-ledger/commit/ca3e650) 仅修复两条浏览器测试的等待条件。

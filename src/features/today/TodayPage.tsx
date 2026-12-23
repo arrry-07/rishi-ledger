@@ -7,7 +7,7 @@ import { JournalRow, TxRow } from '../../components/records'
 import { ConfirmDrawer, MoodPicker, Rolling } from '../../components/ui'
 import { useSaveLock } from '../../components/useLocalDraft'
 import { db } from '../../db/database'
-import { repository } from '../../db/repository'
+import { LedgerRuleError, repository, snapshotEpoch } from '../../db/repository'
 import { recurringToTransaction, type DueRule } from '../../domain/recurring/scheduler'
 import { findHistoricalEcho } from '../../domain/report/echoes'
 import { backupAlert } from '../../lib/backup'
@@ -132,24 +132,36 @@ export function TodayPage({ date, setDate }: { date: string; setDate: (date: str
   const left = net(items)
   const lunar = lunarLabel(date)
   const term = solarTerm(date)
-  const [confirmClear, setConfirmClear] = useState(false)
+  const [confirmClear, setConfirmClear] = useState<string | null>(null)
   const [exporting, setExporting] = useState(false)
   const { saving: clearing, run: runClearLock } = useSaveLock()
   const busy = exporting || clearing
   const demo = snapshot.meta.find((item) => item.key === 'demoMode')?.value === 'loaded'
   const setMood = async (mood: number) => { await repository.patchDay(date, { mood: mood || -1 }); await refresh() }
   const runClear = () => {
-    if (exporting) return
+    if (exporting || !confirmClear) return
+    const expectedEpoch = confirmClear
     void runClearLock(async () => {
-      await repository.clearLedger()
+      try {
+        await repository.clearLedger({ expectedEpoch })
+      } catch (error) {
+        if (error instanceof LedgerRuleError && error.code === 'stale_epoch') {
+          setConfirmClear(null)
+          await composer.reset()
+          await refresh()
+          toast('账本已在别处更换，已刷新当前内容，请确认后再操作')
+          return
+        }
+        throw error
+      }
       await composer.reset()
-      setConfirmClear(false)
+      setConfirmClear(null)
       setOtherDrafts([])
       await refresh()
       toast('已经清空，从今天开始记', true)
     })
   }
-  const clear = () => setConfirmClear(true)
+  const clear = () => setConfirmClear(snapshotEpoch(snapshot))
   const exportZip = async () => {
     if (busy) return
     setExporting(true)
@@ -184,6 +196,6 @@ export function TodayPage({ date, setDate }: { date: string; setDate: (date: str
     </div>
     <aside className="sidecol" aria-label={`${Number(date.slice(5, 7))}月`}><Budget date={date} /><Week date={date} onPick={setDate} /><TodaySavings /><Echo date={date} /></aside>
     <Past key={date} date={date} onPick={turn} />
-    {confirmClear && <ConfirmDrawer title={`清空这台上的 ${qty(ix.tx.length, '笔账')}、${qty(ix.journals.length, '条记事')}？`} body={<p className="mu">除了演示数据，也会清空你自己记的全部记录、图片、个人设置和未入账草稿。账目、记事和图片 15 秒内可以撤销，建议先导出 ZIP；未入账草稿不在 ZIP 和撤销范围内。</p>} confirmLabel="清空这台" busy={busy} onExport={() => void exportZip()} onConfirm={runClear} onClose={() => { if (!busy) setConfirmClear(false) }} />}
+    {confirmClear && <ConfirmDrawer title={`清空这台上的 ${qty(ix.tx.length, '笔账')}、${qty(ix.journals.length, '条记事')}？`} body={<p className="mu">除了演示数据，也会清空你自己记的全部记录、图片、个人设置和未入账草稿。账目、记事和图片 15 秒内可以撤销，建议先导出 ZIP；未入账草稿不在 ZIP 和撤销范围内。</p>} confirmLabel="清空这台" busy={busy} onExport={() => void exportZip()} onConfirm={runClear} onClose={() => { if (!busy) setConfirmClear(null) }} />}
   </div>
 }
