@@ -131,7 +131,7 @@ export function useExit(ref: RefObject<HTMLElement | null>) {
         if (node.isConnected) return
         const host = document.querySelector('exit-shadow') ?? document.body.appendChild(document.createElement('exit-shadow'))
         host.append(ghost)
-        window.setTimeout(() => drop(ghost), 150)
+        window.setTimeout(() => drop(ghost), 170)
       })
     }
   }, [ref])
@@ -183,7 +183,7 @@ export function Grow({ id, children }: { id: string; children: ReactNode }) {
         list.leaving--
         // 整页一起走了，或者开发模式的假卸载：不用收
         if (node.isConnected || !ghost.isConnected) { ghost.remove(); return }
-        const run = ghost.animate([{ gridTemplateRows: '1fr', opacity: 1 }, { gridTemplateRows: '1fr', opacity: 0, offset: .46, easing: EASE }, { gridTemplateRows: '0fr', opacity: 0 }], { duration: 260, fill: 'forwards' })
+        const run = ghost.animate([{ gridTemplateRows: '1fr', opacity: 1 }, { opacity: 0, offset: .6 }, { gridTemplateRows: '0fr', opacity: 0 }], { duration: 160, easing: EASE, fill: 'forwards' })
         run.onfinish = run.oncancel = () => ghost.remove()
       })
     }
@@ -191,10 +191,13 @@ export function Grow({ id, children }: { id: string; children: ReactNode }) {
   return <div ref={ref} className="grow"><div>{children}</div></div>
 }
 
-/** 标题逐字落墨。只在进页时播一次，播完换回纯文字，之后换日期不重播。from：排在第几个字后面。 */
+let inked = false
+
+/** 标题逐字落墨。只在打开应用时播一次，播完换回纯文字，之后切页和换日期不重播。from：排在第几个字后面。 */
 export function Ink({ text, from = 0 }: { text: string; from?: number }) {
-  const [playing, setPlaying] = useState(() => !quiet())
+  const [playing, setPlaying] = useState(() => !quiet() && !inked)
   const first = useRef(text).current
+  useEffect(() => { inked = true }, [])
   useEffect(() => { if (text !== first) setPlaying(false) }, [text, first])
   if (!playing || text !== first) return text
   const letters = [...text]

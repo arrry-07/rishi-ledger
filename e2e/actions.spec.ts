@@ -33,6 +33,7 @@ test('载入演示只留一次提示条撤销，命令面板不能再清账', as
   await record(app, '原账单午饭 56 元')
   await go(app, 'settings', 'reset')
   await app.getByRole('button', { name: '载入' }).click()
+  await app.getByRole('dialog').getByRole('button', { name: '载入演示' }).click()
   await expect(app.locator('.toast')).toContainText('演示账本已载入')
   await undo(app)
   await expect(app.locator('.toast')).toContainText('已撤销')

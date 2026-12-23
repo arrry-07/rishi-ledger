@@ -32,7 +32,7 @@
 | 别人能不能顺利打开 | 先把功能做好，再考虑给别人用。国内网络可能打不开 `workers.dev` 的问题先不管，不影响任何阶段开工 |
 | 应用顺序 | 先安卓，以后再考虑苹果 |
 | 安卓形式 | 能安装的 APK，沿用现有网页界面。具体技术以后再选 |
-| 文档位置 | 本文件。README 放链接，旧的 `IMPLEMENTATION_PLAN.md` 保留原文 |
+| 文档位置 | 本文件。README 放链接，旧的 `IMPLEMENTATION_PLAN.md` 已删除（由本文件取代） |
 
 沿用已有文档里的约束，各阶段都要遵守（出处 [backend-handoff.md](backend-handoff.md)）：
 

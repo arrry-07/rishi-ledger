@@ -2,11 +2,14 @@ import { useRef, useState } from 'react'
 import { Logo } from '../../components/icons'
 import { useExit } from '../../components/kit'
 import { repository } from '../../db/repository'
-import { verifyPin, type PinRecord } from '../../domain/security/pinLock'
+import { lockChannel, verifyPin, type PinRecord } from '../../domain/security/pinLock'
+import { cloudSync } from '../../domain/sync/cloudSync'
 
 export function LockScreen({ readFailed, refresh, onUnlock }: { readFailed: boolean; refresh: () => Promise<void>; onUnlock: () => void }) {
   const [pin, setPin] = useState('')
   const [error, setError] = useState('')
+  const [step, setStep] = useState<'closed' | 'explain' | 'confirm'>('closed')
+  const [clearing, setClearing] = useState(false)
   const screen = useRef<HTMLDivElement>(null)
   const submit = async () => {
     try {
@@ -24,13 +27,37 @@ export function LockScreen({ readFailed, refresh, onUnlock }: { readFailed: bool
     }
     setPin('')
   }
+  const wipe = async () => {
+    setClearing(true)
+    setError('')
+    try {
+      // 不碰云端：断开同步后再清掉这台与 PIN，也不进撤销栈
+      if (cloudSync.getState().enabled) await cloudSync.disconnect()
+      await repository.clearLedger({ mode: 'local', clearPin: true, recordUndo: false })
+      lockChannel?.postMessage('off')
+      await refresh()
+      onUnlock()
+    } catch {
+      setError('清空没有完成，请重试。')
+      setClearing(false)
+    }
+  }
   useExit(screen)
   return <div ref={screen} className="lock"><div>
     <Logo /><h1>日拾已锁上</h1><p className="mu">输入 PIN，回到你的账本。</p>
     <form onSubmit={(event) => { event.preventDefault(); void submit() }} style={{ display: 'grid', gap: 12, width: '100%' }}>
       <input autoFocus type="password" inputMode="numeric" maxLength={6} aria-label="PIN" value={pin} onChange={(event) => { setPin(event.target.value.replace(/\D/g, '')); setError('') }} />
       {(error || readFailed) && <p className="bad" role="alert">{error || '账本读取失败，输入 PIN 重试。'}</p>}
-      <button type="submit" className="btn pri">解锁</button>
+      <button type="submit" className="btn pri" disabled={clearing}>解锁</button>
     </form>
+    {step === 'closed' && <button type="button" className="link sm" style={{ minHeight: 44 }} onClick={() => setStep('explain')}>忘了 PIN</button>}
+    {step !== 'closed' && <div className="msg" style={{ width: '100%', textAlign: 'left', display: 'grid', gap: 10 }}>
+      <p>PIN 没法找回。账本登录过账号，或者导出过备份，可以清掉这台再接回来；两样都没有，就先别清。</p>
+      {step === 'explain' ? <button type="button" className="btn danger" onClick={() => setStep('confirm')}>清掉这台的账本</button>
+        : <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+          <button type="button" className="btn" disabled={clearing} onClick={() => setStep('closed')}>取消</button>
+          <button type="button" className="btn danger" disabled={clearing} onClick={() => void wipe()}>确认清掉</button>
+        </div>}
+    </div>}
   </div></div>
 }

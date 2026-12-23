@@ -1,71 +1,74 @@
 /* 月历、洞察、回顾、攒钱：卡片、列表行和进度条直接用 base.css、entry.css 里和今日页一样的那套 */
 
 /* 月历 */
-.board { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); padding: 0; margin-bottom: calc(14px * var(--gap)); }
+.board { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); padding: 0; margin-bottom: calc(14px * var(--gap)); }
 .board > div { padding: calc(12px * var(--gap)) 16px; border-left: 1px solid var(--ln); }
 .board > div:first-child { border-left: 0; }
-.board span { display: block; font-size: .875rem; color: var(--mu); }
-.board b { font-size: 1.7rem; line-height: 1.25; display: block; white-space: nowrap; }
-.board b small { font-size: 1rem; }
-.board small { color: var(--mu); font-size: .82rem; }
+.board span { display: block; font-size: var(--t-md); color: var(--mu); }
+.board b { font-size: var(--t-fig); line-height: 1.25; display: block; white-space: nowrap; }
+.board b small { font-size: var(--t-name); }
+.board small { color: var(--mu); font-size: var(--t-sm); }
 .cal { padding: calc(14px * var(--gap)); }
 .cwd, .cg { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; }
-.cwd div { font-size: .875rem; color: var(--mu); padding: 2px 9px 8px; }
+.cwd div { font-size: var(--t-md); color: var(--mu); padding: 2px 9px 8px; }
 /* 没花钱的日子留一个浅格子；花了钱按多少加深蓝色 */
 .cc { width: 100%; aspect-ratio: 1 / .8; max-height: 124px; border-radius: var(--r-ctl); padding: 9px 10px; display: flex; flex-direction: column; justify-content: space-between; position: relative; border: 1px solid var(--ln); background: color-mix(in oklab, var(--mu) calc(6% * var(--heat)), var(--sf)); transition: transform .12s, border-color .15s; }
 .cc.out { background: color-mix(in oklab, var(--chart) calc(1% * var(--p, 0) * var(--heat)), var(--sf)); }
-/* 夜读底色深，同样的比例看不出层次，加深一点；墨色字对比仍在 6 以上 */
-[data-look='night'] .cc.out { background: color-mix(in oklab, var(--chart) calc(1.25% * var(--p, 0) * var(--heat)), var(--sf)); }
+/* 夜读底色深，改用更饱和的 --chart2 乘 1.85；墨色字对比仍在 5.7 以上 */
+[data-look='night'] .cc.out { background: color-mix(in oklab, var(--chart2) calc(1.85% * var(--p, 0) * var(--heat)), var(--sf)); }
 .cc:active { transform: scale(.98); }
 @media (hover: hover) { .cc:hover { border-color: var(--ctl); } }
 .cc.off { opacity: .5; }
 .cc.tdy { border: 2px solid var(--ac); padding: 8px 9px; }
-.cc.tdy .d { color: var(--deep); font-weight: 700; }
-.cc .d { font-size: 1.2rem; line-height: 1; }
-.cc .n { font-size: .875rem; font-weight: 500; font-variant-numeric: tabular-nums; line-height: 1.2; white-space: nowrap; }
+.cc.tdy .d { color: var(--ink); font-weight: 700; }
+.cc .d { font-size: var(--t-num); line-height: 1; }
+.cc .n { font-size: var(--t-md); font-weight: 500; font-variant-numeric: tabular-nums; line-height: 1.2; white-space: nowrap; }
+.cc .n .both { display: block; font-size: var(--t-xs); color: var(--ink); }
 .cc .n .short { display: none; }
 .cc .marks { position: absolute; top: 11px; right: 10px; display: flex; align-items: center; gap: 3px; }
 .cc .marks i, .leg i { width: 6px; height: 6px; border-radius: 50%; background: var(--ac); }
 /* 绿点是收入，收得越多点越大 */
 .cc .marks i.got, .leg i.got { width: calc(5.5px + var(--q, 28) * .06px); height: calc(5.5px + var(--q, 28) * .06px); background: var(--in); }
-.leg { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; color: var(--mu); font-size: .875rem; margin-top: 14px; }
-.leg .grad { width: 120px; height: 10px; border-radius: 99px; border: 1px solid var(--ln); background: linear-gradient(90deg, var(--sf), color-mix(in oklab, var(--chart) calc(46% * var(--heat)), var(--sf))); }
-[data-look='night'] .leg .grad { background: linear-gradient(90deg, var(--sf), color-mix(in oklab, var(--chart) calc(57.5% * var(--heat)), var(--sf))); }
+.leg { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; color: var(--mu); font-size: var(--t-md); margin-top: 14px; }
+.leg .grad { width: 120px; height: 10px; border-radius: var(--rad-bar); border: 1px solid var(--ln); background: linear-gradient(90deg, color-mix(in oklab, var(--chart) calc(15% * var(--heat)), var(--sf)), color-mix(in oklab, var(--chart) calc(46% * var(--heat)), var(--sf))); }
+[data-look='night'] .leg .grad { background: linear-gradient(90deg, color-mix(in oklab, var(--chart2) calc(28% * var(--heat)), var(--sf)), color-mix(in oklab, var(--chart2) calc(85% * var(--heat)), var(--sf))); }
 .leg > span:nth-child(n + 4) { display: inline-flex; align-items: center; gap: 5px; margin-left: 10px; }
+.cal-meta { margin-top: 6px; }
 
 /* 抽屉里的当天清单，和今日页同一套卡片 */
 .daylists { display: grid; gap: calc(14px * var(--gap)); margin-top: 12px; }
 .dayecho { margin-top: calc(20px * var(--gap)); }
-.dayecho > h2 { font: 600 .94rem/1.5 var(--body); }
+.dayecho > h2 { font: 600 var(--t-base)/1.5 var(--body); }
 .dayecho .quote { display: block; }
 
 /* 洞察 */
-.sfig { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: calc(14px * var(--gap)); margin-bottom: calc(14px * var(--gap)); }
-.sfig .card > span:first-child { display: block; font-size: .875rem; color: var(--mu); }
-.sfig b { display: block; font-size: clamp(1.6rem, 3vw, 2.2rem); line-height: 1.25; }
-.delta { font-size: .85rem; color: var(--mu); }
+.delta { font-size: var(--t-sm); color: var(--mu); }
 .delta > span { display: inline-block; }
+.board .delta span { display: inline; font-size: inherit; color: inherit; }
 .sg { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: calc(14px * var(--gap)); }
 .sg .wide { grid-column: 1 / -1; }
-/* 矮的两张卡叠成一列，和左边的排行一样高 */
-.sg .pile { display: grid; grid-template-rows: 1fr auto; gap: inherit; min-width: 0; }
 .sg .wide .rank { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); column-gap: 40px; }
 /* 主栏卡片标题：左边标题，右边切换或链接 */
 .sg .card > h2 { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px 14px; min-height: 36px; margin-bottom: 10px; }
 .sg .card.list > h2 { min-height: 0; margin-bottom: 0; }
 .chart svg { display: block; width: 100%; overflow: visible; }
-.chart text { font: .8rem var(--body); fill: var(--mu); }
+.chart text { font: var(--t-sm) var(--body); fill: var(--mu); }
 /* 压在柱子上的字描一圈卡片色 */
 .chart text.over { fill: var(--ink); stroke: var(--sf); stroke-width: 3.5px; paint-order: stroke; }
 .chart .cross { stroke: var(--ctl); stroke-width: 1; }
-.chart-read { font-size: .875rem; margin-bottom: 4px; }
+.chart-read { font-size: var(--t-md); margin-bottom: 4px; }
+.chart-legend, .month-read { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; color: var(--mu); }
+.month-read b { color: var(--ink); font-weight: 600; }
+.mleg { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+.mleg i { width: 8px; height: 8px; border-radius: 2px; flex: none; }
+.mleg.dot-leg i { border-radius: 50%; background: var(--in); }
 .chart-plot { position: relative; }
-.chart .sprout { animation: sprout .24s cubic-bezier(.2, .7, .2, 1) both; }
+.chart .sprout { animation: sprout .24s var(--ease) both; }
 @keyframes sprout { from { transform: scaleY(0); } }
-.chart-tip { position: absolute; top: 0; z-index: 2; pointer-events: none; padding: 8px 10px; border: 1px solid var(--edge); border-radius: var(--r-ctl); background: var(--sf); box-shadow: var(--float); font-size: .82rem; line-height: 1.5; }
+.chart-tip { position: absolute; top: 0; z-index: 2; pointer-events: none; padding: 8px 10px; border: 1px solid var(--edge); border-radius: var(--r-ctl); background: var(--sf); box-shadow: var(--float); font-size: var(--t-sm); line-height: 1.5; }
 .chart-tip:empty { opacity: 0; }
 .chart-tip p { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 0 8px; }
-.chart-tip b { font-size: .94rem; white-space: nowrap; }
+.chart-tip b { font-size: var(--t-base); white-space: nowrap; }
 .chart-tip ul { border-top: 1px solid var(--ln); margin-top: 4px; padding-top: 4px; }
 .chart-tip li { display: grid; grid-template-columns: 8px minmax(0, 1fr) auto; gap: 6px; align-items: center; }
 .chart-tip li i { width: 8px; height: 8px; border-radius: 2px; }
@@ -77,12 +80,12 @@
 .rank .v { white-space: nowrap; }
 .rank .x { grid-column: 2 / -1; }
 .rank .run { margin: 2px 0; }
-.rank .run i { transform-origin: left; animation: grow .32s cubic-bezier(.2, .7, .2, 1) both; }
-.goal + .goal { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--ln); }
-.goal .sh { margin: 0; }
-.goal .sh b { font: var(--disp-w) 1.12rem/1.5 var(--disp); overflow-wrap: anywhere; }
+.rank.bars .run { background: none; }
+.rank .run i { transform-origin: left; animation: grow .24s var(--ease) both; }
+.sg .hb.wday { grid-template-columns: 40px minmax(0, 1fr) 64px; gap: 10px; }
+.sg .hb.wday .t { background: none; }
 .rpt { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 16px 28px; align-items: end; }
-.rpt .quote { margin: 8px 0 0; font-size: 1.25rem; line-height: 1.6; }
+.rpt .quote { margin: 8px 0 0; font-size: var(--t-own); line-height: 1.7; }
 .rpt .ctl { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
 
 /* 攒钱：只有一个目标时占满整行，电脑上分左右两栏 */
@@ -93,13 +96,18 @@
 .pot-head h2 { overflow-wrap: anywhere; }
 .jar { display: block; transform-origin: bottom; }
 .saved { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 8px; margin-top: 10px; font-size: clamp(1.7rem, 8vw, 2.37rem); line-height: 1.3; letter-spacing: -.02em; }
+.saved b { font: inherit; white-space: nowrap; }
 .saved span { white-space: nowrap; }
-.saved .mu { font-size: 1rem; letter-spacing: 0; }
+.saved .mu { font-size: var(--t-name); letter-spacing: 0; }
 .facts { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px 24px; margin: 14px 0 6px; }
-.facts dt { font-size: .875rem; color: var(--mu); }
-.facts dd { margin: 0; font-size: 1.3rem; line-height: 1.35; white-space: nowrap; }
+.facts dt { font-size: var(--t-md); color: var(--mu); }
+.facts dd { margin: 0; font-size: var(--t-h2); line-height: 1.35; white-space: nowrap; }
+.facts dd .unit { font: 400 .68em var(--body); color: var(--mu); margin-left: 3px; }
+.facts dd.unit-txt { font: 400 var(--t-name)/1.5 var(--body); color: var(--mu); }
 .putin { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.putin label { flex: 1 1 100%; margin-bottom: -4px; }
 .putin input { flex: 1 1 100%; height: 44px; }
+.pot-do > p.sm { text-wrap: pretty; }
 .putin .btn { flex: 1 1 80px; }
 .putin .btn.in-pot { flex-grow: 2; }
 /* 没攒够时「买到了」只是一行安静的字，攒够了才变成主按钮 */
@@ -122,32 +130,30 @@
 .searchbox .icon { position: absolute; left: 14px; top: 14px; color: var(--mu); }
 .searchbox input[type='search'] { height: 46px; background: var(--sf); padding-left: 42px; border-radius: var(--r-ctl); }
 .tags { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 10px; }
-.tags button { min-height: 34px; padding: 0 13px; border-radius: 999px; border: 1px solid var(--ln); background: var(--sf); font-size: .875rem; }
+.tags button { min-height: 34px; padding: 0 13px; border-radius: 999px; border: 1px solid var(--ln); background: var(--sf); font-size: var(--t-md); transition: opacity .12s; }
 [data-look='swiss'] .tags button { border-radius: var(--r-ctl); border-color: var(--edge); }
 .tags button[aria-pressed='true'] { background: var(--wash); color: var(--deep); border-color: transparent; font-weight: 600; }
 .tags button[aria-expanded] { color: var(--mu); }
 [data-look='swiss'] .tags button[aria-pressed='true'] { background: var(--ink); color: var(--bg); }
 .tl { position: relative; --axis: 72px; }
 .tl::before { content: ''; position: absolute; left: var(--axis); top: 24px; bottom: 0; width: 1px; background: color-mix(in oklab, var(--ink) 30%, var(--ln)); }
-.tl .wait { opacity: 0; }
-@media (prefers-reduced-motion: reduce) { .tl .wait { opacity: 1; } }
 .tlm { position: relative; padding: 14px 0 0 calc(var(--axis) + 26px); display: flex; justify-content: space-between; align-items: baseline; }
-.tlm h2 { font-size: 1.3rem; }
-.tlm span { font-size: .875rem; color: var(--mu); }
+.tlm h2 { font-size: var(--t-sub); }
+.tlm span { font-size: var(--t-md); color: var(--mu); }
 .tlm::before { content: ''; position: absolute; left: calc(var(--axis) - 5px); top: 23px; width: 11px; height: 11px; background: var(--ink); border-radius: 2px; }
 .tday { position: relative; display: grid; grid-template-columns: var(--axis) minmax(0, 1fr); padding: calc(12px * var(--gap)) 0 0; }
 .tday::before { content: ''; position: absolute; left: calc(var(--axis) - 5px); top: calc(12px * var(--gap) + 15px); width: 11px; height: 11px; border-radius: 50%; background: var(--bg); border: 2px solid var(--ink); }
 .tday.hi::before { background: var(--ac); border-color: var(--ac); }
-.tday .dd { font-size: 2rem; line-height: 1; padding-top: 6px; align-self: start; color: var(--ac); }
+.tday .dd { font-size: var(--t-h1); line-height: 1; padding-top: 6px; align-self: start; color: var(--ac); }
 .tday .dd:hover { color: var(--deep); }
-.tday .dd small { display: block; font: 400 .85rem var(--body); color: var(--mu); margin-top: 6px; }
+.tday .dd small { display: block; font: 400 var(--t-sm) var(--body); color: var(--mu); margin-top: 6px; }
 .tday .bdy { margin-left: 26px; padding: 0 18px; }
 .tday .jr, .tday .tx { border-bottom: 0; }
-.tday .jr .ttl { font-size: 1.3rem; }
-.tday .jr .bd { font-size: 1.06rem; line-height: 1.7; }
+.tday .jr .ttl { font-size: var(--t-h2); }
+.tday .jr .bd { font-size: var(--t-own); line-height: 1.7; }
 .tday .bdy > * + * { border-top: 1px solid var(--ln); }
 .tday .bdy > .ph { border-top: 0; margin: 0; padding: 4px 0 10px; }
-.tday .dsum { font-size: .84rem; color: var(--mu); padding: 8px 0 10px; }
+.tday .dsum { font-size: var(--t-sm); color: var(--mu); padding: 8px 0 10px; }
 /* 心情格：固定图表蓝的深浅，没记录画空心 */
 .mg { display: grid; margin-top: 12px; grid-auto-flow: column; grid-template-columns: repeat(12, minmax(0, 1fr)); grid-template-rows: repeat(7, auto); gap: 4px; }
 .mg button, .mlegend i { border-radius: 3px; background: color-mix(in oklab, var(--chart) calc(1% * var(--p, 0)), var(--sf2)); }
@@ -155,25 +161,25 @@
 .mg button { aspect-ratio: 1; }
 .mg button.tdy { outline: 2px solid var(--ac); outline-offset: 1px; }
 .mg button:disabled { opacity: 0; }
-.mlegend { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; font-size: .82rem; color: var(--mu); margin-top: 10px; }
+.mlegend { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; font-size: var(--t-sm); color: var(--mu); margin-top: 10px; }
 .mlegend i { width: 12px; height: 12px; }
 .mlegend i.blank { margin-left: 8px; }
 .wall { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-.recall b { display: block; font: var(--disp-w) 1.12rem/1.6 var(--disp); margin-top: 4px; overflow-wrap: anywhere; }
+.recall b { display: block; font: var(--disp-w) var(--t-num)/1.6 var(--disp); margin-top: 4px; overflow-wrap: anywhere; }
 .recall p { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; }
 .recall .rva { margin-top: 10px; }
 
 /* 抽屉和卡片里的一行 */
 .sh { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; margin-bottom: 6px; }
-.sh > span { font-size: .875rem; color: var(--mu); white-space: nowrap; }
+.sh > span { font-size: var(--t-md); color: var(--mu); white-space: nowrap; }
 .row { display: flex; align-items: center; gap: 10px 14px; flex-wrap: wrap; padding: 12px 0; border-top: 1px solid var(--ln); }
-.row > .lb2 { width: 108px; font-size: .94rem; flex: none; }
+.row > .lb2 { width: 108px; font-size: var(--t-base); flex: none; }
 .row input[type='range'] { flex: 1; max-width: 280px; }
 .row > input:not([type='range']):not([type='checkbox']), .row > select { flex: 1 1 140px; width: auto; max-width: 340px; }
 .li { display: flex; align-items: center; gap: 8px 12px; flex-wrap: wrap; padding: 10px 0; border-top: 1px solid var(--ln); }
 .li > div:first-child { flex: 1 1 110px; }
-.li small { display: block; color: var(--mu); font-size: .85rem; }
-.li .num { font-size: 1.1rem; }
+.li small { display: block; color: var(--mu); font-size: var(--t-sm); }
+.li .num { font-size: var(--t-num); }
 
 @media (max-width: 1080px) {
   .rg { grid-template-columns: minmax(0, 1fr); }
@@ -182,30 +188,28 @@
   .rpt .ctl { justify-content: flex-start; }
 }
 @media (max-width: 860px) {
-  .sfig { display: flex; flex-wrap: wrap; }
-  .sfig > div { flex: 1 1 calc(50% - 8px * var(--gap)); min-width: min-content; }
   .sg { grid-template-columns: minmax(0, 1fr); }
+  .cal-add { display: none; }
+  .tags { gap: 8px; }
+  .tags button { min-height: 44px; }
+  .pot summary { min-height: 44px; padding: 10px 0; }
 }
 @media (max-width: 600px) {
   .rg > aside { grid-template-columns: minmax(0, 1fr); }
-  .trio { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .trio > div:last-child { grid-column: 1 / -1; }
-  .trio b { font-size: min(1.4rem, 6vw); white-space: nowrap; }
-  .board { grid-template-columns: repeat(6, minmax(0, 1fr)); }
-  .board > div { grid-column: span 3; padding: 10px; }
-  .board > div:nth-child(3) { grid-column: 1 / -1; border-left: 0; border-top: 1px solid var(--ln); }
-  .board > div:nth-child(n + 4) { grid-column: span 3; border-top: 1px solid var(--ln); }
-  .board > div:nth-child(4) { border-left: 0; }
-  .board b { font-size: 1.3rem; }
-  .board > div > small { display: block; white-space: nowrap; }
+  .trio { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+  .trio b { font-size: clamp(.95rem, 4.4vw, 1.2rem); white-space: nowrap; }
+  .board { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .board > div { padding: 10px 6px; }
+  .board b { font-size: clamp(.95rem, 4.4vw, 1.15rem); }
+  .board > div > small, .board .delta { display: none; }
   .cal { padding: 8px; }
   .cg, .cwd { gap: 3px; }
   .cwd div { padding: 2px 5px 5px; }
-  .cc { padding: 5px 3px 4px 4px; aspect-ratio: 1 / 1.12; }
-  .cc.tdy { padding: 4px 2px 3px 3px; }
-  .cc .d { font-size: 1rem; }
-  .cc .n { font-size: .69rem; letter-spacing: -.02em; }
-  .cc .n .full { display: none; }
+  .cc { padding: 5px 2px 4px; aspect-ratio: 1 / 1.12; }
+  .cc.tdy { padding: 4px 1px 3px; }
+  .cc .d { font-size: var(--t-name); }
+  .cc .n { font-size: max(12px, var(--t-xs)); letter-spacing: 0; }
+  .cc .n .full, .cc .n .both { display: none; }
   .cc .n .short { display: inline; }
   .cc .marks { top: 7px; right: 3px; gap: 1px; }
   .cc .marks i { width: 4px; height: 4px; }
@@ -213,7 +217,10 @@
   .tl { --axis: 50px; }
   .tlm { padding-left: calc(var(--axis) + 20px); }
   .tday .bdy { margin-left: 20px; padding: 0 14px; }
-  .tday .dd { font-size: 1.6rem; }
+  .tday .dd { font-size: var(--t-sub); }
   .row > .lb2 { width: 100%; }
   .row > input:not([type='range']):not([type='checkbox']), .row > select { max-width: none; }
 }
+.import-help { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--ln); font-size: var(--t-md); color: var(--mu); }
+.import-help summary { cursor: pointer; color: var(--deep); font-weight: 500; padding: 6px 0; }
+.import-help ol { margin-top: 6px; padding-left: 20px; list-style: decimal; display: grid; gap: 4px; }

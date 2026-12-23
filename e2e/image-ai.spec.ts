@@ -49,8 +49,12 @@ test.describe('读取图片', () => {
       expect(sent()[1]).toEqual([{ type: 'text', text: '补充说明：周末采购' }, { type: 'image_url', image_url: { url: expect.stringMatching(/^data:image\/(webp|jpeg);base64,/) } }])
       await expect(day).not.toContainText('测试超市小票')
 
-      // 读图的金额都标「请核对」，看过才能记
-      await expect(confirm(app)).toBeDisabled()
+      // 读图的金额都标「请核对」，按钮可点并跳到要核对的金额
+      const reviewBtn = review.locator('footer .btn.pri')
+      await expect(reviewBtn).toHaveText('还有 1 处要核对')
+      await reviewBtn.click()
+      await expect(review.getByLabel('金额')).toBeFocused()
+      await expect(day).not.toContainText('测试超市小票')
       await review.getByRole('button', { name: '没问题' }).click()
       await confirm(app).click()
       await expect(review).toHaveCount(0)

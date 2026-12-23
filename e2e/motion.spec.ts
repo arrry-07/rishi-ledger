@@ -49,7 +49,9 @@ test.describe('减少动态效果', () => {
     await app.locator('#row-look').click()
     await app.locator('#row-read').click()
     await frames(app)
-    expect(await played()).toEqual([])
+    const names = await played()
+    expect(names.filter((name) => name !== 'fresh')).toEqual([])
+    expect(names).toContain('fresh')
     await expect(app.locator('exit-shadow, [data-leaving]')).toHaveCount(0)
   })
 })
@@ -59,7 +61,7 @@ test('快捷键触发的切换不加动画，之后动鼠标也不会补播', as
   const played = await watch(app)
   const running = () => app.evaluate(() => document.getAnimations().filter((item) => item.playState === 'running').length)
   await app.locator('#cin').blur()
-  for (const [key, ready] of [['ArrowLeft', '.today'], ['2', '.cal'], ['1', '#cin'], ['6', '.set'], ['?', '#set-keys']] as const) {
+  for (const [key, ready] of [['ArrowLeft', '.today'], ['2', '.cal'], ['4', '.tl'], ['1', '#cin'], ['6', '.set'], ['?', '#set-keys']] as const) {
     await app.keyboard.press(key)
     await expect(app.locator(ready)).toBeVisible()
     await frames(app)
@@ -96,15 +98,24 @@ test('动画放慢二十倍，连点切换和连着入账照样马上生效', as
   await expect(app.locator('.day .spent')).toHaveText('¥94.00')
 })
 
-test('日期逐字落墨只在进页时播一次，切日期不重播', async ({ app }) => {
-  await app.locator('.nav a', { hasText: '月历' }).click()
-  await expect(app.locator('.cal')).toBeVisible()
-  const played = await watch(app)
-  await app.locator('.nav a', { hasText: '今日' }).click()
+test('日期逐字落墨只在打开时播一次，切页和切日期不重播', async ({ app }) => {
+  await app.addInitScript(() => {
+    const played: string[] = []
+    Object.assign(window, { played })
+    document.addEventListener('animationstart', (event) => played.push(event.animationName))
+  })
+  await app.reload()
+  await expect(app.locator('#cin')).toBeVisible()
   await expect(app.locator('h1')).toHaveAccessibleName('12月20日，星期日')
   await expect(app.locator('.ink')).toHaveCount(0)
+  const initial = await app.evaluate(() => (window as unknown as { played: string[] }).played.splice(0))
   // 「20」加「星期日」，一共五个字
-  expect((await played()).filter((name) => name === 'ink')).toHaveLength(5)
+  expect(initial.filter((name) => name === 'ink')).toHaveLength(5)
+  const played = await watch(app)
+  await app.locator('.nav a', { hasText: '月历' }).click()
+  await expect(app.locator('.cal')).toBeVisible()
+  await app.locator('.nav a', { hasText: '今日' }).click()
+  await expect(app.locator('#cin')).toBeVisible()
   await app.getByLabel('前一天').click()
   await app.getByLabel('前一天').click()
   await app.getByLabel('后一天').click()
@@ -117,20 +128,27 @@ test('日期逐字落墨只在进页时播一次，切日期不重播', async ({
 })
 
 test('还没落完墨就切日期，马上换成新日期，也不再播', async ({ app }) => {
-  await go(app, 'calendar')
-  const played = await watch(app)
-  await app.evaluate(async () => {
-    document.querySelector<HTMLElement>('.nav a')!.click()
-    while (!document.querySelector('.ink')) await new Promise(requestAnimationFrame)
-    document.querySelector<HTMLElement>('[aria-label="前一天"]')!.click()
+  await app.addInitScript(() => {
+    const played: string[] = []
+    Object.assign(window, { played })
+    document.addEventListener('animationstart', (event) => played.push(event.animationName))
+    const observer = new MutationObserver(() => {
+      const button = document.querySelector<HTMLElement>('[aria-label="前一天"]')
+      if (!document.querySelector('.ink') || !button) return
+      observer.disconnect()
+      requestAnimationFrame(() => button.click())
+    })
+    observer.observe(document, { childList: true, subtree: true })
   })
+  await app.reload()
   await expect(app.locator('.bigday')).toHaveText('19')
   await expect(app.locator('.ink')).toHaveCount(0)
-  await played()
+  await app.evaluate(() => { (window as unknown as { played: string[] }).played.length = 0 })
   await app.getByLabel('后一天').click()
   await expect(app.locator('.bigday')).toHaveText('20')
   await frames(app)
-  expect(await played()).not.toContain('ink')
+  const later = await app.evaluate(() => (window as unknown as { played: string[] }).played.splice(0))
+  expect(later).not.toContain('ink')
 })
 
 test('入账撑开新行并盖章，删除收起，撤销原位撑开，影子不留下', async ({ app }) => {

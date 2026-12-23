@@ -13,6 +13,7 @@ test('清空后撤销和不带图合并后，原图当次仍可读取', async ({
   }
   await go(app, 'settings', 'reset')
   await app.getByRole('button', { name: '清空这台…' }).click()
+  await app.getByRole('dialog').getByRole('button', { name: '清空这台' }).click()
   await expect(app.locator('.toast')).toContainText('已经清空')
   await undo(app)
   await readable()
@@ -82,7 +83,7 @@ test('ZIP 少图会报告数量，文字账照常恢复，坏账本不写入', a
   await expect(app.locator('.toast')).toContainText('2 张图片未恢复')
   await expect(app.locator('#row-reset')).toContainText('18 笔账')
   await restore('{')
-  await expect(app.locator('.toast')).toContainText('没有恢复')
+  await expect(app.locator('.toast')).toContainText('账本没有改动')
   await expect(app.locator('#row-reset')).toContainText('18 笔账')
 })
 
@@ -129,7 +130,7 @@ test('另一标签首次设锁时即使账本刷新失败也保持锁屏，重�
   await other.getByRole('button', { name: '保存 PIN' }).click()
   await expect(other.locator('.toast')).toContainText('隐私锁已设好')
   await expect(app.locator('.lock')).toBeVisible()
-  await expect(app.locator('#cin')).toHaveCount(0)
+  await expect(app.locator('#cin')).toBeHidden()
   await expect(app.locator('.lock')).toContainText('读取失败')
   await app.locator('.lock input').fill('1357')
   await app.getByRole('button', { name: '解锁' }).click()

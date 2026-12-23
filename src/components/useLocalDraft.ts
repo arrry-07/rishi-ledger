@@ -47,6 +47,14 @@ export function useLocalDraft<T extends object>(key: string, initial: T) {
     reset()
     void db.drafts.delete(key).catch(() => toast('本机草稿清除失败'))
   }
+  const restore = async (saved: T) => {
+    // 撤销清空草稿时跳过 generation 检查并写回库；已切到别的日期时只写库，不动当前输入框。
+    current.generation++
+    current.value = saved
+    if (current.active) { setValue(saved); setDirty(true) }
+    try { await db.drafts.put({ key, value: saved }) }
+    catch { toast('草稿未能恢复，请检查本机存储空间') }
+  }
   const generation = current.generation
   const change = (patch: Partial<T> | ((value: T) => Partial<T>)) => {
     // 清空或入账后，晚到的图片压缩和语音回调不能重建草稿。
@@ -65,7 +73,7 @@ export function useLocalDraft<T extends object>(key: string, initial: T) {
       change(patch)
     }
   }
-  return { key, value: ready ? value : initial, ready, dirty, field, change, clear, reset }
+  return { key, value: ready ? value : initial, ready, dirty, field, change, clear, reset, restore }
 }
 
 /** 同一事件循环内的快捷键和连点也必须共用这把锁。 */
@@ -73,12 +81,12 @@ export function useSaveLock() {
   const held = useRef(false)
   const [saving, setSaving] = useState(false)
   const { toast } = useApp()
-  const run = async (save: () => Promise<void>) => {
+  const run = async (save: () => Promise<void>, failMessage = '没有完成，账本没有改动的话再试一次') => {
     if (held.current) return
     held.current = true
     setSaving(true)
     try { await save() }
-    catch { toast('操作未完成，请核对账本后重试') }
+    catch { toast(failMessage) }
     finally { held.current = false; setSaving(false) }
   }
   return { saving, run }

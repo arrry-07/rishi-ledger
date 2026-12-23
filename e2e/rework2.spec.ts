@@ -34,8 +34,8 @@ test('只有未来支出时总额保留，日均和分类为零且脚注解释',
   await app.click('.review .pri')
   await expect(app.locator('.review')).toHaveCount(0)
   await go(app, 'insights')
-  await expect(app.locator('.sfig b').nth(1)).toHaveText('¥80')
-  await expect(app.locator('.sfig b').last()).toHaveText('¥0')
+  await expect(app.locator('.board > div b').nth(1)).toHaveText('¥80')
+  await expect(app.locator('.vh h1')).toContainText('截至今天还没有支出')
   const card = app.locator('.card').filter({ hasText: '钱花在哪里' }).first()
   await expect(card.locator('.hb')).toHaveCount(0)
   await expect(card.locator('.foot-note')).toContainText('¥80')
@@ -64,6 +64,8 @@ test('恢复备份后自动入账不覆盖整本撤销提示', async ({ app }) =
 test('整本提示到期后显示自动入账通知', async ({ app }) => {
   await restoreWithRule(app)
   await app.clock.fastForward(5300)
+  await expect(app.locator('.toast')).toContainText('备份已合并')
+  await app.clock.fastForward(10000)
   await expect(app.locator('.toast')).toContainText('固定收支已自动入账')
 })
 

@@ -262,6 +262,7 @@ test.describe('A5 关闭隐私锁', () => {
     await go(other, 'settings', 'lock')
     await go(app, 'settings', 'reset')
     await app.getByRole('button', { name: '清空这台…' }).click()
+    await app.getByRole('dialog').getByRole('button', { name: '清空这台' }).click()
     await expect(app.locator('.toast')).toContainText('已经清空')
     await close(other, '1357')
     await expect(other.locator('.toast')).toContainText('隐私锁已关掉')
@@ -323,8 +324,12 @@ test('开着云同步时，备份提醒说清照片只在本机', async ({ app }
   await card.getByRole('button', { name: '生成同步码并开启' }).click()
   await expect(card).toContainText(/已开启云同步|已同步/)
   await go(app, 'today')
-  await record(app, '午饭 13 元')
-  const notice = app.locator('.notices')
+  await app.fill('#cin', '午饭 13 元')
+  await app.fill('.review input[type=date]', '2026-12-13')
+  await app.click('.review .pri')
+  await expect(app.locator('.review')).toHaveCount(0)
+  await app.getByRole('button', { name: '回到今天' }).click()
+  const notice = app.getByLabel('备份提醒')
   await expect(notice).toContainText('照片只在这台设备上')
   await expect(notice).not.toContainText('数据只在这个浏览器里')
 })
@@ -343,10 +348,13 @@ test('主屏图标：清单和页面都指到 PNG，尺寸对，maskable 主体�
     const pen = Object.assign(document.createElement('canvas'), { width: size, height: image.naturalHeight }).getContext('2d')!
     pen.drawImage(image, 0, 0)
     const { data } = pen.getImageData(0, 0, size, size)
+    const bgAt = (Math.floor(size / 2) + 2 * size) * 4
+    const bgR = data[bgAt], bgG = data[bgAt + 1], bgB = data[bgAt + 2]
     let reach = 0
     for (let y = 0; y < size; y += 1) for (let x = 0; x < size; x += 1) {
       const at = (y * size + x) * 4
-      if (data[at + 3] && data[at] < 128) reach = Math.max(reach, Math.hypot(x + .5 - size / 2, y + .5 - size / 2) / size)
+      const dist = Math.hypot(data[at] - bgR, data[at + 1] - bgG, data[at + 2] - bgB)
+      if (data[at + 3] > 128 && dist > 40) reach = Math.max(reach, Math.hypot(x + .5 - size / 2, y + .5 - size / 2) / size)
     }
     return { width: size, height: image.naturalHeight, corner: data[3], reach }
   }, src)

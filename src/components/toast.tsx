@@ -5,6 +5,7 @@ import { useExit } from './kit'
 import { hasLayer } from './ui'
 
 const SHOWN = 5200
+const LEDGER_SHOWN = 15000
 
 export function Toast({ notice, onExpire, onUndo }: { notice: Notice; onExpire: () => void; onUndo: (action: UndoAction) => void }) {
   const ref = useRef<HTMLDivElement>(null)
@@ -29,9 +30,10 @@ export function Toast({ notice, onExpire, onUndo }: { notice: Notice; onExpire: 
   }, [action])
   useEffect(() => {
     let timer: number
-    const start = () => { timer = notice.held && hasLayer() ? window.setTimeout(start, 200) : window.setTimeout(onExpire, SHOWN) }
+    const duration = action?.scope === 'ledger' ? LEDGER_SHOWN : SHOWN
+    const start = () => { timer = notice.held && hasLayer() ? window.setTimeout(start, 200) : window.setTimeout(onExpire, duration) }
     start()
     return () => window.clearTimeout(timer)
-  }, [notice.id, notice.held, onExpire])
+  }, [notice.id, notice.held, action?.scope, onExpire])
   return <div ref={ref} className="toast" role="status"><span>{notice.message}</span>{action && <button type="button" onClick={() => onUndo(action)}>撤销</button>}</div>
 }

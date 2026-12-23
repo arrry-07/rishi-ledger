@@ -40,7 +40,7 @@ test('命令面板等目标挂载后聚焦和滚动', async ({ app }) => {
   await app.getByText('写一段话记账', { exact: true }).click()
   await expect(app.locator('#cin')).toBeFocused()
   await app.keyboard.press('Control+k')
-  await app.getByText('备份和导出', { exact: true }).click()
+  await app.locator('.pal').getByText('备份', { exact: true }).click()
   await expect(app.locator('#set-backup')).toBeInViewport()
 })
 
@@ -103,7 +103,7 @@ test('设置页内命令跳转在退栈恢复滚动后仍可见', async ({ app }
     await app.evaluate(() => window.scrollTo(0, 9999))
     await expect.poll(() => app.evaluate(() => window.scrollY)).toBeGreaterThan(100)
     await app.keyboard.press('Control+k')
-    await app.getByText('备份和导出', { exact: true }).click()
+    await app.locator('.pal').getByText('备份', { exact: true }).click()
     await expect(app.locator('.pal')).toHaveCount(0)
     await app.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))))
     await expect(app.locator('#set-backup h2').first()).toBeFocused()

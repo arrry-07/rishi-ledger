@@ -36,7 +36,7 @@ describe('剪纸图标', () => {
   })
   it('只有箭头、关闭、加号、搜索和收起侧栏还是线条', () => {
     for (const name of ['left', 'right', 'close', 'plus', 'search', 'rail'] as const) expect(draw(name), name).toContain('icon ln')
-    for (const name of ['photo', 'mic', 'form', 'trash', 'star', 'staroff', 'skin'] as const) expect(draw(name), name).not.toContain('icon ln')
+    for (const name of ['photo', 'mic', 'form', 'trash', 'star', 'staroff', 'write'] as const) expect(draw(name), name).not.toContain('icon ln')
   })
   it('设置按组只用三种颜色，重新开始用红色', () => {
     expect(GROUPS.map((group) => [...new Set(group.items.map((item) => item.color))])).toEqual([['var(--i-gold)'], ['var(--i-teal)'], ['var(--i-plum)'], ['var(--bad)']])

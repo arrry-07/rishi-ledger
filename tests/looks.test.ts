@@ -55,7 +55,7 @@ describe('强调色', () => {
     expect([6, -1, 1.5, NaN, null, undefined, '2'].map(accentIndex)).toEqual([0, 0, 0, 0, 0, 0, 0])
   })
   it('2 到 5 的颜色没有变', () => {
-    expect(ACCENTS.slice(2).map((item) => [item.light, item.dark])).toEqual([['#2f5d55', '#8fc2b5'], ['#a04e1d', '#e8a27a'], ['#8e3456', '#e29ab4'], ['#1e1e1e', '#e8e2d4']])
+    expect(ACCENTS.slice(2).map((item) => [item.light, item.dark])).toEqual([['#2f5d55', '#8fc2b5'], ['#946200', '#dcb165'], ['#8e3456', '#e29ab4'], ['#1e1e1e', '#e8e2d4']])
   })
 })
 
@@ -84,6 +84,17 @@ it('样式和组件里没有用到已经删掉的图标色', () => {
   expect([...used].filter((name) => !(name in THEMES.paper))).toEqual([])
 })
 
+it('样式里的字号统一走 --t-* 变量，不另写零散 rem', () => {
+  const offenders: string[] = []
+  for (const name of ['base.css', 'entry.css', 'today.css', 'pages.css', 'settings.css']) {
+    for (const line of readFileSync(`src/styles/${name}`, 'utf8').split(/\r?\n/)) {
+      if (line.includes('--t-') || line.includes('.bigday') || line.includes('clamp(')) continue
+      if (/(?:font-size\s*:|font\s*:)[^;]*\d*\.?\d+rem/.test(line)) offenders.push(`${name}: ${line.trim()}`)
+    }
+  }
+  expect(offenders).toEqual([])
+})
+
 describe.each(Object.entries(THEMES))('%s 的颜色', (_name, color) => {
   const categories = ['food', 'social', 'digital', 'learn', 'move', 'home', 'fun', 'other'].map((id) => color[`c-${id}`])
   it('相邻两个分类色看得出区别，色弱也行，对底色不低于 3:1', () => {
@@ -95,11 +106,20 @@ describe.each(Object.entries(THEMES))('%s 的颜色', (_name, color) => {
       expect(gap.weak, `色弱：${categories[index - 1]} 和 ${item}`).toBeGreaterThanOrEqual(8)
     })
   })
+  it('任意两个分类色以及分类色与收入/错误色都分得开', () => {
+    for (let i = 0; i < categories.length; i += 1) {
+      for (let j = i + 1; j < categories.length; j += 1) {
+        expect(between(categories[i], categories[j]).normal, `${categories[i]} 和 ${categories[j]}`).toBeGreaterThanOrEqual(7)
+      }
+      expect(between(categories[i], color.in).normal, `${categories[i]} 和 收入 ${color.in}`).toBeGreaterThanOrEqual(10)
+      expect(between(categories[i], color.bad).normal, `${categories[i]} 和 错误 ${color.bad}`).toBeGreaterThanOrEqual(10)
+    }
+  })
   it('文字不低于 4.5:1，图标不低于 3:1', () => {
     for (const [text, under] of [['ink', 'bg'], ['ink', 'sf'], ['ink', 'sf2'], ['mu', 'bg'], ['mu', 'sf'], ['bad', 'sf'], ['in', 'sf'], ['deep', 'wash'], ['deep', 'bg'], ['acx', 'ac0']]) expect(contrast(color[text], color[under]), `${text} 在 ${under} 上`).toBeGreaterThanOrEqual(4.5)
-    // rose、violet 已删；留下的按正文的标准要求，比原来的 3:1 严
-    expect(Object.keys(color).filter((name) => name.startsWith('i-')).sort()).toEqual(['i-gold', 'i-green', 'i-grey', 'i-plum', 'i-teal'])
-    for (const name of ['gold', 'teal', 'green', 'plum', 'grey']) expect(contrast(color[`i-${name}`], color.sf), name).toBeGreaterThanOrEqual(4.5)
+    // rose、violet、green、grey 已删；留下的按正文的标准要求，比原来的 3:1 严
+    expect(Object.keys(color).filter((name) => name.startsWith('i-')).sort()).toEqual(['i-gold', 'i-plum', 'i-teal'])
+    for (const name of ['gold', 'teal', 'plum']) expect(contrast(color[`i-${name}`], color.sf), name).toBeGreaterThanOrEqual(4.5)
     for (const line of ['ctl', 'chart']) expect(contrast(color[line], color.sf), line).toBeGreaterThanOrEqual(3)
   })
 })

@@ -56,29 +56,39 @@ export async function encodeQrChunksWithPassword(snapshot: Partial<LedgerSnapsho
 export function parseQrPayloads(input: string): QrChunk[] {
   return input.split(/\s+/).map((payload) => payload.trim()).filter(Boolean).map((payload) => {
     const parts = payload.split('.')
-    if (parts[0] !== 'FOLIO2' && parts[0] !== 'FOLIO1') throw new Error('无法识别的日拾二维码口令')
+    if (parts[0] !== 'FOLIO2' && parts[0] !== 'FOLIO1') throw new Error('这不是日拾的二维码内容，请重新复制')
     const index = Number(parts[1]) - 1
     const total = Number(parts[2])
-    if (!Number.isInteger(index) || !Number.isInteger(total) || index < 0 || total < 1) throw new Error('二维码分片编号无效')
+    if (!Number.isInteger(index) || !Number.isInteger(total) || index < 0 || total < 1) throw new Error('二维码内容格式不对，请重新复制')
     return { index, total, payload }
   })
 }
 
+function missingChunkError(sorted: QrChunk[], total: number): string {
+  const present = new Set(sorted.map((chunk) => chunk.index + 1))
+  const missing: number[] = []
+  for (let i = 1; i <= total; i++) if (!present.has(i)) missing.push(i)
+  if (total > 1 && sorted.every((chunk) => chunk.payload.split('.')[2] === String(total)) && missing.length > 0) {
+    return `少了几张，一共 ${total}\u00A0张，还差第 ${missing.join('、')} 张`
+  }
+  return '二维码内容不完整，请重新复制'
+}
+
 export async function decodeQrChunksWithPassword(chunks: QrChunk[], password = ''): Promise<Partial<LedgerSnapshot>> {
-  if (!chunks.length) throw new Error('没有可合并的同步分片')
+  if (!chunks.length) throw new Error('先粘贴或扫入对方的二维码内容')
   const sorted = [...chunks].sort((a, b) => a.index - b.index)
   const headers = sorted.map((chunk) => chunk.payload.split('.'))
   if (headers[0][0] === 'FOLIO1') return decodeQrChunks(chunks)
-  if (headers.some((parts) => parts[0] !== 'FOLIO2')) throw new Error('无法识别的拾日同步分片')
+  if (headers.some((parts) => parts[0] !== 'FOLIO2')) throw new Error('这不是日拾的二维码内容，请重新复制')
   const total = Number(headers[0][2])
   const mode = headers[0][3]
-  if (!['open', 'locked'].includes(mode) || headers.some((parts) => parts[3] !== mode)) throw new Error('同步分片模式无效或不一致')
-  if (sorted.length !== total || sorted.some((chunk, index) => chunk.index !== index || chunk.payload.split('.')[2] !== String(total))) throw new Error('同步分片不完整或顺序不正确')
+  if (!['open', 'locked'].includes(mode) || headers.some((parts) => parts[3] !== mode)) throw new Error('这组二维码内容不匹配，请重新复制同一组')
+  if (sorted.length !== total || sorted.some((chunk, index) => chunk.index !== index || chunk.payload.split('.')[2] !== String(total))) throw new Error(missingChunkError(sorted, total))
   const encoded = headers.map((parts) => parts.slice(4).join('.')).join('')
   const bytes = fromBase64Url(encoded)
   let compressed: Uint8Array
   if (mode === 'locked') {
-    if (!password) throw new Error('这组分片需要同步口令')
+    if (!password) throw new Error('这组内容设了口令，请填对方设的口令')
     const salt = bytes.slice(0, 16)
     const iv = bytes.slice(16, 28)
     const encrypted = bytes.slice(28)
@@ -86,19 +96,19 @@ export async function decodeQrChunksWithPassword(chunks: QrChunk[], password = '
       const key = await deriveTransferKey(password, salt)
       compressed = new Uint8Array(await crypto.subtle.decrypt({ name: 'AES-GCM', iv }, key, encrypted as BufferSource))
     } catch {
-      throw new Error('同步口令不正确或分片损坏')
+      throw new Error('口令不对，或者内容没复制全')
     }
   } else compressed = bytes
   return JSON.parse(inflateLedger(compressed)) as Partial<LedgerSnapshot>
 }
 
 export function decodeQrChunks(chunks: QrChunk[]): Partial<LedgerSnapshot> {
-  if (!chunks.length) throw new Error('没有可合并的同步分片')
+  if (!chunks.length) throw new Error('先粘贴或扫入对方的二维码内容')
   const sorted = [...chunks].sort((a, b) => a.index - b.index)
   const headers = sorted.map((chunk) => chunk.payload.split('.'))
-  if (headers.some((parts) => parts[0] !== 'FOLIO1')) throw new Error('无法识别的拾日同步分片')
+  if (headers.some((parts) => parts[0] !== 'FOLIO1')) throw new Error('这不是日拾的二维码内容，请重新复制')
   const total = Number(headers[0][2])
-  if (sorted.length !== total || sorted.some((chunk, index) => chunk.index !== index || chunk.payload.split('.')[2] !== String(total))) throw new Error('同步分片不完整或顺序不正确')
+  if (sorted.length !== total || sorted.some((chunk, index) => chunk.index !== index || chunk.payload.split('.')[2] !== String(total))) throw new Error(missingChunkError(sorted, total))
   const encoded = headers.map((parts) => parts.slice(3).join('.')).join('')
   return JSON.parse(inflateLedger(fromBase64Url(encoded))) as Partial<LedgerSnapshot>
 }

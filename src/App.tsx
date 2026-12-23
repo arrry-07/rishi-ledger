@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { AppContext, ROUTE_NAMES, ROUTES, type AppContextValue, type Layer, type Route } from './app-context'
 import { Icon, Logo, type IconName } from './components/icons'
@@ -6,7 +6,7 @@ import { Button, quiet, Tool, useGlide } from './components/kit'
 import { Lightbox } from './components/photos'
 import { JournalEditor, TxEditor } from './components/records'
 import { Toast } from './components/toast'
-import { hasLayer, layerHistoryPending, navigate, Seg } from './components/ui'
+import { hasLayer, layerHistoryPending, navigate, Seg, setLayerLocked } from './components/ui'
 import { repository, undoStack, type UndoAction } from './db/repository'
 import { planRecurring, recurringToTransaction } from './domain/recurring/scheduler'
 import { lockChannel, type PinRecord } from './domain/security/pinLock'
@@ -20,10 +20,11 @@ import { SettingsPage } from './features/settings/SettingsPage'
 import { CommandPalette } from './features/shell/CommandPalette'
 import { LockScreen } from './features/shell/LockScreen'
 import { TodayPage } from './features/today/TodayPage'
-import { backupLabel, daysSinceBackup } from './lib/backup'
+import { backupAlert } from './lib/backup'
 import { addDays, shiftMonth, todayISO } from './lib/date'
+import { qty } from './lib/format'
 import { buildIndex } from './lib/ledger'
-import { SKINS, useLook, type Look } from './lib/look'
+import { resolveSkin, SKINS, useLook, type Look } from './lib/look'
 import { dismissed, type Notice } from './lib/notice'
 import { readPlace } from './lib/route'
 import { NARROW, settleDetail } from './lib/settingsHistory'
@@ -36,9 +37,20 @@ export default function App() {
   const [look, applyLook] = useLook()
   // 换主题时整页一起变，不让各处颜色先后跳
   const setLook = useCallback((patch: Partial<Look>) => {
-    if (patch.skin === undefined || quiet() || !document.startViewTransition) applyLook(patch)
-    // 连着换时上一段会被打断，它的 ready 以失败告终，属于正常情况
-    else document.startViewTransition(() => flushSync(() => applyLook(patch))).ready.catch(() => {})
+    if (patch.skin === undefined) { applyLook(patch); return }
+    const root = document.documentElement
+    if (quiet() || !document.startViewTransition) {
+      root.setAttribute('data-swap', '')
+      applyLook(patch)
+      requestAnimationFrame(() => root.removeAttribute('data-swap'))
+      return
+    }
+    const clear = () => root.removeAttribute('data-swap')
+    const transition = document.startViewTransition(() => {
+      root.setAttribute('data-swap', '')
+      flushSync(() => applyLook(patch))
+    })
+    transition.ready.then(clear, clear)
   }, [applyLook])
   const [snapshot, setSnapshot] = useState<LedgerSnapshot | null>(null)
   const [date, setDate] = useState(todayISO)
@@ -108,12 +120,23 @@ export default function App() {
   }, [refresh])
   // 设过 PIN 的话，刷新或重新打开页面也要先解锁
   const initialized = useRef(false)
+  const everUnlocked = useRef(false)
+  const wasLocked = useRef(false)
+  const savedScroll = useRef(0)
   useEffect(() => {
     if (snapshot && !initialized.current) {
       initialized.current = true
       setLocked((current) => current ?? Boolean(pin))
     }
   }, [snapshot, pin])
+  useLayoutEffect(() => {
+    const nowLocked = Boolean(locked)
+    setLayerLocked(nowLocked)
+    if (locked === false) everUnlocked.current = true
+    if (nowLocked && !wasLocked.current) savedScroll.current = window.scrollY
+    else if (!nowLocked && wasLocked.current) window.scrollTo(0, savedScroll.current)
+    wasLocked.current = nowLocked
+  }, [locked])
   useEffect(() => {
     const listener = () => {
       if (document.visibilityState !== 'hidden' || !pin) return
@@ -142,7 +165,7 @@ export default function App() {
       // 同一条规则要从早到晚记，不能并行
       for (const { rule, day } of jobs) if (await repository.postRecurringRule(rule, recurringToTransaction(rule, day), day)) count += 1
       await refresh()
-      if (count) toast(`${count} 条固定收支已自动入账`, count === 1, true)
+      if (count) toast(`${qty(count, '条')}固定收支已自动入账`, count === 1, true)
     })()
   }, [recurring, refresh, toast])
 
@@ -202,7 +225,12 @@ export default function App() {
   const openDay = useCallback((next: string) => { setDate(next); go('today') }, [go])
   const open = useCallback((layer: Layer) => setLayers((current) => [...current, layer]), [])
   const write = useCallback(() => go('today', 'cin'), [go])
-  const nextSkin = useCallback(() => { const next = CYCLE[(CYCLE.findIndex((item) => item.id === look.skin) + 1) % CYCLE.length]; setLook({ skin: next.id }); toast(`风格：${next.name}`) }, [look.skin, setLook, toast])
+  const nextSkin = useCallback(() => {
+    const active = resolveSkin(look.skin)
+    const next = CYCLE[(CYCLE.findIndex((item) => item.id === active) + 1) % CYCLE.length]
+    setLook({ skin: next.id })
+    toast(look.skin === 'auto' ? `风格：${next.name}，不再跟随系统` : `风格：${next.name}`)
+  }, [look.skin, setLook, toast])
   const undo = async (action: UndoAction) => { setNotice(null); const done = await undoStack.undo(action); await refresh(); toast(done ? '已撤销' : '没撤销成，这条内容后来又变过') }
   const lock = useCallback(() => {
     if (pin) {
@@ -238,12 +266,8 @@ export default function App() {
     return () => window.removeEventListener('keydown', listener)
   }, [go, locked, nextSkin, openDay, route, write])
 
-  if (failure) return <div className="loading"><p>账本没有打开：{failure}</p></div>
+  if (failure) return <div className="loading" role="alert"><div className="fail-box"><h1>账本暂时打不开</h1><p className="mu">先别清除网站数据，账本可能还在。试着重新打开页面。</p><Button kind="pri" onClick={() => location.reload()}>重新打开</Button><details className="sm mu"><summary>查看错误详情</summary><p>{failure}</p></details></div></div>
   if (!context || locked === null) return <div className="loading">日拾正在翻开今天</div>
-  if (locked) return <LockScreen key={lockVersion} readFailed={lockReadFailed} refresh={refresh} onUnlock={() => {
-    setLockReadFailed(false)
-    setLocked(false)
-  }} />
 
   const here = (item: Route) => route === item ? 'page' as const : undefined
   const mark = (item: Route) => <Icon name={item as IconName} />
@@ -251,43 +275,50 @@ export default function App() {
   const tab = (item: Route) => <a key={item} href={`#${item}`} aria-current={here(item)}>{mark(item)}{ROUTE_NAMES[item]}</a>
   const corner = (item: Route) => <a className="tool" href={`#${item}`} aria-label={ROUTE_NAMES[item]} aria-current={here(item)}>{mark(item)}</a>
   const slim = look.slim ? '展开侧栏' : '收起侧栏'
-  const backup = backupLabel(daysSinceBackup(context.snapshot.meta))
+  const backup = backupAlert(context.snapshot, Date.now(), syncState.enabled)
+  const keepMounted = !locked || everUnlocked.current
   return <AppContext.Provider value={context}>
-    <div className={`app ${look.slim ? 'slim' : ''}`}>
-      <aside className="rail" aria-label="侧栏">
-        <div className="brand"><Logo /><span className="word">日拾</span><Tool label={slim} onClick={() => setLook({ slim: !look.slim })}><Icon name="rail" /></Tool></div>
-        <nav ref={rail} className="nav" aria-label="主导航">{ROUTES.map(link)}</nav>
-        <div className="foot">
-          <a href="#settings/backup" title={backup}><Icon name="backup" /><span>{backup}</span></a>
-          {pin && <button type="button" title="锁住日拾" onClick={lock}><Icon name="lock" /><span>锁住日拾</span></button>}
-          <button type="button" title="搜索和命令" onClick={() => setPalette(true)}><Icon name="search" /><span>搜索</span><kbd>Ctrl K</kbd></button>
-          <Seg label="风格" value={look.skin} options={CYCLE.map((item) => [item.id, item.name] as const)} onChange={(skin) => setLook({ skin })} />
-        </div>
-      </aside>
-      <header className="top"><div className="brand"><Logo />日拾</div><div className="acts"><Tool label="切换风格" onClick={nextSkin}><Icon name="skin" /></Tool><Tool label="搜索" onClick={() => setPalette(true)}><Icon name="search" /></Tool>{corner('savings')}{corner('settings')}</div></header>
-      <main>
-        {route === 'today' && <TodayPage date={date} setDate={setDate} />}
-        {route === 'calendar' && <CalendarPage month={calendarMonth} setMonth={setCalendarMonth} />}
-        {route === 'insights' && <InsightsPage month={insightMonth} setMonth={setInsightMonth} />}
-        {route === 'review' && <ReviewPage />}
-        {route === 'savings' && <SavingsPage />}
-        {route === 'settings' && <SettingsPage section={place.section} />}
-      </main>
-      <nav ref={bottom} className="tab" aria-label="底部导航">{tab('today')}{tab('calendar')}<Button kind="pri" className="rec" aria-label="记一笔" onClick={write}><Icon name="plus" /></Button>{tab('insights')}{tab('review')}</nav>
-    </div>
-    {layers.map((layer, index) => {
-      const close = () => setLayers((current) => current.filter((item) => item !== layer))
-      if (layer.kind === 'day') return <DayDrawer key={index} date={layer.date} onClose={close} />
-      if (layer.kind === 'compose') return <ComposeDrawer key={index} date={layer.date} files={layer.files} onClose={close} />
-      if (layer.kind === 'tx') return <TxEditor key={index} record={layer.record} onClose={close} />
-      if (layer.kind === 'journal') return <JournalEditor key={index} record={layer.record} onClose={close} />
-      return <Lightbox key={index} ids={layer.ids} index={layer.index} onClose={close} />
-    })}
-    {palette && <CommandPalette undo={() => {
-      const last = undoStack.peekRecord()
-      if (last) void undo(last)
-      else toast('没有可以撤销的操作')
-    }} onClose={() => setPalette(false)} write={write} />}
-    {notice && <Toast key={notice.id} notice={notice} onExpire={expire} onUndo={(action) => void undo(action)} />}
+    {keepMounted && <div hidden={Boolean(locked)} inert={locked ? true : undefined}>
+      <div className={`app ${look.slim ? 'slim' : ''}`}>
+        <aside className="rail" aria-label="侧栏">
+          <div className="brand"><Logo /><span className="word">日拾</span><Tool label={slim} onClick={() => setLook({ slim: !look.slim })}><Icon name="rail" /></Tool></div>
+          <nav ref={rail} className="nav" aria-label="主导航">{ROUTES.map(link)}</nav>
+          <div className="foot">
+            <a href="#settings/backup" title={backup.label} className={backup.stale ? 'bad' : undefined}><Icon name="backup" /><span>{backup.label}</span></a>
+            {pin && <button type="button" title="锁住日拾" onClick={lock}><Icon name="lock" /><span>锁住日拾</span></button>}
+            <button type="button" title="搜索和命令" onClick={() => setPalette(true)}><Icon name="search" /><span>搜索</span><kbd>Ctrl K</kbd></button>
+            <div title={look.skin === 'auto' ? '现在跟随系统' : undefined}><Seg label="风格" value={resolveSkin(look.skin)} options={CYCLE.map((item) => [item.id, item.name] as const)} onChange={(skin) => setLook({ skin })} /></div>
+          </div>
+        </aside>
+        <header className="top"><div className="brand"><Logo />日拾</div><div className="acts"><Tool label="切换风格" onClick={nextSkin}><Icon name="look" /></Tool><Tool label="搜索" onClick={() => setPalette(true)}><Icon name="search" /></Tool>{corner('savings')}{corner('settings')}</div></header>
+        <main>
+          {route === 'today' && <TodayPage date={date} setDate={setDate} />}
+          {route === 'calendar' && <CalendarPage month={calendarMonth} setMonth={setCalendarMonth} />}
+          {route === 'insights' && <InsightsPage month={insightMonth} setMonth={setInsightMonth} />}
+          {route === 'review' && <ReviewPage />}
+          {route === 'savings' && <SavingsPage />}
+          {route === 'settings' && <SettingsPage section={place.section} />}
+        </main>
+        <nav ref={bottom} className="tab" aria-label="底部导航">{tab('today')}{tab('calendar')}<Button kind="pri" className="rec" aria-label="记一笔" onClick={write}><Icon name="plus" /></Button>{tab('insights')}{tab('review')}</nav>
+      </div>
+      {layers.map((layer, index) => {
+        const close = () => setLayers((current) => current.filter((item) => item !== layer))
+        if (layer.kind === 'day') return <DayDrawer key={index} date={layer.date} onClose={close} />
+        if (layer.kind === 'compose') return <ComposeDrawer key={index} date={layer.date} files={layer.files} onClose={close} />
+        if (layer.kind === 'tx') return <TxEditor key={index} record={layer.record} onClose={close} />
+        if (layer.kind === 'journal') return <JournalEditor key={index} record={layer.record} onClose={close} />
+        return <Lightbox key={index} ids={layer.ids} index={layer.index} onClose={close} />
+      })}
+      {palette && <CommandPalette undo={() => {
+        const last = undoStack.peekRecord()
+        if (last) void undo(last)
+        else toast('没有可以撤销的操作')
+      }} onClose={() => setPalette(false)} write={write} />}
+      {notice && <Toast key={notice.id} notice={notice} onExpire={expire} onUndo={(action) => void undo(action)} />}
+    </div>}
+    {locked && <LockScreen key={lockVersion} readFailed={lockReadFailed} refresh={refresh} onUnlock={() => {
+      setLockReadFailed(false)
+      setLocked(false)
+    }} />}
   </AppContext.Provider>
 }

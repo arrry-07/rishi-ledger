@@ -4,8 +4,7 @@
    --bad 只表示出了问题；--in 收入；支出用 --ink。
    --chart / --chart2 图表固定色，不跟强调色变。
    --c-* 分类色：只给账目、预算、图表，值用脚本算过，不要手调。
-   --i-* 设置图标按组用三色：gold 记账赭，teal 数据黛青，plum 外观和隐私酱紫，另有 grey 备用；导航用 --mu，不在这里。
-   --i-green 只剩攒钱页在用。 */
+   --i-* 设置图标按组用三色：gold 记账赭，teal 数据黛青，plum 外观和隐私酱紫；导航用 --mu，攒钱用 --in，不在这里。 */
 :root {
   --rs: 1;
   --fs: 1;
@@ -37,27 +36,28 @@
   --c-food: #af7242;
   --c-social: #8e4864;
   --c-digital: #6b73b4;
-  --c-learn: #196c45;
+  --c-learn: #4e4200;
   --c-move: #1789a3;
   --c-home: #7f5e09;
-  --c-fun: #7f4e83;
+  --c-fun: #48408b;
   --c-other: #877c66;
   --i-gold: #8a5a2b;
   --i-teal: #2f6673;
-  --i-green: #287445;
   --i-plum: #6d4a66;
-  --i-grey: #746c5d;
   --heat: 1;
   --disp: 'LXGW WenKai', 'KaiTi', 'Songti SC', serif;
   --disp-w: 400;
-  --num: 'Newsreader Variable', Georgia, 'Noto Serif SC', serif;
+  --num: 'Newsreader Variable', 'Times New Roman', var(--sys);
   --num-w: 560;
   --body: var(--sys);
   --rad: 14px;
   --rad-ctl: 10px;
   --rad-say: 18px;
+  --rad-bar: 99px;
+  --r-pop: calc(18px * var(--rs));
   --lift: 0 1px 2px rgba(60, 45, 20, .05);
   --float: 0 1px 2px rgba(60, 45, 20, .06), 0 8px 24px -14px rgba(60, 45, 20, .28);
+  --shadow-pop: 0 30px 70px -30px rgba(0, 0, 0, .45);
 }
 
 /* 瑞士：界面只有黑白灰，颜色只出现在分类和图表里 */
@@ -79,30 +79,31 @@
   --bad: #cc1b13;
   --chart: #1f5fd0;
   --chart2: #a9c1f2;
-  --c-food: #8c330d;
+  --c-food: #6f3f0a;
   --c-social: #db4494;
   --c-digital: #694edf;
-  --c-learn: #15802d;
+  --c-learn: #717c16;
   --c-move: #0097bf;
   --c-home: #b28e09;
   --c-fun: #cc65ea;
   --c-other: #767676;
   --i-gold: #1a1a1a;
   --i-teal: #1a1a1a;
-  --i-green: #1a1a1a;
   --i-plum: #1a1a1a;
-  --i-grey: #1a1a1a;
   --heat: .9;
   --disp: 'Inter Tight Variable', 'Noto Sans SC Variable', system-ui, sans-serif;
   --disp-w: 700;
-  --num: 'Inter Tight Variable', system-ui, sans-serif;
+  --num: 'Inter Tight Variable', 'Noto Sans SC Variable', var(--sys);
   --num-w: 600;
-  --body: 'Inter Tight Variable', 'Noto Sans SC Variable', 'PingFang SC', system-ui, sans-serif;
+  --body: 'Inter Tight Variable', var(--sys);
   --rad: 3px;
   --rad-ctl: 3px;
   --rad-say: 3px;
+  --rad-bar: 0px;
+  --r-pop: 3px;
   --lift: none;
   --float: none;
+  --shadow-pop: none;
 }
 
 [data-look='night'] {
@@ -133,12 +134,13 @@
   --c-other: #897e6a;
   --i-gold: #c4935f;
   --i-teal: #72aab8;
-  --i-green: #4db27c;
   --i-plum: #b890b0;
-  --i-grey: #a89e8b;
   --heat: .7;
+  --rad-bar: 99px;
+  --r-pop: calc(18px * var(--rs));
   --lift: none;
   --float: 0 10px 30px -16px rgba(0, 0, 0, .7);
+  --shadow-pop: 0 30px 70px -30px rgba(0, 0, 0, .75);
 }
 
 /* 由基础变量算出来的一层：每个 data-look 元素各算各的，设置里的小样才不会串色 */

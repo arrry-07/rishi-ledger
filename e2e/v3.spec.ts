@@ -45,11 +45,15 @@ test.describe('记下', () => {
     await expect(app.locator('.review').getByLabel('备注').nth(1)).toHaveValue('水果')
   })
 
-  test('有「请核对」没处理时，按钮和快捷键都不能记下', async ({ app }) => {
+  test('有「请核对」没处理时，按钮跳到金额且快捷键不能记下', async ({ app }) => {
     await app.fill('#cin', '和室友吃火锅 AA 了 120 我出一半')
     const review = app.locator('.review')
+    const reviewBtn = review.locator('footer .btn.pri')
     await expect(review).toContainText('请核对')
-    await expect(confirm(app)).toBeDisabled()
+    await expect(reviewBtn).toHaveText('还有 1 处要核对')
+    await reviewBtn.click()
+    await expect(review.getByLabel('金额')).toBeFocused()
+    await expect(app.locator('.day .tx', { hasText: '火锅' })).toHaveCount(0)
     await app.locator('#cin').press('Control+Enter')
     await expect(review).toContainText('先核对标红的金额')
     await expect(app.locator('.day .tx', { hasText: '火锅' })).toHaveCount(0)
@@ -268,7 +272,11 @@ test.describe('设置的二级地址', () => {
     })
 
     test('从今日页直接进详情，系统返回先回目录，再回今日', async ({ app }) => {
-      await record(app, '午餐 9 元')
+      await app.fill('#cin', '午餐 9 元')
+      await app.fill('.review input[type=date]', '2026-12-13')
+      await app.click('.review .pri')
+      await expect(app.locator('.review')).toHaveCount(0)
+      await app.getByRole('button', { name: '回到今天' }).click()
       await app.getByRole('button', { name: '去备份' }).click()
       await expect(app.locator('#set-backup h2').first()).toBeFocused()
       await app.goBack()
@@ -280,7 +288,8 @@ test.describe('设置的二级地址', () => {
     test('命令面板跳进详情，返回先回目录；刷新后也一样', async ({ app }) => {
       await go(app, 'calendar')
       await app.keyboard.press('Control+k')
-      await app.getByText('快捷键', { exact: true }).click()
+      await app.locator('.pal input').fill('快捷键')
+      await app.locator('.pall button', { hasText: '快捷键' }).click()
       await expect(app.locator('#set-keys h2').first()).toBeFocused()
       await app.reload()
       await expect(app.locator('#set-keys')).toBeVisible()
@@ -350,9 +359,12 @@ test('打开弹层时，排队的「已自动入账」留下来，关掉后还�
   await expect(app.locator('.toast')).toContainText('备份已合并')
   await app.keyboard.press('Control+k')
   await expect(app.locator('.pal')).toBeVisible()
-  await expect(app.locator('.toast')).not.toContainText('备份已合并')
+  await expect(app.locator('.toast')).toContainText('备份已合并')
   await app.clock.fastForward(8000)
   await app.keyboard.press('Escape')
+  await expect(app.locator('.pal')).toHaveCount(0)
+  await expect(app.locator('.toast')).toContainText('备份已合并')
+  await app.clock.runFor(15500)
   await expect(app.locator('.toast')).toBeVisible()
   await expect(app.locator('.toast')).toContainText('2 条固定收支已自动入账')
   await app.clock.runFor(5600)
@@ -378,7 +390,7 @@ test('花了上百万、字号调大，手机上六页也不横向滚动', async
   await app.reload()
   for (const route of ['today', 'calendar', 'insights', 'review', 'savings', 'settings'] as const) {
     await go(app, route)
-    if (route === 'insights') await expect(app.locator('.sfig')).toContainText('¥1,23')
+    if (route === 'insights') await expect(app.locator('.board')).toContainText('¥1,23')
     await expect.poll(() => app.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), route).toBe(0)
   }
 })
@@ -420,6 +432,17 @@ test('超了不到一块钱写到分；焦点还回预算框时直接打字也�
   await app.keyboard.press('Enter')
   await expect(app.locator('#row-budget')).toContainText('每月 ¥666')
   await expect(app.locator('.total')).toContainText('超了 ¥0.30')
+})
+
+test('总预算填了认不出的字，保留原文并报错，不悄悄改成不限', async ({ app }) => {
+  await go(app, 'settings', 'budget')
+  const total = app.getByLabel('每月总预算')
+  await total.fill('3650左右')
+  await total.blur()
+  await expect(total).toHaveValue('3650左右')
+  await expect(total).toHaveAttribute('aria-invalid', 'true')
+  await expect(app.locator('.total')).toContainText('只能填数字，例如 3650')
+  await expect(app.locator('#row-budget')).toContainText('每月 ¥3,650')
 })
 
 test('恢复默认模型：展开给人看，提示要保存', async ({ app }) => {
@@ -489,4 +512,47 @@ test('手机上攒钱卡的「全部」，上下偏一点也点得中', async ({
   const box = (await link.boundingBox())!
   await app.mouse.click(box.x + box.width / 2, box.y - 9)
   await expect(app.locator('.pots')).toBeVisible()
+})
+
+test('第二批：搜索 PIN 与 Tab 回车按焦点项执行', async ({ app }) => {
+  await app.keyboard.press('Control+k')
+  await app.locator('.pal input').fill('PIN')
+  await expect(app.locator('.pall button', { hasText: '隐私锁' })).toBeVisible()
+  await app.keyboard.press('Enter')
+  await expect(app.locator('#set-lock')).toBeVisible()
+
+  await app.keyboard.press('Control+k')
+  await app.locator('.pall button').filter({ hasText: '去洞察' }).focus()
+  await app.keyboard.press('Enter')
+  await expect(app.locator('.board')).toBeVisible()
+  await expect(app).toHaveURL(/#insights$/)
+})
+
+test('第二批：攒钱一键存入与回车不触发、回顾心情图例', async ({ app }) => {
+  await go(app, 'savings')
+  const pot = app.locator('.pot').first()
+  const btn = pot.locator('.in-pot')
+  await expect(btn).toContainText(/存入 ¥\d+/)
+  const before = await pot.locator('.saved').innerText()
+  await pot.getByLabel(/的金额$/).focus()
+  await app.keyboard.press('Enter')
+  await expect(pot.locator('.saved')).toHaveText(before)
+  await btn.click()
+  await expect(pot.locator('.saved')).not.toHaveText(before)
+
+  await go(app, 'review')
+  await expect(app.locator('.mlegend')).toContainText('很糟')
+  await expect(app.locator('.mlegend')).toContainText('很好')
+})
+
+test('第二批：跟随系统换风格提示、导入表格引导', async ({ app }) => {
+  await app.evaluate(() => localStorage.setItem('rishi-look', JSON.stringify({ skin: 'auto' })))
+  await app.reload()
+  await app.keyboard.press('s')
+  await expect(app.locator('.toast')).toContainText('不再跟随系统')
+
+  await go(app, 'settings', 'import')
+  await expect(app.locator('.import-help')).toHaveAttribute('open', '')
+  await app.locator('#set-import input[type=file]').setInputFiles({ name: 'bill.xlsx', mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', buffer: Buffer.from('x') })
+  await expect(app.locator('#set-import').getByRole('alert')).toContainText('另存为 CSV')
 })

@@ -6,8 +6,8 @@ import { isReady, modeOf, type AIConfig } from '../../domain/nlp/aiAdapter'
 import { recentlyDeleted } from '../../db/repository'
 import { netWorthCents } from '../../domain/money'
 import type { LedgerSnapshot } from '../../domain/types'
-import { backupLabel, backupStale, daysSinceBackup } from '../../lib/backup'
-import { wholeYuan } from '../../lib/format'
+import { backupAlert } from '../../lib/backup'
+import { qty, wholeYuan } from '../../lib/format'
 import type { LedgerIndex } from '../../lib/ledger'
 import { SKINS, type Look } from '../../lib/look'
 
@@ -36,7 +36,7 @@ export const GROUPS: Array<{ name: string; items: Section[] }> = [
   ] },
   { name: '外观和隐私', items: [
     { id: 'look', name: '外观', hint: '随时可以换，不影响数据。', icon: 'look', color: 'var(--i-plum)' },
-    { id: 'lock', name: '隐私锁', hint: '离开页面再回来要输 PIN。只存加盐哈希，忘了没法找回，请先备份。', icon: 'lock', color: 'var(--i-plum)' },
+    { id: 'lock', name: '隐私锁', hint: '离开页面再回来要输 PIN。PIN 只存在这台设备上，忘了没法找回，请先备份。', icon: 'lock', color: 'var(--i-plum)' },
     { id: 'keys', name: '快捷键', hint: '打字的时候不会触发。按问号随时打开这张表。', icon: 'keys', color: 'var(--i-plum)' }
   ] },
   { name: '', items: [
@@ -57,21 +57,21 @@ const MODE_NAMES = { zhipu: '智谱', rules: '本地规则', local: '本机接�
 export function statusOf(id: SectionId, { snapshot, ix, look, hasPin, syncState, now }: Now): Status {
   switch (id) {
     case 'budget': return { text: ix.budgetCents ? `每月 ${wholeYuan(ix.budgetCents)}` : '没定' }
-    case 'accounts': return { text: `${ix.accounts.length} 个，共 ${wholeYuan(netWorthCents(snapshot.accounts, snapshot.transactions))}` }
-    case 'repeat': { const count = snapshot.recurringRules.filter((item) => !item.deletedAt).length; return { text: count ? `${count} 条` : '没有' } }
+    case 'accounts': return { text: `${qty(ix.accounts.length, '个')}，共 ${wholeYuan(netWorthCents(snapshot.accounts, snapshot.transactions))}` }
+    case 'repeat': { const count = snapshot.recurringRules.filter((item) => !item.deletedAt).length; return { text: count ? qty(count, '条') : '没有' } }
     case 'read': {
       const config = snapshot.meta.find((item) => item.key === 'aiConfig')?.value as AIConfig | undefined
       const mode = modeOf(config)
-      return { text: `${MODE_NAMES[mode]}${mode === 'rules' || isReady(config) ? '' : mode === 'zhipu' ? '，没填 Key' : '，没填完'}` }
+      return { text: `${MODE_NAMES[mode]}${mode === 'rules' || isReady(config) ? '' : mode === 'zhipu' ? '，没填 Key，先用本地规则' : '，没填完，先用本地规则'}` }
     }
-    case 'backup': { const days = daysSinceBackup(snapshot.meta, now); return { text: backupLabel(days), bad: backupStale(days) } }
-    case 'bin': { const count = [...snapshot.transactions, ...snapshot.journalEntries].filter((item) => recentlyDeleted(item, now)).length; return { text: count ? `${count} 条` : '空的' } }
+    case 'backup': { const alert = backupAlert(snapshot, now, syncState.enabled); return { text: alert.label, bad: alert.stale } }
+    case 'bin': { const count = [...snapshot.transactions, ...snapshot.journalEntries].filter((item) => recentlyDeleted(item, now)).length; return { text: count ? qty(count, '条') : '空的' } }
     case 'sync': return !syncState.enabled ? { text: '没开' } : { idle: { text: '已同步' }, syncing: { text: '同步中' }, offline: { text: '还没同步', bad: true }, error: { text: '出错了', bad: true }, disabled: { text: '没开' } }[syncState.phase]
     case 'move': return { text: '二维码' }
     case 'import': return { text: '微信、支付宝' }
     case 'look': return { text: SKINS.find((item) => item.id === look.skin)?.name ?? '' }
     case 'lock': return { text: hasPin ? '开着' : '没开' }
-    case 'keys': return { text: `${KEYS.length} 个` }
-    case 'reset': return { text: `${ix.tx.length} 笔账，${ix.journals.length} 条记事` }
+    case 'keys': return { text: qty(KEYS.length, '个') }
+    case 'reset': return { text: `${qty(ix.tx.length, '笔账')}，${qty(ix.journals.length, '条记事')}` }
   }
 }

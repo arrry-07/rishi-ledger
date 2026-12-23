@@ -1,7 +1,8 @@
 import type { CloudSyncState } from '../../domain/sync/cloudSync'
 import type { Category, JournalEntry, LedgerSnapshot } from '../../domain/types'
 import { addDays, dayLabel, daysBetween, daysInMonth } from '../../lib/date'
-import { backupStale, daysSinceBackup } from '../../lib/backup'
+import { backupAlert } from '../../lib/backup'
+import { qty } from '../../lib/format'
 import { flow, type LedgerIndex } from '../../lib/ledger'
 
 /** 今日页的计算都在这里，不碰界面，方便单测。 */
@@ -65,14 +66,9 @@ export function pastDays(ix: LedgerIndex, date: string, limit: number): { days: 
   return { days, more: all.length > limit }
 }
 
-/** 今日页要不要提醒备份。从没备份过时，只有记过自己的东西才提醒，光看演示数据不用。synced 是开着云同步：账目另有一份，照片没有。 */
+/** 今日页要不要提醒备份。判断与文案统一走 backupAlert。 */
 export function backupReminder(snapshot: LedgerSnapshot, now = Date.now(), synced = false): string | null {
-  const days = daysSinceBackup(snapshot.meta, now)
-  if (!backupStale(days)) return null
-  const photos = synced ? '云同步不带照片，照片只在这台设备上。' : ''
-  if (days !== null) return `上次备份是 ${days} 天前。${photos}`
-  const own = [...snapshot.transactions, ...snapshot.journalEntries].some((item) => !item.deletedAt && !item.id.startsWith('demo-'))
-  return own ? `还没有备份过${synced ? `。${photos}` : '，数据只在这个浏览器里。'}` : null
+  return backupAlert(snapshot, now, synced).message
 }
 
 export function syncReminder(state: Pick<CloudSyncState, 'enabled' | 'phase' | 'error' | 'clockSkewWarning'>): string | null {
@@ -84,7 +80,7 @@ export function syncReminder(state: Pick<CloudSyncState, 'enabled' | 'phase' | '
 /** 往日回响的标题：整年前的同一天，或多少天前。 */
 export function echoTitle(echo: JournalEntry, date: string): string {
   const years = Number(date.slice(0, 4)) - Number(echo.date.slice(0, 4))
-  return years > 0 && echo.date.slice(5) === date.slice(5) ? (years === 1 ? '去年今天你写过' : `${years} 年前的今天你写过`) : `${daysBetween(echo.date, date)} 天前你写过`
+  return years > 0 && echo.date.slice(5) === date.slice(5) ? (years === 1 ? '去年今天你写过' : `${qty(years, '年')}前的今天你写过`) : `${qty(daysBetween(echo.date, date), '天')}前你写过`
 }
 
 export function echoNote(echo: JournalEntry, date: string): string {

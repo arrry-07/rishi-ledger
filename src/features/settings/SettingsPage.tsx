@@ -33,9 +33,16 @@ let left: { top: number; id: SectionId } | undefined
 
 function Index({ current, onLeave }: { current?: SectionId; onLeave: (id: SectionId) => void }) {
   const app = useApp()
+  const [noHover, setNoHover] = useState(() => matchMedia('(hover: none)').matches)
+  useEffect(() => {
+    const media = matchMedia('(hover: none)')
+    const listener = () => setNoHover(media.matches)
+    media.addEventListener('change', listener)
+    return () => media.removeEventListener('change', listener)
+  }, [])
   return <nav className="idx" aria-label="设置目录"><h1>设置</h1>{GROUPS.map((group) => <div key={group.name}>
     {group.name && <h2>{group.name}</h2>}
-    <div className={`card ${group.name ? '' : 'alone'}`}>{group.items.map((item) => {
+    <div className={`card ${group.name ? '' : 'alone'}`}>{group.items.filter((item) => !noHover || item.id !== 'keys').map((item) => {
       const status = statusOf(item.id, app)
       return <a key={item.id} id={`row-${item.id}`} className="ix" href={`#settings/${item.id}`} aria-current={current === item.id ? 'true' : undefined} onClick={() => onLeave(item.id)}>
         <Tile name={item.icon} color={item.color} /><b>{item.name}</b><span className={`v ${status.bad ? 'bad' : ''}`}>{status.text}</span><Icon name="right" />

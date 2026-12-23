@@ -197,11 +197,11 @@ test.describe('登录', () => {
     await expect(app.locator('.toast')).toContainText('已登录')
     await expect(app.locator('#row-reset')).toContainText('1 笔账')
 
-    const asked: string[] = []
-    app.on('dialog', (dialog) => asked.push(dialog.message()))
     await card.getByRole('button', { name: '删除…' }).click()
+    const drawer = app.getByRole('dialog')
+    await expect(drawer).toContainText('账号')
+    await drawer.getByRole('button', { name: '确认删除' }).click()
     await expect(card.getByRole('radio', { name: '登录' })).toBeChecked()
-    expect(asked.at(-1)).toContain('账号')
     expect(ledger.store.size).toBe(0)
     await expect(app.locator('#row-reset')).toContainText('1 笔账')
     await login(card, 'xiaoming')

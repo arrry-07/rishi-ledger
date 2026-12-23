@@ -15,7 +15,10 @@ const TOTAL = /^(?:一共|总共|合计|共|总计)/
 const WORTH_ONLY = /^(?:很|真|超|挺|非常|特别|太)?(?:值得|值|划算)[了的啊！!]*$/
 const FEELING = /开心|高兴|快乐|难过|伤心|累|烦|感动|满足|值得|难忘|好吃|难吃|聊|幸福|舒服/
 /** 这些说法要理解意思才算得对，规则只负责提醒。 */
-const TRICKY = /一半|平摊|各\s*\d|每人|原价|满\d+减|没买|没舍得|忍住/
+const HALF = /一半/
+const SPLIT = /平摊|各\s*\d|每人/
+const PRICE_MOD = /原价|满\d+减/
+const SKIP_BUY = /没买|没舍得|忍住/
 const BUYING = /买|吃|喝|点了|下单/
 
 export const CHECK_UNSURE = '这个数字不确定是不是金额'
@@ -96,6 +99,7 @@ export function splitParts(text: string, accounts?: string[]): Part[] {
       parts.push({ kind: 'note', text: joined, after: last && (last.worthy || FEELING.test(joined)) ? last : undefined })
     }
     const list = pieces(sentence)
+    const pieceBills: MoneyPart[][] = list.map(() => [])
     list.forEach((piece, index) => {
       let hits = pick(piece)
       const next = list[index + 1]
@@ -139,14 +143,33 @@ export function splitParts(text: string, accounts?: string[]): Part[] {
         flush()
         const bill: MoneyPart = {
           kind: 'money', text: body, note, cents: hit.discount ? 0 : hit.cents, account: findAccounts(body, accounts)[0]?.name ?? pending, worthy: isWorthy(body),
-          check: hit.discount ? CHECK_DISCOUNT : TRICKY.test(sentence) ? CHECK_TRICKY : hit.kind === 'unsure' ? CHECK_UNSURE : undefined
+          check: hit.discount ? CHECK_DISCOUNT : hit.kind === 'unsure' ? CHECK_UNSURE : undefined
         }
         if (hit.discount && !BUYING.test(sentence)) { notes.push(body); return }
         pending = undefined
         bills.push(bill)
+        pieceBills[index].push(bill)
         parts.push(bill)
         if (apart) notes.push(apart)
       })
+    })
+    const markCheck = (targets: MoneyPart[]) => {
+      for (const bill of targets) bill.check ??= CHECK_TRICKY
+    }
+    list.forEach((piece, index) => {
+      const own = pieceBills[index]
+      if (HALF.test(piece) || SKIP_BUY.test(piece)) {
+        if (own.length) markCheck(own)
+        else {
+          const prev = pieceBills.slice(0, index).flat().at(-1)
+          if (prev) markCheck([prev])
+        }
+      }
+      if (SPLIT.test(piece)) {
+        if (own.length) markCheck(own)
+        else markCheck(pieceBills.slice(0, index).flat())
+      }
+      if (PRICE_MOD.test(piece)) markCheck([...(pieceBills[index - 1] ?? []), ...own, ...(pieceBills[index + 1] ?? [])])
     })
     flush()
   }

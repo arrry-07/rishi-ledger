@@ -1,10 +1,11 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ComponentProps, type FormEvent, type ReactNode } from 'react'
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ComponentProps, type FormEvent, type ReactNode } from 'react'
 import { useApp } from '../app-context'
 import { useLocalText } from './useLocalText'
 import { cssVars } from '../lib/css'
 import { formatCents, inputCents, toCents } from '../domain/money'
 import type { Badge } from '../lib/categoryLook'
 import { Tile } from './icons'
+import { InlineFeedback } from './ui'
 
 export * from './motion'
 
@@ -40,28 +41,41 @@ export function Pick<T extends string>({ name, label, value, options, onChange }
   return <div className="pick" role="radiogroup" aria-label={label}>{options.map(([id, text, hint]) => <label key={id}><input type="radio" name={name} value={id} checked={value === id} onChange={() => onChange(id)} aria-describedby={`${name}-${id}`} aria-label={text} /><span>{text}</span><small id={`${name}-${id}`}>{hint}</small></label>)}</div>
 }
 
-/** 失焦或回车时保存的金额输入。grouped：没在打字时带千分位显示。 */
-export function MoneyInput({ id, label, cents, onSave, placeholder, grouped }: { id?: string; label?: string; cents: number | null; onSave: (cents: number) => void; placeholder: string; grouped?: boolean }) {
+/** 失焦或回车时保存的金额输入。grouped：没在打字时带千分位显示。认不出时不保存并提示原因。 */
+export function MoneyInput({ id, label, cents, onSave, placeholder, grouped, prefix }: { id?: string; label?: string; cents: number | null; onSave: (cents: number) => void; placeholder: string; grouped?: boolean; prefix?: string }) {
   const initial = cents ? inputCents(cents) : ''
   const [text, setText] = useLocalText(initial)
   const [typing, setTyping] = useState(false)
+  const [error, setError] = useState('')
+  const errId = useId()
   const box = useRef<HTMLInputElement>(null)
+  useEffect(() => { setError('') }, [initial])
   // 聚焦时去掉千分位，换了字选区会丢；换完再全选，按 Tab 进来直接打字才是替换而不是接在后面
   useLayoutEffect(() => { if (grouped && typing) box.current?.select() }, [grouped, typing])
-  return <input ref={box} id={id} type="text" className="num" inputMode="decimal" aria-label={label} placeholder={placeholder} value={grouped && !typing && cents ? formatCents(cents, false, '') : text} onFocus={() => setTyping(true)} onChange={(event) => setText(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') event.currentTarget.blur() }} onBlur={() => { setTyping(false); if (text !== initial) { const next = toCents(text); if (next >= 0) onSave(next) } }} />
+  const commit = () => {
+    setTyping(false)
+    if (text === initial) { setError(''); return }
+    const raw = text.trim()
+    const clean = raw.replace(/[¥￥,\s]/g, '')
+    if (clean === '' || /^0*(\.0*)?$/.test(clean)) { setError(''); onSave(0); return }
+    if (!/^\d+(?:\.\d{1,2})?$/.test(clean)) { setError('只能填数字，例如 3650'); return }
+    const next = toCents(raw)
+    if (next <= 0) { setError('只能填数字，例如 3650'); return }
+    setError('')
+    onSave(next)
+  }
+  const input = <input ref={box} id={id} type="text" className="num" inputMode="decimal" aria-label={label} aria-invalid={error ? true : undefined} aria-describedby={error ? errId : undefined} placeholder={placeholder} value={grouped && !typing && cents && !error ? formatCents(cents, false, '') : text} onFocus={() => setTyping(true)} onChange={(event) => { setText(event.target.value); if (error) setError('') }} onKeyDown={(event) => { if (event.key === 'Enter') event.currentTarget.blur() }} onBlur={commit} />
+  if (!prefix) return <span className={`money-wrap ${error ? 'err' : ''}`}>{input}{error && <span className="ferr" id={errId} role="alert">{error}</span>}</span>
+  return <span className={`money-wrap grouped ${error ? 'err' : ''}`}><span className="yen">{prefix}{input}</span>{error && <span className="ferr" id={errId} role="alert">{error}</span>}</span>
 }
 
 /**
- * 编辑抽屉底下那排按钮：一直贴在抽屉底边。抽屉的提示排在按钮下面，出现时滚到底才看得见。
+ * 编辑抽屉底下那排按钮：一直贴在抽屉底边。出错提示放在按钮正上方，出现时滚进视野。
  * 手机键盘多数只盖住页面、不缩小页面，所以跟着可见区域把遮罩底边抬起来，保存按钮才不会压在键盘下面。
  */
 export function FootBar({ children }: { children: ReactNode }) {
   const { feedback } = useApp()
   const bar = useRef<HTMLDivElement>(null)
-  useEffect(() => {
-    const drawer = bar.current?.closest('.drw')
-    if (feedback && drawer) drawer.scrollTop = drawer.scrollHeight
-  }, [feedback])
   useEffect(() => {
     const view = window.visualViewport
     const scrim = bar.current?.closest<HTMLElement>('.scrim')
@@ -78,7 +92,7 @@ export function FootBar({ children }: { children: ReactNode }) {
     view.addEventListener('scroll', fit)
     return () => { view.removeEventListener('resize', fit); view.removeEventListener('scroll', fit); scrim.style.bottom = '' }
   }, [])
-  return <div ref={bar} className="footbar"><div className="rva">{children}</div></div>
+  return <div ref={bar} className={`footbar ${feedback ? 'has-msg' : ''}`}><InlineFeedback /><div className="rva">{children}</div></div>
 }
 
 export const submit = (run: () => Promise<void>) => (event: FormEvent) => { event.preventDefault(); void run() }

@@ -1,7 +1,7 @@
-import { useState } from 'react'
+import { useId, useRef, useState } from 'react'
 import { useApp } from '../../app-context'
 import { Icon, Tile, type IconName } from '../../components/icons'
-import { Button, Card, FootBar, Grow, Meter, MoneyInput, Row, Rows, submit, Tool } from '../../components/kit'
+import { Button, Card, FootBar, Grow, Meter, MoneyInput, quiet, Row, Rows, submit, Tool } from '../../components/kit'
 import { Drawer, Field } from '../../components/ui'
 import { useSaveLock } from '../../components/useLocalDraft'
 import { LedgerRuleError, repository } from '../../db/repository'
@@ -32,18 +32,20 @@ const SAY: Record<RuleCode, string> = {
 
 const quoted = (names: string[]) => names.map((name) => `「${name}」`).join('')
 
+const SAVE_FAIL = '没有保存成功，刚填的还在，再试一次；一直不行就看看手机空间'
+
 /** 改账户、分类和固定收支：连点只写一次；规则不允许时刷新列表，按 code 说清原因和下一步。 */
 function useRuleSave() {
   const { refresh, toast } = useApp()
   const { saving, run } = useSaveLock()
-  const attempt = (write: () => Promise<void>, say: Say = {}) => run(async () => {
+  const attempt = (write: () => Promise<void>, say: Say = {}, failMessage?: string) => run(async () => {
     try { await write() }
     catch (error) {
       if (!(error instanceof LedgerRuleError)) throw error
       await refresh()
       toast(say[error.code] ?? (error.ruleNames.length ? `固定收支${quoted(error.ruleNames)}还在用，先改它们或暂停` : SAY[error.code]))
     }
-  })
+  }, failMessage)
   return { saving, attempt }
 }
 
@@ -68,20 +70,20 @@ export function BudgetPanel() {
   const uses = (token: string) => ix.categories.filter((item) => ix.badge(item.id).color === `var(--c-${token})`).length
   const chosenIcon = icon ?? (type === 'expense' ? 'wallet' : 'cash')
   const chosenColor = color ?? CATEGORY_COLORS.reduce((best, token) => uses(token) < uses(best) ? token : best)
-  const saveTotal = async (cents: number) => { await repository.setMeta(BUDGET_KEY, cents); await refresh(); toast('每月总预算已更新', true) }
-  const saveCategory = (category: Category, cents: number) => attempt(async () => { await repository.putCategory({ ...category, monthlyBudgetCents: cents || null, updatedAt: Date.now() }); await refresh(); toast(`${category.name}预算已更新`, true) })
+  const saveTotal = async (cents: number) => { await repository.setMeta(BUDGET_KEY, cents); await refresh(); toast(cents ? `每月总预算改成 ${wholeYuan(cents)}` : '每月总预算改成不限', true) }
+  const saveCategory = (category: Category, cents: number) => attempt(async () => { await repository.putCategory({ ...category, monthlyBudgetCents: cents || null, updatedAt: Date.now() }); await refresh(); toast(cents ? `${category.name}预算改成 ${wholeYuan(cents)}` : `${category.name}预算改成不限`, true) }, {}, SAVE_FAIL)
   const add = () => attempt(async () => {
     const saved = await repository.addCategory({ name, flow: type, icon: chosenIcon, colorToken: chosenColor })
     const revived = snapshot.categories.some((item) => item.id === saved.id)
     setName(''); setIcon(undefined); setColor(undefined); await refresh()
     toast(revived ? `恢复了删掉过的「${saved.name}」，预算和图标还是原来的` : `${FLOW_NAMES[type]}分类「${saved.name}」已添加`, true)
-  }, { empty_name: '先给分类起个名字', duplicate_name: `已经有叫「${name.trim()}」的分类，换个名字` })
+  }, { empty_name: '先给分类起个名字', duplicate_name: `已经有叫「${name.trim()}」的分类，换个名字` }, SAVE_FAIL)
   const remove = (item: Category) => attempt(async () => { await repository.removeCategory(item.id); await refresh(); toast(`「${item.name}」已删除，旧账目还显示原名`, true) })
   const restore = (item: Category) => attempt(async () => { await repository.restoreCategory(item.id); await refresh(); toast(`「${item.name}」已恢复`, true) }, { duplicate_name: `已经有在用的「${item.name}」，先删掉那个再恢复` })
   const trash = (item: Category) => PROTECTED(item) ? <span className="nodel" /> : <Tool label={`删除${item.name}`} disabled={saving} onClick={() => void remove(item)}><Icon name="trash" /></Tool>
   return <>
     <Card>
-      <div className="total"><label htmlFor="budget">每月总预算</label><span className="yen">¥<MoneyInput id="budget" grouped cents={ix.budgetCents} placeholder="不限" onSave={(cents) => void saveTotal(cents)} /></span><span className={beyond > 0 ? 'bad' : 'mu'}>{Number(month.slice(5))}月已花 {wholeYuan(spent)}{beyond > 0 && `，超了 ${wholeYuan(beyond)}`}</span></div>
+      <div className="total"><label htmlFor="budget">每月总预算</label><MoneyInput id="budget" grouped prefix="¥" cents={ix.budgetCents} placeholder="不限" onSave={(cents) => void saveTotal(cents)} /><span className={beyond > 0 ? 'bad' : 'mu'}>{Number(month.slice(5))}月已花 {wholeYuan(spent)}{beyond > 0 && `，超了 ${wholeYuan(beyond)}`}</span></div>
       <Meter thin value={ix.budgetCents ? spent / ix.budgetCents * 100 : 0} color={beyond > 0 ? 'var(--bad)' : undefined} />
     </Card>
     <Card title="支出分类和预算"><Rows>{pickable(ix.categories, 'expense').map((item) => {
@@ -121,6 +123,9 @@ function AccountDrawer({ account, balance, onClose }: { account: Account; balanc
   const [kind, setKind] = useState(account.kind)
   const [initial] = useState(() => inputCents(balance))
   const [actual, setActual] = useState(initial)
+  const [actualError, setActualError] = useState('')
+  const errId = useId()
+  const actualRef = useRef<HTMLInputElement>(null)
   const rules = snapshot.recurringRules.filter((item) => !item.deletedAt && item.enabled && item.accountId === account.id).map((item) => item.title)
   const last = !ix.accounts.some((item) => item.id !== account.id)
   const money = formatCents(Math.abs(balance))
@@ -129,22 +134,29 @@ function AccountDrawer({ account, balance, onClose }: { account: Account; balanc
     const amount = actual.replace(/[−－]/g, '-').replace(/[,，¥￥元\s]/g, '')
     // 余额没动过就不传，保存时仓库按最新流水算，不会把刚记的账抵掉
     const calibrate = amount !== '' && amount !== initial
-    if (calibrate && !/^-?(\d+(\.\d*)?|\.\d+)$/.test(amount)) { toast('余额只填数字，欠着钱就在前面加减号'); return }
+    if (calibrate && !/^-?(\d+(\.\d*)?|\.\d+)$/.test(amount)) {
+      setActualError('余额只填数字，欠着钱就在前面加减号')
+      toast('余额只填数字，欠着钱就在前面加减号')
+      actualRef.current?.scrollIntoView({ block: 'center', behavior: quiet() ? 'auto' : 'smooth' })
+      actualRef.current?.focus()
+      return
+    }
+    setActualError('')
     const changes = { ...(name.trim() !== account.name && { name }), ...(kind !== account.kind && { kind }), ...(calibrate && { actualBalanceCents: toCents(amount) }) }
     if (!Object.keys(changes).length) { onClose(); return }
     await repository.editAccount(account.id, changes)
     await refresh(); onClose(); toast('账户已更新', true)
-  }, { empty_name: '先给账户起个名字', duplicate_name: '已经有同名账户，换一个名字', invalid_amount: '余额数字太大了，核对一下' })
+  }, { empty_name: '先给账户起个名字', duplicate_name: '已经有同名账户，换一个名字', invalid_amount: '余额数字太大了，核对一下' }, SAVE_FAIL)
   const disable = () => attempt(async () => {
     await repository.disableAccount(account.id)
     await refresh(); onClose(); toast(`「${account.name}」已停用`, true)
   })
-  return <Drawer title="编辑账户" sub={account.name} onClose={onClose}>
+  return <Drawer title="编辑账户" sub={account.name} inlineFeedback={false} onClose={onClose}>
     <form onSubmit={submit(save)}>
       <div className="fgrid">
         <Field label="名字"><input type="text" value={name} onChange={(event) => setName(event.target.value)} /></Field>
         <Field label="类型"><select value={kind} onChange={(event) => setKind(event.target.value as Account['kind'])}>{kindOptions}</select></Field>
-        <Field label="现在实际余额（元）" full><input type="text" className="num" inputMode="decimal" value={actual} onChange={(event) => setActual(event.target.value)} /></Field>
+        <Field label="现在实际余额（元）" full error={actualError} errorId={errId}><input ref={actualRef} type="text" className="num" inputMode="decimal" aria-invalid={actualError ? true : undefined} aria-describedby={actualError ? errId : undefined} value={actual} onChange={(event) => { setActual(event.target.value); if (actualError) setActualError('') }} /></Field>
         {/* 有的手机数字键盘没有减号 */}
         <label className="check full"><input type="checkbox" checked={/^\s*[-−－]/.test(actual)} onChange={(event) => setActual(event.target.checked ? `-${actual.trim()}` : actual.trim().replace(/^[-−－]/, ''))} />这是欠的钱，记成负数</label>
         <p className="full mu sm">填你现在真实看到的数就行。不会多出一笔账，收支统计不变。</p>
@@ -174,7 +186,7 @@ export function AccountsPanel() {
     const revived = snapshot.accounts.some((item) => item.id === saved.id)
     setName(''); await refresh()
     toast(!revived ? '新账户已添加' : `恢复了停用过的「${saved.name}」，旧账目接上了${saved.kind === kind ? '' : `，类型还是${kindName(saved.kind)}`}`, true)
-  }, { empty_name: '先给账户起个名字', duplicate_name: '已经有同名账户，换一个名字' })
+  }, { empty_name: '先给账户起个名字', duplicate_name: '已经有同名账户，换一个名字' }, SAVE_FAIL)
   const restore = (item: Account) => attempt(async () => { await repository.restoreAccount(item.id); await refresh(); toast(`「${item.name}」已恢复`, true) }, { duplicate_name: `已经有在用的「${item.name}」，先给那个改名再恢复` })
   const stoppedRows = stopped.map((item) => <Row key={item.id} badge={accountLook(item.kind)} title={item.name} hint={kindHint(item)}><Button small aria-label={`恢复${item.name}`} disabled={saving} onClick={() => void restore(item)}>恢复</Button></Row>)
   return <>
@@ -266,8 +278,8 @@ function RuleDrawer({ rule, onClose }: { rule: RecurringRule; onClose: () => voi
     if (!Object.keys(changes).length && !gone) { onClose(); return }
     await repository.editRecurringRule(rule.id, changes, todayISO())
     await refresh(); onClose(); toast('固定收支已更新', true)
-  })
-  return <Drawer title="修改固定收支" sub={rule.title} onClose={onClose}>
+  }, {}, SAVE_FAIL)
+  return <Drawer title="修改固定收支" sub={rule.title} inlineFeedback={false} onClose={onClose}>
     <form className="form" onSubmit={submit(save)}>
       {gone && <p className="msg">原来的{gone}。换成在用的再保存{rule.enabled ? '' : '，然后点「启用」'}。</p>}
       <RuleFields {...fields} />
@@ -290,7 +302,7 @@ export function RepeatPanel() {
     if (typeof next === 'string') { toast(next); return }
     await repository.putRecurringRule({ id: uid('rule'), ...next, enabled: true, startDate: todayISO(), lastTriggeredDate: null, updatedAt: Date.now(), deletedAt: null })
     fields.set({ title: '', amount: '' }); await refresh(); toast('固定收支已添加', true)
-  })
+  }, {}, SAVE_FAIL)
   const toggle = (rule: RecurringRule) => {
     // 账户停用或分类删掉了的，启用前要先改
     if (!rule.enabled && gone(rule)) { setEditing(rule.id); return }
