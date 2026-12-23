@@ -90,13 +90,13 @@ export function net(items: Transaction[]): number { return sumCents(items.map(tr
 
 export function categoryFor(categories: Category[], name: string, type: 'expense' | 'income' = 'expense'): Category {
   const live = categories.filter((item) => !item.deletedAt)
-  return live.find((item) => item.name === name) ?? live.find((item) => item.name === (type === 'income' ? '其他收入' : '其他')) ?? live.find((item) => item.flow === type) ?? categories[0]
+  return live.find(item => item.name.trim() === name.trim()) ?? live.find(item => item.name.trim() === (type === 'income' ? '其他收入' : '其他')) ?? live.find(item => item.flow === type) ?? categories[0]
 }
 
 export function accountFor(accounts: Account[], name: string): Account {
   const live = accounts.filter((item) => !item.deletedAt)
-  return live.find((item) => item.name === name) ?? ['微信', '支付宝', '银行卡', '现金'].map((preferred) => live.find((item) => item.name === preferred)).find(Boolean) ?? live[0] ?? accounts[0]
+  return live.find(item => item.name.trim() === name.trim()) ?? ['微信', '支付宝', '银行卡', '现金'].map(preferred => live.find(item => item.name.trim() === preferred)).find(Boolean) ?? live[0] ?? accounts[0]
 }
 
 /** 选择分类时用；内部转账不是日常支出，不放进列表。 */
-export function pickable(categories: Category[], type: 'income' | 'expense'): Category[] { return categories.filter((item) => !item.deletedAt && item.flow === type && item.name !== '内部转账') }
+export function pickable(categories: Category[], type: 'income' | 'expense'): Category[] { return categories.filter((item) => !item.deletedAt && item.flow === type && item.name.trim() !== '内部转账') }

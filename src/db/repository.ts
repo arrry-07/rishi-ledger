@@ -422,7 +422,7 @@ export class LedgerRepository {
     const [accounts, categories] = await Promise.all([this.database.accounts.toArray(), this.database.categories.toArray()])
     if (!accounts.length) await this.database.accounts.bulkPut(defaults.accounts)
     const ids = new Set(categories.map((item) => item.id))
-    const names = new Set(categories.map((item) => item.name))
+    const names = new Set(categories.map((item) => item.name.trim()))
     const wanted = categories.length ? defaults.categories.filter((item) => item.id === 'cat-fun' || item.id === 'cat-other') : defaults.categories
     const missing = wanted.filter((item) => !ids.has(item.id) && !names.has(item.name))
     if (missing.length) await this.database.categories.bulkPut(missing)

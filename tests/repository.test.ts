@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { LedgerRepository, UndoStack } from '../src/db/repository'
 import { FolioDB } from '../src/db/schema'
 import { netWorthCents } from '../src/domain/money'
-import { buildIndex, linkedTransactions } from '../src/lib/ledger'
+import { accountFor, buildIndex, categoryFor, linkedTransactions } from '../src/lib/ledger'
 import { CATEGORY_COLORS, CATEGORY_ICONS } from '../src/lib/categoryLook'
 import { mergeLedgers } from '../src/domain/sync/mergeEngine'
 import { pendingDates, planRecurring } from '../src/domain/recurring/scheduler'
@@ -126,6 +126,25 @@ describe('LedgerRepository 同步边界', () => {
   let stack: UndoStack
   let repo: LedgerRepository
   let dbCounter = 0
+
+  it('从旧备份读名字时忽略首尾空白，恢复后再合并旧墓碑仍在用', async () => {
+    await repo.ensureBasics()
+    const account = makeAccount('a', ' 私房钱 ')
+    const cat = makeCategory('c', ' 宠物 ')
+    await repo.mergeSnapshot({ accounts: [account], categories: [cat] })
+    const old = await repo.snapshot()
+    expect(categoryFor(old.categories, '宠物').id).toBe('c')
+    expect(accountFor(old.accounts, ' 私房钱').id).toBe('a')
+    await repo.disableAccount('a')
+    await repo.removeCategory('c')
+    const backup = await repo.snapshot()
+    await repo.restoreAccount('a')
+    await repo.restoreCategory('c')
+    await repo.mergeSnapshot(backup)
+    const ix = buildIndex(await repo.snapshot())
+    expect(ix.account('a')).toMatchObject({ name: '私房钱', deletedAt: null })
+    expect(ix.category('c')).toMatchObject({ name: '宠物', deletedAt: null })
+  })
 
   it('记事完整勾选跨日保留、转移、解除，和照片正文只撤销一次', async () => {
     const j = { ...makeJournal('j', '旧标题'), linkedTxIds: ['wrong'] }
