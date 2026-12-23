@@ -72,9 +72,18 @@ describe('local natural language parser', () => {
     ['奖金发了几笔', 'income'],
     ['本月红包收了多少', 'income'],
     ['本月收入花销多少', 'expense'],
+    ['本月收入花了大概多少', 'expense'],
     ['本月花销收入多少', 'income']
   ])('查账方向以离问词最近的收支词为准 %s', (text, flow) => {
     expect(parseNaturalLanguage(text, directions).query?.flow).toBe(flow)
+    expect(parseNaturalLanguage(text).query?.flow).toBe(flow)
+  })
+
+  it.each([
+    ['买菜花了几块', 'query'], ['打车几块钱', 'entry'], ['花了几块钱买水', 'query'],
+    ['本月发了多少红包', 'entry']
+  ])('保留原有记账和查账判定 %s', (text, kind) => {
+    expect(parseNaturalLanguage(text).kind).toBe(kind)
   })
 
   it('动作单字分类不自动识别，也不影响其余词匹配', () => {
@@ -119,6 +128,7 @@ describe('local natural language parser', () => {
     ['本月副业花了多少', 'expense', '副业'],
     ['本月副业用了多少', 'expense', '副业'],
     ['本月副业花销多少', 'expense', '副业'],
+    ['本月副业花销几块', 'expense', '副业'],
     ['本月副业花出去多少', 'expense', '副业'],
     ['本月副业花几块', 'expense', '副业']
   ])('查账保留明确方向并提示未匹配的反向分类 %s', (text, flow, name) => {
