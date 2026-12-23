@@ -64,7 +64,7 @@ function connectionCode(state: CloudSyncState & { httpStatus?: number }) {
 export class AccountClient {
   constructor(private readonly sync: CloudSyncClient, private readonly send: typeof fetch = (input, init) => fetch(input, init)) {}
 
-  private async request(action: '' | '/login' | '/register' | '/password', data?: object, code?: string) {
+  private async request(action: '' | '/login' | '/register' | '/password', data?: object, code?: string): Promise<string | null> {
     const headers = new Headers()
     if (code) headers.set('Authorization', 'Bearer ' + (await deriveSyncCredentials(code)).accessToken)
     if (data) headers.set('Content-Type', 'application/json')
@@ -77,14 +77,37 @@ export class AccountClient {
       if (error instanceof TypeError) throw new AccountError('offline')
       throw error
     }
-    if (!action && response.status === 404) return null
-    if (response.ok) return response.json()
-    if (response.status === 429) throw new AccountError('locked', Number(response.headers.get('Retry-After')))
-    if (response.status === 401) throw new AccountError('invalid_credentials')
-    if (response.status === 403) throw new AccountError(action === '/password' ? 'invalid_recovery_code' : 'ledger_missing')
-    if (response.status === 409) {
-      const { error } = await response.json()
-      if (error === 'username_taken' || error === 'ledger_has_account') throw new AccountError(error)
+    let body
+    try {
+      body = await response.json()
+    } catch {
+      throw new AccountError('server_error')
+    }
+    if (response.ok) {
+      if (action === '/login') {
+        if (typeof body?.wrappedCode !== 'string' || !body.wrappedCode) throw new AccountError('server_error')
+        return body.wrappedCode
+      }
+      const username = normalizedUsername(body?.username)
+      if (!username) throw new AccountError('server_error')
+      return username
+    }
+
+    const { status } = response
+    const error = body?.error
+    if (!action && status === 404 && error === 'not_found') return null
+    if (action === '/login') {
+      if (status === 401 && error === 'invalid_credentials') throw new AccountError('invalid_credentials')
+      if (status === 429 && error === 'locked') {
+        const raw = response.headers.get('Retry-After') ?? ''
+        const seconds = Number(raw)
+        if (/^[0-9]+$/.test(raw) && Number.isSafeInteger(seconds) && seconds > 0) throw new AccountError('locked', seconds)
+      }
+    }
+    if (action === '/password' && status === 403 && error === 'forbidden') throw new AccountError('invalid_recovery_code')
+    if (action === '/register') {
+      if (status === 403 && error === 'forbidden') throw new AccountError('ledger_missing')
+      if (status === 409 && (error === 'username_taken' || error === 'ledger_has_account')) throw new AccountError(error)
     }
     throw new AccountError('server_error')
   }
@@ -94,7 +117,7 @@ export class AccountClient {
     if (!code) return null
     const result = await this.request('', undefined, code)
     if (await this.sync.accountSyncCode() !== code) throw new AccountError('connection_changed')
-    return result?.username ?? null
+    return result
   }
 
   async register(name: string, password: string, setupCode = '') {
@@ -110,7 +133,7 @@ export class AccountClient {
 
   private async signIn(keys: Keys) {
     const { username, authKey } = keys
-    const { wrappedCode } = await this.request('/login', { username, authKey })
+    const wrappedCode = await this.request('/login', { username, authKey })
     const code = await unseal(keys, wrappedCode)
     return this.connect(username, code)
   }
