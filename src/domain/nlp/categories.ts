@@ -20,21 +20,41 @@ const INCOME_NAMES = [...INCOME.map(([name]) => name), '其他收入']
 
 export const CATEGORY_NAMES = [...new Set(EXPENSE.map(([name]) => name)), ...INCOME_NAMES]
 
-export function categoryNames(context: NLPContext, history = false, flow?: 'income' | 'expense'): string[] {
-  return context.categoryRows?.filter(row => (history || !row.deletedAt) && (!flow || flow === row.flow))
+export function categoryNames(context: NLPContext, history = false): string[] {
+  return context.categoryRows?.filter(row => history || !row.deletedAt)
     .map(row => row.name.trim()) ?? context.categories ?? CATEGORY_NAMES
 }
 
-export function customCategory(text: string, flow: 'income' | 'expense', context: NLPContext, history = false) {
-  const custom = context.categoryRows
-    ?.filter(row => (history || !row.deletedAt) && !Object.hasOwn(CATEGORY_LOOKS, row.id) && row.name.trim() && text.includes(row.name.trim()))
-    .sort((a, b) => b.name.trim().length - a.name.trim().length || Number(b.flow === flow) - Number(a.flow === flow))[0]
-  return custom && { flow: custom.flow, name: custom.name.trim() }
+function mentions(text: string, name: string): boolean {
+  if (name.length !== 1) return name.length > 0 && text.includes(name)
+  // 先把套话当分隔符，避免把「花了」拆成分类「花」。
+  const words = text.replace(/花了|花费|花掉|付了|用了|一共|总共|合计|总计|多少|有?几笔|支出|收入|的|[零一二两三四五六七八九十百千万]+(?=[元块毛角])/g, ' ')
+  return words.split(/[\s\p{P}\d¥￥元块毛角]+/u).includes(name)
 }
 
-/** 用户自己的分类名出现在话里就直接用；否则查关键词，账本里没有的分类落到「其他」。 */
-export function matchCategory(text: string, type: 'income' | 'expense', names?: string[]): string | undefined {
-  const known = names ?? CATEGORY_NAMES
+export function customCategory(text: string, flow: 'income' | 'expense' | undefined, context: NLPContext, history = false) {
+  const custom = context.categoryRows
+    ?.filter(row => (history || !row.deletedAt) && (!flow || row.flow === flow) && !Object.hasOwn(CATEGORY_LOOKS, row.id) && mentions(text, row.name.trim()))
+    .sort((a, b) => b.name.trim().length - a.name.trim().length)[0]
+  if (!custom) return
+  const name = custom.name.trim()
+  // 同一分类可能先命中「喝」再命中「星巴克」，比较时不能只看第一个词。
+  for (const [category, pattern] of custom.flow === 'income' ? INCOME : EXPENSE) {
+    if (!context.categoryRows?.some(row => (history || !row.deletedAt) && row.flow === custom.flow && row.name.trim() === category)) continue
+    for (const [word] of text.matchAll(new RegExp(pattern.source, pattern.flags + 'g'))) {
+      if (word.length > name.length) return
+    }
+  }
+  return { flow: custom.flow, name }
+}
+
+export const CHECK_INCOME = '按分类推测为收入，请核对收支方向'
+
+export function matchCategory(text: string, type: 'income' | 'expense', context: NLPContext, history = false): string | undefined {
+  // 新调用的自定义分类已按方向和词界筛过，不能再按子串命中。
+  const known = context.categoryRows
+    ?.filter(row => (history || !row.deletedAt) && row.flow === type && Object.hasOwn(CATEGORY_LOOKS, row.id))
+    .map(row => row.name.trim()) ?? context.categories ?? CATEGORY_NAMES
   const own = known.find((name) => !['其他', '其他收入', '内部转账'].includes(name) && INCOME_NAMES.includes(name) === (type === 'income') && text.includes(name))
   if (own) return own
   const found = (type === 'income' ? INCOME : EXPENSE).find(([, words]) => words.test(text))?.[0]

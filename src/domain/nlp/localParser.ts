@@ -1,6 +1,6 @@
 import { defaultAccount } from './accounts'
 import { normalizeText } from './amount'
-import { categoryNames, customCategory, matchCategory } from './categories'
+import { CHECK_INCOME, customCategory, matchCategory } from './categories'
 import { readDate } from './dates'
 import { inferFlow, readTransfer } from './flow'
 import { isHighlight, readMood, withoutNegated } from './mood'
@@ -45,9 +45,8 @@ function asTransfer(draft: TransactionDraft, part: MoneyPart, context: NLPContex
 function draftOf(part: MoneyPart, context: NLPContext): TransactionDraft {
   const inferred = inferFlow(part.text)
   const custom = customCategory(part.text, inferred, context)
-  // 分类只能补充没说清的方向，不能把退款等明确收入反转成支出。
-  const type = custom ? inferFlow(part.text.replace(custom.name, ''), custom.flow) : inferred
-  const name = custom?.flow === type ? custom.name : matchCategory(part.text, type, categoryNames(context, false, type))
+  const type = inferred ?? custom?.flow ?? 'expense'
+  const name = custom?.name ?? matchCategory(part.text, type, context)
   return {
     id: uid('tx'),
     date: context.date ?? localDate(),
@@ -60,7 +59,7 @@ function draftOf(part: MoneyPart, context: NLPContext): TransactionDraft {
     tags: extractTags(part.text),
     worthy: part.worthy,
     source: 'local',
-    check: part.check
+    check: !inferred && type === 'income' ? CHECK_INCOME : part.check
   }
 }
 
@@ -90,8 +89,8 @@ export function parseNaturalLanguage(input: string, options: NLPContext = {}): P
   if (!rawText) return { kind: 'entry', source: 'local', rawText, transactions: [], journals: [], hint: '写下金额或一句今天发生的事' }
   const whole = normalizeText(rawText)
   if (isQuery(whole)) {
-    const { query, missed } = readQuery(whole, new Date(), options)
-    return { kind: 'query', source: 'local', rawText, transactions: [], journals: [], query, notices: missed ? [`「${missed}」没认出来，下面没有按它筛选`] : undefined }
+    const { query, missed, check } = readQuery(whole, new Date(), options)
+    return { kind: 'query', source: 'local', rawText, transactions: [], journals: [], query, notices: missed ? [`「${missed}」没认出来，下面没有按它筛选`] : check ? [check] : undefined }
   }
 
   const { date, text, notice } = readDate(whole, options.date ?? localDate(), localDate())
