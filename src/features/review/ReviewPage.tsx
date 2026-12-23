@@ -18,6 +18,8 @@ const MEANINGFUL = '*meaningful'
 const WITH_PHOTO = '*photo'
 const PAGE = 40
 const HEAT = [0, 22, 40, 58, 78, 100]
+/** 标签太多会把时间线挤到屏幕下面，先列这么多。 */
+const FEW_TAGS = 14
 
 interface Day { date: string; journals: JournalEntry[]; tx: Transaction[]; loose: string[] }
 
@@ -99,7 +101,10 @@ export function ReviewPage() {
   const days = useTimeline(filter, search)
   const shown = days.slice(0, limit)
   const gallery = days.flatMap((item) => [...item.journals.flatMap((entry) => entry.assetIds), ...item.tx.flatMap((entry) => entry.assetIds ?? []), ...item.loose]).filter((id) => ix.asset(id))
-  const tags = [...new Set([...ix.journals.flatMap((item) => item.tags), ...ix.tx.filter((item) => item.worthy).flatMap((item) => item.tags)])].slice(0, 14)
+  const [allTags, setAllTags] = useState(false)
+  const tags = [...new Set([...ix.journals.flatMap((item) => item.tags), ...ix.tx.filter((item) => item.worthy).flatMap((item) => item.tags)])]
+  // 收起时，正在筛的那个标签就算排在后面也留着
+  const listedTags = allTags ? tags : tags.filter((tag, index) => index < FEW_TAGS || tag === filter)
   const latest = [...ix.assets].sort((a, b) => b.createdAt - a.createdAt)
   const pick = (value: string) => { setFilter(value); setLimit(PAGE) }
   const option = (value: string, text: string) => <button key={value} type="button" aria-pressed={filter === value} onClick={() => pick(filter === value ? ALL : value)}>{text}</button>
@@ -111,7 +116,7 @@ export function ReviewPage() {
     <div className="rg">
       <div ref={column}>
         <div className="searchbox"><Icon name="search" /><input type="search" aria-label="搜索记事和账目" placeholder="搜索记事和账目" value={search} onChange={(event) => { setSearch(event.target.value); setLimit(PAGE) }} /></div>
-        <div className="tags">{option(ALL, '全部')}{option(MEANINGFUL, '有意义')}{option(WITH_PHOTO, '有照片')}{tags.map((tag) => option(tag, `#${tag}`))}</div>
+        <div className="tags">{option(ALL, '全部')}{option(MEANINGFUL, '有意义')}{option(WITH_PHOTO, '有照片')}{listedTags.map((tag) => option(tag, `#${tag}`))}{tags.length > FEW_TAGS && <button type="button" aria-expanded={allTags} onClick={() => setAllTags(!allTags)}>{allTags ? '收起标签' : `全部 ${tags.length} 个标签`}</button>}</div>
         {shown.length ? <div className="tl">{shown.map((item, index) => {
           const month = item.date.slice(0, 7)
           const first = index === 0 || shown[index - 1].date.slice(0, 7) !== month

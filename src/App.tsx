@@ -93,7 +93,12 @@ export default function App() {
 
   const pin = snapshot?.meta.find((item) => item.key === 'pinAuth')?.value as PinRecord | undefined
   useEffect(() => {
-    const lockFromOtherTab = () => {
+    const lockFromOtherTab = ({ data }: MessageEvent) => {
+      // 别的标签页关掉了隐私锁：数据库里确实没有了才放开这一页
+      if (data === 'off') {
+        void repository.getMeta<PinRecord | null>('pinAuth').then(async (record) => { if (!record) { await refresh(); setLocked(false); setLockReadFailed(false) } }).catch(() => {})
+        return
+      }
       setLocked(true)
       setLockVersion((version) => version + 1)
       void refresh().then(() => setLockReadFailed(false), () => setLockReadFailed(true))

@@ -25,5 +25,5 @@ export async function verifyPin(pin: string, record: PinRecord): Promise<boolean
   return next.hash === record.hash
 }
 
-// 只广播上锁信号，PIN 记录始终从本机数据库读取。
+// 只广播 'lock'（上锁）和 'off'（关掉了隐私锁）这两个信号，PIN 记录始终从本机数据库读取。
 export const lockChannel = typeof window !== 'undefined' ? new BroadcastChannel('folio-lock') : null

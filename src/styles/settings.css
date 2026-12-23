@@ -63,6 +63,9 @@
 .qr img { border-radius: 8px; background: #fff; }
 .cam video { width: 100%; background: #000; aspect-ratio: 1; object-fit: cover; border-radius: 8px; }
 .preview { max-height: 360px; overflow: auto; border-top: 1px solid var(--ln); }
+.preview select { width: auto; max-width: 9em; }
+/* 窄屏把金额和分类上下叠起来，备注才有地方 */
+@media (max-width: 600px) { .preview .srow > .ctl { flex-direction: column-reverse; align-items: flex-end; } }
 
 /* 账户、分类、固定收支 */
 .det .card > h2 + div > .grow:first-child > div > .srow { border-top: 1px solid var(--ln); }

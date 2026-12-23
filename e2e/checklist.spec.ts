@@ -222,7 +222,8 @@ test.describe('设置', () => {
   })
 
   test('隐私锁：更换 PIN，立即上锁，侧栏也能锁', async ({ app }) => {
-    const set = async (pin: string) => {
+    const set = async (pin: string, current?: string) => {
+      if (current) await app.getByLabel('现在的 PIN').fill(current)
       await app.locator('#pin').fill(pin)
       await app.getByLabel('再输一次 PIN').fill(pin)
       await app.getByRole('button', { name: '保存 PIN' }).click()
@@ -233,7 +234,7 @@ test.describe('设置', () => {
     await expect(app.getByRole('button', { name: '立即上锁' })).toBeDisabled()
     await set('1234')
     await expect(app.locator('#set-lock')).toContainText('换一个 PIN')
-    await set('5678')
+    await set('5678', '1234')
     await app.getByRole('button', { name: '立即上锁' }).click()
     await unlock('1234')
     await expect(app.locator('.lock')).toContainText('不对')
@@ -257,6 +258,7 @@ test.describe('设置', () => {
       const gate = new Promise<void>((open) => Object.assign(window, { open }))
       crypto.subtle.deriveBits = async (...args) => { await gate; return derive(...args) }
     })
+    await app.getByLabel('现在的 PIN').fill('1234')
     await type('5678')
     await save.click()
     await expect(lock).toBeDisabled()

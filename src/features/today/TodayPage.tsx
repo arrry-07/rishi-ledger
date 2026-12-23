@@ -21,7 +21,7 @@ function Notices({ isToday, drafts, onDraft }: { isToday: boolean; drafts: strin
   const today = todayISO()
   const due = isToday ? dueRules : []
   const sync = isToday ? syncReminder(syncState) : null
-  const backup = isToday ? backupReminder(snapshot) : null
+  const backup = isToday ? backupReminder(snapshot, Date.now(), syncState.enabled) : null
   const post = async ({ rule, dates }: DueRule) => {
     let saved = 0
     for (const day of dates) if (await repository.postRecurringRule(rule, recurringToTransaction(rule, day), day)) saved += 1

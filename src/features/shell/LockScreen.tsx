@@ -10,9 +10,10 @@ export function LockScreen({ readFailed, refresh, onUnlock }: { readFailed: bool
   const screen = useRef<HTMLDivElement>(null)
   const submit = async () => {
     try {
-      const record = await repository.getMeta<PinRecord>('pinAuth')
-      if (record && await verifyPin(pin, record) && (await repository.getMeta<PinRecord>('pinAuth'))?.hash === record.hash) {
-        if (readFailed) await refresh()
+      const record = await repository.getMeta<PinRecord | null>('pinAuth')
+      // 没有记录是隐私锁已经在别处关掉了，这一页没收到信号
+      if (!record || await verifyPin(pin, record) && (await repository.getMeta<PinRecord | null>('pinAuth'))?.hash === record.hash) {
+        if (readFailed || !record) await refresh()
         // 再次收到上锁信号时旧锁屏已卸载，丢弃过期的验证结果。
         if (screen.current) onUnlock()
         return

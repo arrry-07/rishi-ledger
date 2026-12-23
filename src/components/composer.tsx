@@ -7,10 +7,10 @@ import { parseNaturalLanguage } from '../domain/nlp/localParser'
 import { queryTransactions, type QueryResult } from '../domain/nlp/queryEngine'
 import type { JournalDraft, ParseResult, QueryDSL } from '../domain/nlp/types'
 import { toCents } from '../domain/money'
-import type { MediaAsset } from '../domain/types'
+import type { MediaAsset, Transaction } from '../domain/types'
 import { cssVars } from '../lib/css'
 import { dayLabel, nowHM, rangeLabel, todayISO } from '../lib/date'
-import { countRecords, handAdded, liveDraft, needsCheck, toDraft, toRecords, wantsPhotoNote, withoutRow, type Draft, type DraftJournal, type DraftTx } from '../lib/draft'
+import { countRecords, handAdded, liveDraft, needsCheck, toDraft, toRecords, transferPair, wantsPhotoNote, withoutRow, type Draft, type DraftJournal, type DraftTx } from '../lib/draft'
 import { uid, yuan } from '../lib/format'
 import { accountFor, categoryFor, pickable } from '../lib/ledger'
 import { filesToAssets } from '../lib/photos'
@@ -41,7 +41,8 @@ function emptyComposer(date: string) {
   return {
     date, mode: 'natural' as 'natural' | 'manual', input: '', draft: null as Draft | null,
     photos: [] as MediaAsset[],
-    manual: { type: 'expense' as 'expense' | 'income', amount: '', category: '', account: '', note: '', worthy: false }
+    // target 是转账的转入账户；旧版本存下的草稿没有它
+    manual: { type: 'expense' as Transaction['type'], amount: '', category: '', account: '', target: '', note: '', worthy: false }
   }
 }
 
@@ -199,12 +200,16 @@ export function useComposer(initial: string, onSaved: (saved: Saved) => void, dr
   const saveManual = () => run(async () => {
     const amountCents = toCents(manual.amount)
     if (amountCents <= 0) { toast('先填一个大于 0 的金额'); return }
-    const category = manual.category ? categoryFor(snapshot.categories, manual.category, manual.type) : pickable(ix.categories, manual.type)[0]
+    const { type } = manual
+    const pair = type === 'transfer' ? transferPair(ix.accounts, manual.account, manual.target) : undefined
+    if (pair && !pair.target) { toast('转账要两个账户，先去加账户'); return }
+    const category = type === 'transfer' ? categoryFor(snapshot.categories, '内部转账')
+      : manual.category ? categoryFor(snapshot.categories, manual.category, type) : pickable(ix.categories, type)[0]
     const id = uid('tx')
     const remaining = { ...local.value, manual: { ...manual, amount: '', note: '', worthy: false }, photos: [] }
     await repository.putBatch([{
-      id, date, time: date === todayISO() ? nowHM() : '', type: manual.type, amountCents, categoryId: category?.id ?? '', accountId: accountFor(snapshot.accounts, manual.account)?.id ?? '',
-      note: manual.note.trim() || category?.name || '日常消费', tags: [], worthy: manual.worthy, source: 'manual', assetIds: photos.map((item) => item.id), updatedAt: Date.now(), deletedAt: null
+      id, date, time: date === todayISO() ? nowHM() : '', type, amountCents, categoryId: category?.id ?? '', accountId: (pair ? pair.source : accountFor(snapshot.accounts, manual.account))?.id ?? '', targetAccountId: pair?.target?.id,
+      note: manual.note.trim() || (pair ? '账户间转账' : category?.name || '日常消费'), tags: [], worthy: !pair && manual.worthy, source: 'manual', assetIds: photos.map((item) => item.id), updatedAt: Date.now(), deletedAt: null
     }], [], uid('batch'), freshPhotos(), local.key, remaining)
     afterCommit(remaining)
     await refresh()
@@ -265,16 +270,21 @@ function Photos({ c }: { c: Composer }) {
 }
 
 function Manual({ c, bare }: { c: Composer; bare?: boolean }) {
-  const { ix } = useApp()
+  const { ix, go } = useApp()
   const { manual } = c
   const set = (patch: Partial<Composer['manual']>) => c.setManual((current) => ({ ...current, ...patch }))
+  const pair = manual.type === 'transfer' ? transferPair(ix.accounts, manual.account, manual.target) : undefined
+  const account = (label: string, value: string | undefined, options: typeof ix.accounts, key: 'account' | 'target') =>
+    <Field label={label}><select value={value} onChange={(event) => set({ [key]: event.target.value })}>{options.map((item) => <option key={item.id} value={item.name}>{item.name}</option>)}</select></Field>
   return <div className="manual">
-    <Field label="类型"><select value={manual.type} onChange={(event) => set({ type: event.target.value as 'expense' | 'income', category: '' })}><option value="expense">支出</option><option value="income">收入</option></select></Field>
+    <Field label="类型"><select value={manual.type} onChange={(event) => set({ type: event.target.value as Transaction['type'], category: '' })}><option value="expense">支出</option><option value="income">收入</option><option value="transfer">转账</option></select></Field>
     <Field label="金额（元）"><input type="text" id={bare ? 'cin-drawer' : 'cin'} data-autofocus className="num" inputMode="decimal" placeholder="0.00" value={manual.amount} onChange={(event) => set({ amount: event.target.value })} /></Field>
-    <Field label="分类"><select value={manual.category} onChange={(event) => set({ category: event.target.value })}>{pickable(ix.categories, manual.type).map((item, index) => <option key={item.id} value={index === 0 ? '' : item.name}>{item.name}</option>)}</select></Field>
-    <Field label="账户"><select value={manual.account || accountFor(ix.accounts, '')?.name} onChange={(event) => set({ account: event.target.value })}>{ix.accounts.map((item) => <option key={item.id} value={item.name}>{item.name}</option>)}</select></Field>
-    <div className="broad"><Field label="备注"><input type="text" placeholder="这笔钱去了哪里" value={manual.note} onChange={(event) => set({ note: event.target.value })} /></Field></div>
-    <label className="check"><input type="checkbox" checked={manual.worthy} onChange={(event) => set({ worthy: event.target.checked })} />值得的花费</label>
+    {manual.type !== 'transfer' && <Field label="分类"><select value={manual.category} onChange={(event) => set({ category: event.target.value })}>{pickable(ix.categories, manual.type).map((item, index) => <option key={item.id} value={index === 0 ? '' : item.name}>{item.name}</option>)}</select></Field>}
+    {account(pair ? '转出账户' : '账户', manual.account || accountFor(ix.accounts, '')?.name, ix.accounts, 'account')}
+    {pair?.target && account('转入账户', pair.target.name, pair.others, 'target')}
+    <div className="broad"><Field label="备注"><input type="text" placeholder={pair ? '可以不写' : '这笔钱去了哪里'} value={manual.note} onChange={(event) => set({ note: event.target.value })} /></Field></div>
+    {!pair && <label className="check"><input type="checkbox" checked={manual.worthy} onChange={(event) => set({ worthy: event.target.checked })} />值得的花费</label>}
+    {pair && !pair.target && <p className="hintline broad" role="status"><span>转账要两个账户，现在只有一个。先去加账户。</span><Button small onClick={() => go('settings', 'accounts')}>去加账户</Button></p>}
   </div>
 }
 

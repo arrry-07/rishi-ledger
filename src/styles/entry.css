@@ -23,6 +23,8 @@
 .pics .hintline { flex: 1 1 260px; }
 .manual { padding: 4px 4px 8px; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
 .manual .broad { grid-column: span 3; }
+/* 转账没有「值得」这一格，备注或提示占满一行 */
+.manual .broad:last-child, .manual .hintline { grid-column: 1 / -1; }
 .manual .check { align-self: end; }
 
 /* 确认清单 */

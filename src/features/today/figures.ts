@@ -65,13 +65,14 @@ export function pastDays(ix: LedgerIndex, date: string, limit: number): { days: 
   return { days, more: all.length > limit }
 }
 
-/** 今日页要不要提醒备份。从没备份过时，只有记过自己的东西才提醒，光看演示数据不用。 */
-export function backupReminder(snapshot: LedgerSnapshot, now = Date.now()): string | null {
+/** 今日页要不要提醒备份。从没备份过时，只有记过自己的东西才提醒，光看演示数据不用。synced 是开着云同步：账目另有一份，照片没有。 */
+export function backupReminder(snapshot: LedgerSnapshot, now = Date.now(), synced = false): string | null {
   const days = daysSinceBackup(snapshot.meta, now)
   if (!backupStale(days)) return null
-  if (days !== null) return `上次备份是 ${days} 天前。`
+  const photos = synced ? '云同步不带照片，照片只在这台设备上。' : ''
+  if (days !== null) return `上次备份是 ${days} 天前。${photos}`
   const own = [...snapshot.transactions, ...snapshot.journalEntries].some((item) => !item.deletedAt && !item.id.startsWith('demo-'))
-  return own ? '还没有备份过，数据只在这个浏览器里。' : null
+  return own ? `还没有备份过${synced ? `。${photos}` : '，数据只在这个浏览器里。'}` : null
 }
 
 export function syncReminder(state: Pick<CloudSyncState, 'enabled' | 'phase' | 'error' | 'clockSkewWarning'>): string | null {
