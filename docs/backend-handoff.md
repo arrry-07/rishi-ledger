@@ -1,12 +1,29 @@
 # 云同步后端交接文档
 
-同步码版已上线，最近一次全面检查见 [PR #19 记录](#2026-12-23-全面检查pr-19)。[最简登录](#最简登录客户端交接)已接上界面（设置 → 账号和同步）。合并前必须先在线上 D1 建 `accounts` 表，步骤见 [deploy.md](deploy.md) 的「登录版上线顺序」。
+同步码和[账号登录](#最简登录客户端交接)均已上线，入口在「设置 → 账号和同步」。现有生产库已建 `accounts`，无需重复执行迁移。未完成的实测见[长期规划](ROADMAP.md#32-做了但没有实测)。
+
+## 2026-12-23 登录版上线与 CI 修复
+
+[PR #23](https://github.com/arrry-07/rishi-ledger/pull/23) 合入路线图。[PR #24](https://github.com/arrry-07/rishi-ledger/pull/24) 将登录版和阶段 2 第一批功能合入 `master`（[`01c9d5b`](https://github.com/arrry-07/rishi-ledger/commit/01c9d5b)），随后 [`ca3e650`](https://github.com/arrry-07/rishi-ledger/commit/ca3e650) 仅修复两条浏览器测试的等待条件。
+
+- Chrome 与 Orca 的本机账本内容不同，**两份 ZIP 均已单独备份并通过恢复比对和校验**。根据项目主人转交的 Cloudflare 后台执行报告，迁移前约 18:28（北京时间）取得 D1 Time Travel 恢复书签，随后在原库执行 [0002](../migrations/0002_create_accounts.sql)。新表的 8 个字段、主键、唯一索引及默认值均核对通过。迁移时 `accounts` 为 0 行，`ledgers` 前后均为 1 行，未更改绑定或密钥。
+- **线上只读验证**覆盖今日页和「设置 → 账号和同步」。独立 Chrome 窗口能打开这两个页面，主 JS 和 CSS 与 PR #24 的本地构建产物逐字节一致。首页返回 200，`GET /api/account/login` 返回 405，未登录的 `GET /api/account` 返回 401。未用真实账本做注册、换账本或跨设备写入测试。
+- 核实所有提交已合入后，**移除 10 个附属工作树和对应分支**，只留 `master`。两份账本备份、独有交接资料和复审记录均已保留，临时产物移入回收站。
+
+[合并后首轮 CI](https://github.com/arrry-07/rishi-ledger/actions/runs/51309867431/attempts/1) 有两条浏览器用例失败，[复跑](https://github.com/arrry-07/rishi-ledger/actions/runs/51309867431/attempts/2) 时 PIN 用例仍失败。两处断言都可能在操作结束前读到旧界面上的内容。修复保留了原有业务断言。
+
+| 用例 | 过早成立的条件 | 修复后的等待条件 |
+| --- | --- | --- |
+| [换账本时清除草稿](../e2e/account.spec.ts) | 确认框也显示目标用户名 | 等「立即同步」按钮出现，再核对用户名和草稿 |
+| [更换和关闭隐私锁](../e2e/stage2-a.spec.ts) | 上一次输错 PIN 的提示仍在 | 等本次校验清空旧 PIN 输入框，再核对提示和新 PIN |
+
+[修复后首次 CI](https://github.com/arrry-07/rishi-ledger/actions/runs/51317897989) 通过类型检查和构建，单测 811 通过、2 跳过，Chrome 回归 265/265 通过。没有增加重试或延长超时。该提交的 [Workers Builds 检查](https://github.com/arrry-07/rishi-ledger/runs/158533427400)也已通过，自动部署后复测上述三个 HTTP 状态码，结果一致。
 
 ## 目标
 
 同一个人的手机和电脑打开线上网站，账目、记事、分类、账户、固定收支、攒钱目标和每日心情保持一致。只用免费额度。
 
-这一期不做：照片同步、多人共享账本、邮箱注册、网页端大模型（**此条已改变**：后续任务 5 加了经本站转发的智谱识别，见 [llm-local-api.md](llm-local-api.md)）。
+当前不支持照片同步、多人共享账本或邮箱注册。网页端已支持经本站转发的[智谱识别](llm-local-api.md)。
 
 ## 现状
 
@@ -151,13 +168,13 @@ D1 单行上限 2,000,000 字节（2026-12-20 查证）。先压缩再加密，�
 
 - `npm run typecheck`、`npm test`、`npm run build`、`npm run test:e2e` 全过，GitHub Actions 变绿。
 - 自动测试覆盖：两台设备同时新增都保留；一台改一台删取较新的；同一目标各存一笔都保留；撤销和清空不复活；412 后重试成功；断网后恢复；同步过程中新记的账不丢；密文里搜不到明文；错误令牌读不到数据。
-- 旧数据不用迁移，没开同步的人行为不变。
+- 已有账本无需改写。登录功能只新增 `accounts` 表，未开启同步的用户仍可在本机记账。
 
 ## 约束
 
 - 只用 Cloudflare 免费额度，不开通付费项目。
 - 不提交任何密钥，`SETUP_CODE` 由用户自己在 Cloudflare 后台填写。
-- 创建 D1 数据库、填密钥、合并到 `master` 都先征得用户同意（PR #19 已单独授权）。合并会直接发布到线上。
+- 创建 D1 数据库、填密钥、合并到 `master` 都先征得用户同意（历史授权只适用于当次操作）。合并会直接发布到线上。
 - 动手前让用户先导出一份 ZIP 备份。
 - 不改数据库里已有字段的含义，金额一律是整数分。
 
@@ -166,10 +183,10 @@ D1 单行上限 2,000,000 字节（2026-12-20 查证）。先压缩再加密，�
 ```text
 你来接手「日拾」记账网站的后续优化与新功能。GitHub 私有仓库 arrry-07/rishi-ledger，线上地址 https://rishi-ledger.hjbc59897.workers.dev。
 
-先跑 `python -B "$HOME/.config/magpie/agent-infra/bin/agent_state.py" recover rishi-cloud-sync --brief` 恢复 MA-1213 状态并核对当前分支、工作树与验收项，再读 docs/backend-handoff.md、README.md 和相关源码；以实测代码为准。
-云同步、扫码兼容和图片读取（PR #3-#11）已合并到 master (d86c54d) 并上线，用户反馈同步后能看到测试账。请从最新 origin/master 的独立工作树开新分支，勿碰主仓 D:\codex\每日记录网站\my-account-app 里的改动。
+先读 docs/backend-handoff.md、docs/ROADMAP.md、README.md 和相关源码。复查这次发布时，可用 python -B "$HOME/.config/magpie/agent-infra/bin/agent_state.py" recover rishi-pr24-20261223 --brief 查看本机记录。
+本次收尾和测试修复见文首「2026-12-23 登录版上线与 CI 修复」。请先核对最新 origin/master、工作树和 CI，再从独立工作树开新分支，保留主仓已有改动。
 
-先看「后续任务进展」里的未实测项，再按我说的方向推进，一次一个 PR。
+按路线图中的未实测项和我指定的方向推进，一次一个 PR。
 
 红线：严禁新建 D1、修改 DB 绑定或 SETUP_CODE，不读取或输出任何密钥/同步码，不开通付费服务；需要登录态的 Cloudflare 后台操作只给提示词让我转交 muse。完成后跑 npm run typecheck、npm test、npm run build、npm run test:e2e，推送并开 PR 等我确认合并。
 ```
