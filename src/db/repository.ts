@@ -637,8 +637,8 @@ export class LedgerRepository {
       if (replace) await this.ensureBasicsInTx()
       await this.database.meta.put(config)
       if (options) await this.database.meta.put({ key: LAST_LEDGER, value: options.ledgerId, updatedAt: config.updatedAt })
-      // 清空后仍能撤销整本旧账，不能把这个操作带进新账号。
-      const switched = options?.login && last !== options.ledgerId
+      // 同步码和账号都可能在清空本机后接入另一本账。
+      const switched = incoming && last !== options?.ledgerId
       return { merged, resetUndo: switched || replace || local !== latest }
     })
     if (result.resetUndo) this.stack.clear()
@@ -1191,7 +1191,3 @@ export class LedgerRepository {
 }
 
 export const repository = new LedgerRepository()
-
-export function recordUpdated<T extends { updatedAt: number }>(record: T): T { return { ...record, updatedAt: Date.now() } }
-
-export type RepositoryTables = Table<Account> | Table<Category> | Table<Transaction> | Table<JournalEntry> | Table<MediaAsset> | Table<RecurringRule> | Table<SavingsGoal> | Table<AppMetaRecord>

@@ -124,6 +124,29 @@ describe('LedgerRepository 同步边界', () => {
   let repo: LedgerRepository
   let dbCounter = 0
 
+  it('本机清空后用同步码接入新账本，旧撤销按钮也失效', async () => {
+    await repo.putTransaction(makeTx('old', '旧账'))
+    await repo.clearLedger()
+    const clear = stack.peek()!
+    await repo.commitCloudConnection({ key: 'cloudSync', value: {}, updatedAt: 123 }, { transactions: [makeTx('new', '新账')] }, { ledgerId: 'new' })
+    expect(await stack.undo(clear)).toBe(false)
+    expect((await repo.snapshot()).transactions.map(row => row.id)).toEqual(['new'])
+  })
+
+  it('清演示时保留停用和删除的版本，旧备份不能复活', async () => {
+    await repo.seedDemo()
+    const old = await repo.snapshot()
+    const stamp = old.accounts[0].updatedAt + 100
+    await repo.mergeSnapshot({
+      accounts: [{ ...old.accounts[0], deletedAt: stamp, updatedAt: stamp }],
+      categories: [{ ...old.categories[0], deletedAt: stamp, updatedAt: stamp }]
+    })
+    await repo.commitCloudConnection({ key: 'cloudSync', value: {}, updatedAt: 123 }, old)
+    const result = await repo.snapshot()
+    expect(result.accounts[0].deletedAt).toBe(stamp)
+    expect(result.categories[0].deletedAt).toBe(stamp)
+  })
+
   it('入账事务写回另一种方式的未提交内容', async () => {
     const keep = { input: '晚餐', manual: { amount: '' } }
     await database.drafts.put({ key: 'today', value: { ...keep, manual: { amount: '9' } } })
