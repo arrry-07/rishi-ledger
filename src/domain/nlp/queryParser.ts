@@ -92,7 +92,7 @@ export function readQuery(input: string, now = new Date(), context: NLPContext =
   const byCategory = flow === 'income' || flow === 'expense'
   const words = input.replace(period?.word ?? '', '')
   const ask = words.search(/多少|几块|几笔/)
-  const hits = [...words.matchAll(/(收入|进账|赚)|(支出|花费|开销|开支|消费|花销|发了)|(收(?:了|到)?(?=多少|几块|几笔))|([花付用](?:了|掉|出去)?(?=多少|几块|几笔))/g)]
+  const hits = [...words.matchAll(/(收入|进账|赚)|(支出|花费|开销|开支|消费|花销|红包.{0,3}发了|发了.{0,4}红包)|(收(?:了|到)?(?=多少|几块|几笔))|([花付用](?:了|掉|出去)?(?=多少|几块|几笔))/g)]
   const closest = (ask >= 0 ? hits.filter((hit) => hit.index < ask).at(-1) : hits.at(-1)) ?? hits[0]
   const direction = closest ? (closest[1] || closest[3] ? 'income' : 'expense') : inferFlow(words)
   const custom = byCategory ? customCategory(words, direction, context, true) : undefined

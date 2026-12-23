@@ -68,6 +68,8 @@ describe('local natural language parser', () => {
     ['本月工资花了多少', 'expense'],
     ['本月卖书赚了多少', 'income'],
     ['本月红包发了多少', 'expense'],
+    ['本月工资发了多少', 'income'],
+    ['奖金发了几笔', 'income'],
     ['本月红包收了多少', 'income'],
     ['本月收入花销多少', 'expense'],
     ['本月花销收入多少', 'income']
