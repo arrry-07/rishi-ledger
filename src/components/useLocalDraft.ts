@@ -47,6 +47,7 @@ export function useLocalDraft<T extends object>(key: string, initial: T, options
     restoring: false,
     wipeEpoch: draftWipeEpoch,
     ownerEpoch: null as string | null,
+    loading: false,
     loadSeq: 0,
     queue: Promise.resolve()
   }), [key])
@@ -61,6 +62,7 @@ export function useLocalDraft<T extends object>(key: string, initial: T, options
     const seq = ++current.loadSeq
     current.wipeEpoch = draftWipeEpoch
     current.ownerEpoch = null
+    current.loading = true
     current.generation++
     current.version++
     if (current.active) setLoaded('')
@@ -72,10 +74,13 @@ export function useLocalDraft<T extends object>(key: string, initial: T, options
       }
     }
     const startVersion = current.version
+    const startGeneration = current.generation
+    const startWipe = current.wipeEpoch
     return repository.readDraft<T>(key)
       .then(async ({ value: raw, epoch }) => {
         const next = raw === undefined ? undefined : await detach(raw)
         if (!current.active || current.loadSeq !== seq || current.wipeEpoch !== draftWipeEpoch) return
+        current.loading = false
         current.ownerEpoch = epoch
         if (current.version === startVersion) {
           current.version++
@@ -88,10 +93,26 @@ export function useLocalDraft<T extends object>(key: string, initial: T, options
             setValue(current.initial)
             setDirty(false)
           }
+        } else {
+          // 刚挂载时用户在读草稿完成前已经输入：用本次读取的归属代次补落盘，不丢按键。
+          const pendingVersion = current.version
+          const pendingValue = current.value
+          void enqueue(async () => {
+            if (current.version !== pendingVersion || current.generation !== startGeneration || current.wipeEpoch !== draftWipeEpoch || current.wipeEpoch !== startWipe || current.ownerEpoch !== epoch) {
+              return
+            }
+            try {
+              const ok = await repository.saveDraft(key, pendingValue, epoch)
+              if (!ok) await handleConflict(epoch)
+            } catch {
+              if (current.wipeEpoch === draftWipeEpoch) toast('草稿未能保存，请检查本机存储空间')
+            }
+          })
         }
         setLoaded(key)
       })
       .catch(() => {
+        if (current.loadSeq === seq) current.loading = false
         if (current.active && current.loadSeq === seq && current.wipeEpoch === draftWipeEpoch) {
           toast('本机草稿读取失败')
         }
@@ -101,6 +122,7 @@ export function useLocalDraft<T extends object>(key: string, initial: T, options
   const handleConflict = async (staleEpoch: string, notify = true): Promise<void> => {
     if (current.wipeEpoch !== draftWipeEpoch || current.ownerEpoch !== staleEpoch) return
     current.ownerEpoch = null
+    current.loading = false
     current.generation++
     current.version++
     undoStack.clearEpoch(staleEpoch)
@@ -231,13 +253,15 @@ export function useLocalDraft<T extends object>(key: string, initial: T, options
   const change = (patch: Partial<T> | ((value: T) => Partial<T>)) => {
     // 清空、入账、冲突刷新或忘 PIN 重置后，晚到的图片压缩和语音回调不能重建草稿。
     const writeEpoch = current.ownerEpoch
-    if (!writeEpoch || current.generation !== generation || current.wipeEpoch !== draftWipeEpoch) return
+    if (current.generation !== generation || current.wipeEpoch !== draftWipeEpoch) return
+    if (!writeEpoch && !(current.active && current.loading)) return
     const writeVersion = ++current.version
     const writeGeneration = current.generation
     const writeWipe = current.wipeEpoch
     const next = { ...current.value, ...(typeof patch === 'function' ? patch(current.value) : patch) }
     current.value = next
     if (current.active) { setValue(next); setDirty(true) }
+    if (!writeEpoch) return
     // 在事件内排队写入，关闭抽屉后也能完成，且不乱序覆盖快速清空。
     void enqueue(async () => {
       if (current.version !== writeVersion || current.generation !== writeGeneration || current.wipeEpoch !== draftWipeEpoch || current.wipeEpoch !== writeWipe || current.ownerEpoch !== writeEpoch) {
@@ -261,7 +285,7 @@ export function useLocalDraft<T extends object>(key: string, initial: T, options
     }
   }
 
-  return { key, value: ready ? value : initial, ready, dirty, field, change, clear, reset, reload, restore, prepareSubmit, conflict }
+  return { key, value: ready || dirty ? value : initial, ready, dirty, field, change, clear, reset, reload, restore, prepareSubmit, conflict }
 }
 
 /** 同一事件循环内的快捷键和连点也必须共用这把锁。 */

@@ -339,6 +339,22 @@ for (const action of ['清空并撤销', '继续编辑', '入账'] as const) {
     await expect(app.locator('#cin')).toBeEditable()
     await expect(app.locator('#cin')).toHaveValue('')
     await app.fill('#cin', '新账本的私人草稿')
+    await expect(app.locator('#cin')).toHaveValue('新账本的私人草稿')
+    // WebKit 的 IndexedDB 落盘较慢，等草稿事务提交后再 reload，避免强刷中止写入。
+    await expect.poll(() => app.evaluate(() => new Promise<string>((resolve) => {
+      const req = indexedDB.open('folio-db')
+      req.onsuccess = () => {
+        const tx = req.result.transaction('drafts', 'readonly')
+        const get = tx.objectStore('drafts').getAll()
+        get.onsuccess = () => {
+          const rows = (get.result ?? []) as Array<{ value?: { input?: string } }>
+          resolve(rows.find((row) => row.value?.input)?.value?.input ?? '')
+          req.result.close()
+        }
+        get.onerror = () => { resolve(''); req.result.close() }
+      }
+      req.onerror = () => resolve('')
+    }))).toBe('新账本的私人草稿')
     await app.reload()
     await expect(app.locator('#cin')).toHaveValue('新账本的私人草稿')
 

@@ -34,6 +34,7 @@ test('撤销前已输入新草稿时，不覆盖新内容', async ({ app }) => {
   await app.fill('#cin', '第一份长日记')
   await app.locator('.composer').getByText('清空草稿').first().click()
   await expect(app.locator('#cin')).toHaveValue('')
+  await expect(app.locator('.toast')).toContainText('草稿已清空')
   await app.fill('#cin', '刚写的新日记')
   await app.locator('.toast').getByRole('button', { name: '撤销' }).click()
   await expect(app.locator('.toast')).not.toContainText('草稿已清空')
