@@ -45,8 +45,9 @@ function asTransfer(draft: TransactionDraft, part: MoneyPart, context: NLPContex
 function draftOf(part: MoneyPart, context: NLPContext): TransactionDraft {
   const inferred = inferFlow(part.text)
   const custom = customCategory(part.text, inferred, context)
-  const type = custom?.flow ?? inferred
-  const name = custom?.name ?? matchCategory(part.text, type, categoryNames(context))
+  // 分类只能补充没说清的方向，不能把退款等明确收入反转成支出。
+  const type = custom ? inferFlow(part.text.replace(custom.name, ''), custom.flow) : inferred
+  const name = custom?.flow === type ? custom.name : matchCategory(part.text, type, categoryNames(context, false, type))
   return {
     id: uid('tx'),
     date: context.date ?? localDate(),

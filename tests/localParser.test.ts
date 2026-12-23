@@ -3,6 +3,35 @@ import { parseChineseNumber, parseNaturalLanguage, parseQueryDSL } from '../src/
 import { systemPrompt } from '../src/domain/nlp/aiAdapter'
 
 describe('local natural language parser', () => {
+  const directions = { categoryRows: [
+    { id: 'cafe', name: '猫咖', flow: 'expense', deletedAt: null },
+    { id: 'side', name: '副业', flow: 'income', deletedAt: null },
+    { id: 'cat-learning', name: '学习成长', flow: 'expense', deletedAt: null }
+  ] as const }
+
+  it.each([
+    ['收到猫咖退款 25 元', 'income', '其他收入'],
+    ['猫咖退了 25 元', 'income', '其他收入'],
+    ['收到猫咖 25 元', 'income', '其他收入'],
+    ['花了 50 元买副业资料', 'expense', '学习成长'],
+    ['副业花 50 元', 'expense', '其他'],
+    ['副业付 50 元', 'expense', '其他'],
+    ['副业 50 元', 'income', '副业']
+  ])('明确的收支不能被分类反转 %s', (text, type, category) => {
+    expect(parseNaturalLanguage(text, directions).transactions[0]).toMatchObject({ type, category })
+  })
+
+  it.each([
+    ['本月猫咖收入多少', 'income', '猫咖'],
+    ['本月猫咖收了多少', 'income', '猫咖'],
+    ['本月支付宝副业有几笔', 'income', '副业'],
+    ['本月副业花了多少', 'expense', '副业'],
+    ['本月副业用了多少', 'expense', '副业'],
+    ['本月副业有几笔', 'income', '副业']
+  ])('保留查账中明确指定的方向和分类 %s', (text, flow, name) => {
+    expect(parseNaturalLanguage(text, directions).query).toMatchObject({ flow, categoryNames: [name] })
+  })
+
   it('自定义直接命中优先，长名字优先，收入按真实方向，记账和模型提示词排除已删除', () => {
     const context = { categoryRows: [
       { id: 'cat-food', name: '餐饮', flow: 'expense', deletedAt: null },

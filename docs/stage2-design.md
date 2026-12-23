@@ -94,6 +94,7 @@
 - 在 `src/components/composer.tsx` 的共享 `context` 中加入 `categoryRows: snapshot.categories`，并把 `snapshot.categories` 加进 `useMemo` 依赖。保留在用账户名列表。新的分类参数优先于旧的 `categories: string[]`，不传时沿用原分类解析。
 - 同一份上下文供实时预览、重新拆分和本地提交的 `parseNaturalLanguage(text, context)`、`parseWithAIFallback`、`readImages` 使用。独立查账调用 `readQuery(text, now, context)` 或 `parseQueryDSL(text, now, context)`。入账和模型提示词只取在用分类，查账包含已删除分类。结果计算沿用 `queryTransactions(ix.tx, query, snapshot.categories, snapshot.accounts)`。
 - B8 复用 `TransactionDraft.check`，确认卡照旧提示核对。只有未指定付款方式的账目才会补上本句末尾的渠道。
+- 自定义分类可以推断未明说的收支方向。原话明确说了退款、收入或花费时，保留这个方向，记账改用同方向分类或兜底。查账同时保留指定的方向和分类，符合条件的流水可能为零。
 
 ### 规则错误
 

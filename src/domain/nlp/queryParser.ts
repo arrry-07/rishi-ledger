@@ -93,12 +93,15 @@ export function readQuery(input: string, now = new Date(), context: NLPContext =
   const rest = custom ? input.replace(custom.name, '') : input
   const accounts = [...new Set(findAccounts(rest, context.accounts).map((item) => item.name))]
   const topic = rest.replace(period?.word ?? '', '').replace(new RegExp(accountPattern(context.accounts), 'g'), '')
+  // 先去掉账户和分类名，避免「支付宝」的「付」把收入查成支出。
+  const direction = /收入|进账|赚|收(?:了|到)?(?:多少|几笔)/.test(topic) ? 'income'
+    : /支出|花|开销|开支|消费|付(?!宝)|用(?:了|掉)?多少/.test(topic) ? 'expense' : custom?.flow
   const category = custom?.name ?? (byCategory ? matchCategory(topic, flow, categoryNames(context, true)) : undefined)
   const missed = category ? '' : leftover(topic, [])
   return {
     query: {
       dateRange,
-      flow: custom?.flow ?? flow,
+      flow: custom ? direction : flow,
       categoryNames: category ? [category] : undefined,
       accountNames: accounts.length ? accounts : undefined,
       worthyOnly: /值得|高光/.test(input) || undefined,

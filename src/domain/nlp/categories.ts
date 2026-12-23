@@ -20,8 +20,9 @@ const INCOME_NAMES = [...INCOME.map(([name]) => name), '其他收入']
 
 export const CATEGORY_NAMES = [...new Set(EXPENSE.map(([name]) => name)), ...INCOME_NAMES]
 
-export function categoryNames(context: NLPContext, history = false): string[] {
-  return context.categoryRows?.filter(row => history || !row.deletedAt).map(row => row.name.trim()) ?? context.categories ?? CATEGORY_NAMES
+export function categoryNames(context: NLPContext, history = false, flow?: 'income' | 'expense'): string[] {
+  return context.categoryRows?.filter(row => (history || !row.deletedAt) && (!flow || flow === row.flow))
+    .map(row => row.name.trim()) ?? context.categories ?? CATEGORY_NAMES
 }
 
 export function customCategory(text: string, flow: 'income' | 'expense', context: NLPContext, history = false) {
