@@ -42,6 +42,7 @@ export interface ResetForForgottenPinOptions {
 }
 
 export interface SetMetaOptions {
+  expectedEpoch?: string
   /** 是否记入撤销栈并触发变更通知；同步状态等本机元信息传 false。 */
   recordUndo?: boolean
 }
@@ -49,6 +50,7 @@ export interface SetMetaOptions {
 export type ClearLedgerMode = 'local' | 'tombstone'
 
 export interface ClearLedgerOptions {
+  expectedEpoch?: string
   /** 离线全清时，联网后补清远端早于此刻、尚未拉取的记录。 */
   pendingCloudClearAt?: number
   /** 'local'（默认）：清表并可断开同步，兼容离线恢复旧备份；'tombstone'：保留墓碑与新时间戳，防止旧远端复活。 */
@@ -58,6 +60,7 @@ export interface ClearLedgerOptions {
 }
 
 export interface UndoAction {
+  epoch?: string
   applied?: LedgerSnapshot
   scope?: 'ledger' | 'settings'
   label: string
@@ -88,6 +91,10 @@ export class UndoStack {
 
   clear(): void { this.actions = [] }
 
+  clearEpoch(staleEpoch: string): void {
+    this.actions = this.actions.filter(item => item.epoch !== staleEpoch)
+  }
+
   appliedLedger(): LedgerSnapshot | undefined {
     return this.actions[0]?.applied
   }
@@ -110,10 +117,19 @@ function nextStamp(...timestamps: Array<number | null | undefined>): number {
 const PENDING_CLEAR = 'pendingCloudClearAt'
 const CLEAR_UNDO = 'cloudClearUndo'
 const LAST_LEDGER = 'lastLedgerId'
+const LAST_CLEAR_EPOCH = 'lastClearEpoch'
 const LOCAL_EPOCH = 'localEpoch'
 const LOCAL_WIPE_EPOCH = 'localWipeEpoch'
 const INITIAL_EPOCH = 'epoch:0'
-const PRIVATE_META_KEYS = new Set(['aiConfig', 'pinAuth', 'cloudSync', LAST_LEDGER, LOCAL_EPOCH, LOCAL_WIPE_EPOCH])
+const PRIVATE_META_KEYS = new Set(['aiConfig', 'pinAuth', 'cloudSync', LAST_LEDGER, LAST_CLEAR_EPOCH, LOCAL_EPOCH, LOCAL_WIPE_EPOCH])
+
+function epochValue(value: unknown): string {
+  return typeof value === 'string' && value ? value : INITIAL_EPOCH
+}
+
+export function snapshotEpoch(snapshot: LedgerSnapshot): string {
+  return epochValue(snapshot.meta.find(row => row.key === LOCAL_EPOCH)?.value)
+}
 
 function isSyncedMetaKey(key: string): boolean {
   return key.startsWith(DAY_PREFIX) || key === 'monthlyBudgetCents'
@@ -403,8 +419,11 @@ export class LedgerRepository {
   }
 
   private async readEpochInTx(): Promise<string> {
-    const value = (await this.database.meta.get(LOCAL_EPOCH))?.value
-    return typeof value === 'string' && value ? value : INITIAL_EPOCH
+    return epochValue((await this.database.meta.get(LOCAL_EPOCH))?.value)
+  }
+
+  private async assertEpochInTx(expectedEpoch: string): Promise<void> {
+    if (await this.readEpochInTx() !== expectedEpoch) throw new LedgerRuleError('stale_epoch')
   }
 
   private async readWipeEpochInTx(): Promise<number> {
@@ -569,6 +588,7 @@ export class LedgerRepository {
       return { previous, record, epoch }
     })
     this.stack.push({
+      epoch,
       label,
       undo: async () => {
         const changed = await this.database.transaction('rw', undoTables, async () => {
@@ -619,6 +639,7 @@ export class LedgerRepository {
     if (!result) return
     const undoTables = [...new Set([table, this.database.meta])]
     this.stack.push({
+      epoch: result.epoch,
       label,
       undo: async () => {
         const changed = await this.database.transaction('rw', undoTables, async () => {
@@ -637,12 +658,16 @@ export class LedgerRepository {
 
   async snapshot(): Promise<LedgerSnapshot> {
     await this.ready()
-    return this.database.transaction('r', this.database.tables, async () => this.readAllTables())
+    const book = await this.database.transaction('r', this.database.tables, async () => this.readAllTables())
+    // 清空标记仅用于本机接入判断，不能随备份、二维码或目录导出本机代次。
+    book.meta = book.meta.filter(row => row.key !== LAST_CLEAR_EPOCH)
+    return book
   }
 
-  async seedDemo(force = false): Promise<void> {
+  async seedDemo(force = false, options?: Pick<ClearLedgerOptions, 'expectedEpoch' | 'disconnectSync'>): Promise<void> {
     await this.ready()
     const previous = await this.database.transaction('rw', this.database.tables, async () => {
+      if (force && options?.expectedEpoch !== undefined) await this.assertEpochInTx(options.expectedEpoch)
       if (!force) {
         // 旧版本可能只有记事、账户或存款，从未创建流水和演示标记。
         if (await this.database.meta.get('demoMode')) return
@@ -659,7 +684,8 @@ export class LedgerRepository {
           ...before.meta.filter((row) => row.key === 'pinAuth' || row.key === LOCAL_WIPE_EPOCH),
           { key: 'demoMode', value: 'loaded', updatedAt: demo.accounts[0].updatedAt },
           { key: 'schemaVersion', value: SCHEMA_VERSION, updatedAt: stamp },
-          { key: LOCAL_EPOCH, value: epoch, updatedAt: stamp }
+          { key: LOCAL_EPOCH, value: epoch, updatedAt: stamp },
+          { key: LAST_CLEAR_EPOCH, value: epoch, updatedAt: stamp }
         ] }
         await this.writeAllTables(applied)
         await this.ensureBasicsInTx()
@@ -676,7 +702,10 @@ export class LedgerRepository {
         this.database.meta.put({ key: 'demoMode', value: 'loaded', updatedAt: demo.accounts[0].updatedAt })
       ])
     })
-    if (previous) this.rememberUndo('演示账本已载入', previous.before, previous.applied, previous.epoch)
+    if (previous) {
+      await options?.disconnectSync?.()
+      this.rememberUndo('演示账本已载入', previous.before, previous.applied, previous.epoch)
+    }
   }
 
   /** 账户和分类是记账的前提：缺了就补默认项，已有的一律不动。 */
@@ -689,7 +718,7 @@ export class LedgerRepository {
 
   /** 把撤销点设在整份账本上，用于连续几步的整体替换。 */
   private rememberUndo(label: string, snapshot: LedgerSnapshot, applied: LedgerSnapshot, expectedEpoch: string): void {
-    this.stack.push({ scope: 'ledger', applied, label, undo: () => this.restoreSnapshotAsNewChanges(snapshot, applied, expectedEpoch) })
+    this.stack.push({ scope: 'ledger', epoch: expectedEpoch, applied, label, undo: () => this.restoreSnapshotAsNewChanges(snapshot, applied, expectedEpoch) })
   }
 
   /** 锁屏「忘了 PIN」：同事务清空本机全部数据/草稿/PIN/同步状态并推进归属代次，作废旧撤销与在途接入。 */
@@ -716,6 +745,7 @@ export class LedgerRepository {
     const mode = options.mode ?? 'local'
     let previous!: LedgerSnapshot
     const { applied, epoch } = await this.database.transaction('rw', this.database.tables, async () => {
+      if (options.expectedEpoch !== undefined) await this.assertEpochInTx(options.expectedEpoch)
       previous = await this.readAllTables()
       if (mode === 'local') {
         await Promise.all(this.database.tables.map((table) => table.clear()))
@@ -727,6 +757,7 @@ export class LedgerRepository {
         await this.database.meta.put({ key: 'demoMode', value: 'cleared', updatedAt: stamp })
         await this.database.meta.put({ key: 'schemaVersion', value: SCHEMA_VERSION, updatedAt: stamp })
         const epoch = await this.advanceEpochInTx(stamp)
+        await this.database.meta.put({ key: LAST_CLEAR_EPOCH, value: epoch, updatedAt: stamp })
         await this.ensureBasicsInTx()
         return { applied: await this.readAllTables(), epoch }
       }
@@ -760,11 +791,13 @@ export class LedgerRepository {
         return { ...goal, deposits, deletedAt: goal.deletedAt ?? goalStamp, updatedAt: goalStamp }
       })
       const epoch = crypto.randomUUID()
-      const meta: AppMetaRecord[] = previous.meta.filter((item) => PRIVATE_META_KEYS.has(item.key) && item.key !== LOCAL_EPOCH)
+      const meta: AppMetaRecord[] = previous.meta.filter((item) =>
+        PRIVATE_META_KEYS.has(item.key) && item.key !== LOCAL_EPOCH && item.key !== LAST_CLEAR_EPOCH)
       if (options.pendingCloudClearAt) meta.push({ key: PENDING_CLEAR, value: options.pendingCloudClearAt, updatedAt: stamp })
       meta.push({ key: 'schemaVersion', value: SCHEMA_VERSION, updatedAt: stamp })
       meta.push({ key: 'demoMode', value: 'cleared', updatedAt: stamp })
       meta.push({ key: LOCAL_EPOCH, value: epoch, updatedAt: stamp })
+      meta.push({ key: LAST_CLEAR_EPOCH, value: epoch, updatedAt: stamp })
       for (const item of previous.meta) {
         if (isSyncedMetaKey(item.key)) {
           meta.push({ key: item.key, value: clearedMetaValue(item.key), updatedAt: nextStamp(item.updatedAt, stamp) })
@@ -835,8 +868,11 @@ export class LedgerRepository {
       if (replace) await this.ensureBasicsInTx()
       await this.database.meta.put(config)
       if (options?.ledgerId) await this.database.meta.put({ key: LAST_LEDGER, value: options.ledgerId, updatedAt: config.updatedAt })
-      // 同步码和账号都可能在清空本机后接入另一本账。
+      // 新建同步码没有远端快照。换码或清空后接入都要作废旧撤销，纯本机首开保留单笔撤销。
+      const lastClearEpoch = local.meta.find(row => row.key === LAST_CLEAR_EPOCH)?.value
       const switched = Boolean(incoming && (!options?.ledgerId || last !== options.ledgerId))
+        || Boolean(options?.ledgerId && last && last !== options.ledgerId)
+        || Boolean(options?.ledgerId && lastClearEpoch === currentEpoch)
       const resetUndo = switched || replace || local !== latest
       if (resetUndo) await this.advanceEpochInTx(config.updatedAt)
       return { merged, resetUndo }
@@ -1006,6 +1042,7 @@ export class LedgerRepository {
       return { previous: existing, written: nextGoal, epoch }
     })
     this.stack.push({
+      epoch,
       label: '存钱目标已保存',
       undo: async () => {
         const changed = await this.database.transaction('rw', tables, async () => {
@@ -1074,6 +1111,7 @@ export class LedgerRepository {
       return { previousTx: existingTx, previousGoal: existingGoal, writtenGoal: nextGoal, epoch }
     })
     this.stack.push({
+      epoch,
       label: `${goal.name}已买到`,
       undo: async () => {
         const changed = await this.database.transaction('rw', tables, async () => {
@@ -1183,6 +1221,7 @@ export class LedgerRepository {
       return false
     }
     this.stack.push({
+      epoch,
       label: `${rule.title} 已入账`,
       undo: async () => {
         const changed = await this.database.transaction('rw', tables, async () => {
@@ -1224,6 +1263,7 @@ export class LedgerRepository {
     if (!skipped) return
     const { previous, skipStamp, epoch } = skipped
     this.stack.push({
+      epoch,
       label: `${rule.title} 已跳过`,
       undo: async () => {
         const changed = await this.database.transaction('rw', tables, async () => {
@@ -1303,6 +1343,7 @@ export class LedgerRepository {
     })
     const freshAdded = added.filter((item) => !known.has(item.id))
     this.stack.push({
+      epoch,
       label,
       undo: async () => {
         const changed = await this.database.transaction('rw', [transactions, journalEntries, assets, meta], async () => {
@@ -1369,6 +1410,7 @@ export class LedgerRepository {
     })
     if (!before.tx.length && !before.journals.length) return
     this.stack.push({
+      epoch: before.epoch,
       label: '已找回最近删除',
       undo: async () => {
         const changed = await this.database.transaction('rw', tables, async () => {
@@ -1440,6 +1482,7 @@ export class LedgerRepository {
     if (!result) return 0
     const { prevTx, prevJournals, fresh, epoch } = result
     this.stack.push({
+      epoch,
       label: `${transactions.length + journals.length} 条记录已保存`,
       undo: async () => {
         const changed = await this.database.transaction('rw', [this.database.transactions, this.database.journalEntries, this.database.assets, this.database.meta], async () => {
@@ -1496,6 +1539,7 @@ export class LedgerRepository {
     })
     if (!reverted) return
     this.stack.push({
+      epoch: reverted.epoch,
       label: '导入批次已撤销',
       undo: async () => {
         const changed = await this.database.transaction('rw', [this.database.transactions, this.database.journalEntries, this.database.meta], async () => {
@@ -1536,6 +1580,7 @@ export class LedgerRepository {
       return { previous: current, writeStamp: stamp, epoch }
     })
     this.stack.push({
+      epoch,
       label: '这一天已更新',
       undo: async () => {
         const changed = await this.database.transaction('rw', this.database.meta, async () => {
@@ -1563,17 +1608,22 @@ export class LedgerRepository {
     await this.database.meta.delete(key)
   }
 
-  async setMeta(key: string, value: unknown, options: SetMetaOptions = {}): Promise<void> {
+  async setMeta(key: string, value: unknown, options: SetMetaOptions | string = {}): Promise<boolean> {
     await this.ready()
-    const { previous, writeStamp, epoch } = await this.database.transaction('rw', this.database.meta, async () => {
+    const { expectedEpoch, recordUndo } = typeof options === 'string' ? { expectedEpoch: options } : options
+    const result = await this.database.transaction('rw', this.database.meta, async () => {
       const epoch = await this.readEpochInTx()
+      if (expectedEpoch !== undefined && epoch !== expectedEpoch) return
       const existing = await this.database.meta.get(key)
       const stamp = nextStamp(existing?.updatedAt)
       await this.database.meta.put({ key, value, updatedAt: stamp })
       return { previous: existing, writeStamp: stamp, epoch }
     })
-    if (options.recordUndo === false) return
+    if (!result) return false
+    if (recordUndo === false) return true
+    const { previous, writeStamp, epoch } = result
     this.stack.push({
+      epoch,
       scope: 'settings', label: '设置已更新',
       undo: async () => {
         const changed = await this.database.transaction('rw', this.database.meta, async () => {
@@ -1590,6 +1640,7 @@ export class LedgerRepository {
       }
     })
     if (isSyncedMetaKey(key)) this.notifyChanged()
+    return true
   }
 }
 

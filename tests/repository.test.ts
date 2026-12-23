@@ -4,7 +4,8 @@ import { exportLedgerZip, importLedgerZip, serializeLedger } from '../src/domain
 import { decodeQrChunks, encodeQrChunks } from '../src/domain/sync/qrTransfer'
 import { prepareCloudSnapshot } from '../src/domain/sync/cloudCrypto'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { LedgerRepository, UndoStack } from '../src/db/repository'
+import { LedgerRepository, snapshotEpoch, UndoStack } from '../src/db/repository'
+import { bindDirectoryAndSync } from '../src/domain/sync/fileSystemSync'
 import { FolioDB } from '../src/db/schema'
 import { netWorthCents } from '../src/domain/money'
 import { accountFor, buildIndex, categoryFor, linkedTransactions } from '../src/lib/ledger'
@@ -1302,6 +1303,121 @@ describe('LedgerRepository 同步边界', () => {
       expect(text).not.toContain('localWipeEpoch')
       expect(text).not.toContain(epoch)
     }
+  })
+
+  it.each(['local', 'tombstone', 'demo'] as const)('旧确认 %s 拒绝清除另一页的新流水、连接与同日草稿', async mode => {
+    await repo.seedDemo()
+    const expectedEpoch = await repo.localEpoch()
+    const other = new LedgerRepository(database, new UndoStack())
+    await other.commitCloudConnection(
+      { key: 'cloudSync', value: { syncCode: 'new' }, updatedAt: 10 },
+      { transactions: [makeTx('new', '新账')] }, { ledgerId: 'new', login: 'replace' }
+    )
+    const before = await other.snapshot()
+    await other.saveDraft('today', '新草稿', await other.localEpoch())
+    const disconnectSync = vi.fn()
+    const options = { expectedEpoch, disconnectSync }
+    await expect(mode === 'demo' ? repo.seedDemo(true, options) : repo.clearLedger({ mode, ...options }))
+      .rejects.toMatchObject({ name: 'LedgerRuleError', code: 'stale_epoch' })
+    expect(await other.snapshot()).toEqual(before)
+    expect((await other.readDraft('today')).value).toBe('新草稿')
+    expect(disconnectSync).not.toHaveBeenCalled()
+    expect(stack.peek()).toBeUndefined()
+  })
+
+  it.each(['local', 'tombstone', 'demo'] as const)('%s 提交后才断开同步，清空代次仅本机可见', async mode => {
+    const expectedEpoch = snapshotEpoch(await repo.snapshot())
+    expect(expectedEpoch).toBe(await repo.localEpoch())
+    const disconnectSync = vi.fn(async () => {
+      expect(Dexie.currentTransaction).toBeNull()
+      expect(await repo.localEpoch()).not.toBe(expectedEpoch)
+    })
+    if (mode === 'demo') await repo.seedDemo(true, { expectedEpoch, disconnectSync })
+    else await repo.clearLedger({ mode, expectedEpoch, disconnectSync })
+    expect(disconnectSync).toHaveBeenCalledTimes(mode === 'tombstone' ? 0 : 1)
+    const book = await repo.snapshot()
+    const epoch = snapshotEpoch(book)
+    expect(epoch).not.toBe(expectedEpoch)
+    expect(await repo.getMeta('lastClearEpoch')).toBe(epoch)
+    expect(serializeLedger(book)).not.toContain(epoch)
+    await repo.commitCloudConnection({ key: 'cloudSync', value: { syncCode: 'new' }, updatedAt: 1 }, undefined, { ledgerId: 'new' })
+    expect(await repo.localEpoch()).not.toBe(epoch)
+    expect(stack.peek()).toBeUndefined()
+  })
+
+  it('选择目录期间已换代，不创建空账本文件', async () => {
+    const getFileHandle = vi.fn()
+    vi.stubGlobal('window', { showDirectoryPicker: async () => ({ getFileHandle }) })
+    try {
+      await expect(bindDirectoryAndSync(empty(), { assertCurrent: async () => false }))
+        .rejects.toMatchObject({ code: 'stale_epoch' })
+      expect(getFileHandle).not.toHaveBeenCalled()
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it('目录同步读文件期间换代，在创建写入流前拒绝', async () => {
+    const book = await repo.snapshot()
+    const epoch = await repo.localEpoch()
+    const handle = {
+      getFile: async () => {
+        await repo.resetLocalForForgottenPin()
+        return new Blob([JSON.stringify({ transactions: [] })])
+      },
+      createWritable: vi.fn(async () => ({ write: vi.fn(), close: vi.fn() }))
+    }
+    vi.stubGlobal('window', { showDirectoryPicker: async () => ({ getFileHandle: async () => handle }) })
+    try {
+      await expect(bindDirectoryAndSync(book, { assertCurrent: async () => await repo.localEpoch() === epoch }))
+        .rejects.toMatchObject({ name: 'LedgerRuleError', code: 'stale_epoch' })
+      expect(handle.createWritable).not.toHaveBeenCalled()
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it.each(['换账', '忘 PIN'])('%s 后迟到的 ZIP、二维码和目录快照不能合并或更新备份时间', async action => {
+    await repo.putTransaction(makeTx('old', '旧账'))
+    const expectedEpoch = await repo.localEpoch()
+    const book = await repo.snapshot()
+    const zip = await exportLedgerZip(book)
+    const qr = encodeQrChunks(book)
+    const other = new LedgerRepository(database, new UndoStack())
+    if (action === '忘 PIN') await other.resetLocalForForgottenPin()
+    else await other.commitCloudConnection(
+      { key: 'cloudSync', value: { syncCode: 'new' }, updatedAt: 10 },
+      { transactions: [makeTx('new', '新账')] }, { ledgerId: 'new', login: 'replace' }
+    )
+    const before = await other.snapshot()
+    const undo = stack.peek()
+    expect(await repo.mergeSnapshot(await importLedgerZip(await zip.arrayBuffer()), { expectedEpoch })).toBeUndefined()
+    expect(await repo.mergeSnapshot(decodeQrChunks(qr), { expectedEpoch })).toBeUndefined()
+    expect(await repo.mergeSnapshot(book, { expectedEpoch })).toBeUndefined()
+    expect(await repo.setMeta('lastBackupAt', 10, expectedEpoch)).toBe(false)
+    expect(await other.snapshot()).toEqual(before)
+    expect(stack.peek()).toBe(undo)
+    const epoch = await other.localEpoch()
+    expect(await repo.setMeta('lastBackupAt', 20, epoch)).toBe(true)
+    expect(await repo.getMeta('lastBackupAt')).toBe(20)
+    expect(stack.peek()?.epoch).toBe(epoch)
+  })
+
+  it('迟到图片回调只淘汰旧代次撤销，保留新整本撤销', async () => {
+    const stale = await repo.localEpoch()
+    await repo.putTransaction(makeTx('old', '清空前'))
+    const old = stack.peek()!
+    expect(old.epoch).toBe(stale)
+    await repo.clearLedger()
+    const clear = stack.peek()!
+    expect(clear.epoch).toBe(await repo.localEpoch())
+    stack.push(old)
+    expect(await repo.saveDraft('today', '迟到图片', stale)).toBe(false)
+    stack.clearEpoch(stale)
+    expect(stack.peek()).toBe(clear)
+    expect(await stack.undo(old)).toBe(false)
+    expect(await stack.undo(clear)).toBe(true)
+    expect((await repo.snapshot()).transactions.map(row => row.id)).toEqual(['old'])
   })
 
   it('跨标签：B 忘 PIN 清空/清库/替换新账后，A 的普通记录与整本旧撤销必须失效', async () => {

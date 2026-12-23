@@ -15,6 +15,7 @@ import {
   type SyncCredentials
 } from './cloudCrypto'
 import { mergeLedgers } from './mergeEngine'
+import { LedgerRuleError } from '../ledgerRules'
 
 export const CLOUD_SYNC_META_KEY = 'cloudSync'
 export const CLOCK_SKEW_WARN_MS = 5 * 60 * 1000
@@ -661,12 +662,15 @@ export class CloudSyncClient {
   }
 
   /** 「只清这台」：断开云同步并清空本地表（不影响云端）。 */
-  async clearLocalAndDisconnect(): Promise<void> {
+  async clearLocalAndDisconnect({ expectedEpoch }: { expectedEpoch?: string } = {}): Promise<void> {
+    const code = this.config?.syncCode
     this.suppressChange = true
     try {
       await this.repo.clearLedger({
         mode: 'local',
-        disconnectSync: async () => { await this.disconnect() }
+        expectedEpoch,
+        // 事务已经清掉连接，只重置本页内存，避免再次写库影响其他页的新连接。
+        disconnectSync: () => { this.forgetConnection(code) }
       })
     } finally {
       this.suppressChange = false
@@ -674,14 +678,17 @@ export class CloudSyncClient {
   }
 
   /** 「云端也清」：保留墓碑清空本地并立刻推送到云端，防止其他设备旧数据复活。 */
-  async clearLocalAndCloud(): Promise<CloudSyncState> {
+  async clearLocalAndCloud({ expectedEpoch }: { expectedEpoch?: string } = {}): Promise<CloudSyncState> {
     // 先拉取其他设备已上传的记录，清空时才能给它们也写入墓碑。
     const code = this.config?.syncCode
+    const epoch = await this.repo.localEpoch()
+    if (expectedEpoch !== undefined && expectedEpoch !== epoch) throw new LedgerRuleError('stale_epoch')
     const pulled = this.isOnline() && (await this.syncNow()).phase === 'idle'
+    if (await this.repo.localEpoch() !== epoch) throw new LedgerRuleError('stale_epoch')
     if (!code || !await this.isCurrent(code)) return this.forgetConnection(code)
     this.suppressChange = true
     try {
-      await this.repo.clearLedger({ mode: 'tombstone', pendingCloudClearAt: pulled ? undefined : this.now() })
+      await this.repo.clearLedger({ mode: 'tombstone', expectedEpoch: epoch, pendingCloudClearAt: pulled ? undefined : this.now() })
     } finally {
       this.suppressChange = false
     }
