@@ -1,0 +1,151 @@
+import { decodeBase64Url, decodeEnvelope, MAGIC, normalizedUsername, toBase64Url } from './accountProtocol'
+import { deriveSyncCredentials, normalizeSyncCode } from './cloudCrypto'
+import { cloudSync, type CloudSyncClient, type CloudSyncState } from './cloudSync'
+import { AccountError, ChoiceRequired, type LoginChoice, type LoginResult } from './accountTypes'
+export { AccountError, type AccountErrorCode, type LoginChoice, type LoginResult } from './accountTypes'
+
+const encoder = new TextEncoder()
+
+async function derive(name: string, password: string) {
+  const username = normalizedUsername(name)
+  if (!username) throw new AccountError('invalid_username')
+  const normalized = password.normalize('NFKC')
+  if (Array.from(normalized).length < 10) throw new AccountError('weak_password')
+  const salt = await crypto.subtle.digest('SHA-256', encoder.encode('rishi-ledger-account-v1:' + username))
+  const input = await crypto.subtle.importKey('raw', encoder.encode(normalized), 'PBKDF2', false, ['deriveBits'])
+  const master = await crypto.subtle.deriveBits({ name: 'PBKDF2', salt, iterations: 600_000, hash: 'SHA-256' }, input, 256)
+  const key = await crypto.subtle.importKey('raw', master, 'HKDF', false, ['deriveBits', 'deriveKey'])
+  const params = (purpose: string) => ({
+    name: 'HKDF', hash: 'SHA-256', salt: new Uint8Array(), info: encoder.encode('rishi-ledger-account-' + purpose + '-v1')
+  })
+  const auth = await crypto.subtle.deriveBits(params('auth'), key, 256)
+  const wrapKey = await crypto.subtle.deriveKey(params('wrap'), key, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt'])
+  return { username, authKey: toBase64Url(new Uint8Array(auth)), wrapKey }
+}
+
+type Keys = Awaited<ReturnType<typeof derive>>
+
+function cipher(username: string, iv: Uint8Array<ArrayBuffer>) {
+  return { name: 'AES-GCM', iv, additionalData: encoder.encode('RSA1' + username) }
+}
+
+async function seal({ username, authKey, wrapKey }: Keys, code: string) {
+  const bytes = decodeBase64Url(code, 32)
+  if (!bytes) throw new AccountError('invalid_recovery_code')
+  const iv = crypto.getRandomValues(new Uint8Array(12))
+  const encrypted = await crypto.subtle.encrypt(cipher(username, iv), wrapKey, bytes)
+  const packet = new Uint8Array(64)
+  packet.set(MAGIC)
+  packet.set(iv, 4)
+  packet.set(new Uint8Array(encrypted), 16)
+  return { username, authKey, wrappedCode: toBase64Url(packet) }
+}
+
+async function unseal({ username, wrapKey }: Keys, value: unknown) {
+  const packet = decodeEnvelope(value)
+  if (!packet) throw new AccountError('corrupt_envelope')
+  try {
+    const raw = await crypto.subtle.decrypt(cipher(username, packet.slice(4, 16)), wrapKey, packet.slice(16))
+    return toBase64Url(new Uint8Array(raw))
+  } catch (error) {
+    if (error instanceof DOMException && error.name === 'OperationError') throw new AccountError('corrupt_envelope')
+    throw error
+  }
+}
+
+function connectionCode(state: CloudSyncState & { httpStatus?: number }) {
+  if (state.httpStatus === 403) throw new AccountError('invalid_setup_code')
+  if (state.httpStatus === 503) throw new AccountError('setup_code_unconfigured')
+  if (state.phase === 'offline') throw new AccountError('offline')
+  if (!state.syncCode || state.error) throw new AccountError('sync_failed')
+  return state.syncCode
+}
+
+export class AccountClient {
+  constructor(private readonly sync: CloudSyncClient, private readonly send: typeof fetch = (input, init) => fetch(input, init)) {}
+
+  private async request(action: '' | '/login' | '/register' | '/password', data?: object, code?: string) {
+    const headers = new Headers()
+    if (code) headers.set('Authorization', 'Bearer ' + (await deriveSyncCredentials(code)).accessToken)
+    if (data) headers.set('Content-Type', 'application/json')
+    let response: Response
+    try {
+      response = await this.send('/api/account' + action, {
+        method: data ? 'POST' : 'GET', headers, body: JSON.stringify(data), redirect: 'error'
+      })
+    } catch (error) {
+      if (error instanceof TypeError) throw new AccountError('offline')
+      throw error
+    }
+    if (!action && response.status === 404) return null
+    if (response.ok) return response.json()
+    if (response.status === 429) throw new AccountError('locked', Number(response.headers.get('Retry-After')))
+    if (response.status === 401) throw new AccountError('invalid_credentials')
+    if (response.status === 403) throw new AccountError(action === '/password' ? 'invalid_recovery_code' : 'ledger_missing')
+    if (response.status === 409) {
+      const { error } = await response.json()
+      if (error === 'username_taken' || error === 'ledger_has_account') throw new AccountError(error)
+    }
+    throw new AccountError('server_error')
+  }
+
+  async currentUsername(): Promise<string | null> {
+    const code = await this.sync.accountSyncCode()
+    if (!code) return null
+    const result = await this.request('', undefined, code)
+    if (await this.sync.accountSyncCode() !== code) throw new AccountError('connection_changed')
+    return result?.username ?? null
+  }
+
+  async register(name: string, password: string, setupCode = '') {
+    const keys = await derive(name, password)
+    let code = await this.sync.accountSyncCode()
+    if (!code) {
+      if (!setupCode.trim()) throw new AccountError('missing_setup_code')
+      code = connectionCode(await this.sync.enableNew(setupCode))
+    }
+    await this.request('/register', await seal(keys, code), code)
+    return { username: keys.username, recoveryCode: code }
+  }
+
+  private async signIn(keys: Keys) {
+    const { username, authKey } = keys
+    const { wrappedCode } = await this.request('/login', { username, authKey })
+    const code = await unseal(keys, wrappedCode)
+    return this.connect(username, code)
+  }
+
+  private async connect(username: string, code: string, choice?: LoginChoice): Promise<LoginResult> {
+    try {
+      const state = await this.sync.connectAccount(code, choice)
+      if (connectionCode(state) !== code) throw new AccountError('another_ledger')
+      return { status: 'connected', username }
+    } catch (error) {
+      if (!(error instanceof ChoiceRequired)) throw error
+      return {
+        status: 'choice_required', username, canMerge: error.canMerge,
+        proceed: selection => this.connect(username, code, selection)
+      }
+    }
+  }
+
+  async login(name: string, password: string) {
+    return this.signIn(await derive(name, password))
+  }
+
+  async resetPassword(name: string, recoveryCode: string, newPassword: string) {
+    const code = normalizeSyncCode(recoveryCode)
+    const keys = await derive(name, newPassword)
+    const data = await seal(keys, code)
+    const current = await this.sync.accountSyncCode()
+    if (current && current !== code) throw new AccountError('another_ledger')
+    await this.request('/password', data, code)
+    return this.signIn(keys)
+  }
+
+  logout() {
+    return this.sync.disconnect()
+  }
+}
+
+export const account = new AccountClient(cloudSync)

@@ -1,3 +1,4 @@
+import { AccountError, ChoiceRequired, type LoginChoice } from '../domain/sync/accountTypes'
 import type { Table } from 'dexie'
 import { db, openDatabase } from './database'
 import { createDemoLedger, withoutUnchangedDemo } from './demoSeed'
@@ -93,7 +94,8 @@ function nextStamp(...timestamps: Array<number | null | undefined>): number {
 
 const PENDING_CLEAR = 'pendingCloudClearAt'
 const CLEAR_UNDO = 'cloudClearUndo'
-const PRIVATE_META_KEYS = new Set(['aiConfig', 'pinAuth', 'cloudSync'])
+const LAST_LEDGER = 'lastLedgerId'
+const PRIVATE_META_KEYS = new Set(['aiConfig', 'pinAuth', 'cloudSync', LAST_LEDGER])
 
 function isSyncedMetaKey(key: string): boolean {
   return key.startsWith(DAY_PREFIX) || key === 'monthlyBudgetCents'
@@ -131,6 +133,19 @@ function buildDefaultBasics(updatedAt = 0): { accounts: Account[]; categories: C
   }))
   const categories = [...base.categories.map((item) => ({ ...item, monthlyBudgetCents: null, updatedAt, deletedAt: null })), ...extra]
   return { accounts, categories }
+}
+
+function hasPersonalData(book: LedgerSnapshot): boolean {
+  if (book.transactions.length || book.journalEntries.length || book.assets.length ||
+      book.recurringRules.length || book.savingsGoals.length || book.meta.some(row => isSyncedMetaKey(row.key))) return true
+  const defaults = buildDefaultBasics()
+  return book.accounts.some(row => !defaults.accounts.some(item => sameJson(item, row))) ||
+    book.categories.some(row => !defaults.categories.some(item => sameJson(item, row)))
+}
+
+interface ConnectionOptions {
+  ledgerId: string
+  login?: 'check' | LoginChoice
 }
 
 // 任一标签页都可能先联网。把补清范围和被置空的元数据与墓碑一起提交，供原页撤销。
@@ -582,20 +597,50 @@ export class LedgerRepository {
     this.notifyChanged()
   }
 
-  /** 仅在远端创建成功或接入解密成功之后执行。读、筛选、合并和配置落盘共用事务。 */
-  async commitCloudConnection(config: AppMetaRecord, remote?: Partial<LedgerSnapshot>): Promise<LedgerSnapshot> {
+  async rememberLedger(expectedCode: string, ledgerId: string): Promise<void> {
+    await this.database.transaction('rw', this.database.meta, async () => {
+      const current = (await this.database.meta.get('cloudSync'))?.value as { syncCode: string } | undefined
+      if (current?.syncCode === expectedCode && (await this.database.meta.get(LAST_LEDGER))?.value !== ledgerId) {
+        await this.database.meta.put({ key: LAST_LEDGER, value: ledgerId, updatedAt: nextStamp() })
+      }
+    })
+  }
+
+  /** 下载期间其他标签页仍可写入，归属判断和接入必须使用同一事务里的最新快照。 */
+  async commitCloudConnection(config: AppMetaRecord, remote?: Partial<LedgerSnapshot>, options?: ConnectionOptions): Promise<LedgerSnapshot> {
     await this.ready()
     const result = await this.database.transaction('rw', this.database.tables, async () => {
       const latest = await this.readAllTables()
-      latest.meta = latest.meta.filter((row) => row.key !== PENDING_CLEAR && row.key !== CLEAR_UNDO)
       const local = withoutUnchangedDemo(latest)
-      const merged = remote ? mergeLedgers(local, normalizeLedger(remote)).snapshot : local
+      const last = local.meta.find(row => row.key === LAST_LEDGER)?.value
+      if (options?.login) {
+        if (local.meta.some(row => row.key === 'cloudSync')) throw new AccountError('another_ledger')
+        if (last && last !== options.ledgerId && options.login === 'merge') throw new AccountError('merge_forbidden')
+        if (options.login === 'check' && last !== options.ledgerId && hasPersonalData(local)) {
+          throw new ChoiceRequired(!last)
+        }
+      }
+      const replace = options?.login === 'replace'
+      local.meta = local.meta.filter(row => row.key !== PENDING_CLEAR && row.key !== CLEAR_UNDO)
+      const incoming = remote && normalizeLedger(remote)
+      let merged = local
+      if (incoming && replace) {
+        await this.database.drafts.clear()
+        merged = { ...incoming, meta: [
+          ...incoming.meta,
+          ...local.meta.filter(row => ['pinAuth', 'aiConfig', 'schemaVersion'].includes(row.key)),
+          { key: 'demoMode', value: 'cleared', updatedAt: nextStamp() }
+        ] }
+      } else if (incoming) merged = mergeLedgers(local, incoming).snapshot
       if (merged !== latest) await this.writeAllTables(merged)
       else await this.database.meta.bulkDelete([PENDING_CLEAR, CLEAR_UNDO])
       await this.database.meta.put(config)
-      return { merged, removedDemo: local !== latest }
+      if (options) await this.database.meta.put({ key: LAST_LEDGER, value: options.ledgerId, updatedAt: config.updatedAt })
+      // 清空后仍能撤销整本旧账，不能把这个操作带进新账号。
+      const switched = options?.login && last !== options.ledgerId
+      return { merged, resetUndo: switched || replace || local !== latest }
     })
-    if (result.removedDemo) this.stack.clear()
+    if (result.resetUndo) this.stack.clear()
     return result.merged
   }
 

@@ -1,0 +1,320 @@
+import 'fake-indexeddb/auto'
+import { createDecipheriv, createHash, hkdfSync, pbkdf2Sync } from 'node:crypto'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { FolioDB } from '../src/db/schema'
+import { LedgerRepository, UndoStack } from '../src/db/repository'
+import { AccountClient, AccountError } from '../src/domain/sync/account'
+import { CloudSyncClient } from '../src/domain/sync/cloudSync'
+import { deriveSyncCredentials, generateSyncCode, prepareCloudSnapshot } from '../src/domain/sync/cloudCrypto'
+import { exportLedgerZip, importLedgerZip, serializeLedger } from '../src/domain/sync/archiveZip'
+import { encodeQrChunks, decodeQrChunks, encodeQrChunksWithPassword, decodeQrChunksWithPassword } from '../src/domain/sync/qrTransfer'
+import { handleRequest } from '../worker/index'
+import { createSqliteD1 } from './sqliteD1'
+
+const setup = 'local-only-test'
+const user = 'test_账'
+const password = ' local password 12 '
+const url = 'https://local.test'
+let server: ReturnType<typeof createSqliteD1>
+const cleanup: Array<() => Promise<void>> = []
+const messages: string[] = []
+const send: typeof fetch = async (input, init) => {
+  const req = new Request(new URL(String(input), url), init)
+  const content = await req.clone().text()
+  const res = await handleRequest(req, { DB: server.db, SETUP_CODE: setup })
+  messages.push(JSON.stringify([...req.headers]), content, await res.clone().text())
+  return res
+}
+
+function device(fetchFn = send) {
+  const db = new FolioDB(crypto.randomUUID())
+  const stack = new UndoStack()
+  const repo = new LedgerRepository(db, stack)
+  const sync = new CloudSyncClient({ repository: repo, fetch: fetchFn, debounceMs: 60000 })
+  const client = new AccountClient(sync, fetchFn)
+  cleanup.push(async () => { sync.dispose(); await db.delete() })
+  const put = (id: string) => repo.putTransaction({
+    id, date: '2026-12-21', type: 'expense', accountId: 'cash', categoryId: 'food', amountCents: 123,
+    time: '12:00', note: id, tags: [], worthy: false, source: 'manual', updatedAt: Date.now(), deletedAt: null
+  })
+  const ids = async () => (await repo.snapshot()).transactions.map(tx => tx.id).sort()
+  return { client, db, repo, sync, stack, put, ids }
+}
+
+beforeEach(() => {
+  server = createSqliteD1()
+  messages.length = 0
+})
+afterEach(async () => {
+  vi.restoreAllMocks()
+  while (cleanup.length) await cleanup.pop()!()
+})
+
+it('新账本注册，另一台只用用户名密码接入，两端各记一笔后收敛', async () => {
+  const a = device()
+  const b = device()
+  const result = await a.client.register(' ＴＥＳＴ_账 ', password, setup)
+  expect(result.username).toBe(user)
+  expect(await a.client.currentUsername()).toBe(user)
+  expect(await b.client.login(user, password.replace('12', '１２'))).toMatchObject({ status: 'connected', username: user })
+  expect(b.sync.getState().syncCode).toBe(result.recoveryCode)
+  await a.put('a')
+  await b.put('b')
+  await a.sync.syncNow()
+  await b.sync.syncNow()
+  await a.sync.syncNow()
+  expect(await a.ids()).toEqual(['a', 'b'])
+  expect(await b.ids()).toEqual(['a', 'b'])
+  await b.client.logout()
+  expect(await b.client.currentUsername()).toBeNull()
+  expect(await b.ids()).toEqual(['a', 'b'])
+  await b.put('offline')
+  expect((await b.client.login(user, password)).status).toBe('connected')
+  await a.sync.syncNow()
+  expect(await a.ids()).toContain('offline')
+})
+
+it('原账本免口令，照片和数据原样保留，按协议独立解密；传输、D1 和错误无明文', async () => {
+  const a = device()
+  await a.put('old')
+  const blob = new Blob(['local photo'])
+  await a.repo.putAsset({ id: 'pic', sha256: 'hash', mimeType: 'image/webp', blob, thumbBlob: blob, width: 1, height: 1,
+    sizeBytes: blob.size, createdAt: 1, updatedAt: 1, deletedAt: null })
+  const code = (await a.sync.enableNew(setup)).syncCode!
+  const before = await a.repo.snapshot()
+  expect(await a.client.currentUsername()).toBeNull()
+  expect((await a.client.register(user, password)).recoveryCode).toBe(code)
+  expect(await a.repo.snapshot()).toEqual(before)
+  const row = server.raw.prepare('SELECT * FROM accounts').get()!
+  const salt = createHash('sha256').update('rishi-ledger-account-v1:' + user).digest()
+  const master = pbkdf2Sync(password, salt, 600000, 32, 'sha256')
+  const derive = (name: string) => Buffer.from(hkdfSync('sha256', master, '', 'rishi-ledger-account-' + name + '-v1', 32))
+  expect(row.auth_hash).toBe(createHash('sha256').update(derive('auth')).digest('hex'))
+  const packet = Buffer.from(String(row.wrapped_code), 'base64url')
+  const decrypt = createDecipheriv('aes-256-gcm', derive('wrap'), packet.subarray(4, 16))
+  decrypt.setAAD(Buffer.from('RSA1' + user))
+  decrypt.setAuthTag(packet.subarray(-16))
+  expect(Buffer.concat([decrypt.update(packet.subarray(16, -16)), decrypt.final()]).toString('base64url')).toBe(code)
+  const error = await a.client.login(user, password.trim()).catch(e => e)
+  expect(error).toBeInstanceOf(AccountError)
+  expect(error.code).toBe('invalid_credentials')
+  const exposed = messages.join(' ') + JSON.stringify(row) + JSON.stringify(server.raw.prepare('SELECT * FROM ledgers').all()) + String(error)
+  for (const secret of [password, code, derive('wrap').toString('base64url')]) expect(exposed.includes(secret)).toBe(false)
+})
+
+it('格式和开启口令错误有类型，重名后保留已开同步状态，重试不新建账本', async () => {
+  const a = device()
+  const b = device()
+  await expect(a.client.register('😀x', password, setup)).rejects.toMatchObject({ code: 'invalid_username' })
+  await expect(a.client.register(user, '𠮷'.repeat(9), setup)).rejects.toMatchObject({ code: 'weak_password' })
+  await expect(a.client.register(user, password)).rejects.toMatchObject({ code: 'missing_setup_code' })
+  await expect(a.client.register(user, password, 'wrong')).rejects.toMatchObject({ code: 'invalid_setup_code' })
+  expect(a.sync.getState().enabled).toBe(false)
+  await a.client.register(user, password, setup)
+  await expect(b.client.register(user, password, setup)).rejects.toMatchObject({ code: 'username_taken' })
+  const code = b.sync.getState().syncCode
+  expect(code).toBeTruthy()
+  expect((await b.client.register('另一个', password)).recoveryCode).toBe(code)
+})
+
+it('带空格的恢复码可以重设并接入，错误恢复码被拒，旧密码失效，密封包被改不能接入', async () => {
+  const a = device()
+  const b = device()
+  const { recoveryCode } = await a.client.register(user, password, setup)
+  const next = 'another-pass-123'
+  for (const bad of ['bad', generateSyncCode()]) {
+    await expect(b.client.resetPassword(user, bad, next)).rejects.toMatchObject({ code: 'invalid_recovery_code' })
+  }
+  const spaced = ' ' + recoveryCode.slice(0, 6) + '\n ' + recoveryCode.slice(6)
+  const reset = await b.client.resetPassword(user, spaced, next)
+  expect(reset.status).toBe('connected')
+  expect(b.sync.getState().syncCode).toBe(recoveryCode)
+  await expect(a.client.login(user, password)).rejects.toMatchObject({ code: 'invalid_credentials' })
+  const broken = device(async (input, init) => {
+    const res = await send(input, init)
+    if (!String(input).endsWith('/login')) return res
+    const { wrappedCode } = await res.json()
+    const bytes = Buffer.from(wrappedCode, 'base64url')
+    bytes[17] ^= 1
+    return Response.json({ wrappedCode: bytes.toString('base64url') })
+  })
+  await expect(broken.client.login(user, next)).rejects.toMatchObject({ code: 'corrupt_envelope' })
+  expect(broken.sync.getState().enabled).toBe(false)
+})
+
+async function registered() {
+  const a = device()
+  await a.put('remote')
+  await a.client.register(user, password, setup)
+  return a
+}
+
+it('未改的演示直接接入，改过的需要选择，可取消或明确合并', async () => {
+  const a = await registered()
+  const demo = device()
+  await demo.repo.seedDemo()
+  await demo.repo.ensureBasics()
+  expect((await demo.client.login(user, password)).status).toBe('connected')
+  expect(await demo.ids()).toEqual(['remote'])
+  const b = device()
+  await b.repo.seedDemo()
+  await b.put('local')
+  const before = await b.repo.snapshot()
+  const choice = await b.client.login(user, password)
+  expect(choice).toMatchObject({ status: 'choice_required', canMerge: true })
+  expect(await b.repo.snapshot()).toEqual(before)
+  expect(b.sync.getState().enabled).toBe(false)
+  expect((await choice.proceed('merge')).status).toBe('connected')
+  expect(await b.ids()).toEqual(['local', 'remote'])
+  await a.sync.syncNow()
+  expect(await a.ids()).toEqual(['local', 'remote'])
+})
+
+it('已有另一账本时先退出，退出后只能替换，旧账不受影响', async () => {
+  const a = await registered()
+  const b = device()
+  await b.put('mine')
+  await b.client.register('another', password, setup)
+  const old = b.sync.getState().syncCode!
+  await expect(b.client.login(user, password)).rejects.toMatchObject({ code: 'another_ledger' })
+  expect(b.sync.getState().syncCode).toBe(old)
+  await b.client.logout()
+  const choice = await b.client.login(user, password)
+  expect(choice).toMatchObject({ status: 'choice_required', canMerge: false })
+  await expect(choice.proceed('merge')).rejects.toMatchObject({ code: 'merge_forbidden' })
+  expect(await b.ids()).toEqual(['mine'])
+  expect((await choice.proceed('replace')).status).toBe('connected')
+  expect(await b.ids()).toEqual(['remote'])
+  await a.sync.syncNow()
+  expect(await a.ids()).toEqual(['remote'])
+  const c = device()
+  await c.client.login('another', password)
+  expect(await c.ids()).toEqual(['mine'])
+})
+
+it('替换前断网、密文损坏和事务中途失败均保留全部本地数据，成功后清草稿、旧照片和撤销', async () => {
+  await registered()
+  let fault = ''
+  const b = device(async (input, init) => {
+    if (String(input).endsWith('/ledger')) {
+      if (fault === 'network') throw new TypeError('offline')
+      if (fault === 'cipher') return new Response(new Uint8Array(80), { headers: { ETag: '"1"' } })
+    }
+    return send(input, init)
+  })
+  await b.put('local')
+  await b.repo.setMeta('pinAuth', { enabled: true })
+  await b.repo.setMeta('monthlyBudgetCents', 5678)
+  await b.db.drafts.put({ key: 'local', value: 'draft' })
+  const blob = new Blob(['photo'])
+  await b.repo.putAsset({ id: 'pic', sha256: 'hash', mimeType: 'image/webp', blob, thumbBlob: blob, width: 1, height: 1,
+    sizeBytes: blob.size, createdAt: 1, updatedAt: 1, deletedAt: null })
+  const before = await b.repo.snapshot()
+  const undo = b.stack.peek()
+  const choice = await b.client.login(user, password)
+  expect(choice.status).toBe('choice_required')
+  for (const [failure, code] of [['network', 'offline'], ['cipher', 'decrypt_failed'], ['storage', 'storage_error']]) {
+    fault = failure
+    if (failure === 'storage') {
+      vi.spyOn(b.db.transactions, 'bulkPut').mockRejectedValueOnce(new DOMException('full', 'QuotaExceededError'))
+    }
+    await expect(choice.proceed('replace')).rejects.toMatchObject({ code })
+    expect(await b.repo.snapshot()).toEqual(before)
+    expect(await b.db.drafts.count()).toBe(1)
+    expect(b.stack.peek()).toBe(undo)
+    expect(b.sync.getState().enabled).toBe(false)
+  }
+  fault = ''
+  expect((await choice.proceed('replace')).status).toBe('connected')
+  expect(await b.ids()).toEqual(['remote'])
+  expect(await b.db.assets.count()).toBe(0)
+  expect(await b.db.drafts.count()).toBe(0)
+  expect(b.stack.peek()).toBeUndefined()
+  expect(await b.repo.getMeta('pinAuth')).toEqual({ enabled: true })
+  expect(await b.repo.getMeta('monthlyBudgetCents')).toBeUndefined()
+})
+
+it('选择后另一标签页开启同步，迟到的替换不能覆盖它', async () => {
+  await registered()
+  const b = device()
+  await b.put('mine')
+  const choice = await b.client.login(user, password)
+  expect(choice.status).toBe('choice_required')
+  const tab = new CloudSyncClient({ repository: b.repo, fetch: send })
+  try {
+    const own = await tab.enableNew(setup)
+    await expect(choice.proceed('replace')).rejects.toMatchObject({ code: 'another_ledger' })
+    expect(await b.ids()).toEqual(['mine'])
+    expect(await b.repo.getMeta('cloudSync')).toMatchObject({ syncCode: own.syncCode })
+  } finally {
+    tab.dispose()
+  }
+})
+
+it('仅有预算也是个人数据，旧设备启动补记归属，退出保留，清本机删除', async () => {
+  const a = await registered()
+  const b = device()
+  await b.repo.setMeta('monthlyBudgetCents', 100)
+  expect((await b.client.login(user, password)).status).toBe('choice_required')
+  const { accessToken } = await deriveSyncCredentials(a.sync.getState().syncCode!)
+  const id = createHash('sha256').update(accessToken).digest('hex')
+  expect(await a.repo.getMeta('lastLedgerId')).toBe(id)
+  await a.repo.deleteMeta('lastLedgerId')
+  await a.sync.init()
+  expect(await a.repo.getMeta('lastLedgerId')).toBe(id)
+  await a.client.logout()
+  expect(await a.repo.getMeta('lastLedgerId')).toBe(id)
+  await a.sync.clearLocalAndDisconnect()
+  expect(await a.repo.getMeta('lastLedgerId')).toBeUndefined()
+  expect((await a.client.login(user, password)).status).toBe('connected')
+})
+
+it('本机归属永远不进 JSON、ZIP、同步或两种二维码', async () => {
+  const a = await registered()
+  const snapshot = await a.repo.snapshot()
+  const id = await a.repo.getMeta<string>('lastLedgerId')
+  expect(id).toMatch(/^[0-9a-f]{64}$/)
+  const zip = await exportLedgerZip(snapshot)
+  for (const out of [
+    JSON.parse(serializeLedger(snapshot)), await importLedgerZip(await zip.arrayBuffer()), prepareCloudSnapshot(snapshot),
+    decodeQrChunks(encodeQrChunks(snapshot)), await decodeQrChunksWithPassword(await encodeQrChunksWithPassword(snapshot, 'qr'), 'qr')
+  ]) {
+    expect(JSON.stringify(out)).not.toContain('lastLedgerId')
+    expect(JSON.stringify(out)).not.toContain(id)
+    expect(JSON.stringify(out)).not.toContain('cloudSync')
+    expect(out.transactions[0].id).toBe('remote')
+  }
+})
+
+it('清本机后接入另一账号，旧清空操作不能撤销进新账本', async () => {
+  await registered()
+  const b = device()
+  await b.put('old-book')
+  await b.sync.enableNew(setup)
+  await b.sync.clearLocalAndDisconnect()
+  expect(b.stack.peek()).toBeDefined()
+  expect((await b.client.login(user, password)).status).toBe('connected')
+  expect(await b.stack.pop()).toBeUndefined()
+  expect(await b.ids()).toEqual(['remote'])
+})
+
+it('正在同步别的账本时，重设应先拒绝，原密码仍能登录', async () => {
+  const a = await registered()
+  const b = device()
+  await b.sync.enableNew(setup)
+  await expect(b.client.resetPassword(user, a.sync.getState().syncCode!, 'new-login-secret')).rejects.toMatchObject({ code: 'another_ledger' })
+  expect((await device().client.login(user, password)).status).toBe('connected')
+})
+
+it('另一标签页断开后，旧页不能使用残留的同步码绑定账号', async () => {
+  const a = device()
+  const code = (await a.sync.enableNew(setup)).syncCode!
+  await a.repo.updateCloudConnection(code)
+  await expect(a.client.register(user, password)).rejects.toMatchObject({ code: 'connection_changed' })
+  expect(server.raw.prepare('SELECT * FROM accounts').all()).toHaveLength(0)
+})
+
+it('服务端锁定的等待时间交给界面显示，响应错误不回显密码', async () => {
+  const a = device(async () => Response.json({ error: 'locked' }, { status: 429, headers: { 'Retry-After': '45' } }))
+  await expect(a.client.login(user, password)).rejects.toMatchObject({ code: 'locked', retryAfter: 45 })
+})
