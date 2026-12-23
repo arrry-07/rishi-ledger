@@ -163,7 +163,8 @@ test.describe('A4 导入预览改分类', () => {
     await expect(namesakes).toHaveCount(0)
   })
 
-  test('超过 200 笔可以接着往下列，后面的也改得到', async ({ app }) => {
+  test('超过 200 笔可以接着往下列，后面的也改得到', async ({ app, browserName }) => {
+    test.slow(browserName === 'webkit')
     const { card, pick, selects } = await open(app)
     await pick(csv(Array.from({ length: 230 }, (_, index) => [`第${index + 1}单`, '支出', '3'])))
     await expect(selects).toHaveCount(200)
@@ -173,7 +174,8 @@ test.describe('A4 导入预览改分类', () => {
     await expect(card.getByRole('button', { name: /^再列/ })).toHaveCount(0)
     await card.getByLabel('第230单的分类').selectOption({ label: '学习成长' })
     await card.getByRole('button', { name: '确认导入' }).click()
-    await expect(app.locator('.toast')).toContainText('导入了 230 笔')
+    // Playwright 的 WebKit 在 Windows 上每次读写数据库约 16 毫秒，230 笔要七八秒
+    await expect(app.locator('.toast')).toContainText('导入了 230 笔', { timeout: 20_000 })
     expect((await bills(app, '第230单'))[0].categoryId).toBe(await categoryId(app, '学习成长'))
   })
 })
