@@ -162,7 +162,13 @@ D1 单行上限 2,000,000 字节（2026-12-20 查证）。先压缩再加密，�
 - `LoginResult.status === 'connected'` 时显示 `username`，刷新本机快照。恢复码取现有 `cloudSync.getState().syncCode`，不要另存。
 - `status === 'choice_required'` 时尚未写本机。仅当 `canMerge` 才能给出 `await result.proceed('merge')`。替换前明确提醒先导出 ZIP，包含只在本机的照片，确认后调用 `await result.proceed('replace')`。两者均返回 `LoginResult`。取消时直接丢弃结果，勿持久化回调。替换后同步刷新页面草稿和账目。
 - 用 `instanceof AccountError` 及 `code` 分流，完整联合类型见同模块导出的 `AccountErrorCode`。例如 `locked` 的 `retryAfter` 是秒数，`another_ledger` 提示先退出，`connection_changed` 提示刷新，`merge_forbidden` 不允许合并。不要凭报错文本判断，也不要记录密码、恢复码或接口请求体。
-- 本机归属只存于 IndexedDB 的 `lastLedgerId`，断开保留，清本机删除。用账号或同步码接入已有账本时，在写事务内核对归属。切换账本或替换成功后清掉当前撤销栈，包括清空本机留下的撤销按钮。仅给本机账本新开同步时保留原撤销，清理演示数据的情况除外。
+- IndexedDB 的 `lastLedgerId` 记录上次连接的云端账本，断开保留，清本机删除。用账号或同步码接入已有账本时，在写事务内核对归属。切换账本或替换成功后清掉当前撤销栈，包括清空本机留下的撤销按钮。仅给本机账本新开同步时保留原撤销，清理演示数据的情况除外。
+
+### 跨标签页的草稿隔离
+
+同一个浏览器的标签页共享 IndexedDB。读取草稿时必须同时取得本机账本的 `localEpoch`。保存、清空、撤销、入账或编辑记录时，在写事务内比对读取时的值，避免旧页面操作另一份账本的同日草稿。清空时才获取归属会把旧内容错误地归到新账本。
+
+回归时先在 A 页打开草稿，再用 B 页替换账本并保存同日新草稿。分别在 A 页尝试清空并撤销、继续编辑、直接入账。每次刷新 B 页后，新草稿必须仍在，旧流水不能写进来。另测先清空再换账本的顺序，见 [双页回归](../e2e/account.spec.ts) 和 [仓库事务测试](../tests/repository.test.ts)。
 
 ## 验收
 

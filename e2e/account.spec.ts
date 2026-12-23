@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import type { Browser, Locator, Page } from '@playwright/test'
-import { expect, go, mockAccounts, mockCloudLedger, NOW, openSyncCode, record, test } from './app'
+import { confirm, expect, go, mockAccounts, mockCloudLedger, NOW, openSyncCode, record, test } from './app'
 
 const PASSWORD = 'correct-horse-battery'
 const NEW_PASSWORD = 'another-long-password'
@@ -313,6 +313,55 @@ test.describe('两份账', () => {
     await expect(app.locator('#row-reset')).toContainText('1 笔账')
   })
 })
+
+for (const action of ['清空并撤销', '继续编辑', '入账'] as const) {
+  test(`另一页替换账本后，旧页${action}不能污染新账本`, async ({ app, browser, baseURL }) => {
+    const { ledger, account } = await cloud(app)
+    await seedAccount(browser, baseURL!, ledger.store, account.accounts, 'xiaoming')
+    await record(app, '咖啡 18 元')
+    // 同一个浏览器的两个标签页共享 IndexedDB，旧页始终停在编辑界面。
+    const stale = await app.context().newPage()
+    await cloud(stale, ledger.store, account.accounts)
+    await stale.clock.install({ time: NOW })
+    await stale.goto('/')
+    const oldText = action === '入账' ? '旧账本晚饭 78 元' : '旧账本的私人草稿'
+    await stale.fill('#cin', oldText)
+    const submit = confirm(stale)
+    const clear = stale.locator('.composer').getByText('清空草稿', { exact: true })
+    await expect(action === '入账' ? submit : clear).toBeVisible()
+
+    const card = await panel(app)
+    await login(card, 'xiaoming')
+    await card.getByRole('button', { name: '用云端的替换这台' }).click()
+    await card.getByRole('button', { name: '确认替换' }).click()
+    await expect(card.getByRole('button', { name: '立即同步', exact: true })).toBeVisible()
+    await go(app, 'today')
+    await expect(app.locator('#cin')).toBeEditable()
+    await expect(app.locator('#cin')).toHaveValue('')
+    await app.fill('#cin', '新账本的私人草稿')
+    await app.reload()
+    await expect(app.locator('#cin')).toHaveValue('新账本的私人草稿')
+
+    // 若旧页面已主动刷新，不要误操作新账本的按钮。
+    if (await stale.locator('#cin').inputValue() === oldText) {
+      if (action === '入账') {
+        await submit.click()
+      } else if (action === '继续编辑') {
+        await stale.fill('#cin', '旧页继续输入的私人内容')
+        await expect(stale.locator('#cin')).not.toHaveValue('旧页继续输入的私人内容')
+      } else {
+        await clear.click()
+        const undo = stale.locator('.toast').getByRole('button', { name: '撤销' })
+        if (await undo.isVisible()) await undo.click()
+      }
+    }
+    await expect(stale.locator('#cin')).toHaveValue('新账本的私人草稿')
+    await app.reload()
+    await expect(app.locator('#cin')).toHaveValue('新账本的私人草稿')
+    await expect(app.locator('.day')).not.toContainText('旧账本晚饭')
+    await stale.close()
+  })
+}
 
 test('换账本时本机只有草稿：也要选，且只能替换', async ({ app, browser, baseURL }) => {
   const { ledger, account } = await cloud(app)

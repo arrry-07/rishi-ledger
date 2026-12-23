@@ -1,6 +1,6 @@
 import { useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { useApp } from '../app-context'
-import { repository, undoStack } from '../db/repository'
+import { LedgerRuleError, repository, undoStack } from '../db/repository'
 import { isReady, modeOf, parseWithAIFallback, readImages, type AIConfig, type ParseMode } from '../domain/nlp/aiAdapter'
 import { findAmounts } from '../domain/nlp/amount'
 import { parseNaturalLanguage } from '../domain/nlp/localParser'
@@ -55,7 +55,22 @@ export function hasPendingEntry(value: unknown): boolean {
 /** 记一笔的全部状态：今日页和「补一条」抽屉共用。 */
 export function useComposer(initial: string, onSaved: (saved: Saved) => void, drawer = false) {
   const { snapshot, ix, refresh, toast } = useApp()
-  const local = useLocalDraft(`${drawer ? 'compose' : 'today'}:${initial}`, emptyComposer(initial))
+  const [busy, setBusy] = useState(false)
+  const [listening, setListening] = useState(false)
+  const [answer, setAnswer] = useState<{ query: QueryDSL; result: QueryResult; notices?: string[] } | null>(null)
+  const request = useRef<AbortController | null>(null)
+  const [imageRead, setImageRead] = useState<{ of: Shown; error?: string } | null>(null)
+  const asked = useRef<Shown | null>(null)
+  const cancel = () => {
+    request.current?.abort()
+    request.current = null
+    asked.current = null
+    setImageRead(null)
+    setBusy(false)
+  }
+  const local = useLocalDraft(`${drawer ? 'compose' : 'today'}:${initial}`, emptyComposer(initial), {
+    onConflict: () => { cancel(); setAnswer(null) }
+  })
   const { date, mode, input, draft, photos, manual } = local.value
   const setInput = local.field('input')
   const setDraft = local.field('draft')
@@ -66,10 +81,6 @@ export function useComposer(initial: string, onSaved: (saved: Saved) => void, dr
   useLayoutEffect(() => {
     if (local.ready && !saving && refocus.current) { refocus.current = false; document.getElementById('cin')?.focus() }
   }, [saving, local.ready])
-  const [busy, setBusy] = useState(false)
-  const [listening, setListening] = useState(false)
-  const [answer, setAnswer] = useState<{ query: QueryDSL; result: QueryResult; notices?: string[] } | null>(null)
-  const request = useRef<AbortController | null>(null)
   useLayoutEffect(() => {
     setAnswer(null)
     setBusy(false)
@@ -81,8 +92,6 @@ export function useComposer(initial: string, onSaved: (saved: Saved) => void, dr
   const config = snapshot.meta.find((item) => item.key === 'aiConfig')?.value as AIConfig | undefined
   const parseMode: ParseMode = modeOf(config)
   const canRead = isReady(config)
-  const [imageRead, setImageRead] = useState<{ of: Shown; error?: string } | null>(null)
-  const asked = useRef<Shown | null>(null)
   const shown = useRef<Shown | null>(null)
   const now: Shown = { input, photos, date, mode, draft }
   // 离开页面或关掉抽屉后 shown 是 null，晚到的结果没有地方可写
@@ -107,21 +116,16 @@ export function useComposer(initial: string, onSaved: (saved: Saved) => void, dr
     if (JSON.stringify(next) !== JSON.stringify(draft)) setDraft(next)
   }, [local.ready, canRead, mode, input, photos.length > 0, date])
 
-  const cancel = () => {
-    request.current?.abort()
-    request.current = null
-    asked.current = null
-    setImageRead(null)
-    setBusy(false)
-  }
-  const reset = () => { cancel(); local.clear(); setAnswer(null) }
+  const reset = async () => { cancel(); setAnswer(null); await local.reload() }
   const clearDraft = () => {
     const saved = local.value
     cancel()
-    const cleared = local.clear()
     setAnswer(null)
-    undoStack.push({ label: '清空草稿', undo: () => local.restore(saved, cleared) })
-    toast('草稿已清空', true)
+    void local.clear().then((cleared) => {
+      if (!cleared) return
+      undoStack.push({ label: '清空草稿', undo: () => local.restore(saved, cleared) })
+      toast('草稿已清空', true)
+    })
   }
   const afterCommit = (remaining?: ComposerDraft) => {
     cancel()
@@ -197,9 +201,19 @@ export function useComposer(initial: string, onSaved: (saved: Saved) => void, dr
     if (needsCheck(draft)) { toast('先核对标红的金额'); return }
     const { transactions, journals } = toRecords(draft, snapshot, photos.map((item) => item.id), draft.date === todayISO())
     if (!transactions.length && !journals.length) { toast('还没有可以入账的内容'); return }
+    const expectedEpoch = await local.prepareSubmit()
+    if (!expectedEpoch) return
     const keepManual = manual.amount || manual.note || manual.worthy || manual.category || manual.account || manual.type !== 'expense'
     const remaining = keepManual ? { ...local.value, input: '', draft: null, photos: [] } : undefined
-    await repository.putBatch(transactions, journals, uid('batch'), freshPhotos(), local.key, remaining)
+    try {
+      await repository.putBatch(transactions, journals, uid('batch'), freshPhotos(), { key: local.key, expectedEpoch, remaining })
+    } catch (error) {
+      if (error instanceof LedgerRuleError && error.code === 'stale_epoch') {
+        await local.conflict(expectedEpoch)
+        return
+      }
+      throw error
+    }
     afterCommit(remaining)
     await refresh()
     onSaved({ date: draft.date, ids: [...transactions, ...journals].map((item) => item.id) })
@@ -213,14 +227,24 @@ export function useComposer(initial: string, onSaved: (saved: Saved) => void, dr
       const { type } = manual
       const pair = type === 'transfer' ? transferPair(ix.accounts, manual.account, manual.target) : undefined
       if (pair && !pair.target) { toast('转账要两个账户，先去加账户'); return }
+      const expectedEpoch = await local.prepareSubmit()
+      if (!expectedEpoch) return
       const category = type === 'transfer' ? categoryFor(snapshot.categories, '内部转账')
         : manual.category ? categoryFor(snapshot.categories, manual.category, type) : pickable(ix.categories, type)[0]
       const id = uid('tx')
       const remaining = { ...local.value, manual: { ...manual, amount: '', note: '', worthy: false }, photos: [] }
-      await repository.putBatch([{
-        id, date, time: date === todayISO() ? nowHM() : '', type, amountCents, categoryId: category?.id ?? '', accountId: (pair ? pair.source : accountFor(snapshot.accounts, manual.account))?.id ?? '', targetAccountId: pair?.target?.id,
-        note: manual.note.trim() || (pair ? '账户间转账' : category?.name || '日常消费'), tags: [], worthy: !pair && manual.worthy, source: 'manual', assetIds: photos.map((item) => item.id), updatedAt: Date.now(), deletedAt: null
-      }], [], uid('batch'), freshPhotos(), local.key, remaining)
+      try {
+        await repository.putBatch([{
+          id, date, time: date === todayISO() ? nowHM() : '', type, amountCents, categoryId: category?.id ?? '', accountId: (pair ? pair.source : accountFor(snapshot.accounts, manual.account))?.id ?? '', targetAccountId: pair?.target?.id,
+          note: manual.note.trim() || (pair ? '账户间转账' : category?.name || '日常消费'), tags: [], worthy: !pair && manual.worthy, source: 'manual', assetIds: photos.map((item) => item.id), updatedAt: Date.now(), deletedAt: null
+        }], [], uid('batch'), freshPhotos(), { key: local.key, expectedEpoch, remaining })
+      } catch (error) {
+        if (error instanceof LedgerRuleError && error.code === 'stale_epoch') {
+          await local.conflict(expectedEpoch)
+          return
+        }
+        throw error
+      }
       afterCommit(remaining)
       await refresh()
       onSaved({ date, ids: [id] })

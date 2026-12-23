@@ -120,7 +120,7 @@ export function TodayPage({ date, setDate }: { date: string; setDate: (date: str
       .then((keys) => { if (alive) setOtherDrafts(keys.map((key) => key.slice(6)).reverse()) })
       .catch(() => { if (alive) toast('其他日期的草稿读取失败') })
     return () => { alive = false }
-  }, [date, toast])
+  }, [date, snapshot, toast])
   const page = useSlip<HTMLDivElement>(date)
   const back = useRef<HTMLButtonElement>(null)
   /** 从页面下方或「回到今天」换日期：回到页首，焦点落在箭头上，接着按就能继续翻。 */
@@ -142,9 +142,9 @@ export function TodayPage({ date, setDate }: { date: string; setDate: (date: str
     if (exporting) return
     void runClearLock(async () => {
       await repository.clearLedger()
+      await composer.reset()
       setConfirmClear(false)
       setOtherDrafts([])
-      composer.reset()
       await refresh()
       toast('已经清空，从今天开始记', true)
     })

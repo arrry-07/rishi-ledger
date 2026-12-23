@@ -17,7 +17,12 @@ export function recentlyDeleted(item: SyncFields, now = Date.now()): boolean {
 
 export { LedgerRuleError }
 interface AccountInput { name: string; kind: Account['kind']; actualBalanceCents?: number }
-interface RecordEdit<T> { id: string; changes: Partial<T>; draftKey?: string }
+export interface DraftRead<T = unknown> { value: T | undefined; epoch: string }
+export interface DraftCommit { key: string; expectedEpoch: string; remaining?: unknown }
+export interface DeleteRecordOptions { expectedEpoch: string; draftKey?: string }
+export type RecordEdit<T> =
+  | { id: string; changes: Partial<T>; draftKey?: undefined; expectedEpoch?: string }
+  | { id: string; changes: Partial<T>; draftKey: string; expectedEpoch: string }
 
 export interface DayNote { mood: number; line: string }
 export const DAY_PREFIX = 'day:'
@@ -423,20 +428,43 @@ export class LedgerRepository {
     return this.readWipeEpochInTx()
   }
 
-  /** 在单一事务内删除草稿并返回当时的本机归属代次令牌，供撤销恢复校验。 */
-  async clearDraft(key: string): Promise<string> {
+  /** 在单一只读事务内同时读取草稿与当前本机归属代次令牌，避免读值与令牌跨代次错位。 */
+  async readDraft<T>(key: string): Promise<DraftRead<T>> {
+    await this.ready()
+    return this.database.transaction('r', [this.database.drafts, this.database.meta], async () => {
+      const [row, epoch] = await Promise.all([this.database.drafts.get(key), this.readEpochInTx()])
+      return { value: row?.value as T | undefined, epoch }
+    })
+  }
+
+  /** 携带读取时的归属代次写回草稿；无令牌或代次不匹配在事务内直接拒绝。 */
+  async saveDraft<T>(key: string, value: T, expectedEpoch: string): Promise<boolean> {
+    if (!expectedEpoch) return false
     await this.ready()
     return this.database.transaction('rw', [this.database.drafts, this.database.meta], async () => {
+      if (await this.readEpochInTx() !== expectedEpoch) return false
+      await this.database.drafts.put({ key, value })
+      return true
+    })
+  }
+
+  /** 携带读取时的归属代次删除草稿；事务内校验代次，不领取新令牌，冲突返回 false。 */
+  async clearDraft(key: string, expectedEpoch: string): Promise<boolean> {
+    if (!expectedEpoch) return false
+    await this.ready()
+    return this.database.transaction('rw', [this.database.drafts, this.database.meta], async () => {
+      if (await this.readEpochInTx() !== expectedEpoch) return false
       await this.database.drafts.delete(key)
-      return this.readEpochInTx()
+      return true
     })
   }
 
   /** 撤销清空草稿：同事务保证草稿位为空且本机归属代次未变，冲突返回 false。 */
-  async restoreDraftIfEmpty<T>(key: string, value: T, ownerToken: string): Promise<boolean> {
+  async restoreDraftIfEmpty<T>(key: string, value: T, expectedEpoch: string): Promise<boolean> {
+    if (!expectedEpoch) return false
     await this.ready()
     return this.database.transaction('rw', [this.database.drafts, this.database.meta], async () => {
-      if (await this.readEpochInTx() !== ownerToken) return false
+      if (await this.readEpochInTx() !== expectedEpoch) return false
       if (await this.database.drafts.get(key) !== undefined) return false
       await this.database.drafts.put({ key, value })
       return true
@@ -568,11 +596,20 @@ export class LedgerRepository {
     return record
   }
 
-  private async softDeleteRecord<T extends SyncFields>(table: Table<T, string>, id: string, label: string, restore?: (previous: T) => T): Promise<void> {
+  private async softDeleteRecord<T extends SyncFields>(
+    table: Table<T, string>,
+    id: string,
+    label: string,
+    restore?: (previous: T) => T,
+    options?: DeleteRecordOptions
+  ): Promise<void> {
+    if (options && !options.expectedEpoch) throw new LedgerRuleError('stale_epoch')
     await this.ready()
-    const tables = [...new Set([table, this.database.meta])]
+    const tables = [...new Set([table, this.database.meta, ...(options?.draftKey ? [this.database.drafts] : [])])]
     const result = await this.database.transaction('rw', tables, async () => {
       const epoch = await this.readEpochInTx()
+      if (options && epoch !== options.expectedEpoch) throw new LedgerRuleError('stale_epoch')
+      if (options?.draftKey) await this.database.drafts.delete(options.draftKey)
       const previous = await table.get(id)
       if (!previous) return undefined
       const deleteStamp = nextStamp(previous.updatedAt)
@@ -580,10 +617,11 @@ export class LedgerRepository {
       return { previous, deleteStamp, epoch }
     })
     if (!result) return
+    const undoTables = [...new Set([table, this.database.meta])]
     this.stack.push({
       label,
       undo: async () => {
-        const changed = await this.database.transaction('rw', tables, async () => {
+        const changed = await this.database.transaction('rw', undoTables, async () => {
           if (await this.readEpochInTx() !== result.epoch) return false
           const current = await table.get(id)
           const undoStamp = nextStamp(current?.updatedAt, result.deleteStamp, result.previous.updatedAt)
@@ -1222,10 +1260,14 @@ export class LedgerRepository {
   private async saveWithPhotos<T extends Transaction | JournalEntry>(
     table: Table<T, string>, input: T | RecordEdit<T>, added: MediaAsset[], removedIds: string[], label: string, linkedTransactionIds?: readonly string[]
   ): Promise<void> {
+    const expectedEpoch = 'changes' in input ? input.expectedEpoch : undefined
+    const hasDraft = 'changes' in input && input.draftKey !== undefined
+    if (hasDraft && !expectedEpoch) throw new LedgerRuleError('stale_epoch')
     await this.ready()
     const { transactions, journalEntries, assets, drafts, meta } = this.database
     const { record, previous, before, known, removedStamp, touched, links, epoch } = await this.database.transaction('rw', [transactions, journalEntries, assets, drafts, meta], async () => {
       const epoch = await this.readEpochInTx()
+      if (expectedEpoch !== undefined && epoch !== expectedEpoch) throw new LedgerRuleError('stale_epoch')
       const existing = await table.get(input.id as never)
       let record: T
       if ('changes' in input) {
@@ -1351,17 +1393,19 @@ export class LedgerRepository {
     await this.softDeleteRecord(this.database.assets, id, '照片已移除')
   }
 
-  async softDeleteJournal(id: string): Promise<void> {
-    await this.softDeleteRecord(this.database.journalEntries, id, '记事已删除')
+  async softDeleteJournal(id: string, options?: DeleteRecordOptions): Promise<void> {
+    await this.softDeleteRecord(this.database.journalEntries, id, '记事已删除', undefined, options)
   }
 
-  async putBatch(transactions: Transaction[], journals: JournalEntry[], batchId: string, assets: MediaAsset[] = [], draftKey?: string, remainingDraft?: unknown): Promise<number> {
+  async putBatch(transactions: Transaction[], journals: JournalEntry[], batchId: string, assets: MediaAsset[] = [], draft?: DraftCommit): Promise<number> {
+    if (draft && !draft.expectedEpoch) throw new LedgerRuleError('stale_epoch')
     await this.ready()
     const result = await this.database.transaction('rw', [this.database.transactions, this.database.journalEntries, this.database.assets, this.database.meta, this.database.drafts], async () => {
       const epoch = await this.readEpochInTx()
-      if (draftKey) {
-        if (remainingDraft === undefined) await this.database.drafts.delete(draftKey)
-        else await this.database.drafts.put({ key: draftKey, value: remainingDraft })
+      if (draft && epoch !== draft.expectedEpoch) throw new LedgerRuleError('stale_epoch')
+      if (draft?.key) {
+        if (draft.remaining === undefined) await this.database.drafts.delete(draft.key)
+        else await this.database.drafts.put({ key: draft.key, value: draft.remaining })
       }
       const existingTx = await this.database.transactions.bulkGet(transactions.map((item) => item.id))
       // 导入预览期间别的标签可能已保存甚至编辑同一笔。
@@ -1476,8 +1520,8 @@ export class LedgerRepository {
     this.notifyChanged()
   }
 
-  async softDeleteTransaction(id: string): Promise<void> {
-    await this.softDeleteRecord(this.database.transactions, id, '流水已删除')
+  async softDeleteTransaction(id: string, options?: DeleteRecordOptions): Promise<void> {
+    await this.softDeleteRecord(this.database.transactions, id, '流水已删除', undefined, options)
   }
 
   /** 只改传进来的那一项，心情和一句话连着改也不会互相盖掉。 */

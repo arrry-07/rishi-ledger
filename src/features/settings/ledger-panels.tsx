@@ -27,7 +27,8 @@ const SAY: Record<RuleCode, string> = {
   invalid_amount: '金额核对一下再保存',
   invalid_day: '日期核对一下：每周填 1 到 7，每月填 1 到 31',
   invalid_link: '关联的记录已经变了，重新选一下',
-  not_found: '这一项已经变了，看一下刷新后的列表'
+  not_found: '这一项已经变了，看一下刷新后的列表',
+  stale_epoch: '账本已在别处更换，已刷新当前内容'
 }
 
 const quoted = (names: string[]) => names.map((name) => `「${name}」`).join('')

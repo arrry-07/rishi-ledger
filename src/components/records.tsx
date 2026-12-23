@@ -48,11 +48,11 @@ export function JournalRow({ item, fresh, large, gallery, linked = [] }: { item:
   </article>
 }
 
-function useEditor<T extends object>(owner: PhotoOwner, initial: T) {
+function useEditor<T extends object>(owner: PhotoOwner, initial: T, onConflict?: () => void) {
   const { ix, toast } = useApp()
   const local = useLocalDraft(`${owner.kind}:${owner.record.id}`, {
     changes: {} as Partial<T>, removed: [] as string[], added: [] as MediaAsset[]
-  })
+  }, { onConflict })
   const { changes = {} as Partial<T>, removed = [], added } = local.value
   const form = { ...initial, ...changes }
   const set = (patch: Partial<T>) => {
@@ -93,11 +93,12 @@ function useEditor<T extends object>(owner: PhotoOwner, initial: T) {
       if (local.dirty) setResumed(true)
     }
   }, [local.ready, local.dirty])
-  const clear = () => { setResumed(false); local.clear() }
+  const clear = () => { setResumed(false); void local.clear() }
   const reset = () => { setResumed(false); local.reset() }
   return {
     form, set, ...lock, ready: local.ready, clear, reset, dirty: local.dirty, resumed,
     changes, draftKey: local.key, added, removed, compressing,
+    prepareSubmit: local.prepareSubmit, conflict: local.conflict,
     submit: (save: () => Promise<void>) => { if (!pending.current) void lock.run(save, '没有保存成功，刚填的还在，再试一次；一直不行就看看手机空间') },
     field: <div className="f full"><span>图片</span><PendingPhotos assets={known} onRemove={remove} /><PhotoInput className="btn small ghost" onFiles={(files) => void add(files)}><Icon name="photo" />加图片</PhotoInput></div>
   }
@@ -136,7 +137,7 @@ async function onBadLink(error: unknown, refresh: () => Promise<void>, toast: (m
 export function TxEditor({ record, onClose }: { record: Transaction; onClose: () => void }) {
   const { ix, refresh, toast } = useApp()
   const original = record.linkedJournalId ?? ''
-  const photos = useEditor({ kind: 'tx', record }, { ...record, amount: inputCents(record.amountCents), tagText: record.tags.join(' '), link: original })
+  const photos = useEditor({ kind: 'tx', record }, { ...record, amount: inputCents(record.amountCents), tagText: record.tags.join(' '), link: original }, onClose)
   const { form, set } = photos
   const [amountError, setAmountError] = useState('')
   const amountErrId = useId()
@@ -166,11 +167,25 @@ export function TxEditor({ record, onClose }: { record: Transaction; onClose: ()
     if (amount !== undefined) changes.amountCents = amountCents
     if (tagText !== undefined) changes.tags = splitTags(tagText)
     if (changes.note !== undefined) changes.note = form.note.trim() || ix.category(form.categoryId)?.name || '未命名'
-    try { await repository.saveTransaction({ id: record.id, changes, draftKey: photos.draftKey }, photos.added, photos.removed) }
-    catch (error) { await onBadLink(error, refresh, toast); return }
+    const expectedEpoch = await photos.prepareSubmit()
+    if (!expectedEpoch) return
+    try { await repository.saveTransaction({ id: record.id, changes, draftKey: photos.draftKey, expectedEpoch }, photos.added, photos.removed) }
+    catch (error) {
+      if (error instanceof LedgerRuleError && error.code === 'stale_epoch') { await photos.conflict(expectedEpoch); return }
+      await onBadLink(error, refresh, toast); return
+    }
     photos.reset(); await refresh(); onClose(); toast('改好了', true)
   }
-  const remove = async () => { await repository.softDeleteTransaction(record.id); photos.clear(); await refresh(); onClose(); toast('删掉了一笔', true) }
+  const remove = async () => {
+    const expectedEpoch = await photos.prepareSubmit()
+    if (!expectedEpoch) return
+    try { await repository.softDeleteTransaction(record.id, { expectedEpoch, draftKey: photos.draftKey }) }
+    catch (error) {
+      if (error instanceof LedgerRuleError && error.code === 'stale_epoch') { await photos.conflict(expectedEpoch); return }
+      throw error
+    }
+    photos.reset(); await refresh(); onClose(); toast('删掉了一笔', true)
+  }
   return <Drawer title="编辑账目" sub={dayLabel(record.date)} inlineFeedback={false} onClose={dismiss}>
     {photos.resumed && <div className="hintline"><span>{photos.changes.amount !== undefined ? `上次改了还没保存，账本里仍是 ${inputCents(record.amountCents)}` : '上次改了还没保存，账本里还是原来的'}</span><button type="button" className="link sm" onClick={() => { setAmountError(''); photos.clear() }}>恢复原样</button></div>}
     <form inert={photos.saving} onSubmit={(event) => { event.preventDefault(); photos.submit(save) }}>
@@ -193,14 +208,14 @@ export function TxEditor({ record, onClose }: { record: Transaction; onClose: ()
         <label className="check full"><input type="checkbox" checked={form.worthy} onChange={(event) => set({ worthy: event.target.checked })} />值得的花费，放进回顾</label>
         {photos.field}
       </div>
-      <EditorActions saving={photos.saving || photos.compressing} clear={photos.dirty ? () => { setAmountError(''); photos.clear() } : undefined} onDelete={() => void photos.run(remove)} onClose={() => { photos.clear(); onClose() }} />
+      <EditorActions saving={photos.saving || photos.compressing} clear={photos.dirty ? () => { setAmountError(''); photos.clear() } : undefined} onDelete={() => void photos.run(remove)} onClose={() => { if (photos.dirty) photos.clear(); onClose() }} />
     </form>
   </Drawer>
 }
 
 export function JournalEditor({ record, onClose }: { record: JournalEntry; onClose: () => void }) {
   const { ix, refresh, toast } = useApp()
-  const photos = useEditor({ kind: 'journal', record }, { ...record, tagText: record.tags.join(' '), links: NO_LINKS })
+  const photos = useEditor({ kind: 'journal', record }, { ...record, tagText: record.tags.join(' '), links: NO_LINKS }, onClose)
   const { form, set } = photos
   const [titleError, setTitleError] = useState('')
   const titleErrId = useId()
@@ -244,11 +259,25 @@ export function JournalEditor({ record, onClose }: { record: JournalEntry; onClo
       ...linked.filter((item) => links[item.id] !== false),
       ...ix.txOn(form.date).filter((item) => links[item.id] && item.linkedJournalId !== record.id)
     ].map((item) => item.id)
-    try { await repository.saveJournal({ id: record.id, changes, draftKey: photos.draftKey }, photos.added, photos.removed, ids) }
-    catch (error) { await onBadLink(error, refresh, toast); return }
+    const expectedEpoch = await photos.prepareSubmit()
+    if (!expectedEpoch) return
+    try { await repository.saveJournal({ id: record.id, changes, draftKey: photos.draftKey, expectedEpoch }, photos.added, photos.removed, ids) }
+    catch (error) {
+      if (error instanceof LedgerRuleError && error.code === 'stale_epoch') { await photos.conflict(expectedEpoch); return }
+      await onBadLink(error, refresh, toast); return
+    }
     photos.reset(); await refresh(); onClose(); toast('改好了', true)
   }
-  const remove = async () => { await repository.softDeleteJournal(record.id); photos.clear(); await refresh(); onClose(); toast('删掉了一条记事', true) }
+  const remove = async () => {
+    const expectedEpoch = await photos.prepareSubmit()
+    if (!expectedEpoch) return
+    try { await repository.softDeleteJournal(record.id, { expectedEpoch, draftKey: photos.draftKey }) }
+    catch (error) {
+      if (error instanceof LedgerRuleError && error.code === 'stale_epoch') { await photos.conflict(expectedEpoch); return }
+      throw error
+    }
+    photos.reset(); await refresh(); onClose(); toast('删掉了一条记事', true)
+  }
   return <Drawer title="编辑记事" sub={dayLabel(record.date)} inlineFeedback={false} onClose={dismiss}>
     {photos.resumed && <div className="hintline"><span>上次改了还没保存，账本里还是原来的</span><button type="button" className="link sm" onClick={() => { setTitleError(''); photos.clear() }}>恢复原样</button></div>}
     <form inert={photos.saving} onSubmit={(event) => { event.preventDefault(); photos.submit(save) }}>
@@ -269,7 +298,7 @@ export function JournalEditor({ record, onClose }: { record: JournalEntry; onClo
         </div>
         {photos.field}
       </div>
-      <EditorActions saving={photos.saving || photos.compressing} clear={photos.dirty ? () => { setTitleError(''); photos.clear() } : undefined} onDelete={() => void photos.run(remove)} onClose={() => { photos.clear(); onClose() }} />
+      <EditorActions saving={photos.saving || photos.compressing} clear={photos.dirty ? () => { setTitleError(''); photos.clear() } : undefined} onDelete={() => void photos.run(remove)} onClose={() => { if (photos.dirty) photos.clear(); onClose() }} />
     </form>
   </Drawer>
 }

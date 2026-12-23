@@ -634,7 +634,8 @@ describe('CloudSyncClient', () => {
           await repo.softDeleteTransaction(id)
           expected.delete(id)
         } else {
-          await repo.saveTransaction({ id, changes: { note: String(step) }, draftKey: id })
+          const { epoch } = await repo.readDraft(id)
+          await repo.saveTransaction({ id, changes: { note: String(step) }, draftKey: id, expectedEpoch: epoch })
           expected.set(id, String(step))
         }
         undo[side].push(() => expected.set(id, old))

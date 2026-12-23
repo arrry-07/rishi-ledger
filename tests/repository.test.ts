@@ -485,8 +485,9 @@ describe('LedgerRepository 同步边界', () => {
 
   it('入账事务写回另一种方式的未提交内容', async () => {
     const keep = { input: '晚餐', manual: { amount: '' } }
-    await database.drafts.put({ key: 'today', value: { ...keep, manual: { amount: '9' } } })
-    await repo.putBatch([makeTx('lunch', '午餐')], [], 'partial', [], 'today', keep)
+    const { epoch } = await repo.readDraft('today')
+    expect(await repo.saveDraft('today', { ...keep, manual: { amount: '9' } }, epoch)).toBe(true)
+    await repo.putBatch([makeTx('lunch', '午餐')], [], 'partial', [], { key: 'today', expectedEpoch: epoch, remaining: keep })
     expect((await database.drafts.get('today'))?.value).toEqual(keep)
   })
 
@@ -494,7 +495,8 @@ describe('LedgerRepository 同步边界', () => {
     const images = ['shared', 'mine', 'later'].map((id) => makeAsset(id, id))
     await repo.saveJournal({ ...makeJournal('j', '新标题'), highlight: true, assetIds: ['shared', 'mine', 'later'] }, images)
     await repo.putTransaction({ ...makeTx('tx', '共享图片'), assetIds: ['shared'] })
-    await repo.saveJournal({ id: 'j', changes: { body: '修改正文' }, draftKey: 'journal:j' }, [makeAsset('more', 'more')], ['mine', 'shared'])
+    const { epoch } = await repo.readDraft('journal:j')
+    await repo.saveJournal({ id: 'j', changes: { body: '修改正文' }, draftKey: 'journal:j', expectedEpoch: epoch }, [makeAsset('more', 'more')], ['mine', 'shared'])
     const result = await repo.snapshot()
     expect(result.journalEntries[0]).toMatchObject({ title: '新标题', body: '修改正文', highlight: true, assetIds: ['later', 'more'] })
     expect(result.assets.filter((asset) => asset.deletedAt).map((asset) => asset.id)).toEqual(['mine'])
@@ -511,8 +513,9 @@ describe('LedgerRepository 同步边界', () => {
   })
 
   it('入账事务同时移除已使用的草稿，其他入口不受影响', async () => {
+    const { epoch } = await repo.readDraft('today')
     await database.drafts.bulkPut([{ key: 'today', value: '午饭' }, { key: 'compose', value: '晚饭' }])
-    await repo.putBatch([makeTx('lunch', '午饭')], [], 'lunch', [], 'today')
+    await repo.putBatch([makeTx('lunch', '午饭')], [], 'lunch', [], { key: 'today', expectedEpoch: epoch })
     expect(await database.drafts.toCollection().primaryKeys()).toEqual(['compose'])
   })
 
@@ -1353,46 +1356,185 @@ describe('LedgerRepository 同步边界', () => {
     const key = 'today:2026-12-23'
     const draftA = { input: '第一份长日记' }
 
-    // 正常删除并在同代次空位恢复（期间正常记账与手动合并备份不破坏代次）
-    await database.drafts.put({ key, value: draftA })
-    const token1 = await repo.clearDraft(key)
-    expect(token1).toBeTruthy()
+    // 正常读取、写回、删除并在同代次空位恢复（期间正常记账与手动合并备份不破坏代次）
+    const { epoch: epoch1 } = await repo.readDraft(key)
+    expect(await repo.saveDraft(key, draftA, epoch1)).toBe(true)
+    expect(await repo.clearDraft(key, epoch1)).toBe(true)
     expect(await database.drafts.get(key)).toBeUndefined()
     await repoB.putTransaction(makeTx('tx-normal', '正常记账', 100))
     await repoB.mergeSnapshot({ transactions: [makeTx('tx-backup', '备份恢复', 101)] })
-    expect(await repo.restoreDraftIfEmpty(key, draftA, token1)).toBe(true)
+    expect(await repo.restoreDraftIfEmpty(key, draftA, epoch1)).toBe(true)
     expect((await database.drafts.get(key))?.value).toEqual(draftA)
 
     // 冲突 1：清空后写入了新草稿，撤销旧草稿返回 false 且保留新内容
-    const token2 = await repo.clearDraft(key)
+    expect(await repo.clearDraft(key, epoch1)).toBe(true)
     const draftNew = { input: '刚写的新日记' }
-    await database.drafts.put({ key, value: draftNew })
-    expect(await repo.restoreDraftIfEmpty(key, draftA, token2)).toBe(false)
+    expect(await repoB.saveDraft(key, draftNew, epoch1)).toBe(true)
+    expect(await repo.restoreDraftIfEmpty(key, draftA, epoch1)).toBe(false)
     expect((await database.drafts.get(key))?.value).toEqual(draftNew)
 
     // 冲突 2：A 清草稿，B 忘 PIN 清空后（此时草稿位为空），A 撤销返回 false 且不复活
-    const token3 = await repo.clearDraft(key)
+    expect(await repo.clearDraft(key, epoch1)).toBe(true)
     await repoB.resetLocalForForgottenPin()
     expect(await database.drafts.get(key)).toBeUndefined()
-    expect(await repo.restoreDraftIfEmpty(key, draftNew, token3)).toBe(false)
+    expect(await repo.restoreDraftIfEmpty(key, draftNew, epoch1)).toBe(false)
     expect(await database.drafts.get(key)).toBeUndefined()
 
     // 冲突 3：A 清草稿，B 替换为新账本后，A 撤销返回 false 且不复活
-    await database.drafts.put({ key, value: draftA })
-    const token4 = await repo.clearDraft(key)
+    const { epoch: epoch2 } = await repo.readDraft(key)
+    expect(await repo.saveDraft(key, draftA, epoch2)).toBe(true)
+    expect(await repo.clearDraft(key, epoch2)).toBe(true)
     await repoB.commitCloudConnection(
       { key: 'cloudSync', value: { enabled: true, syncCode: 'code-x', revision: 1, lastSyncedAt: 1, pendingUpload: false }, updatedAt: 200 },
       { transactions: [makeTx('tx-x', '新账本', 200)] },
       { ledgerId: 'ledger-x', login: 'replace' }
     )
-    expect(await repo.restoreDraftIfEmpty(key, draftA, token4)).toBe(false)
+    expect(await repo.restoreDraftIfEmpty(key, draftA, epoch2)).toBe(false)
     expect(await database.drafts.get(key)).toBeUndefined()
 
     // 冲突 4：A 清草稿，B 普通清库后，A 撤销返回 false
-    await database.drafts.put({ key, value: draftA })
-    const token5 = await repo.clearDraft(key)
+    const { epoch: epoch3 } = await repo.readDraft(key)
+    expect(await repo.saveDraft(key, draftA, epoch3)).toBe(true)
+    expect(await repo.clearDraft(key, epoch3)).toBe(true)
     await repoB.clearLedger({ mode: 'local' })
-    expect(await repo.restoreDraftIfEmpty(key, draftA, token5)).toBe(false)
+    expect(await repo.restoreDraftIfEmpty(key, draftA, epoch3)).toBe(false)
     expect(await database.drafts.get(key)).toBeUndefined()
+  })
+
+  it('双实例跨账本顺序反转：B 先替换账本并存新草稿，A 的清空、撤销、编辑、入账与晚到回调均不得污染新账本', async () => {
+    const stackB = new UndoStack()
+    const repoB = new LedgerRepository(database, stackB)
+    const key = 'today:2026-12-23'
+    const txDraftKey = 'tx:same-tx'
+    const journalDraftKey = 'journal:same-j'
+    const draftOld = { input: '旧账本的私人草稿' }
+    const draftNew = { input: '新账本的私人草稿' }
+    const txDraftNew = { changes: { note: '新账本待保存交易草稿' } }
+    const journalDraftNew = { changes: { title: '新账本待保存记事草稿' } }
+
+    // A 在原账本读取草稿与归属代次并写下旧草稿
+    await repo.putTransaction(makeTx('same-tx', '旧账目', 100))
+    await repo.putJournal(makeJournal('same-j', '旧记事', 100))
+    const readA = await repo.readDraft(key)
+    const epochA = readA.epoch
+    expect(await repo.saveDraft(key, draftOld, epochA)).toBe(true)
+    expect(await repo.saveDraft(txDraftKey, { changes: { note: '旧账目草稿' } }, epochA)).toBe(true)
+    expect(await repo.saveDraft(journalDraftKey, { changes: { title: '旧记事草稿' } }, epochA)).toBe(true)
+
+    // 顺序反转：B 先替换成另一账本，再存好同日与同 key 新草稿
+    await repoB.commitCloudConnection(
+      { key: 'cloudSync', value: { enabled: true, syncCode: 'new-book', revision: 1, lastSyncedAt: 1, pendingUpload: false }, updatedAt: 200 },
+      {
+        transactions: [makeTx('same-tx', '新账本账目', 200)],
+        journalEntries: [makeJournal('same-j', '新账本记事', 200)]
+      },
+      { ledgerId: 'ledger-new', login: 'replace' }
+    )
+    const readB = await repoB.readDraft(key)
+    expect(readB.value).toBeUndefined()
+    expect(readB.epoch).not.toBe(epochA)
+    expect(await repoB.saveDraft(key, draftNew, readB.epoch)).toBe(true)
+    expect(await repoB.saveDraft(txDraftKey, txDraftNew, readB.epoch)).toBe(true)
+    expect(await repoB.saveDraft(journalDraftKey, journalDraftNew, readB.epoch)).toBe(true)
+
+    // A 携带旧 epochA 的所有操作都必须在事务内被拒绝，不能删新草稿、写旧草稿或污染新账本
+    const beforeUndo = stack.peek()
+    expect(await repo.clearDraft(key, epochA)).toBe(false)
+    expect(await repo.restoreDraftIfEmpty(key, draftOld, epochA)).toBe(false)
+    expect(await repo.saveDraft(key, { input: '旧页继续输入或晚到照片回调' }, epochA)).toBe(false)
+    await expect(
+      repo.putBatch(
+        [makeTx('tx-stale', '旧账晚饭', 300)],
+        [makeJournal('j-stale', '旧账日记', 300)],
+        'stale-batch',
+        [makeAsset('a-stale', 'sha-stale', 300)],
+        { key, expectedEpoch: epochA, remaining: { input: '旧剩余草稿' } }
+      )
+    ).rejects.toMatchObject({ code: 'stale_epoch' })
+    await expect(
+      repo.saveTransaction(
+        { id: 'same-tx', changes: { note: '旧页覆盖新账目' }, draftKey: txDraftKey, expectedEpoch: epochA },
+        [makeAsset('a-tx-stale', 'sha-tx-stale', 300)],
+        []
+      )
+    ).rejects.toMatchObject({ code: 'stale_epoch' })
+    await expect(
+      repo.saveJournal(
+        { id: 'same-j', changes: { title: '旧页覆盖新记事' }, draftKey: journalDraftKey, expectedEpoch: epochA },
+        [makeAsset('a-j-stale', 'sha-j-stale', 300)],
+        []
+      )
+    ).rejects.toMatchObject({ code: 'stale_epoch' })
+    await expect(
+      repo.softDeleteTransaction('same-tx', { expectedEpoch: epochA, draftKey: txDraftKey })
+    ).rejects.toMatchObject({ code: 'stale_epoch' })
+    await expect(
+      repo.softDeleteJournal('same-j', { expectedEpoch: epochA, draftKey: journalDraftKey })
+    ).rejects.toMatchObject({ code: 'stale_epoch' })
+
+    // 验证新账本与新草稿丝毫未损，且旧栈没有压入新撤销项
+    expect(stack.peek()).toBe(beforeUndo)
+    expect((await repoB.readDraft(key)).value).toEqual(draftNew)
+    expect((await repoB.readDraft(txDraftKey)).value).toEqual(txDraftNew)
+    expect((await repoB.readDraft(journalDraftKey)).value).toEqual(journalDraftNew)
+    const snap = await repoB.snapshot()
+    expect(snap.transactions.map((item) => [item.id, item.note, item.deletedAt])).toEqual([['same-tx', '新账本账目', null]])
+    expect(snap.journalEntries.map((item) => [item.id, item.title, item.deletedAt])).toEqual([['same-j', '新账本记事', null]])
+    expect(snap.assets).toEqual([])
+
+    // B 携带新代次可正常编辑、入账、清空并撤销
+    const editedNew = { input: '新账本晚饭 36 元' }
+    expect(await repoB.saveDraft(key, editedNew, readB.epoch)).toBe(true)
+    expect(await repoB.clearDraft(key, readB.epoch)).toBe(true)
+    expect(await repoB.restoreDraftIfEmpty(key, editedNew, readB.epoch)).toBe(true)
+    expect(await repoB.putBatch([makeTx('tx-new', '新账晚饭', 400)], [], 'new-batch', [], { key, expectedEpoch: readB.epoch })).toBe(1)
+    expect((await repoB.readDraft(key)).value).toBeUndefined()
+  })
+
+  it('草稿与带草稿写入禁止无令牌绕过，同页清库后重新读取可继续正常编辑清空与入账', async () => {
+    const key = 'today:2026-12-23'
+    await repo.putTransaction(makeTx('tx-1', '原账目', 100))
+    await repo.putJournal(makeJournal('j-1', '原记事', 100))
+    const { epoch: epoch1 } = await repo.readDraft(key)
+    expect(await repo.saveDraft(key, { input: '待提交草稿' }, epoch1)).toBe(true)
+
+    // 空令牌 / 运行时缺失令牌一律拒绝，不修改草稿也不入账
+    expect(await repo.saveDraft(key, { input: '无令牌写入' }, '')).toBe(false)
+    expect(await repo.clearDraft(key, '')).toBe(false)
+    expect(await repo.restoreDraftIfEmpty('today:2026-12-24', { input: '无令牌恢复' }, '')).toBe(false)
+    await expect(
+      repo.putBatch([makeTx('tx-bypass', '无令牌入账', 200)], [], 'bypass', [], { key, expectedEpoch: '' })
+    ).rejects.toMatchObject({ code: 'stale_epoch' })
+    await expect(
+      repo.saveTransaction({ id: 'tx-1', changes: { note: '无令牌编辑' }, draftKey: 'tx:tx-1', expectedEpoch: '' })
+    ).rejects.toMatchObject({ code: 'stale_epoch' })
+    await expect(
+      repo.saveTransaction({ id: 'tx-1', changes: { note: '运行时缺令牌' }, draftKey: 'tx:tx-1' } as never)
+    ).rejects.toMatchObject({ code: 'stale_epoch' })
+    await expect(
+      repo.saveJournal({ id: 'j-1', changes: { title: '无令牌编辑' }, draftKey: 'journal:j-1', expectedEpoch: '' })
+    ).rejects.toMatchObject({ code: 'stale_epoch' })
+    await expect(
+      repo.softDeleteTransaction('tx-1', { expectedEpoch: '', draftKey: 'tx:tx-1' })
+    ).rejects.toMatchObject({ code: 'stale_epoch' })
+    await expect(
+      repo.softDeleteJournal('j-1', { expectedEpoch: '', draftKey: 'journal:j-1' })
+    ).rejects.toMatchObject({ code: 'stale_epoch' })
+    expect((await database.drafts.get(key))?.value).toEqual({ input: '待提交草稿' })
+    expect((await repo.snapshot()).transactions.map((item) => [item.id, item.note])).toEqual([['tx-1', '原账目']])
+
+    // 模拟同页清演示（clearLedger）后旧回调失效，重新 readDraft 获取新代次后可立即继续输入、清空、撤销和入账
+    await repo.clearLedger()
+    expect(await repo.saveDraft(key, { input: '清库前晚到回调' }, epoch1)).toBe(false)
+    expect(await repo.clearDraft(key, epoch1)).toBe(false)
+    const { value: afterClear, epoch: epoch2 } = await repo.readDraft(key)
+    expect(afterClear).toBeUndefined()
+    expect(epoch2).not.toBe(epoch1)
+    expect(await repo.saveDraft(key, { input: '清演示后新写 18 元' }, epoch2)).toBe(true)
+    expect(await repo.clearDraft(key, epoch2)).toBe(true)
+    expect(await repo.restoreDraftIfEmpty(key, { input: '清演示后新写 18 元' }, epoch2)).toBe(true)
+    expect(await repo.putBatch([makeTx('tx-after-clear', '清演示后入账', 300)], [], 'after-clear', [], { key, expectedEpoch: epoch2 })).toBe(1)
+    expect((await database.drafts.get(key))).toBeUndefined()
+    expect((await repo.snapshot()).transactions.map((item) => item.id)).toEqual(['tx-after-clear'])
   })
 })
