@@ -11,6 +11,7 @@ export interface ParserCase {
   /** 记事条数 */
   j?: number
   note?: string
+  check?: boolean
   d?: string
   /** 要理解语义才能对，留给大模型，不计通过率 */
   p12?: boolean
@@ -170,6 +171,21 @@ export const CASES: ParserCase[] = [
 
 /** docs/parser-issues.md 第 3 节表格里、上面没有的句子，加施工时补的边界句。 */
 export const DOC_CASES: ParserCase[] = [
+  { g: 'B8', s: '看了电影 45', t: [[e, 45]], check: false },
+  { g: 'B8', s: '看了演唱会 380', t: [[e, 380]], check: false },
+  { g: 'B8', s: '看了牙 200', t: [[e, 200]], check: false },
+  { g: 'B8', s: '补英语 200', t: [[e, 200]], check: false },
+  { g: 'B8', s: '买高数 45', t: [[e, 45]], check: false },
+  { g: 'B8', s: '看了三体 2', t: [[e, 2]], check: true },
+  { g: 'B8', s: '高数 90', t: [[e, 90]], check: true },
+  { g: 'B8', s: '追完迷城 12', t: [[e, 12]], check: true },
+  { g: 'B8', s: '读了迷城 13', t: [[e, 13]], check: false },
+  { g: 'B8', s: '读了迷城 12 元', t: [[e, 12]], check: false },
+  { g: 'B8', s: '英语 150', t: [[e, 150]], check: true },
+  { g: 'B8', s: '高数 151', t: [[e, 151]], check: false },
+  { g: 'B8', s: '报英语 100', t: [[e, 100]], check: false },
+  { g: 'B8', s: '补英语 80', t: [[e, 80]], check: false },
+  { g: 'B8', s: '高数 90 元', t: [[e, 90]], check: false },
   // P1 不是钱的数字
   ...['千里迢迢回家', '百度了一下', '下午3:30开会', '喝了2升水', '气温20度', '体重60kg', '3月5日到8日去旅行', '2026年目标是攒钱', '快递单号 SF1234567890', '手机号13800138000', 'iPhone15到手了',
     '花了一下午复习', '今天走了1.2万步', '买了5块面包', '地铁3号线坐到底', '今天是正月十五', '0元购'].map((s): ParserCase => ({ g: '文档 P1', s, t: [], j: 1 })),

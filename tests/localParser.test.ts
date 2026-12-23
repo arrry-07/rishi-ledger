@@ -3,6 +3,87 @@ import { parseChineseNumber, parseNaturalLanguage, parseQueryDSL } from '../src/
 import { systemPrompt } from '../src/domain/nlp/aiAdapter'
 
 describe('local natural language parser', () => {
+  const named = { categoryRows: [
+    ...['水', '书', '花', '校园', '咖啡', '猫咖', '星巴'].map(name => ({ id: name, name, flow: 'expense' as const, deletedAt: null })),
+    ...Object.entries({ 'cat-food': '餐饮', 'cat-housing': '居住', 'cat-digital': '日用数码', 'cat-learning': '学习成长' })
+      .map(([id, name]) => ({ id, name, flow: 'expense' as const, deletedAt: null }))
+  ] }
+  it.each([
+    ['校园网 30 元', '居住'], ['咖啡 15 元', '咖啡'], ['水果 15 元', '餐饮'], ['水电费 120 元', '居住'],
+    ['书包 120 元', '日用数码'], ['二手书 45 元', '学习成长'], ['书 45', '书'], ['书45元', '书'],
+    ['喝星巴克 25 元', '餐饮'], ['书四十五元', '书'],
+    ['午饭花了 25 元', '餐饮'], ['花了 25 元', '其他'], ['花 25 元', '花']
+  ])('分类按词长且单字须独立 %s', (text, category) => {
+    expect(parseNaturalLanguage(text, named).transactions[0].category).toBe(category)
+  })
+
+  it.each([
+    ['本月花了多少钱', undefined], ['本月餐饮花了多少', '餐饮'], ['本月书花了多少', '书'],
+    ['本月的书一共多少', '书'], ['本月二手书花了多少', '学习成长'], ['本月校园网花了多少', '居住']
+  ])('查账套话与独立分类 %s', (text, category) => {
+    expect(parseNaturalLanguage(text, named).query?.categoryNames).toEqual(category ? [category] : undefined)
+  })
+
+  const directions = { categoryRows: [
+    { id: 'cafe', name: '猫咖', flow: 'expense', deletedAt: null },
+    { id: 'side', name: '副业', flow: 'income', deletedAt: null },
+    { id: 'rent', name: '租', flow: 'income', deletedAt: null },
+    { id: 'books', name: '卖书', flow: 'expense', deletedAt: null },
+    { id: 'cat-housing', name: '居住', flow: 'expense', deletedAt: null },
+    { id: 'cat-learning', name: '学习成长', flow: 'expense', deletedAt: null }
+  ] as const }
+
+  it.each([
+    ['收到猫咖退款 25 元', 'income', '其他收入'],
+    ['猫咖退了 25 元', 'income', '其他收入'],
+    ['收到猫咖 25 元', 'income', '其他收入'],
+    ['花了 50 元买副业资料', 'expense', '学习成长'],
+    ['副业花 50 元', 'expense', '其他'],
+    ['副业付 50 元', 'expense', '其他'],
+    ['买副业资料花了 50 元', 'expense', '学习成长'],
+    ['交房租花了 2000 元', 'expense', '居住'],
+    ['买书退款到账 35 元', 'income', '其他收入'],
+    ['收入转到银行卡 500 元', 'income', '其他收入'],
+    ['副业收入转到支付宝 200 元', 'income', '副业'],
+    ['猫咖报销 25 元', 'income', '其他收入'],
+    ['猫咖兼职 200 元', 'income', '其他收入'],
+    ['副业付款 50 元', 'expense', '其他'],
+    ['副业开销 50 元', 'expense', '其他'],
+    ['副业用了 50 元', 'expense', '其他'],
+    ['副业 50 元', 'income', '副业']
+  ])('明确的收支不能被分类反转 %s', (text, type, category) => {
+    expect(parseNaturalLanguage(text, directions).transactions[0]).toMatchObject({ type, category })
+  })
+
+  it('仅由自定义收入分类推断方向时提示核对', () => {
+    const parse = (text: string) => parseNaturalLanguage(text, directions)
+    expect(parse('副业 500 元').transactions[0]).toMatchObject({ type: 'income', category: '副业', check: expect.stringContaining('核对') })
+    expect(parse('副业到账 500 元').transactions[0].check).toBeUndefined()
+    expect(parse('本月副业有几笔').notices?.[0]).toContain('核对')
+  })
+
+  it.each([
+    ['本月猫咖收入多少', 'income', '猫咖'],
+    ['本月猫咖收了多少', 'income', '猫咖'],
+    ['本月猫咖退款多少', 'income', '猫咖'],
+    ['本月卖书赚了多少', 'income', '卖书'],
+    ['本月副业买了多少', 'expense', '副业'],
+    ['本月副业用了几笔', 'expense', '副业'],
+    ['本月副业花了多少', 'expense', '副业'],
+    ['本月副业用了多少', 'expense', '副业']
+  ])('查账保留明确方向并提示未匹配的反向分类 %s', (text, flow, name) => {
+    const result = parseNaturalLanguage(text, directions)
+    expect(result.query).toMatchObject({ flow, categoryNames: undefined })
+    expect(result.notices?.[0]).toContain(name)
+  })
+
+  it.each([
+    ['本月支付宝副业有几笔', 'income', '副业'],
+    ['本月副业有几笔', 'income', '副业']
+  ])('保留查账中明确指定的方向和分类 %s', (text, flow, name) => {
+    expect(parseNaturalLanguage(text, directions).query).toMatchObject({ flow, categoryNames: [name] })
+  })
+
   it('自定义直接命中优先，长名字优先，收入按真实方向，记账和模型提示词排除已删除', () => {
     const context = { categoryRows: [
       { id: 'cat-food', name: '餐饮', flow: 'expense', deletedAt: null },
