@@ -34,7 +34,7 @@ describe('设置目录', () => {
   })
   it('识别方式：没填 Key 会写出来', () => {
     const zhipu = { baseUrl: '', model: '', apiKey: '', enabled: true, mode: 'zhipu', zhipu: { apiKey: '', model: 'a', imageModel: 'b' } }
-    expect(status('read', withMeta('aiConfig', zhipu)).text).toBe('智谱，没填 Key')
+    expect(status('read', withMeta('aiConfig', zhipu)).text).toBe('智谱，没填 Key，先用本地规则')
     expect(status('read', withMeta('aiConfig', { ...zhipu, zhipu: { ...zhipu.zhipu, apiKey: 'fake' } })).text).toBe('智谱')
     expect(status('read', withMeta('aiConfig', { ...zhipu, mode: 'rules' })).text).toBe('本地规则')
   })

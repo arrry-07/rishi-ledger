@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useId, useLayoutEffect, useRef, useState } from 'react'
 import { useLocalDraft, useSaveLock } from './useLocalDraft'
 import { useApp } from '../app-context'
 import { LedgerRuleError, repository } from '../db/repository'
@@ -10,7 +10,7 @@ import { linkedTransactions, MOODS, pickable } from '../lib/ledger'
 import { filesToAssets } from '../lib/photos'
 import { Icon, Tile } from './icons'
 import { AddPhotos, PendingPhotos, PhotoInput, PhotoStrip, type PhotoOwner } from './photos'
-import { FootBar } from './kit'
+import { FootBar, quiet } from './kit'
 import { Drawer, Field, Seg, Star } from './ui'
 
 export function TxRow({ item, fresh, photos, gallery, dated }: { item: Transaction; fresh?: boolean; photos?: boolean; gallery?: string[]; dated?: boolean }) {
@@ -85,8 +85,18 @@ function useEditor<T extends object>(owner: PhotoOwner, initial: T) {
     added: added.filter((item) => item.id !== id),
     removed: original.includes(id) ? [...removed, id] : removed
   })
+  const checkedResume = useRef(false)
+  const [resumed, setResumed] = useState(false)
+  useLayoutEffect(() => {
+    if (local.ready && !checkedResume.current) {
+      checkedResume.current = true
+      if (local.dirty) setResumed(true)
+    }
+  }, [local.ready, local.dirty])
+  const clear = () => { setResumed(false); local.clear() }
+  const reset = () => { setResumed(false); local.reset() }
   return {
-    form, set, ...lock, ready: local.ready, clear: local.clear, reset: local.reset, dirty: local.dirty,
+    form, set, ...lock, ready: local.ready, clear, reset, dirty: local.dirty, resumed,
     changes, draftKey: local.key, added, removed, compressing,
     submit: (save: () => Promise<void>) => { if (!pending.current) void lock.run(save) },
     field: <div className="f full"><span>图片</span><PendingPhotos assets={known} onRemove={remove} /><PhotoInput className="btn small ghost" onFiles={(files) => void add(files)}><Icon name="photo" />加图片</PhotoInput></div>
@@ -94,7 +104,13 @@ function useEditor<T extends object>(owner: PhotoOwner, initial: T) {
 }
 
 function EditorActions({ onDelete, onClose, saving, clear }: { saving: boolean; clear?: () => void; onDelete: () => void; onClose: () => void }) {
-  return <FootBar><button type="button" className="btn ghost" onClick={onDelete}><Icon name="trash" />删除</button>{clear && <button type="button" className="link sm" onClick={clear}>清空草稿</button>}<span className="sp" /><button type="button" className="btn" onClick={onClose}>取消</button><button disabled={saving} type="submit" className="btn pri">保存</button></FootBar>
+  return <FootBar><button type="button" className="btn ghost" onClick={onDelete}><Icon name="trash" />删除</button>{clear && <button type="button" className="link sm" onClick={clear}>恢复原样</button>}<span className="sp" /><button type="button" className="btn" onClick={onClose}>取消</button><button disabled={saving} type="submit" className="btn pri">保存</button></FootBar>
+}
+
+function focusField(node: HTMLElement | null) {
+  if (!node) return
+  node.scrollIntoView({ block: 'center', behavior: quiet() ? 'auto' : 'smooth' })
+  node.focus()
 }
 
 /** 停用了的账户不在列表里，账目还记在它上面时要补上原名，不然下拉框会悄悄显示成第一个。 */
@@ -122,6 +138,9 @@ export function TxEditor({ record, onClose }: { record: Transaction; onClose: ()
   const original = record.linkedJournalId ?? ''
   const photos = useEditor({ kind: 'tx', record }, { ...record, amount: inputCents(record.amountCents), tagText: record.tags.join(' '), link: original })
   const { form, set } = photos
+  const [amountError, setAmountError] = useState('')
+  const amountErrId = useId()
+  const amountRef = useRef<HTMLInputElement>(null)
   if (!photos.ready) return null
   const sameDay = ix.journalsOn(form.date)
   // 原来关联的那条不在这一天：照样列着，不选别的就一直保留
@@ -131,10 +150,17 @@ export function TxEditor({ record, onClose }: { record: Transaction; onClose: ()
     const stays = !form.link || form.link === original || ix.journalsOn(date).some((item) => item.id === form.link)
     set({ date, ...(!stays && { link: original }) })
   }
+  const dismiss = () => { if (photos.dirty) toast('改动先留着，还没保存'); onClose() }
   const choices = form.type === 'transfer' ? ix.categories.filter((item) => item.id === form.categoryId) : pickable(ix.categories, form.type)
   const save = async () => {
     const amountCents = toCents(form.amount)
-    if (amountCents <= 0) { toast('金额要大于 0'); return }
+    if (amountCents <= 0) {
+      setAmountError('金额要大于 0')
+      toast('金额要大于 0')
+      focusField(amountRef.current)
+      return
+    }
+    setAmountError('')
     const { amount, tagText, link, ...changes } = photos.changes
     if (link !== undefined) changes.linkedJournalId = link || undefined
     if (amount !== undefined) changes.amountCents = amountCents
@@ -145,11 +171,12 @@ export function TxEditor({ record, onClose }: { record: Transaction; onClose: ()
     photos.reset(); await refresh(); onClose(); toast('改好了', true)
   }
   const remove = async () => { await repository.softDeleteTransaction(record.id); photos.clear(); await refresh(); onClose(); toast('删掉了一笔', true) }
-  return <Drawer title="编辑账目" sub={dayLabel(record.date)} onClose={onClose}>
+  return <Drawer title="编辑账目" sub={dayLabel(record.date)} inlineFeedback={false} onClose={dismiss}>
+    {photos.resumed && <div className="hintline"><span>{photos.changes.amount !== undefined ? `上次改了还没保存，账本里仍是 ${inputCents(record.amountCents)}` : '上次改了还没保存，账本里还是原来的'}</span><button type="button" className="link sm" onClick={() => { setAmountError(''); photos.clear() }}>恢复原样</button></div>}
     <form inert={photos.saving} onSubmit={(event) => { event.preventDefault(); photos.submit(save) }}>
       <div className="fgrid">
         {form.type !== 'transfer' && <div className="full"><Seg label="收支类型" value={form.type} options={[['expense', '支出'], ['income', '收入']]} onChange={(type) => set({ type, categoryId: pickable(ix.categories, type)[0]?.id ?? form.categoryId })} /></div>}
-        <Field label="金额（元）"><input type="text" className="num" inputMode="decimal" value={form.amount} onChange={(event) => set({ amount: event.target.value })} /></Field>
+        <Field label="金额（元）" error={amountError} errorId={amountErrId}><input ref={amountRef} type="text" className="num" inputMode="decimal" aria-invalid={amountError ? true : undefined} aria-describedby={amountError ? amountErrId : undefined} value={form.amount} onChange={(event) => { set({ amount: event.target.value }); if (amountError) setAmountError('') }} /></Field>
         <Field label="分类"><select value={form.categoryId} onChange={(event) => set({ categoryId: event.target.value })}>{!choices.some((item) => item.id === form.categoryId) && <option value={form.categoryId}>{ix.category(form.categoryId)?.name ?? '未分类'}</option>}{choices.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></Field>
         <Field label="日期"><input type="date" required value={form.date} onChange={(event) => redate(event.target.value)} /></Field>
         <Field label="时间"><input type="time" value={form.time} onChange={(event) => set({ time: event.target.value })} /></Field>
@@ -166,7 +193,7 @@ export function TxEditor({ record, onClose }: { record: Transaction; onClose: ()
         <label className="check full"><input type="checkbox" checked={form.worthy} onChange={(event) => set({ worthy: event.target.checked })} />值得的花费，放进回顾</label>
         {photos.field}
       </div>
-      <EditorActions saving={photos.saving || photos.compressing} clear={photos.dirty ? photos.clear : undefined} onDelete={() => void photos.run(remove)} onClose={() => { photos.clear(); onClose() }} />
+      <EditorActions saving={photos.saving || photos.compressing} clear={photos.dirty ? () => { setAmountError(''); photos.clear() } : undefined} onDelete={() => void photos.run(remove)} onClose={() => { photos.clear(); onClose() }} />
     </form>
   </Drawer>
 }
@@ -175,6 +202,9 @@ export function JournalEditor({ record, onClose }: { record: JournalEntry; onClo
   const { ix, refresh, toast } = useApp()
   const photos = useEditor({ kind: 'journal', record }, { ...record, tagText: record.tags.join(' '), links: NO_LINKS })
   const { form, set } = photos
+  const [titleError, setTitleError] = useState('')
+  const titleErrId = useId()
+  const titleRef = useRef<HTMLInputElement>(null)
   if (!photos.ready) return null
   const linked = linkedTransactions(ix.tx, record.id)
   const bills = [...ix.txOn(form.date), ...linked.filter((item) => item.date !== form.date)]
@@ -194,9 +224,16 @@ export function JournalEditor({ record, onClose }: { record: JournalEntry; onClo
     const from = other ? `「${clip(other.title)}」` : '一条已删除的记事'
     return picked(item) ? `保存后从${from}移过来` : `现在记在${from}`
   }
+  const dismiss = () => { if (photos.dirty) toast('改动先留着，还没保存'); onClose() }
   const save = async () => {
     const title = form.title.trim() || form.body.trim().slice(0, 18)
-    if (!title) { toast('写几个字再保存'); return }
+    if (!title) {
+      setTitleError('写几个字再保存')
+      toast('写几个字再保存')
+      focusField(titleRef.current)
+      return
+    }
+    setTitleError('')
     const { tagText, links, ...changes } = photos.changes
     if (tagText !== undefined) changes.tags = splitTags(tagText)
     if (changes.title !== undefined) changes.title = title
@@ -212,11 +249,12 @@ export function JournalEditor({ record, onClose }: { record: JournalEntry; onClo
     photos.reset(); await refresh(); onClose(); toast('改好了', true)
   }
   const remove = async () => { await repository.softDeleteJournal(record.id); photos.clear(); await refresh(); onClose(); toast('删掉了一条记事', true) }
-  return <Drawer title="编辑记事" sub={dayLabel(record.date)} onClose={onClose}>
+  return <Drawer title="编辑记事" sub={dayLabel(record.date)} inlineFeedback={false} onClose={dismiss}>
+    {photos.resumed && <div className="hintline"><span>上次改了还没保存，账本里还是原来的</span><button type="button" className="link sm" onClick={() => { setTitleError(''); photos.clear() }}>恢复原样</button></div>}
     <form inert={photos.saving} onSubmit={(event) => { event.preventDefault(); photos.submit(save) }}>
       <div className="fgrid">
-        <Field label="标题" full><input type="text" value={form.title} onChange={(event) => set({ title: event.target.value })} /></Field>
-        <Field label="正文" full><textarea className="box" rows={4} value={form.body} onChange={(event) => set({ body: event.target.value })} /></Field>
+        <Field label="标题" full error={titleError} errorId={titleErrId}><input ref={titleRef} type="text" aria-invalid={titleError ? true : undefined} aria-describedby={titleError ? titleErrId : undefined} value={form.title} onChange={(event) => { set({ title: event.target.value }); if (titleError) setTitleError('') }} /></Field>
+        <Field label="正文" full><textarea className="box" rows={4} value={form.body} onChange={(event) => { set({ body: event.target.value }); if (titleError) setTitleError('') }} /></Field>
         <Field label="日期"><input type="date" required value={form.date} onChange={(event) => redate(event.target.value)} /></Field>
         <Field label="心情"><input type="text" list="mood-words" value={form.mood ?? ''} placeholder="松弛、充实、开心" onChange={(event) => set({ mood: event.target.value })} /></Field>
         <datalist id="mood-words">{MOODS.slice(1).map((item) => <option key={item} value={item} />)}</datalist>
@@ -231,7 +269,7 @@ export function JournalEditor({ record, onClose }: { record: JournalEntry; onClo
         </div>
         {photos.field}
       </div>
-      <EditorActions saving={photos.saving || photos.compressing} clear={photos.dirty ? photos.clear : undefined} onDelete={() => void photos.run(remove)} onClose={() => { photos.clear(); onClose() }} />
+      <EditorActions saving={photos.saving || photos.compressing} clear={photos.dirty ? () => { setTitleError(''); photos.clear() } : undefined} onDelete={() => void photos.run(remove)} onClose={() => { photos.clear(); onClose() }} />
     </form>
   </Drawer>
 }

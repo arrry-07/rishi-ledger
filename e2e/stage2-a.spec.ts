@@ -262,6 +262,7 @@ test.describe('A5 关闭隐私锁', () => {
     await go(other, 'settings', 'lock')
     await go(app, 'settings', 'reset')
     await app.getByRole('button', { name: '清空这台…' }).click()
+    await app.getByRole('dialog').getByRole('button', { name: '清空这台' }).click()
     await expect(app.locator('.toast')).toContainText('已经清空')
     await close(other, '1357')
     await expect(other.locator('.toast')).toContainText('隐私锁已关掉')

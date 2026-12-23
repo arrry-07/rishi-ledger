@@ -1,8 +1,8 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { useApp } from '../../app-context'
 import { useSaveLock } from '../../components/useLocalDraft'
 import { Icon, Tile } from '../../components/icons'
-import { Button, Card, Meter, still, submit } from '../../components/kit'
+import { Button, Card, FootBar, Meter, quiet, still, submit } from '../../components/kit'
 import { Drawer, Empty, Field, PageHead, Seg } from '../../components/ui'
 import { repository } from '../../db/repository'
 import { inputCents, toCents } from '../../domain/money'
@@ -111,7 +111,14 @@ function GoalEditor({ goal, onClose }: { goal?: SavingsGoal; onClose: () => void
   const { refresh, toast } = useApp()
   const today = todayISO()
   const [form, setForm] = useState({ name: goal?.name ?? '', target: goal ? inputCents(goal.targetCents) : '', saved: '', by: 'date' as 'date' | 'daily', deadline: goal?.deadline ?? addDays(today, 90), daily: '' })
-  const set = (patch: Partial<typeof form>) => setForm((current) => ({ ...current, ...patch }))
+  const [errors, setErrors] = useState<{ name?: string; target?: string; deadline?: string; daily?: string }>({})
+  const errPrefix = useId()
+  const nameRef = useRef<HTMLInputElement>(null)
+  const targetRef = useRef<HTMLInputElement>(null)
+  const dateRef = useRef<HTMLInputElement>(null)
+  const dailyRef = useRef<HTMLInputElement>(null)
+  const set = (patch: Partial<typeof form>) => { setForm((current) => ({ ...current, ...patch })); setErrors({}) }
+  const focus = (el: HTMLInputElement | null) => { el?.scrollIntoView({ block: 'center', behavior: quiet() ? 'auto' : 'smooth' }); el?.focus() }
   const targetCents = toCents(form.target)
   const savedCents = goal?.currentCents ?? Math.max(0, toCents(form.saved))
   const dailyCents = toCents(form.daily)
@@ -121,9 +128,19 @@ function GoalEditor({ goal, onClose }: { goal?: SavingsGoal; onClose: () => void
   const ready = targetCents > 0 && Boolean(deadline)
   const preview = ready ? savingsPlan(draft, today) : undefined
   const save = async () => {
-    if (!draft.name || targetCents <= 0) { toast('名称和金额都要填'); return }
-    if (!deadline) { toast(form.by === 'date' ? '选一个日期' : '填每天打算存多少'); return }
-    if (!goal && deadline < today) { toast('日期要在今天或以后'); return }
+    const next: typeof errors = {}
+    if (!draft.name) next.name = '先起个名字'
+    if (targetCents <= 0) next.target = '金额要大于 0'
+    if (!deadline) {
+      if (form.by === 'date') next.deadline = '选一个日期'
+      else next.daily = '填每天打算存多少'
+    } else if (!goal && deadline < today) next.deadline = '日期要在今天或以后'
+    if (Object.keys(next).length) {
+      setErrors(next)
+      toast(next.name && next.target ? '名称和金额都要填' : next.name ?? next.target ?? next.deadline ?? next.daily!)
+      focus(next.name ? nameRef.current : next.target ? targetRef.current : next.deadline ? dateRef.current : dailyRef.current)
+      return
+    }
     await repository.putSavingsGoal({ ...draft, id: goal?.id ?? uid('goal') })
     await refresh(); onClose(); toast(goal ? '改好了' : `开始为「${draft.name}」攒钱`, true)
   }
@@ -133,17 +150,17 @@ function GoalEditor({ goal, onClose }: { goal?: SavingsGoal; onClose: () => void
     await repository.putSavingsGoal({ ...goal, deletedAt: stamp, updatedAt: stamp })
     await refresh(); onClose(); toast(`删掉了「${goal.name}」`, true)
   }
-  return <Drawer title={goal ? '修改目标' : '想买什么？'} onClose={onClose}>
+  return <Drawer title={goal ? '修改目标' : '想买什么？'} inlineFeedback={false} onClose={onClose}>
     <form onSubmit={submit(save)}><div className="fgrid">
-      <Field label="名称" full><input type="text" data-autofocus maxLength={40} placeholder="例如降噪耳机" value={form.name} onChange={(event) => set({ name: event.target.value })} /></Field>
-      <Field label="要多少钱（元）" full={Boolean(goal)}><input type="text" className="num" inputMode="decimal" placeholder="0.00" value={form.target} onChange={(event) => set({ target: event.target.value })} /></Field>
+      <Field label="名称" full error={errors.name} errorId={`${errPrefix}-name`}><input ref={nameRef} type="text" data-autofocus maxLength={40} placeholder="例如降噪耳机" aria-invalid={errors.name ? true : undefined} aria-describedby={errors.name ? `${errPrefix}-name` : undefined} value={form.name} onChange={(event) => set({ name: event.target.value })} /></Field>
+      <Field label="要多少钱（元）" full={Boolean(goal)} error={errors.target} errorId={`${errPrefix}-target`}><input ref={targetRef} type="text" className="num" inputMode="decimal" placeholder="0.00" aria-invalid={errors.target ? true : undefined} aria-describedby={errors.target ? `${errPrefix}-target` : undefined} value={form.target} onChange={(event) => set({ target: event.target.value })} /></Field>
       {!goal && <Field label="已经有多少（可以不填）"><input type="text" className="num" inputMode="decimal" placeholder="0.00" value={form.saved} onChange={(event) => set({ saved: event.target.value })} /></Field>}
       <div className="full"><Seg label="怎么安排" value={form.by} options={[['date', '定好哪天买'], ['daily', '定好每天存多少']]} onChange={(by) => set({ by })} /></div>
-      {form.by === 'date' ? <Field label="哪天前攒够" full><input type="date" value={form.deadline} onChange={(event) => set({ deadline: event.target.value })} /></Field>
-        : <Field label="每天存（元）" full><input type="text" className="num" inputMode="decimal" placeholder="0.00" value={form.daily} onChange={(event) => set({ daily: event.target.value })} /></Field>}
+      {form.by === 'date' ? <Field label="哪天前攒够" full error={errors.deadline} errorId={`${errPrefix}-date`}><input ref={dateRef} type="date" aria-invalid={errors.deadline ? true : undefined} aria-describedby={errors.deadline ? `${errPrefix}-date` : undefined} value={form.deadline} onChange={(event) => set({ deadline: event.target.value })} /></Field>
+        : <Field label="每天存（元）" full error={errors.daily || errors.deadline} errorId={`${errPrefix}-daily`}><input ref={dailyRef} type="text" className="num" inputMode="decimal" placeholder="0.00" aria-invalid={errors.daily || errors.deadline ? true : undefined} aria-describedby={errors.daily || errors.deadline ? `${errPrefix}-daily` : undefined} value={form.daily} onChange={(event) => set({ daily: event.target.value })} /></Field>}
     </div>
       {preview && <p className="msg" role="status">{preview.status === 'done' ? '已经攒够了。' : preview.status === 'overdue' ? '这个日期已经过了。' : `还差 ${yuan(preview.leftCents)}，${fullDate(deadline, today)}前攒够，每天存 ${yuan(preview.perDayCents)}，一共 ${preview.daysLeft} 天。`}</p>}
-      <div className="rva">{goal && <button type="button" className="btn ghost" onClick={() => void remove()}><Icon name="trash" />删除</button>}<span className="sp" /><button type="button" className="btn" onClick={onClose}>取消</button><button type="submit" className="btn pri">{goal ? '保存' : '开始攒'}</button></div>
+      <FootBar>{goal && <button type="button" className="btn ghost" onClick={() => void remove()}><Icon name="trash" />删除</button>}<span className="sp" /><button type="button" className="btn" onClick={onClose}>取消</button><button type="submit" className="btn pri">{goal ? '保存' : '开始攒'}</button></FootBar>
     </form>
   </Drawer>
 }
@@ -151,20 +168,29 @@ function GoalEditor({ goal, onClose }: { goal?: SavingsGoal; onClose: () => void
 function BuyDrawer({ goal, onClose }: { goal: SavingsGoal; onClose: () => void }) {
   const { snapshot, ix, refresh, toast } = useApp()
   const [form, setForm] = useState({ amount: inputCents(goal.targetCents), categoryId: categoryFor(snapshot.categories, '购物').id, accountId: accountFor(snapshot.accounts, '').id })
-  const set = (patch: Partial<typeof form>) => setForm((current) => ({ ...current, ...patch }))
+  const [amountError, setAmountError] = useState('')
+  const amountErrId = useId()
+  const amountRef = useRef<HTMLInputElement>(null)
+  const set = (patch: Partial<typeof form>) => { setForm((current) => ({ ...current, ...patch })); if ('amount' in patch) setAmountError('') }
   const { saving, run } = useSaveLock()
   const buy = async () => {
     const amountCents = toCents(form.amount)
-    if (amountCents <= 0) { toast('填实际花了多少'); return }
+    if (amountCents <= 0) {
+      setAmountError('填实际花了多少')
+      toast('填实际花了多少')
+      amountRef.current?.scrollIntoView({ block: 'center', behavior: quiet() ? 'auto' : 'smooth' })
+      amountRef.current?.focus()
+      return
+    }
     await repository.buyGoal(goal, { id: uid('tx'), date: todayISO(), time: nowHM(), type: 'expense', amountCents, categoryId: form.categoryId, accountId: form.accountId, note: goal.name, tags: [], worthy: true, source: 'manual', updatedAt: Date.now(), deletedAt: null })
     await refresh(); onClose(); toast(`「${goal.name}」买到了，记下一笔支出`, true)
   }
-  return <Drawer title={`买到了「${goal.name}」`} sub="会记一笔今天的支出，这个目标收进「已经买到」" onClose={onClose}>
+  return <Drawer title={`买到了「${goal.name}」`} sub="会记一笔今天的支出，这个目标收进「已经买到」" inlineFeedback={false} onClose={onClose}>
     <form inert={saving} onSubmit={submit(() => run(buy))}><div className="fgrid">
-      <Field label="实际花了（元）" full><input type="text" data-autofocus className="num" inputMode="decimal" value={form.amount} onChange={(event) => set({ amount: event.target.value })} /></Field>
+      <Field label="实际花了（元）" full error={amountError} errorId={amountErrId}><input ref={amountRef} type="text" data-autofocus className="num" inputMode="decimal" aria-invalid={amountError ? true : undefined} aria-describedby={amountError ? amountErrId : undefined} value={form.amount} onChange={(event) => set({ amount: event.target.value })} /></Field>
       <Field label="分类"><select value={form.categoryId} onChange={(event) => set({ categoryId: event.target.value })}>{pickable(ix.categories, 'expense').map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></Field>
       <Field label="付款账户"><select value={form.accountId} onChange={(event) => set({ accountId: event.target.value })}>{ix.accounts.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></Field>
-    </div><div className="rva"><span className="sp" /><button type="button" className="btn" onClick={onClose}>取消</button><button type="submit" disabled={saving} className="btn pri">记下来</button></div></form>
+    </div><FootBar><span className="sp" /><button type="button" className="btn" onClick={onClose}>取消</button><button type="submit" disabled={saving} className="btn pri">记下来</button></FootBar></form>
   </Drawer>
 }
 

@@ -93,5 +93,7 @@ describe('地址和提示条', () => {
     const kept = dismissed({ id: 1, message: '已合并', after })
     expect(kept).toEqual({ ...after, held: true })
     expect(dismissed(kept)).toBe(kept)
+    const ledger = { id: 3, message: '已经清空', action: { scope: 'ledger' as const, label: '清空', undo: async () => {} } }
+    expect(dismissed(ledger)).toEqual({ ...ledger, held: true })
   })
 })

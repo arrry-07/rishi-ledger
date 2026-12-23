@@ -12,6 +12,7 @@
 .ix .v.bad { color: var(--bad); font-weight: 500; }
 .ix > .icon { width: 16px; color: var(--ctl); }
 @media (hover: hover) { .ix:hover { background: color-mix(in oklab, var(--sf2) 45%, var(--sf)); } }
+.ix:active { background: var(--sf2); transition-duration: 0s; }
 .ix[aria-current] { background: var(--wash); }
 .ix[aria-current] b { font-weight: 600; color: var(--deep); }
 .ix[aria-current] > .icon { color: var(--ac); }
@@ -22,7 +23,7 @@
 .det .title .icon { width: 30px; height: 30px; }
 .det .title h2 { font-size: 1.62rem; line-height: 1.3; }
 .det .title p { color: var(--mu); font-size: .875rem; }
-.up { display: inline-flex; align-items: center; gap: 2px; min-height: 44px; padding-right: 14px; color: var(--deep); font-weight: 500; margin: -8px 0 -10px; justify-self: start; }
+.up { display: inline-flex; align-items: center; gap: 2px; min-height: 44px; padding-right: 14px; color: var(--deep); font-weight: 500; margin: -8px 0 -10px; justify-self: start; transition: opacity .12s; }
 .det .card { padding: 4px 20px; }
 .det .card > h2 { font: 600 .94rem/1.6 var(--body); padding: 14px 0 8px; }
 .det .body { display: grid; gap: calc(14px * var(--gap)); }
@@ -45,9 +46,15 @@
 .form { padding: 4px 0 0; }
 .form .grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; padding-bottom: 14px; }
 .form .grid .check { grid-column: 1 / -1; }
-.do-row { display: flex; flex-wrap: wrap; gap: 8px; padding: 14px 0; border-top: 1px solid var(--ln); }
+.srow .ctl .money-wrap { display: inline-flex; flex-direction: column; align-items: flex-end; }
+.srow .ctl .money-wrap.err input { border-color: var(--bad); }
+.srow .ctl .ferr { font-size: .82rem; max-width: 180px; text-align: right; }
+.do-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 14px 0; border-top: 1px solid var(--ln); }
+.do-row .unsaved { margin-right: 4px; }
 .total { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 2px 16px; padding: 16px 0 6px; }
 .total label { grid-column: 1 / -1; color: var(--mu); }
+.total .money-wrap { display: flex; flex-direction: column; align-items: flex-start; min-width: 0; }
+.total .money-wrap.err .yen { border-color: var(--bad); }
 .total input.num { font: var(--num-w) 2.5rem/1.3 var(--num); letter-spacing: -.02em; border: 0; border-radius: 0; background: none; field-sizing: content; flex: 1; width: auto; height: auto; padding: 0; text-align: left; }
 .total input:focus { outline: none; }
 .total .yen:focus-within { border-color: var(--ac); }

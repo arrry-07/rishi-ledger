@@ -3,7 +3,7 @@ import { useApp } from '../../app-context'
 import { Button, Card, Grow, Row, Rows } from '../../components/kit'
 import { PhotoStrip } from '../../components/photos'
 import { useSaveLock } from '../../components/useLocalDraft'
-import { Seg } from '../../components/ui'
+import { Seg, ConfirmDrawer } from '../../components/ui'
 import { recentlyDeleted, repository } from '../../db/repository'
 import { parseAlipayCsv } from '../../domain/csv/alipayParser'
 import { deduplicateTransactions, type ImportedTransaction } from '../../domain/csv/deduplicator'
@@ -98,7 +98,7 @@ export function BinPanel() {
   })
   const { ix } = useApp()
   return <Card>
-    <Row title={rows.length ? `一共 ${rows.length} 条` : '这里还没有东西'} hint={rows.length ? undefined : '删掉一笔账后会出现在这里'}><Button disabled={saving || !rows.length} onClick={() => { if (window.confirm(`确定找回全部 ${rows.length} 条账目和记事吗？`)) void restore(rows) }}>全部找回</Button></Row>
+    <Row title={rows.length ? `一共 ${rows.length} 条` : '这里还没有东西'} hint={rows.length ? undefined : '删掉一笔账后会出现在这里'}><Button disabled={saving || !rows.length} onClick={() => void restore(rows)}>全部找回</Button></Row>
     <Rows>{rows.map((item) => {
       const bill = 'amountCents' in item
       const when = new Date(item.deletedAt!)
@@ -192,34 +192,51 @@ export function ImportPanel() {
 export function ResetPanel() {
   const { snapshot, ix, refresh, toast, syncState } = useApp()
   const { saving, run } = useSaveLock()
+  const [confirming, setConfirming] = useState<'demo' | 'here' | 'both' | null>(null)
   const isDemo = snapshot.meta.find((item) => item.key === 'demoMode')?.value === 'loaded'
+  const exportZip = async () => { try { await saveZip(snapshot); await refresh(); toast('ZIP 已导出，图片在里面') } catch (error) { toast(reason(error, 'ZIP 没有导出来')) } }
   const demo = async () => {
-    const prompt = syncState.enabled
-      ? '载入演示账本会先断开云同步并替换本机记录，不会影响云端数据。几秒后就不能撤销了，继续吗？'
-      : '载入演示账本会替换这个浏览器里的全部记录，几秒后就不能撤销了。还没备份的请先备份，继续吗？'
-    if (!window.confirm(prompt)) return
+    setConfirming(null)
     if (syncState.enabled) await cloudSync.disconnect()
     await repository.seedDemo(true)
     await refresh(); toast('演示账本已载入', true)
   }
   const clearHere = async () => {
-    if (!window.confirm(syncState.enabled ? '会清空这个浏览器里的全部记录和图片，并断开云同步。云端和其他设备不受影响，继续吗？' : '会清空这个浏览器里的全部记录和图片，继续吗？')) return
+    setConfirming(null)
     if (syncState.enabled) { await cloudSync.clearLocalAndDisconnect(); await refresh(); toast('已清空这台设备并断开同步', true); return }
     await repository.clearLedger(); await refresh(); toast('已经清空', true)
   }
   const clearBoth = async () => {
-    if (!window.confirm('会清空本机并同步清空云端，其他设备同步后也会一起清空，继续吗？')) return
+    setConfirming(null)
     const next = await cloudSync.clearLocalAndCloud()
     await refresh()
     toast(next.phase === 'idle' ? '本地和云端都已清空' : '本地已清空，联网后会自动同步到云端', true)
   }
+  const summary = `${ix.tx.length} 笔账、${ix.journals.length} 条记事、${ix.assets.length} 张图片`
+  const modal = confirming === 'demo' ? {
+    title: '载入演示账本？',
+    body: <p className="mu">{syncState.enabled ? '会先断开云同步并换掉这台上的全部记录，云端数据不受影响。' : `会换掉这台上的 ${summary}。`}15 秒内可以撤销，想长期留着请先导出备份。</p>,
+    confirmLabel: '载入演示',
+    onConfirm: () => void run(demo)
+  } : confirming === 'here' ? {
+    title: `清空这台上的 ${ix.tx.length} 笔账、${ix.journals.length} 条记事？`,
+    body: <p className="mu">{syncState.enabled ? `会清空这台上的 ${summary}，并断开云同步。云端和其他设备不受影响。` : `会清空这个浏览器里的 ${summary}。`}15 秒内可以撤销，建议先导出 ZIP。</p>,
+    confirmLabel: '清空这台',
+    onConfirm: () => void run(clearHere)
+  } : confirming === 'both' ? {
+    title: '清空本机和云端全部数据？',
+    body: <p className="mu">会清空这台上的 {summary}，并同步清空云端；其他设备同步后也会一起清空。15 秒内可以撤销，建议先导出 ZIP。</p>,
+    confirmLabel: '全部清空',
+    onConfirm: () => void run(clearBoth)
+  } : null
   return <>
-    <p className="aside">{isDemo ? '账本里有演示数据，连同你自己记的，' : ''}一共有 {ix.tx.length} 笔账、{ix.journals.length} 条记事、{ix.assets.length} 张图片。</p>
-    <Card><Row title="看演示账本" hint="载入 30 天的示例，会换掉现在的内容。只有刚载入那几秒能撤销，想留着就先备份"><Button disabled={saving} onClick={() => void run(demo)}>载入</Button></Row></Card>
+    <p className="aside">{isDemo ? '账本里有演示数据，连同你自己记的，' : ''}一共有 {summary}。</p>
+    <Card><Row title="看演示账本" hint="载入 30 天的示例，会换掉现在的内容。15 秒内可以撤销，想留着就先备份"><Button disabled={saving} onClick={() => setConfirming('demo')}>载入</Button></Row></Card>
     <Card title="清空全部">
-      <Row title="只清这台" hint="这个浏览器里的都删掉。开着云同步时会先断开，云端和其他设备不受影响"><Button kind="danger" disabled={saving} onClick={() => void run(clearHere)}>清空这台…</Button></Row>
-      <Row title="云端也一起清" hint={syncState.enabled ? '其他设备同步后也会清空，旧数据不会复活' : '开了云同步才能选。其他设备同步后也会清空'}><Button kind="danger" disabled={saving || !syncState.enabled} onClick={() => void run(clearBoth)}>全部清空…</Button></Row>
+      <Row title="只清这台" hint="这个浏览器里的都删掉。开着云同步时会先断开，云端和其他设备不受影响"><Button kind="danger" disabled={saving} onClick={() => setConfirming('here')}>清空这台…</Button></Row>
+      <Row title="云端也一起清" hint={syncState.enabled ? '其他设备同步后也会清空，旧数据不会复活' : '开了云同步才能选。其他设备同步后也会清空'}><Button kind="danger" disabled={saving || !syncState.enabled} onClick={() => setConfirming('both')}>全部清空…</Button></Row>
     </Card>
     <p className="aside">点了之后都会再问一次。</p>
+    {modal && <ConfirmDrawer title={modal.title} body={modal.body} confirmLabel={modal.confirmLabel} busy={saving} onExport={() => void exportZip()} onConfirm={modal.onConfirm} onClose={() => setConfirming(null)} />}
   </>
 }

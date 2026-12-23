@@ -57,6 +57,9 @@ describe('解析器语料', () => {
     expect(parseNaturalLanguage('奶茶15包子8元', context).transactions.map((item) => [item.amountCents, Boolean(item.check)])).toEqual([[1500, true], [800, false]])
     expect(first('午饭15').check).toBeUndefined()
     for (const item of CASES.filter((entry) => entry.p12)) expect(first(item.s).check, item.s).toBeTruthy()
+    expect(parseNaturalLanguage('午餐 26 元，打车 18.5，AA 了 120 我出一半', context).transactions.map((item) => [item.amountCents, Boolean(item.check)])).toEqual([[2600, false], [1850, false], [12000, true]])
+    expect(parseNaturalLanguage('晚饭 120，我出一半', context).transactions.map((item) => [item.amountCents, Boolean(item.check)])).toEqual([[12000, true]])
+    expect(parseNaturalLanguage('午餐 120，打车 30，三个人平摊', context).transactions.map((item) => [item.amountCents, Boolean(item.check)])).toEqual([[12000, true], [3000, true]])
   })
 
   it.runIf(process.env.PARSER_REPORT).each([['130 句', CASES], ['文档补充', DOC_CASES]] as const)('通过率：%s', (title, cases) => {

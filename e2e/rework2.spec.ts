@@ -64,6 +64,8 @@ test('恢复备份后自动入账不覆盖整本撤销提示', async ({ app }) =
 test('整本提示到期后显示自动入账通知', async ({ app }) => {
   await restoreWithRule(app)
   await app.clock.fastForward(5300)
+  await expect(app.locator('.toast')).toContainText('备份已合并')
+  await app.clock.fastForward(10000)
   await expect(app.locator('.toast')).toContainText('固定收支已自动入账')
 })
 

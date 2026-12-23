@@ -3,7 +3,7 @@ import { useApp } from '../app-context'
 import { MOODS } from '../lib/ledger'
 import { yuan } from '../lib/format'
 import { Icon, Moon } from './icons'
-import { pop, quiet, useExit, useGlide } from './kit'
+import { Button, FootBar, pop, quiet, useExit, useGlide } from './kit'
 
 export function Seg<T extends string>({ value, options, onChange, label }: { value: T; options: ReadonlyArray<readonly [T, string]>; onChange: (value: T) => void; label: string }) {
   const box = useGlide<HTMLDivElement>()
@@ -109,6 +109,8 @@ window.addEventListener('popstate', () => {
 if (depth()) unwind(0)
 
 export function hasLayer(): boolean { return layers.length > 0 }
+let layerLocked = false
+export function setLayerLocked(locked: boolean): void { layerLocked = locked }
 
 export function useLayer(onClose: () => void, onKey?: (event: KeyboardEvent) => void) {
   const ref = useRef<HTMLDivElement>(null)
@@ -125,7 +127,7 @@ export function useLayer(onClose: () => void, onKey?: (event: KeyboardEvent) => 
     const node = ref.current
     if (node && !node.contains(document.activeElement)) (node.querySelector<HTMLElement>('[data-autofocus]') ?? node).focus({ preventScroll: true })
     const listener = (event: KeyboardEvent) => {
-      if (layers.at(-1) !== id) return
+      if (layerLocked || layers.at(-1) !== id) return
       if (event.key === 'Escape') { event.preventDefault(); event.stopImmediatePropagation(); handlers.current.onClose(); return }
       if (event.key === 'Tab' && node) {
         const items = [...node.querySelectorAll<HTMLElement>('button:not(:disabled), input:not([hidden]), select, textarea, a[href]')].filter((item) => item.offsetParent !== null)
@@ -149,10 +151,14 @@ export function useLayer(onClose: () => void, onKey?: (event: KeyboardEvent) => 
 
 export function InlineFeedback() {
   const { feedback } = useApp()
-  return feedback ? <p className="msg" role="status">{feedback}</p> : null
+  const ref = useRef<HTMLParagraphElement>(null)
+  useEffect(() => {
+    if (feedback) ref.current?.scrollIntoView({ block: 'nearest' })
+  }, [feedback])
+  return feedback ? <p ref={ref} className="msg" role="status">{feedback}</p> : null
 }
 
-export function Drawer({ title, sub, wide, onClose, children }: { title: string; sub?: ReactNode; wide?: boolean; onClose: () => void; children: ReactNode }) {
+export function Drawer({ title, sub, wide, inlineFeedback = true, onClose, children }: { title: string; sub?: ReactNode; wide?: boolean; inlineFeedback?: boolean; onClose: () => void; children: ReactNode }) {
   const ref = useLayer(onClose)
   const scrim = useRef<HTMLDivElement>(null)
   useExit(scrim)
@@ -160,13 +166,25 @@ export function Drawer({ title, sub, wide, onClose, children }: { title: string;
     <div ref={ref} className={`drw ${wide ? 'wide' : ''}`} role="dialog" aria-modal="true" aria-label={title} tabIndex={-1}>
       <div className="dh"><div>{sub && <p className="mu">{sub}</p>}<h2>{title}</h2></div><button type="button" className="ib" aria-label="关闭" onClick={onClose}><Icon name="close" /></button></div>
       {children}
-      <InlineFeedback />
+      {inlineFeedback && <InlineFeedback />}
     </div>
   </div>
 }
 
-export function Field({ label, full, children }: { label: string; full?: boolean; children: ReactNode }) {
-  return <label className={`f ${full ? 'full' : ''}`}><span>{label}</span>{children}</label>
+export function ConfirmDrawer({ title, body, confirmLabel, busy, onExport, onConfirm, onClose }: { title: string; body: ReactNode; confirmLabel: string; busy?: boolean; onExport?: () => void; onConfirm: () => void; onClose: () => void }) {
+  return <Drawer title={title} inlineFeedback={false} onClose={onClose}>
+    <div className="confirm-body">{body}</div>
+    <FootBar>
+      {onExport && <Button disabled={busy} onClick={onExport}>先导出 ZIP</Button>}
+      <span className="sp" />
+      <Button disabled={busy} onClick={onClose}>取消</Button>
+      <Button kind="danger" disabled={busy} onClick={onConfirm}>{confirmLabel}</Button>
+    </FootBar>
+  </Drawer>
+}
+
+export function Field({ label, full, error, errorId, children }: { label: string; full?: boolean; error?: string; errorId?: string; children: ReactNode }) {
+  return <label className={`f ${full ? 'full' : ''} ${error ? 'err' : ''}`}><span>{label}</span>{children}{error && <span className="ferr" id={errorId} role="alert">{error}</span>}</label>
 }
 
 export function Empty({ title, children }: { title: string; children?: ReactNode }) {

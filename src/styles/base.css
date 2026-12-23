@@ -10,6 +10,7 @@
 /* 手机浏览器默认在点按处盖一块半透明的直角方块，全站关掉；按下的反馈由各控件的 :active 缩放给 */
 html { font-size: calc(16px * var(--fs)); -webkit-tap-highlight-color: transparent; }
 html, body, #root { min-height: 100%; }
+#root { overflow-x: clip; }
 body { margin: 0; background: var(--bg); color: var(--ink); font: .94rem/1.6 var(--body); font-variant-numeric: tabular-nums; overflow-x: clip; }
 button, input, select, textarea { font: inherit; color: inherit; }
 button { cursor: pointer; background: none; border: 0; padding: 0; text-align: inherit; }
@@ -49,7 +50,8 @@ kbd { font: 500 .75rem/1.5 var(--body); border: 1px solid var(--edge); border-ra
 .tile .icon { width: 24px; height: 24px; }
 
 /* 按钮与基础件 */
-.btn, .tool, .ib, .tab a, .tx { transition: background .15s, transform .12s; }
+.btn, .tool, .ib { transition: background .15s, transform .12s; }
+.tool .icon, .ib .icon, .star .icon, .line .x .icon, .tab a .icon { transition: transform .12s; }
 .btn { min-height: 40px; padding: 0 16px; border: 1px solid var(--edge); border-radius: var(--r-ctl); background: var(--sf); font-weight: 500; display: inline-flex; align-items: center; justify-content: center; gap: 8px; white-space: nowrap; text-decoration: none; }
 .btn:disabled { opacity: .5; }
 .btn.pri { background: var(--ac); color: var(--acx); border-color: transparent; }
@@ -58,8 +60,11 @@ kbd { font: 500 .75rem/1.5 var(--body); border: 1px solid var(--edge); border-ra
 .btn.small { min-height: 34px; padding: 0 12px; font-size: .875rem; }
 .tool, .ib { min-width: 40px; height: 40px; display: inline-flex; align-items: center; justify-content: center; gap: 7px; flex: none; border-radius: var(--r-ctl); color: var(--mu); text-decoration: none; }
 .tool { padding: 0 9px; }
-.tool.live, .ib.live { color: var(--bad); background: color-mix(in oklab, var(--bad) 14%, transparent); }
-.btn:active:not(:disabled), .tool:active, .ib:active, .tab a:active, .tx:active { transform: scale(.98); }
+.tool.live { color: var(--ac); background: var(--wash); }
+.btn:active:not(:disabled) { transform: scale(.97); transition-duration: 0s; }
+.btn:active:not(:disabled) { transform: scale(.97); transition-duration: 0s; }
+.tool:active .icon, .ib:active .icon, .star:active .icon, .line .x:active .icon, .tab a:active .icon { transform: scale(.88); transition-duration: 0s; }
+.seg button:active, .tags button:active, .wk button:active, .pall button:active, .quiet:active, .more:active, .up:active, .toast button:active { opacity: .6; transition-duration: 0s; }
 @media (hover: hover) {
   .btn:hover:not(:disabled), .tool:hover, .ib:hover { background: var(--sf2); }
   .btn.pri:hover:not(:disabled) { background: var(--deep); }
@@ -74,7 +79,7 @@ kbd { font: 500 .75rem/1.5 var(--body); border: 1px solid var(--edge); border-ra
 .card > h3 { margin-bottom: 12px; }
 .ch { min-height: 40px; display: flex; align-items: center; justify-content: space-between; gap: 8px 14px; flex-wrap: wrap; margin-bottom: 12px; }
 .seg { display: inline-flex; flex-wrap: wrap; max-width: 100%; background: var(--sf2); border-radius: var(--r-ctl); padding: 3px; gap: 3px; }
-.seg button { position: relative; transition: color .15s; min-height: 32px; padding: 0 13px; border-radius: calc(8px * var(--rs)); font-size: .875rem; color: var(--mu); white-space: nowrap; }
+.seg button { position: relative; transition: color .15s, opacity .12s; min-height: 32px; padding: 0 13px; border-radius: calc(8px * var(--rs)); font-size: .875rem; color: var(--mu); white-space: nowrap; }
 .seg button[aria-pressed='true'] { color: var(--ink); font-weight: 600; }
 /* 选中底画在 ::before 上，kit 的 useGlide 让它滑过来；导航和底栏也一样。没选中的叠在上面，滑块经过时不盖字 */
 :is(.seg button[aria-pressed='false'], .nav a:not([aria-current]), .tab a:not([aria-current]), .tab .rec) { z-index: 1; }
@@ -84,7 +89,7 @@ kbd { font: 500 .75rem/1.5 var(--body); border: 1px solid var(--edge); border-ra
 [data-look='swiss'] .seg button { border-radius: 2px; }
 [data-look='swiss'] .seg button[aria-pressed='true'] { color: var(--bg); }
 [data-look='swiss'] .seg button[aria-pressed='true']::before { background: var(--ink); }
-.star { width: 40px; height: 40px; display: grid; place-items: center; flex: none; color: var(--mu); border-radius: 8px; }
+.star { width: 40px; height: 40px; display: grid; place-items: center; flex: none; color: var(--mu); border-radius: 8px; transition: transform .12s; }
 .star .icon { width: 18px; height: 18px; }
 .star.on { color: var(--ac); }
 .empty, .none { animation: fade .2s ease; }
@@ -204,7 +209,7 @@ exit-shadow .drw-out, exit-shadow .palb { animation: away .15s ease both !import
 .palb { width: min(600px, 100%); background: var(--sf); border-radius: var(--r-card); box-shadow: 0 30px 70px -30px rgba(0, 0, 0, .45); overflow: hidden; animation: vin .2s ease; border: 1px solid var(--edge); }
 .palb > input[type='text'] { height: 58px; border: 0; border-bottom: 1px solid var(--ln); border-radius: 0; background: none; padding: 0 20px; font-size: 1.06rem; outline: none; }
 .pall { max-height: 52vh; overflow: auto; padding: 6px; }
-.pall button { width: 100%; min-height: 44px; display: flex; align-items: center; gap: 12px; padding: 8px 14px; border-radius: 8px; }
+.pall button { width: 100%; min-height: 44px; display: flex; align-items: center; gap: 12px; padding: 8px 14px; border-radius: 8px; transition: opacity .12s; }
 .pall button span { flex: 1; overflow-wrap: anywhere; }
 .pall button small { color: var(--mu); font-size: .82rem; white-space: nowrap; }
 .pall button.sel { background: var(--sf2); }
@@ -212,7 +217,7 @@ exit-shadow .drw-out, exit-shadow .palb { animation: away .15s ease both !import
 :is(.toast, .toast-out) { position: fixed; left: 50%; bottom: 28px; transform: translateX(-50%); z-index: 90; background: var(--ink); color: var(--bg); padding: 9px 12px 9px 18px; min-height: 48px; border-radius: 12px; display: flex; gap: 14px; align-items: center; box-shadow: 0 14px 34px -16px rgba(0, 0, 0, .45); animation: tup .24s cubic-bezier(.2, .7, .2, 1); max-width: calc(100% - 32px); width: max-content; }
 body:has([aria-modal='true'], .review) .toast:not(:has(button)) { display: none; }
 :is(.toast, .toast-out).above-review, body:has([aria-modal='true']) :is(.toast, .toast-out):has(button) { top: calc(16px + env(safe-area-inset-top, 0px)); bottom: auto; }
-:is(.toast, .toast-out) button { font-weight: 600; min-height: 32px; padding: 0 12px; border-radius: 7px; background: color-mix(in oklab, var(--bg) 18%, transparent); white-space: nowrap; }
+:is(.toast, .toast-out) button { font-weight: 600; min-height: 32px; padding: 0 12px; border-radius: 7px; background: color-mix(in oklab, var(--bg) 18%, transparent); white-space: nowrap; transition: opacity .12s; }
 @keyframes tup { from { opacity: 0; transform: translate(-50%, 12px); } }
 :is(.lock, .lock-out) { position: fixed; inset: 0; z-index: 100; display: grid; place-items: center; background: var(--bg); padding: 20px; }
 :is(.lock, .lock-out) > div { width: min(320px, 100%); display: grid; gap: 14px; text-align: center; justify-items: center; }
@@ -263,8 +268,13 @@ body:has([aria-modal='true'], .review) .toast:not(:has(button)) { display: none;
 /* 共用动效，脚本部分在 motion.tsx */
 .grow { display: grid; grid-template-rows: 1fr; }
 .grow > div { min-height: 0; }
+/* 表单字段级错误与确认抽屉正文 */
+.f.err :is(input, select, textarea) { border-color: var(--bad); }
+.f > span.ferr, .ferr { display: block; font-size: .875rem; color: var(--bad); margin-top: 4px; }
+.confirm-body { font-size: .94rem; line-height: 1.7; padding: 4px 0 8px; }
+
 /* clip 不能被滚动：用 hidden 时，焦点或读屏跳进来会把里面的内容往上滚，按钮随后又滑走，点了不算 */
-.grow.moving { overflow: hidden; overflow: clip; }
+.grow.moving { overflow: hidden; overflow: visible clip; }
 .ink { display: inline-block; white-space: pre; animation: ink .24s cubic-bezier(.2, .7, .2, 1) both; }
 @keyframes ink { from { opacity: 0; transform: translateY(6px); } }
 /* 折叠展开：浏览器不支持时照旧直接打开 */
@@ -274,8 +284,9 @@ body:has([aria-modal='true'], .review) .toast:not(:has(button)) { display: none;
   details[open]::details-content { height: auto; opacity: 1; }
 }
 /* 快捷键触发的变化直接到位；新记的行那层底色是告诉你哪几条是刚记的，留着 */
-:root[data-hush] *:not(.fresh), :root[data-hush] *::before, :root[data-hush] *::after { animation-duration: 0s !important; animation-delay: 0s !important; transition-duration: 0s !important; }
+:root[data-hush] *:not(.fresh), :root[data-hush] *::before, :root[data-hush] *:not(.fresh)::after { animation-duration: 0s !important; animation-delay: 0s !important; transition-duration: 0s !important; }
 @media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after { animation: none !important; transition: none !important; }
+  *, *::before, *:not(.fresh)::after { animation: none !important; transition: none !important; }
+  .fresh .tile .icon { animation: none !important; }
   details::details-content { transition: none !important; }
 }

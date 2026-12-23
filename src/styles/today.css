@@ -38,7 +38,7 @@
 .past .off .d { color: var(--mu); }
 .past .nt.own { font: var(--disp-w) 1.06rem/1.4 var(--disp); }
 .past .add { font-size: .875rem; color: var(--mu); }
-.more { display: block; margin: 6px auto -6px; color: var(--mu); font-size: .875rem; min-height: 44px; padding: 0 16px; }
+.more { display: block; margin: 6px auto -6px; color: var(--mu); font-size: .875rem; min-height: 44px; padding: 0 16px; transition: opacity .12s; }
 
 .sidecol { display: grid; gap: calc(14px * var(--gap)); align-content: start; }
 .sidecol .card { padding: calc(16px * var(--gap)) 18px; }
@@ -50,7 +50,7 @@
 .cat .run { grid-column: 2 / -1; }
 .cat .bad { font-weight: 600; }
 .wk { display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; height: 124px; margin-top: 6px; }
-.wk button { display: flex; flex-direction: column; justify-content: flex-end; align-items: center; gap: 5px; font-size: .82rem; line-height: 1.6; color: var(--mu); }
+.wk button { display: flex; flex-direction: column; justify-content: flex-end; align-items: center; gap: 5px; font-size: .82rem; line-height: 1.6; color: var(--mu); transition: opacity .12s; }
 .wk i { width: 100%; max-width: 26px; background: var(--chart2); border-radius: 5px 5px 2px 2px; transform-origin: bottom; animation: rise .24s cubic-bezier(.2, .7, .2, 1) both; transition: background .15s; }
 .wk .z i { background: var(--sf2); }
 .wk .cur { color: var(--ink); font-weight: 600; }

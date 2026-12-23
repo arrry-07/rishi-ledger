@@ -122,7 +122,7 @@
 .searchbox .icon { position: absolute; left: 14px; top: 14px; color: var(--mu); }
 .searchbox input[type='search'] { height: 46px; background: var(--sf); padding-left: 42px; border-radius: var(--r-ctl); }
 .tags { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 10px; }
-.tags button { min-height: 34px; padding: 0 13px; border-radius: 999px; border: 1px solid var(--ln); background: var(--sf); font-size: .875rem; }
+.tags button { min-height: 34px; padding: 0 13px; border-radius: 999px; border: 1px solid var(--ln); background: var(--sf); font-size: .875rem; transition: opacity .12s; }
 [data-look='swiss'] .tags button { border-radius: var(--r-ctl); border-color: var(--edge); }
 .tags button[aria-pressed='true'] { background: var(--wash); color: var(--deep); border-color: transparent; font-weight: 600; }
 .tags button[aria-expanded] { color: var(--mu); }
@@ -185,6 +185,9 @@
   .sfig { display: flex; flex-wrap: wrap; }
   .sfig > div { flex: 1 1 calc(50% - 8px * var(--gap)); min-width: min-content; }
   .sg { grid-template-columns: minmax(0, 1fr); }
+  .tags { gap: 8px; }
+  .tags button { min-height: 44px; }
+  .pot summary { min-height: 44px; padding: 10px 0; }
 }
 @media (max-width: 600px) {
   .rg > aside { grid-template-columns: minmax(0, 1fr); }

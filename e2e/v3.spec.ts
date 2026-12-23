@@ -45,11 +45,15 @@ test.describe('记下', () => {
     await expect(app.locator('.review').getByLabel('备注').nth(1)).toHaveValue('水果')
   })
 
-  test('有「请核对」没处理时，按钮和快捷键都不能记下', async ({ app }) => {
+  test('有「请核对」没处理时，按钮跳到金额且快捷键不能记下', async ({ app }) => {
     await app.fill('#cin', '和室友吃火锅 AA 了 120 我出一半')
     const review = app.locator('.review')
+    const reviewBtn = review.locator('footer .btn.pri')
     await expect(review).toContainText('请核对')
-    await expect(confirm(app)).toBeDisabled()
+    await expect(reviewBtn).toHaveText('还有 1 处要核对')
+    await reviewBtn.click()
+    await expect(review.getByLabel('金额')).toBeFocused()
+    await expect(app.locator('.day .tx', { hasText: '火锅' })).toHaveCount(0)
     await app.locator('#cin').press('Control+Enter')
     await expect(review).toContainText('先核对标红的金额')
     await expect(app.locator('.day .tx', { hasText: '火锅' })).toHaveCount(0)
@@ -350,9 +354,12 @@ test('打开弹层时，排队的「已自动入账」留下来，关掉后还�
   await expect(app.locator('.toast')).toContainText('备份已合并')
   await app.keyboard.press('Control+k')
   await expect(app.locator('.pal')).toBeVisible()
-  await expect(app.locator('.toast')).not.toContainText('备份已合并')
+  await expect(app.locator('.toast')).toContainText('备份已合并')
   await app.clock.fastForward(8000)
   await app.keyboard.press('Escape')
+  await expect(app.locator('.pal')).toHaveCount(0)
+  await expect(app.locator('.toast')).toContainText('备份已合并')
+  await app.clock.runFor(15500)
   await expect(app.locator('.toast')).toBeVisible()
   await expect(app.locator('.toast')).toContainText('2 条固定收支已自动入账')
   await app.clock.runFor(5600)
@@ -420,6 +427,17 @@ test('超了不到一块钱写到分；焦点还回预算框时直接打字也�
   await app.keyboard.press('Enter')
   await expect(app.locator('#row-budget')).toContainText('每月 ¥666')
   await expect(app.locator('.total')).toContainText('超了 ¥0.30')
+})
+
+test('总预算填了认不出的字，保留原文并报错，不悄悄改成不限', async ({ app }) => {
+  await go(app, 'settings', 'budget')
+  const total = app.getByLabel('每月总预算')
+  await total.fill('3650左右')
+  await total.blur()
+  await expect(total).toHaveValue('3650左右')
+  await expect(total).toHaveAttribute('aria-invalid', 'true')
+  await expect(app.locator('.total')).toContainText('只能填数字，例如 3650')
+  await expect(app.locator('#row-budget')).toContainText('每月 ¥3,650')
 })
 
 test('恢复默认模型：展开给人看，提示要保存', async ({ app }) => {

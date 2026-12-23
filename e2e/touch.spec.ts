@@ -140,3 +140,30 @@ test('看大图时点过的箭头不留方底', async ({ app }) => {
   await remove.hover()
   expect(await style(remove, 'background-color')).toBe('rgba(0, 0, 0, 0)')
 })
+
+test('手机横移时底栏不掉出屏幕，页面不被撑宽', async ({ app }) => {
+  await app.evaluate(() => {
+    const animate = Element.prototype.animate
+    Object.assign(window, { paused: [] })
+    Element.prototype.animate = function (...args) {
+      const run = animate.apply(this, args)
+      const id = (args[1] as KeyframeAnimationOptions).id ?? ''
+      if (id === 'push' || id === 'slip' || this.classList.contains('month')) { run.pause(); run.currentTime = 0; (window as unknown as { paused: Animation[] }).paused.push(run) }
+      return run
+    }
+  })
+  const baseTop = await app.locator('.tab').evaluate((el) => Math.round(el.getBoundingClientRect().top))
+  const check = async (step: string) => {
+    const got = await app.evaluate(() => ({ top: Math.round(document.querySelector('.tab')!.getBoundingClientRect().top), width: document.documentElement.scrollWidth, inner: window.innerWidth }))
+    expect(got, step).toEqual({ top: baseTop, width: 390, inner: 390 })
+    await app.evaluate(() => { for (const run of (window as unknown as { paused: Animation[] }).paused.splice(0)) run.finish() })
+  }
+  await go(app, 'settings')
+  await app.locator('#row-accounts').tap()
+  await expect(app.locator('#set-accounts')).toBeVisible()
+  await check('设置进详情')
+  await go(app, 'calendar')
+  await app.getByLabel('后一月').tap()
+  await expect.poll(() => app.evaluate(() => (window as unknown as { paused: Animation[] }).paused.length)).toBeGreaterThan(0)
+  await check('月历后一月')
+})

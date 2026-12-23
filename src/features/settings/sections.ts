@@ -36,7 +36,7 @@ export const GROUPS: Array<{ name: string; items: Section[] }> = [
   ] },
   { name: '外观和隐私', items: [
     { id: 'look', name: '外观', hint: '随时可以换，不影响数据。', icon: 'look', color: 'var(--i-plum)' },
-    { id: 'lock', name: '隐私锁', hint: '离开页面再回来要输 PIN。只存加盐哈希，忘了没法找回，请先备份。', icon: 'lock', color: 'var(--i-plum)' },
+    { id: 'lock', name: '隐私锁', hint: '离开页面再回来要输 PIN。PIN 只存在这台设备上，忘了没法找回，请先备份。', icon: 'lock', color: 'var(--i-plum)' },
     { id: 'keys', name: '快捷键', hint: '打字的时候不会触发。按问号随时打开这张表。', icon: 'keys', color: 'var(--i-plum)' }
   ] },
   { name: '', items: [
@@ -62,7 +62,7 @@ export function statusOf(id: SectionId, { snapshot, ix, look, hasPin, syncState,
     case 'read': {
       const config = snapshot.meta.find((item) => item.key === 'aiConfig')?.value as AIConfig | undefined
       const mode = modeOf(config)
-      return { text: `${MODE_NAMES[mode]}${mode === 'rules' || isReady(config) ? '' : mode === 'zhipu' ? '，没填 Key' : '，没填完'}` }
+      return { text: `${MODE_NAMES[mode]}${mode === 'rules' || isReady(config) ? '' : mode === 'zhipu' ? '，没填 Key，先用本地规则' : '，没填完，先用本地规则'}` }
     }
     case 'backup': { const days = daysSinceBackup(snapshot.meta, now); return { text: backupLabel(days), bad: backupStale(days) } }
     case 'bin': { const count = [...snapshot.transactions, ...snapshot.journalEntries].filter((item) => recentlyDeleted(item, now)).length; return { text: count ? `${count} 条` : '空的' } }

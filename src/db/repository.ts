@@ -43,6 +43,9 @@ export interface ClearLedgerOptions {
   mode?: ClearLedgerMode
   /** 「只清这台」时用于断开同步状态/定时器的钩子。 */
   disconnectSync?: () => void | Promise<void>
+  /** 锁屏「忘了 PIN」清空本机时一并清掉 PIN，且不写入撤销栈。 */
+  clearPin?: boolean
+  recordUndo?: boolean
 }
 
 export interface UndoAction {
@@ -579,8 +582,11 @@ export class LedgerRepository {
       previous = await this.readAllTables()
       if (mode === 'local') {
         await Promise.all(this.database.tables.map((table) => table.clear()))
-        const pin = previous.meta.find((row) => row.key === 'pinAuth')
-        if (pin) await this.database.meta.put(pin)
+        if (options.clearPin) await this.database.meta.put({ key: 'pinAuth', value: null, updatedAt: nextStamp() })
+        else {
+          const pin = previous.meta.find((row) => row.key === 'pinAuth')
+          if (pin) await this.database.meta.put(pin)
+        }
         await this.database.meta.put({ key: 'demoMode', value: 'cleared', updatedAt: nextStamp() })
         await this.database.meta.put({ key: 'schemaVersion', value: SCHEMA_VERSION, updatedAt: nextStamp() })
         await this.ensureBasicsInTx()
@@ -640,7 +646,8 @@ export class LedgerRepository {
     if (mode === 'local' && options.disconnectSync) {
       await options.disconnectSync()
     }
-    this.rememberUndo('本地账本已清空', previous, applied)
+    if (options.recordUndo === false) this.stack.clear()
+    else this.rememberUndo('本地账本已清空', previous, applied)
     this.notifyChanged()
   }
 

@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react'
 import { useApp } from '../../app-context'
 import { Button, Card, Pick, Row } from '../../components/kit'
+import { ConfirmDrawer } from '../../components/ui'
 import { cloudSync } from '../../domain/sync/cloudSync'
 import { dayLabel, toISO } from '../../lib/date'
 import { AccountEntry, AccountSetup, ChoiceCard, CodeShare, exclusive, RecoveryStep, useAccount, type AccountFlow } from './account-panel'
-import { Camera, reason } from './shared'
+import { Camera, reason, saveZip } from './shared'
 
 function formatSyncTime(timestamp: number): string {
   const date = new Date(timestamp)
@@ -86,8 +87,9 @@ function CodeWay({ busy, onStart }: { busy: boolean; onStart: () => void }) {
 
 /** 已经在同步：有账号、没账号、暂时查不到账号三种，同步操作都一样。 */
 function Synced({ flow }: { flow: AccountFlow }) {
-  const { syncState, refresh, toast } = useApp()
+  const { snapshot, syncState, refresh, toast } = useApp()
   const [busy, setBusy] = useState(false)
+  const [confirmDelete, setConfirmDelete] = useState(false)
   const [message, setMessage] = useState('')
   const [manualSync, setManualSync] = useState(false)
   const [syncNotice, setSyncNotice] = useState('')
@@ -128,9 +130,10 @@ function Synced({ flow }: { flow: AccountFlow }) {
     }
   }
 
+  const what = none ? '云端加密账本' : username ? '云端加密账本和账号' : '云端加密账本（设过账号的话一起删）'
+  const exportZip = async () => { try { await saveZip(snapshot); await refresh(); toast('ZIP 已导出，图片在里面') } catch (error) { toast(reason(error, 'ZIP 没有导出来')) } }
   const deleteCloud = async () => {
-    const what = none ? '云端加密账本' : username ? '云端加密账本和账号' : '云端加密账本（设过账号的话一起删）'
-    if (!window.confirm(`会删除${what}并断开这台设备的同步，本地数据会保留，继续吗？`)) return
+    setConfirmDelete(false)
     setBusy(true)
     setMessage('')
     try {
@@ -163,7 +166,8 @@ function Synced({ flow }: { flow: AccountFlow }) {
     </Card>}
     <Card>
       <Row title={none ? '断开同步' : '退出'} hint={none ? '这台和云端的数据都保留' : '停止同步，这台的账目保留'}><Button disabled={locked} onClick={() => void disconnect()}>{none ? '断开' : '退出'}</Button></Row>
-      <Row title="删除云端账本" hint={none ? '云端的删掉并断开，这台的数据保留' : username ? '账号会一起删掉，这台的数据保留' : '设过账号的话会一起删掉，这台的数据保留'}><Button kind="danger" disabled={locked} onClick={() => void deleteCloud()}>删除…</Button></Row>
+      <Row title="删除云端账本" hint={none ? '云端的删掉并断开，这台的数据保留' : username ? '账号会一起删掉，这台的数据保留' : '设过账号的话会一起删掉，这台的数据保留'}><Button kind="danger" disabled={locked} onClick={() => setConfirmDelete(true)}>删除…</Button></Row>
     </Card>
+    {confirmDelete && <ConfirmDrawer title={`删除${what}？`} body={<p className="mu">会删除{what}并断开这台设备的同步。这台设备上的账目和照片会保留，以后想再同步需要重新开启。</p>} confirmLabel="确认删除" busy={locked} onExport={() => void exportZip()} onConfirm={() => void deleteCloud()} onClose={() => setConfirmDelete(false)} />}
   </>
 }

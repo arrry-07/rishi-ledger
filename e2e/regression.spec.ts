@@ -288,6 +288,7 @@ test.describe('数据', () => {
     const json = await save('下载 JSON', 'backup.json')
     await go(app, 'settings', 'reset')
     await app.getByRole('button', { name: '清空这台…' }).click()
+    await app.getByRole('dialog').getByRole('button', { name: '清空这台' }).click()
     await expect(app.locator('#set-reset')).toContainText('有 0 笔账')
 
     await go(app, 'settings', 'backup')
@@ -307,6 +308,7 @@ test.describe('数据', () => {
   test('清空后还能正常记账归类', async ({ app }) => {
     await go(app, 'settings', 'reset')
     await app.getByRole('button', { name: '清空这台…' }).click()
+    await app.getByRole('dialog').getByRole('button', { name: '清空这台' }).click()
     await expect(app.locator('#set-reset')).toContainText('有 0 笔账')
     await go(app, 'today')
     await record(app, '打车 22 元')
@@ -393,15 +395,14 @@ test.describe('云同步界面', () => {
     await card.getByRole('button', { name: '立即同步' }).click()
     await expect(card).toContainText('版本 #2')
 
-    const asked: string[] = []
-    app.on('dialog', (dialog) => asked.push(dialog.message()))
     await go(app, 'settings', 'reset')
     const reset = app.locator('#set-reset')
     await expect(reset.getByRole('button', { name: '清空这台…' })).toBeEnabled()
     await expect(reset.getByRole('button', { name: '全部清空…' })).toBeEnabled()
     await reset.getByRole('button', { name: '清空这台…' }).click()
+    await expect(app.getByRole('dialog')).toContainText('云端和其他设备不受影响')
+    await app.getByRole('dialog').getByRole('button', { name: '清空这台' }).click()
     await expect(reset).toContainText('有 0 笔账')
-    expect(asked.at(-1)).toContain('云端和其他设备不受影响')
     await expect(reset.getByRole('button', { name: '全部清空…' })).toBeDisabled()
     await go(app, 'settings', 'sync')
     await openSyncCode(card)
@@ -415,8 +416,9 @@ test.describe('云同步界面', () => {
 
     await go(app, 'settings', 'reset')
     await reset.getByRole('button', { name: '全部清空…' }).click()
+    await expect(app.getByRole('dialog')).toContainText('其他设备同步后也会一起清空')
+    await app.getByRole('dialog').getByRole('button', { name: '全部清空' }).click()
     await expect(reset).toContainText('有 0 笔账')
-    expect(asked.at(-1)).toContain('其他设备同步后也会一起清空')
     await go(app, 'settings', 'sync')
     await expect(card).toContainText('版本 #3')
   })

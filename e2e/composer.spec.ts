@@ -43,9 +43,23 @@ test('补记手动表单和编辑抽屉关后重开可恢复和清空', async ({
   await app.locator('.drw').getByLabel('备注').fill('未提交')
   await app.keyboard.press('Escape')
   await row.click()
+  await expect(app.locator('.drw')).toContainText('上次改了还没保存')
   await expect(app.locator('.drw').getByLabel('备注')).toHaveValue('未提交')
-  await app.getByText('清空草稿').click()
+  await app.locator('.drw .footbar').getByText('恢复原样').click()
   await expect(app.locator('.drw').getByLabel('备注')).not.toHaveValue('未提交')
+})
+
+test('清空草稿可撤销，文字和图片都能恢复', async ({ app }) => {
+  await app.fill('#cin', '这段日记不要丢')
+  await app.locator('.composer input[type=file]').setInputFiles(await picture(app, 'teal'))
+  await expect(app.locator('.composer .ph img')).toHaveCount(1)
+  await app.locator('.composer').getByText('清空草稿').first().click()
+  await expect(app.locator('#cin')).toHaveValue('')
+  await expect(app.locator('.composer .ph img')).toHaveCount(0)
+  await expect(app.locator('.toast')).toContainText('草稿已清空')
+  await app.locator('.toast button', { hasText: '撤销' }).click()
+  await expect(app.locator('#cin')).toHaveValue('这段日记不要丢')
+  await expect(app.locator('.composer .ph img')).toHaveCount(1)
 })
 
 test('鼠标确认入账后继续打字', async ({ app }) => {
@@ -103,5 +117,5 @@ test('编辑记事附图关后重开仍在，校验错误在抽屉里可见', as
   await drawer.getByLabel('标题').fill('')
   await drawer.getByLabel('正文').fill('')
   await drawer.locator('button[type=submit]').click()
-  await expect(drawer.getByText('写几个字再保存')).toBeVisible()
+  await expect(drawer.getByRole('alert')).toContainText('写几个字再保存')
 })
