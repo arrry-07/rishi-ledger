@@ -331,6 +331,33 @@ function observe(sync: CloudSyncClient) {
   return states
 }
 
+it('并发接入均失败后保持 disabled，再次失败后仍能通知 syncing → idle', async () => {
+  const a = await registered()
+  const code = a.sync.getState().syncCode!
+  const pending: Array<() => void> = []
+  const fetchFn = vi.fn(send)
+  const failLater = () => new Promise<Response>((_, reject) => {
+    pending.push(() => reject(new TypeError('offline')))
+  })
+  fetchFn.mockImplementationOnce(failLater).mockImplementationOnce(failLater).mockRejectedValueOnce(new TypeError('offline'))
+  const { sync } = device(fetchFn)
+  const attempt = () => expect(sync.connectAccount(code)).rejects.toMatchObject({ code: 'offline' })
+  const first = attempt()
+  await vi.waitFor(() => expect(pending).toHaveLength(1))
+  const second = attempt()
+  await vi.waitFor(() => expect(pending).toHaveLength(2))
+  pending[0]()
+  await first
+  pending[1]()
+  await second
+  expect(sync.getState().phase).toBe('disabled')
+  await attempt()
+  expect(sync.getState().phase).toBe('disabled')
+  const states = observe(sync)
+  await sync.connectAccount(code)
+  expect(states).toEqual(['syncing:disconnected', 'idle:connected'])
+})
+
 it('账号接入无差异也通知 syncing → idle', async () => {
   await registered()
   const b = device()
