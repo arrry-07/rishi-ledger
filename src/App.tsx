@@ -203,7 +203,7 @@ export default function App() {
   const open = useCallback((layer: Layer) => setLayers((current) => [...current, layer]), [])
   const write = useCallback(() => go('today', 'cin'), [go])
   const nextSkin = useCallback(() => { const next = CYCLE[(CYCLE.findIndex((item) => item.id === look.skin) + 1) % CYCLE.length]; setLook({ skin: next.id }); toast(`风格：${next.name}`) }, [look.skin, setLook, toast])
-  const undo = async (action: UndoAction) => { setNotice(null); const done = await undoStack.undo(action); await refresh(); if (done) toast('已撤销') }
+  const undo = async (action: UndoAction) => { setNotice(null); const done = await undoStack.undo(action); await refresh(); toast(done ? '已撤销' : '没撤销成，这条内容后来又变过') }
   const lock = useCallback(() => {
     if (pin) {
       setLocked(true)
