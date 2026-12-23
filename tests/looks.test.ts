@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from 'node:fs'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { CATEGORY_LOOKS, categoryLook } from '../src/lib/categoryLook'
-import { ACCENTS, accentIndex } from '../src/lib/look'
+import { ACCENTS, accentIndex, applySavedLook } from '../src/lib/look'
 import { createDemoLedger } from '../src/db/demoSeed'
 
 const css = readFileSync('src/styles/looks.css', 'utf8')
@@ -26,6 +26,24 @@ const between = (a: string, b: string) => {
   const seen = (matrix: number[][], rgb: number[]) => oklab(matrix.map((row) => row.reduce((sum, part, index) => sum + part * rgb[index], 0)))
   return { normal: distance(oklab(x), oklab(y)), weak: Math.min(...BLIND.map((matrix) => distance(seen(matrix, x), seen(matrix, y)))) }
 }
+
+describe('color-scheme', () => {
+  it('浅色主题写 only light，挡住浏览器强制深色；夜读写 dark', () => {
+    const scheme = (name: string) => css.slice(css.indexOf(`[data-look='${name}'] {`)).split('\n}')[0].match(/color-scheme: ([^;]+);/)?.[1]
+    expect(['paper', 'swiss', 'night'].map(scheme)).toEqual(['only light', 'only light', 'dark'])
+    expect(readFileSync('index.html', 'utf8')).toContain('<meta name="color-scheme" content="only light" />')
+  })
+  it.each([['paper', 'only light'], ['swiss', 'only light'], ['night', 'dark'], ['auto', 'dark']])('系统深色下应用 %s，meta 写 %s', (skin, expected) => {
+    const set = vi.fn()
+    vi.stubGlobal('localStorage', { getItem: () => JSON.stringify({ skin }) })
+    vi.stubGlobal('matchMedia', () => ({ matches: true }))
+    vi.stubGlobal('getComputedStyle', () => ({ getPropertyValue: () => '' }))
+    vi.stubGlobal('document', { documentElement: { dataset: {}, style: { setProperty() {}, removeProperty() {} } }, querySelector: (selector: string) => ({ setAttribute: (_name: string, value: string) => set(selector, value) }) })
+    applySavedLook()
+    expect(set).toHaveBeenCalledWith('meta[name="color-scheme"]', expected)
+    vi.unstubAllGlobals()
+  })
+})
 
 describe('强调色', () => {
   it('六个位置和顺序不变，靛已停用', () => {
