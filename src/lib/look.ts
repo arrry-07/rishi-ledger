@@ -53,6 +53,8 @@ function apply(look: Look): void {
   if (color) { root.dataset.accent = String(look.accent); root.style.setProperty('--pick', color) }
   else { delete root.dataset.accent; root.style.removeProperty('--pick') }
   for (const key of ['rs', 'fs', 'gap'] as const) root.style.setProperty(`--${key}`, String(look[key]))
+  // 和 looks.css 里的 color-scheme 一致
+  document.querySelector('meta[name="color-scheme"]')?.setAttribute('content', skin === 'night' ? 'dark' : 'only light')
   document.querySelector('meta[name="theme-color"]')?.setAttribute('content', getComputedStyle(root).getPropertyValue('--bg').trim())
 }
 

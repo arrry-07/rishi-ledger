@@ -14,9 +14,10 @@
   --sys: 'PingFang SC', 'HarmonyOS Sans SC', 'Noto Sans SC', 'Microsoft YaHei UI', system-ui, sans-serif;
 }
 
+/* 浅色主题要写 only light：只写 light，系统深色时手机浏览器的强制深色照样会把页面压黑 */
 :root,
 [data-look='paper'] {
-  color-scheme: light;
+  color-scheme: only light;
   --bg: #f4f0e8;
   --sf: #fdfbf7;
   --sf2: #ece6da;
@@ -61,7 +62,7 @@
 
 /* 瑞士：界面只有黑白灰，颜色只出现在分类和图表里 */
 [data-look='swiss'] {
-  color-scheme: light;
+  color-scheme: only light;
   --bg: #ffffff;
   --sf: #ffffff;
   --sf2: #efefef;

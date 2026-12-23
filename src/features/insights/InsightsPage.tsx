@@ -17,6 +17,7 @@ import { cssVars } from '../../lib/css'
 import { addDays, dayLabel, daysInMonth, monthLabel, shiftMonth, todayISO, weekday } from '../../lib/date'
 import { downloadBlob, percent, wholeYuan, yuan } from '../../lib/format'
 import { flow, net } from '../../lib/ledger'
+import { resolveSkin } from '../../lib/look'
 import { DailyChart, MonthsChart, type DayPoint } from './charts'
 
 function comparison(now: number, before: number) {
@@ -69,7 +70,7 @@ function Report({ month }: { month: string }) {
   const today = todayISO()
   const current = month === today.slice(0, 7)
   const [period, setPeriod] = useState<'week' | 'month'>('month')
-  const [theme, setTheme] = useState<'paper' | 'charcoal'>(look.skin === 'night' ? 'charcoal' : 'paper')
+  const [theme, setTheme] = useState<'paper' | 'charcoal'>(resolveSkin(look.skin) === 'night' ? 'charcoal' : 'paper')
   const to = current && period === 'week' ? today : `${month}-${String(daysInMonth(month)).padStart(2, '0')}`
   const from = period === 'week' ? addDays(to, -6) : `${month}-01`
   const report = aggregateReport(snapshot.transactions, snapshot.journalEntries, snapshot.categories, from, to, period === 'week' ? '周报' : '月报')
