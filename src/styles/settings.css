@@ -64,6 +64,31 @@
 .cam video { width: 100%; background: #000; aspect-ratio: 1; object-fit: cover; border-radius: 8px; }
 .preview { max-height: 360px; overflow: auto; border-top: 1px solid var(--ln); }
 
+/* 账户、分类、固定收支 */
+.det .card > h2 + div > .grow:first-child > div > .srow { border-top: 1px solid var(--ln); }
+.det .card > .msg + .srow, .det details > summary + .srow { border-top: 1px solid var(--ln); }
+.det .card > .msg { margin-top: 0; }
+/* 整行都能点开 */
+.srow:has(.rowopen) { position: relative; }
+.rowopen { display: block; font-weight: inherit; }
+.rowopen::after { content: ''; position: absolute; inset: 0; }
+.rowopen:focus-visible { outline: none; }
+.rowopen:focus-visible::after { outline: 2px solid var(--ac); outline-offset: -2px; border-radius: 8px; }
+.srow .ctl > .icon.small { color: var(--ctl); }
+/* 不能删的分类留个空位，预算框才对得齐 */
+.nodel { width: 40px; }
+.lookpick > summary { display: flex; align-items: center; gap: 10px; }
+.picks { display: flex; flex-wrap: wrap; gap: 4px; padding: 4px 0 8px; }
+.picks label { position: relative; width: 44px; height: 44px; display: grid; place-items: center; border-radius: var(--r-ctl); cursor: pointer; }
+.picks .tile { width: 24px; }
+.picks input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+.picks label:has(input:checked) { box-shadow: inset 0 0 0 2px var(--ac); }
+.picks label:has(input:focus-visible) { outline: 2px solid var(--ac); outline-offset: 2px; }
+.lookpick .dots { flex-wrap: wrap; padding: 0 0 12px; }
+.drw .form .grid { grid-template-columns: 1fr 1fr; }
+.drw .msg { margin: 0 0 12px; }
+.stop { display: grid; gap: 10px; justify-items: start; margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--ln); font-size: .875rem; }
+
 /* 账号和同步 */
 .det .acct-say { padding: 10px 0; font-size: .875rem; }
 .det .acct-say strong { display: block; margin-top: 4px; font-weight: 600; }
@@ -112,4 +137,8 @@
   .total { grid-template-columns: minmax(0, 1fr); }
   .dots { gap: 0; }
   .dots label { width: 44px; height: 44px; }
+  .nodel { width: 44px; }
+  /* 三个按钮挤在右边会把名字压窄，换到下一行 */
+  #set-repeat .srow.has-tile.wide { grid-template-columns: 34px minmax(0, 1fr); }
+  #set-repeat .srow.has-tile.wide > .ctl { grid-column: 2; }
 }

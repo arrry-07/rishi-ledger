@@ -1,4 +1,5 @@
-import { useLayoutEffect, useRef, useState, type ComponentProps, type FormEvent, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type ComponentProps, type FormEvent, type ReactNode } from 'react'
+import { useApp } from '../app-context'
 import { useLocalText } from './useLocalText'
 import { cssVars } from '../lib/css'
 import { formatCents, inputCents, toCents } from '../domain/money'
@@ -48,6 +49,36 @@ export function MoneyInput({ id, label, cents, onSave, placeholder, grouped }: {
   // 聚焦时去掉千分位，换了字选区会丢；换完再全选，按 Tab 进来直接打字才是替换而不是接在后面
   useLayoutEffect(() => { if (grouped && typing) box.current?.select() }, [grouped, typing])
   return <input ref={box} id={id} type="text" className="num" inputMode="decimal" aria-label={label} placeholder={placeholder} value={grouped && !typing && cents ? formatCents(cents, false, '') : text} onFocus={() => setTyping(true)} onChange={(event) => setText(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') event.currentTarget.blur() }} onBlur={() => { setTyping(false); if (text !== initial) { const next = toCents(text); if (next >= 0) onSave(next) } }} />
+}
+
+/**
+ * 编辑抽屉底下那排按钮：一直贴在抽屉底边。抽屉的提示排在按钮下面，出现时滚到底才看得见。
+ * 手机键盘多数只盖住页面、不缩小页面，所以跟着可见区域把遮罩底边抬起来，保存按钮才不会压在键盘下面。
+ */
+export function FootBar({ children }: { children: ReactNode }) {
+  const { feedback } = useApp()
+  const bar = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const drawer = bar.current?.closest('.drw')
+    if (feedback && drawer) drawer.scrollTop = drawer.scrollHeight
+  }, [feedback])
+  useEffect(() => {
+    const view = window.visualViewport
+    const scrim = bar.current?.closest<HTMLElement>('.scrim')
+    if (!view || !scrim) return
+    const fit = () => {
+      // 双指放大也会让可见区域变小，那时不动
+      const covered = view.scale > 1.01 ? 0 : Math.round(window.innerHeight - view.height - view.offsetTop)
+      scrim.style.bottom = covered > 0 ? `${covered}px` : ''
+      const field = document.activeElement
+      if (covered > 0 && field instanceof HTMLElement && scrim.contains(field)) field.scrollIntoView({ block: 'nearest' })
+    }
+    fit()
+    view.addEventListener('resize', fit)
+    view.addEventListener('scroll', fit)
+    return () => { view.removeEventListener('resize', fit); view.removeEventListener('scroll', fit); scrim.style.bottom = '' }
+  }, [])
+  return <div ref={bar} className="footbar"><div className="rva">{children}</div></div>
 }
 
 export const submit = (run: () => Promise<void>) => (event: FormEvent) => { event.preventDefault(); void run() }

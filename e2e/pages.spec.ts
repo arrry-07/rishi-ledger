@@ -134,7 +134,7 @@ test.describe('洞察', () => {
     await clearDemo(app)
     await record(app, '晚餐 1000 元')
     await go(app, 'settings', 'budget')
-    await app.locator('#set-budget').getByLabel('餐饮').fill('900')
+    await app.locator('#set-budget').getByLabel('餐饮预算').fill('900')
     await app.keyboard.press('Enter')
     await go(app, 'insights')
     const where = app.locator('section.card').filter({ hasText: '钱花在哪里' })

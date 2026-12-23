@@ -99,6 +99,23 @@
 .answer .rows { margin-top: 10px; }
 .answer > h2 + div { border: 0; }
 
+/* 编辑抽屉的底栏：内容长了、键盘弹起时，保存都还在手边 */
+.footbar { position: sticky; bottom: 0; z-index: 3; margin: 16px -24px 0; padding: 10px 24px calc(14px + env(safe-area-inset-bottom, 0px)); background: var(--bg); border-top: 1px solid var(--ln); }
+.footbar .rva { margin: 0; }
+.drw:has(.footbar) { padding-bottom: 0; scroll-padding-bottom: 110px; }
+.drw:has(.footbar) > .msg { margin: 0 0 calc(14px + env(safe-area-inset-bottom, 0px)); }
+@media (max-width: 600px) {
+  .footbar { margin-inline: -18px; padding-inline: 18px; }
+  .drw:has(.footbar) { max-height: min(88dvh, 100%); }
+}
+
+/* 记事里勾选账目 */
+.links .check { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 4px 0; }
+.links .check > span { flex: 1; min-width: 0; overflow-wrap: anywhere; line-height: 1.4; }
+.links .check small { display: block; font-size: .82rem; color: var(--mu); }
+.links .check + .check { border-top: 1px solid var(--ln); }
+.links .check .amt { font-size: 1rem; }
+
 @media (max-width: 860px) {
   .bar .tool span { display: none; }
   .bar .tool.words span { display: inline; }

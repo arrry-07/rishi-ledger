@@ -15,7 +15,7 @@ export interface Section { id: SectionId; name: string; hint: string; icon: Icon
 /** 设置目录：分组、顺序、图标。颜色按组走：记账赭、数据黛青、外观和隐私酱紫。id 就是地址 #settings/<id>，改了旧链接会失效。 */
 export const GROUPS: Array<{ name: string; items: Section[] }> = [
   { name: '记账', items: [
-    { id: 'budget', name: '预算', hint: '改完点别处就会保存。总预算没单独填时，按各分类相加。', icon: 'budget', color: 'var(--i-gold)' },
+    { id: 'budget', name: '分类和预算', hint: '预算改完点别处就会保存，总预算没单独填时按各分类相加。删掉的分类，旧账目照样显示原名。', icon: 'budget', color: 'var(--i-gold)' },
     { id: 'accounts', name: '账户', hint: '记账时按付款方式归到这里，账户之间转账不算支出。', icon: 'wallet', color: 'var(--i-gold)' },
     { id: 'repeat', name: '固定收支', hint: '生活费、话费、订阅这类。到了日子在今日页问你，也可以自动记上。', icon: 'repeat', color: 'var(--i-gold)' },
     { id: 'read', name: '识别方式', hint: '你写的一段话怎样变成账目。接口出问题会自动改用本地规则，结果都要你确认才入账。', icon: 'read', color: 'var(--i-gold)' }
