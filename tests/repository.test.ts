@@ -169,6 +169,50 @@ describe('LedgerRepository 同步边界', () => {
     expect(planRecurring([restored], today, 'ready')).toEqual({ post: [], ask: [{ rule: restored, dates: [start, addDays(start, 1), today] }] })
   })
 
+  it.each(['enable', 'edit'] as const)('无起始日的旧规则暂停再%s，连撤两次保留漏期且仍先问', async nextAction => {
+    await repo.ensureBasics()
+    const today = todayISO()
+    const start = addDays(today, -2)
+    const rule = { ...makeRule('r', '早餐', new Date(start + 'T12:00:00').getTime()), cadence: 'daily' as const, autoPost: true }
+    await repo.putRecurringRule(rule)
+    await repo.putRecurringRule({ ...rule, enabled: false, updatedAt: Date.now() })
+    const paused = (await repo.snapshot()).recurringRules[0]
+    if (nextAction === 'enable') await repo.putRecurringRule({ ...paused, enabled: true, updatedAt: Date.now() })
+    else await repo.editRecurringRule('r', { amountCents: 6800 }, today)
+    expect(await stack.pop()).toBeTruthy()
+    expect(await stack.pop()).toBeTruthy()
+    const [restored] = (await repo.snapshot()).recurringRules
+    expect(restored).toMatchObject({ enabled: true, amountCents: 3000 })
+    expect(restored.startDate).toBeUndefined()
+    expect(planRecurring([restored], today, 'ready')).toEqual({ post: [], ask: [{ rule: restored, dates: [start, addDays(start, 1), today] }] })
+  })
+
+  it('无起始日的旧规则删除再撤销，保留漏期且仍先问', async () => {
+    const today = todayISO()
+    const start = addDays(today, -2)
+    const rule = { ...makeRule('r', '早餐', new Date(start + 'T12:00:00').getTime()), cadence: 'daily' as const, autoPost: true }
+    await repo.putRecurringRule(rule)
+    await repo.softDeleteRecurringRule('r')
+    expect(await stack.pop()).toBeTruthy()
+    const [restored] = (await repo.snapshot()).recurringRules
+    expect(restored.deletedAt).toBeNull()
+    expect(restored.startDate).toBeUndefined()
+    expect(planRecurring([restored], today, 'ready')).toEqual({ post: [], ask: [{ rule: restored, dates: [start, addDays(start, 1), today] }] })
+  })
+
+  it('同步后键顺序变化且缺少 undefined 键，撤销仍成功', async () => {
+    await repo.ensureBasics()
+    const day = '2026-12-01'
+    const rule = { ...makeRule('r', '餐费', new Date('2026-11-20T12:00:00').getTime()), startDate: undefined }
+    await repo.putRecurringRule(rule)
+    const edited = await repo.editRecurringRule('r', { amountCents: 6800 }, day)
+    const entries = Object.entries(edited).filter(([, value]) => value !== undefined).reverse()
+    const synced = { ...Object.fromEntries(entries), updatedAt: edited.updatedAt + 1 } as RecurringRule
+    await repo.mergeSnapshot({ recurringRules: [synced] }, { recordUndo: false })
+    expect(await stack.undo(stack.peek()!)).toBe(true)
+    expect((await repo.snapshot()).recurringRules[0].amountCents).toBe(3000)
+  })
+
   it('从旧备份读名字时忽略首尾空白，恢复后再合并旧墓碑仍在用', async () => {
     await repo.ensureBasics()
     const account = makeAccount('a', ' 私房钱 ')

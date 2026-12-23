@@ -25,8 +25,11 @@ export function categoryNames(context: NLPContext, history = false): string[] {
     .map(row => row.name.trim()) ?? context.categories ?? CATEGORY_NAMES
 }
 
+const ACTION_CHARS = new Set('花买卖付收用赚交充还存取转借')
+
 function mentions(text: string, name: string): boolean {
   if (name.length !== 1) return name.length > 0 && text.includes(name)
+  if (ACTION_CHARS.has(name)) return false
   // 先把套话当分隔符，避免把「花了」拆成分类「花」。
   const words = text.replace(/花了|花费|花掉|付了|用了|一共|总共|合计|总计|多少|有?几笔|支出|收入|的|[零一二两三四五六七八九十百千万]+(?=[元块毛角])/g, ' ')
   return words.split(/[\s\p{P}\d¥￥元块毛角]+/u).includes(name)
@@ -38,9 +41,14 @@ export function customCategory(text: string, flow: 'income' | 'expense' | undefi
     .sort((a, b) => b.name.trim().length - a.name.trim().length)[0]
   if (!custom) return
   const name = custom.name.trim()
+  const builtins = (context.categoryRows ?? []).filter(row => (history || !row.deletedAt) && row.flow === custom.flow && Object.hasOwn(CATEGORY_LOOKS, row.id))
+  if (builtins.some(row => {
+    const full = row.name.trim()
+    return !['其他', '其他收入', '内部转账'].includes(full) && full.length > name.length && text.includes(full)
+  })) return
   // 同一分类可能先命中「喝」再命中「星巴克」，比较时不能只看第一个词。
   for (const [category, pattern] of custom.flow === 'income' ? INCOME : EXPENSE) {
-    if (!context.categoryRows?.some(row => (history || !row.deletedAt) && row.flow === custom.flow && row.name.trim() === category)) continue
+    if (!builtins.some(row => row.name.trim() === category)) continue
     for (const [word] of text.matchAll(new RegExp(pattern.source, pattern.flags + 'g'))) {
       if (word.length > name.length) return
     }
