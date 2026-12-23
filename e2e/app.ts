@@ -53,6 +53,14 @@ export async function record(page: Page, text: string) {
   await expect(page.locator('.review')).toHaveCount(0)
   // 清单先收起，账本随后才刷新；存完之前输入框是停用的
   await expect(page.locator('.composer[inert]')).toHaveCount(0)
+  // 退出时的清单影子仍占位置，移除后等下面的账本停止位移
+  await page.locator('.composer [data-leaving="review"]').waitFor({ state: 'detached' })
+  const day = await page.locator('.today .day').elementHandle()
+  try {
+    await day.waitForElementState('stable')
+  } finally {
+    await day.dispose()
+  }
 }
 
 export const undo = (page: Page) => page.locator('.toast button').click()
