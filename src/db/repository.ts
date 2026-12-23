@@ -5,7 +5,7 @@ import { availableName, LedgerRuleError, nextOrder, unusedByRules } from '../dom
 import { initialBalanceFor } from '../domain/money'
 import { createDemoLedger, withoutUnchangedDemo } from './demoSeed'
 import { SCHEMA_VERSION, type FolioDB } from './schema'
-import { beforeDate } from '../domain/recurring/scheduler'
+import { beforeDate, editedRule, recurringFields, type RuleEdit } from '../domain/recurring/scheduler'
 import { normalizeLedger, withLegacyLists } from '../domain/sync/ledgerInput'
 import { mergeGoalDeposits, mergeLedgers } from '../domain/sync/mergeEngine'
 import type { Account, AppMetaRecord, Category, JournalEntry, LedgerSnapshot, MediaAsset, RecurringRule, SavingsDeposit, SavingsGoal, SyncFields, Transaction } from '../domain/types'
@@ -429,13 +429,16 @@ export class LedgerRepository {
   }
 
   private async putSyncRecord<T extends SyncFields>(table: Table<T, string>, record: T, label: string): Promise<void> {
-    await this.writeRecord(table, label, async () => ({ ...record }))
+    await this.writeRecord(table, label, async () => record)
   }
 
-  private async writeRecord<T extends SyncFields>(table: Table<T, string>, label: string, prepare: () => Promise<T>, related: Table[] = []): Promise<T> {
+  private async writeRecord<T extends SyncFields>(
+    table: Table<T, string>, label: string, prepare: () => Promise<T>, related: Table[] = [],
+    undoBase: (previous: T) => T = row => row
+  ): Promise<T> {
     await this.ready()
     const { previous, record } = await this.database.transaction('rw', [table, ...related], async () => {
-      const record = await prepare()
+      const record = { ...await prepare() }
       const previous = await table.get(record.id)
       if (previous) record.updatedAt = Math.max(record.updatedAt, previous.updatedAt + 1)
       await table.put(record)
@@ -450,7 +453,7 @@ export class LedgerRepository {
           if ((table.name === 'accounts' || table.name === 'categories') &&
               current && !sameJson({ ...current, updatedAt: record.updatedAt }, record)) return
           const stamp = nextStamp(current?.updatedAt, record.updatedAt, previous?.updatedAt)
-          if (previous) await table.put({ ...previous, updatedAt: stamp })
+          if (previous) await table.put({ ...undoBase(previous), updatedAt: stamp })
           else await table.put({ ...(current ?? record), deletedAt: stamp, updatedAt: stamp })
         })
         this.notifyChanged()
@@ -791,7 +794,12 @@ export class LedgerRepository {
   }
 
   async putCategory(category: Category): Promise<void> {
-    await this.putSyncRecord(this.database.categories, category, '分类预算已保存')
+    const { categories } = this.database
+    await this.writeRecord(categories, '分类预算已保存', async () => {
+      const current = await categories.get(category.id)
+      if (current?.deletedAt && !category.deletedAt) throw new LedgerRuleError('inactive_category')
+      return category
+    })
   }
 
   async putSavingsGoal(goal: SavingsGoal): Promise<void> {
@@ -898,7 +906,27 @@ export class LedgerRepository {
   }
 
   async putRecurringRule(rule: RecurringRule): Promise<void> {
-    await this.putSyncRecord(this.database.recurringRules, rule, '固定收支规则已保存')
+    const { recurringRules, accounts, categories } = this.database
+    await this.writeRecord(recurringRules, '固定收支规则已保存', async () => {
+      if (rule.enabled) {
+        if ((await accounts.get(rule.accountId))?.deletedAt) throw new LedgerRuleError('inactive_account')
+        if ((await categories.get(rule.categoryId))?.deletedAt) throw new LedgerRuleError('inactive_category')
+      }
+      return rule
+    }, [accounts, categories])
+  }
+
+  editRecurringRule(id: string, changes: RuleEdit, today: string): Promise<RecurringRule> {
+    const { recurringRules, accounts, categories } = this.database
+    return this.writeRecord(recurringRules, '固定收支已更新', async () => {
+      const existing = await recurringRules.get(id)
+      if (!existing || existing.deletedAt) throw new LedgerRuleError('not_found')
+      const next = editedRule(existing, changes, today)
+      const [account, category] = await Promise.all([accounts.get(next.accountId), categories.get(next.categoryId)])
+      if (!account || account.deletedAt) throw new LedgerRuleError('inactive_account')
+      if (!category || category.deletedAt || category.flow !== next.type || category.id === 'cat-transfer') throw new LedgerRuleError('inactive_category')
+      return { ...next, updatedAt: nextStamp() }
+    }, [accounts, categories], previous => beforeDate(previous, today))
   }
 
   async softDeleteRecurringRule(id: string): Promise<void> {
@@ -923,6 +951,8 @@ export class LedgerRepository {
       if (!existingRule?.enabled || existingRule.deletedAt || (existingRule.lastTriggeredDate && existingRule.lastTriggeredDate >= date)) return
       // 传进来的规则可能是同步前读的，起始日以库里的为准
       if (existingRule.startDate && date < existingRule.startDate) return
+      if (existingRule.cadence !== rule.cadence || existingRule.dayOfPeriod !== rule.dayOfPeriod) return
+      if (transaction.source === 'recurring') transaction = { ...transaction, ...recurringFields(existingRule) }
       const existingTx = await this.database.transactions.get(transaction.id)
       const nextStampValue = nextStamp(existingRule.updatedAt, existingTx?.updatedAt)
       const nextRule: RecurringRule = { ...existingRule, startDate: existingRule.startDate ?? date, lastTriggeredDate: date, updatedAt: nextStampValue }
@@ -975,7 +1005,9 @@ export class LedgerRepository {
   async skipRecurringRule(rule: RecurringRule, date: string): Promise<void> {
     await this.ready()
     const skipped = await this.database.transaction('rw', this.database.recurringRules, async () => {
-      const existing = (await this.database.recurringRules.get(rule.id)) ?? { ...rule }
+      const existing = await this.database.recurringRules.get(rule.id)
+      if (!existing?.enabled || existing.deletedAt || (existing.startDate && date < existing.startDate)) return
+      if (existing.cadence !== rule.cadence || existing.dayOfPeriod !== rule.dayOfPeriod) return
       if (existing.lastTriggeredDate && existing.lastTriggeredDate >= date) return
       const stamp = nextStamp(existing.updatedAt)
       await this.database.recurringRules.put({ ...existing, startDate: existing.startDate ?? date, lastTriggeredDate: date, updatedAt: stamp })
