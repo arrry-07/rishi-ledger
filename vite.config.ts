@@ -39,7 +39,7 @@ export default defineConfig({
     },
     VitePWA({
       registerType: 'autoUpdate',
-      includeAssets: ['icons/rishi.svg'],
+      includeAssets: ['icons/rishi.svg', 'icons/apple-touch-icon.png'],
       manifest: {
         name: '日拾',
         short_name: '日拾',
@@ -48,8 +48,12 @@ export default defineConfig({
         background_color: '#F3EFE6',
         display: 'standalone',
         lang: 'zh-CN',
+        // PNG 都由 rishi.svg 导出。maskable 那张四角铺满底色，主体本来就在中间 80% 的安全区内
         icons: [
-          { src: '/icons/rishi.svg', sizes: 'any', type: 'image/svg+xml', purpose: 'any maskable' }
+          { src: '/icons/rishi.svg', sizes: 'any', type: 'image/svg+xml', purpose: 'any' },
+          { src: '/icons/icon-192.png', sizes: '192x192', type: 'image/png', purpose: 'any' },
+          { src: '/icons/icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'any' },
+          { src: '/icons/icon-maskable-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' }
         ]
       },
       workbox: {
