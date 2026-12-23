@@ -23,12 +23,8 @@ const FEW_TAGS = 14
 
 interface Day { date: string; journals: JournalEntry[]; tx: Transaction[]; loose: string[] }
 
-/** 同一句话拆出来的账和记事：账并到记事那一行，不重复列。带图片的账仍单独显示。 */
-function mergedInto(bill: Transaction, day: Day): string | undefined {
-  return bill.assetIds?.length ? undefined : day.journals.find((item) => item.id === bill.linkedJournalId)?.id
-}
-
-function useTimeline(filter: string, search: string): Day[] {
+/** linked 按记事 id 放并进去的账。 */
+function useTimeline(filter: string, search: string): { days: Day[]; linked: Map<string, Transaction[]> } {
   const { ix } = useApp()
   return useMemo(() => {
     const word = search.trim().toLowerCase()
@@ -37,14 +33,21 @@ function useTimeline(filter: string, search: string): Day[] {
     const hasPhoto = (ids?: string[]) => Boolean(ids?.some((id) => ix.asset(id)))
     const passes = (tags: string[], meaningful: boolean, ids?: string[]) => filter === ALL || (filter === MEANINGFUL ? meaningful : filter === WITH_PHOTO ? hasPhoto(ids) : tags.includes(filter))
     for (const item of ix.journals) if (passes(item.tags, item.highlight, item.assetIds) && (!word || `${item.title} ${item.body} ${item.mood ?? ''} ${item.tags.join(' ')}`.toLowerCase().includes(word))) day(item.date).journals.push(item)
+    // 账并到关联的记事那一行（不管是不是同一天），不重复列；带图片的账、记事没进时间线的账仍单独显示
+    const listed = new Set([...days.values()].flatMap((item) => item.journals.map((entry) => entry.id)))
+    const linked = new Map<string, Transaction[]>()
     // 账目只有「值得的」或带图片的才进时间线；搜索时全部都能搜到
-    for (const item of ix.tx) if ((word || item.worthy || hasPhoto(item.assetIds)) && passes(item.tags, item.worthy, item.assetIds) && (!word || `${item.note} ${ix.category(item.categoryId)?.name ?? ''} ${item.tags.join(' ')}`.toLowerCase().includes(word))) day(item.date).tx.push(item)
+    for (const item of ix.tx) if ((word || item.worthy || hasPhoto(item.assetIds)) && passes(item.tags, item.worthy, item.assetIds) && (!word || `${item.note} ${ix.category(item.categoryId)?.name ?? ''} ${item.tags.join(' ')}`.toLowerCase().includes(word))) {
+      const journal = item.assetIds?.length ? undefined : ix.journalFor(item.id)
+      if (journal && listed.has(journal.id)) linked.set(journal.id, [...linked.get(journal.id) ?? [], item])
+      else day(item.date).tx.push(item)
+    }
     if (!word && (filter === ALL || filter === WITH_PHOTO)) {
       // 旧版单独上传、没有挂到记录上的照片，按上传那天放
       const used = new Set([...ix.journals.flatMap((item) => item.assetIds), ...ix.tx.flatMap((item) => item.assetIds ?? [])])
       for (const item of ix.assets) if (!used.has(item.id)) day(toISO(new Date(item.createdAt))).loose.push(item.id)
     }
-    return [...days.values()].sort((a, b) => b.date.localeCompare(a.date))
+    return { days: [...days.values()].sort((a, b) => b.date.localeCompare(a.date)), linked }
   }, [ix, filter, search])
 }
 
@@ -98,7 +101,7 @@ export function ReviewPage() {
   const [filter, setFilter] = useState(ALL)
   const [search, setSearch] = useState('')
   const [limit, setLimit] = useState(PAGE)
-  const days = useTimeline(filter, search)
+  const { days, linked } = useTimeline(filter, search)
   const shown = days.slice(0, limit)
   const gallery = days.flatMap((item) => [...item.journals.flatMap((entry) => entry.assetIds), ...item.tx.flatMap((entry) => entry.assetIds ?? []), ...item.loose]).filter((id) => ix.asset(id))
   const [allTags, setAllTags] = useState(false)
@@ -128,8 +131,8 @@ export function ReviewPage() {
             <article className={`tday ${item.journals.some((entry) => entry.highlight) ? 'hi' : ''}`}>
               <button type="button" className="dd num" aria-label={`打开${dayLabel(item.date)}`} onClick={() => open({ kind: 'day', date: item.date })}>{Number(item.date.slice(8))}<small>{WEEKDAYS[weekday(item.date)]}</small></button>
               <div className="bdy card">
-                {item.journals.map((entry) => <JournalRow key={entry.id} item={entry} large gallery={gallery} linked={item.tx.filter((bill) => mergedInto(bill, item) === entry.id)} />)}
-                {item.tx.filter((bill) => !mergedInto(bill, item)).map((entry) => <TxRow key={entry.id} item={entry} photos gallery={gallery} />)}
+                {item.journals.map((entry) => <JournalRow key={entry.id} item={entry} large gallery={gallery} linked={linked.get(entry.id)} />)}
+                {item.tx.map((entry) => <TxRow key={entry.id} item={entry} photos gallery={gallery} />)}
                 <PhotoStrip ids={item.loose} gallery={gallery} large />
                 <p className="dsum">{all.length ? `当天${earned ? `收入 ${yuan(earned)}` : ''}${earned && spent ? '，' : ''}${spent ? `支出 ${yuan(spent)}` : ''}${!earned && !spent ? '只有转账' : ''}` : '当天没有记账'}</p>
               </div>

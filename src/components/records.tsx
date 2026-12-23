@@ -44,7 +44,7 @@ export function JournalRow({ item, fresh, large, gallery, linked = [] }: { item:
     <Star on={item.highlight} label={item.highlight ? '取消「有意义」' : '标为有意义'} onClick={() => void toggle()} />
     {!repeated && body && <p className="bd">{body}</p>}
     <PhotoStrip ids={item.assetIds} large={large} gallery={gallery} />
-    <div className="meta">{item.mood && <span>{item.mood}</span>}{linked.map((entry) => <button key={entry.id} type="button" className="mini" title="编辑这笔账" onClick={() => open({ kind: 'tx', record: entry })}><span className={`num ${entry.type === 'income' ? 'in' : ''}`}>{listAmount(Math.abs(entry.amountCents), entry.type === 'income')}</span></button>)}{item.tags.map((tag) => <span key={tag}>#{tag}</span>)}<AddPhotos owner={{ kind: 'journal', record: item }} /></div>
+    <div className="meta">{item.mood && <span>{item.mood}</span>}{linked.map((entry) => <button key={entry.id} type="button" className="mini" title="编辑这笔账" onClick={() => open({ kind: 'tx', record: entry })}><span className={`num ${entry.type === 'income' ? 'in' : ''}`}>{listAmount(Math.abs(entry.amountCents), entry.type === 'income')}</span>{entry.date !== item.date && <span>{dayLabel(entry.date)}</span>}</button>)}{item.tags.map((tag) => <span key={tag}>#{tag}</span>)}<AddPhotos owner={{ kind: 'journal', record: item }} /></div>
   </article>
 }
 

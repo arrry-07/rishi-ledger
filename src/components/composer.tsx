@@ -87,7 +87,8 @@ export function useComposer(initial: string, onSaved: (saved: Saved) => void, dr
   const now: Shown = { input, photos, date, mode, draft }
   // 离开页面或关掉抽屉后 shown 是 null，晚到的结果没有地方可写
   useLayoutEffect(() => { shown.current = now; return () => { shown.current = null } })
-  const context = useMemo(() => ({ date, accounts: ix.accounts.map((item) => item.name), categories: ix.categories.map((item) => item.name) }), [date, ix])
+  // categoryRows 含已删除的：入账只认在用分类，查账连删掉的也认
+  const context = useMemo(() => ({ date, accounts: ix.accounts.map((item) => item.name), categories: ix.categories.map((item) => item.name), categoryRows: snapshot.categories }), [date, ix, snapshot.categories])
   const live = useMemo(() => { const { text } = takeTags(input); return text ? parseNaturalLanguage(text, context) : null }, [input, context])
 
   /** 只有照片没有文字时，记成一条「某月某日的照片」。 */

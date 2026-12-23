@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test'
-import { expect, go, record, test, undo } from './app'
+import { confirm, expect, go, mockCloudLedger, openSyncCode, record, test, undo } from './app'
 
 /** 阶段 2 界面二：账户、分类、固定收支、账目和记事的关联。现在是 2026-12-20，演示账本（自带固定收支「校园网」，用微信和居住）。 */
 
@@ -481,6 +481,69 @@ test.describe('账目和记事关联', () => {
     await save(app, '编辑账目')
     await expect(drawer).toContainText('重新选一下再保存')
     expect((await bill(app))?.linkedJournalId).toBe(one.id)
+  })
+})
+
+test.describe('接线：解析、回顾、备份说明', () => {
+  const addCategory = async (app: Page, name: string) => {
+    await go(app, 'settings', 'budget')
+    await app.locator('#set-budget').getByLabel('分类名').fill(name)
+    await app.locator('#set-budget').getByRole('button', { name: '添加分类' }).click()
+    await expect(toast(app)).toContainText(`「${name}」已添加`)
+    await go(app, 'today')
+  }
+  const ask = async (app: Page, question: string) => {
+    await app.fill('#cin', question)
+    await app.locator('.composer').getByRole('button', { name: '查账' }).click()
+    return app.locator('.answer')
+  }
+
+  test('自定义分类：边写边列认得出，入账用它，删掉后查账还认，新账不再用', async ({ app }) => {
+    await addCategory(app, '宠物')
+    await app.fill('#cin', '给宠物买粮 50 元')
+    await expect(app.locator('.review .line').getByLabel('分类')).toHaveValue('宠物')
+    await confirm(app).click()
+    await expect(app.locator('.composer[inert]')).toHaveCount(0)
+    const id = (await find(app, 'categories', (row) => row.name === '宠物'))!.id
+    expect((await find(app, 'transactions', (row) => row.amountCents === 5000 && row.categoryId === id))).toBeTruthy()
+    await expect(await ask(app, '本月宠物花了多少')).toContainText('50')
+    await go(app, 'settings', 'budget')
+    await app.locator('#set-budget').getByRole('button', { name: '删除宠物' }).click()
+    await go(app, 'today')
+    await expect(await ask(app, '本月宠物花了多少钱')).toContainText('¥50')
+    await app.fill('#cin', '宠物零食 8 元')
+    await expect(app.locator('.review .line').getByLabel('分类')).not.toHaveValue('宠物')
+  })
+
+  test('回顾：跨日关联的账并到记事上一次，带日期；搜不到记事时账单独列出', async ({ app }) => {
+    await record(app, '去江边看了日落，很开心')
+    await record(app, '昨天买了纪念明信片 35 元，很值得')
+    const bill = (await find(app, 'transactions', (row) => row.note.includes('明信片') && !row.deletedAt))!
+    expect(bill.date).toBe('2026-12-19')
+    const journal = (await find(app, 'journalEntries', (row) => row.title.includes('日落')))!
+    await patch(app, 'transactions', [bill.id], { linkedJournalId: journal.id, worthy: true, updatedAt: Date.now() + 1 })
+    await go(app, 'review')
+    const card = app.locator('.tday', { has: app.locator('.jr', { hasText: '日落' }) })
+    await expect(card.locator('.mini', { hasText: '35' })).toContainText('12月19日')
+    await expect(app.locator('.tl .tx', { hasText: '明信片' })).toHaveCount(0)
+    await expect(app.locator('.tl .mini', { hasText: '35.00' })).toHaveCount(1)
+    await app.getByLabel('搜索记事和账目').fill('明信片')
+    await expect(app.locator('.tl .tx', { hasText: '明信片' })).toHaveCount(1)
+    await expect(app.locator('.tl .mini', { hasText: '35.00' })).toHaveCount(0)
+  })
+
+  test('备份说明跟着同步状态变', async ({ app }) => {
+    await mockCloudLedger(app)
+    await go(app, 'settings', 'backup')
+    await expect(app.locator('#set-backup .title p')).toHaveText('账本只在这个浏览器里，清除网站数据会一起删掉。')
+    await go(app, 'settings', 'sync')
+    const card = app.locator('#set-sync')
+    await openSyncCode(card)
+    await card.getByLabel('开启口令').fill('demo-setup')
+    await card.getByRole('button', { name: '生成同步码并开启' }).click()
+    await expect(card).toContainText(/已开启云同步|已同步/)
+    await go(app, 'settings', 'backup')
+    await expect(app.locator('#set-backup .title p')).toContainText('云同步不带照片，照片只在这台设备上')
   })
 })
 
