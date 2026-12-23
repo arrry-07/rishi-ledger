@@ -117,7 +117,14 @@ function liveDepositSum(deposits: SavingsDeposit[]): number {
 }
 
 function sameJson(a: unknown, b: unknown): boolean {
-  return JSON.stringify(a) === JSON.stringify(b)
+  if (a === b) return true
+  if (!a || !b || typeof a !== 'object' || typeof b !== 'object') return false
+  if (Array.isArray(a) || Array.isArray(b)) {
+    return Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((item, i) => sameJson(item, b[i]))
+  }
+  const ka = Object.keys(a as Record<string, unknown>).filter((k) => (a as Record<string, unknown>)[k] !== undefined)
+  const kb = Object.keys(b as Record<string, unknown>).filter((k) => (b as Record<string, unknown>)[k] !== undefined)
+  return ka.length === kb.length && ka.every((k) => Object.hasOwn(b, k) && sameJson((a as Record<string, unknown>)[k], (b as Record<string, unknown>)[k]))
 }
 
 function undoRule(today: string) {
@@ -486,7 +493,7 @@ export class LedgerRepository {
     return record
   }
 
-  private async softDeleteRecord<T extends SyncFields>(table: Table<T, string>, id: string, label: string): Promise<void> {
+  private async softDeleteRecord<T extends SyncFields>(table: Table<T, string>, id: string, label: string, restore?: (previous: T) => T): Promise<void> {
     await this.ready()
     const result = await this.database.transaction('rw', table, async () => {
       const previous = await table.get(id)
@@ -502,7 +509,7 @@ export class LedgerRepository {
         await this.database.transaction('rw', table, async () => {
           const current = await table.get(id)
           const undoStamp = nextStamp(current?.updatedAt, result.deleteStamp, result.previous.updatedAt)
-          await table.put({ ...result.previous, updatedAt: undoStamp })
+          await table.put({ ...(restore ? restore(result.previous) : result.previous), updatedAt: undoStamp })
         })
         this.notifyChanged()
       }
@@ -936,6 +943,11 @@ export class LedgerRepository {
         if ((await accounts.get(rule.accountId))?.deletedAt) throw new LedgerRuleError('inactive_account')
         if ((await categories.get(rule.categoryId))?.deletedAt) throw new LedgerRuleError('inactive_category')
       }
+      const existing = await recurringRules.get(rule.id)
+      // 写入时就补好旧规则的起点，避免改写 updatedAt 后连续撤销丢漏期。
+      if (existing && !existing.deletedAt && !existing.startDate && !rule.startDate && !rule.lastTriggeredDate) {
+        return { ...rule, lastTriggeredDate: beforeDate(existing, today).lastTriggeredDate }
+      }
       return rule
     }, [accounts, categories], undoRule(today))
   }
@@ -954,7 +966,8 @@ export class LedgerRepository {
   }
 
   async softDeleteRecurringRule(id: string): Promise<void> {
-    await this.softDeleteRecord(this.database.recurringRules, id, '固定收支规则已删除')
+    const today = todayISO()
+    await this.softDeleteRecord(this.database.recurringRules, id, '固定收支规则已删除', (previous) => beforeDate(previous, today))
   }
 
   async putJournal(journal: JournalEntry, undoLabel = '事件已保存'): Promise<void> {

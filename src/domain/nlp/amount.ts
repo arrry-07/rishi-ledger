@@ -155,7 +155,7 @@ export function findAmounts(text: string): AmountHit[] {
       if (!triggered && !ended && match[0].startsWith('十')) continue
     }
     // 片名后可能是续集编号，科目后可能是成绩。
-    const sequel = value <= 12 && /(?:[看读][了完过]|追[了完到])\s*[^，,。；;\s][^，,。；;]*$/.test(before)
+    const sequel = !match[0].includes('.') && value <= 12 && /(?:[看读][了完过]|追[了完到])\s*[^，,。；;\s][^，,。；;]*$/.test(before)
     const score = value <= 150 && /(?:高数|线代|大学物理|语文|数学|英语|物理|化学|生物|历史|政治|地理|成绩)\s*[:：]?\s*$/.test(before)
       && !/买|交|报|补|花|充|付|消费|开销/.test(before)
     push((triggered || ended && !sequel && !score) && !letters?.[2] ? 'bare' : 'unsure', toCents(value))

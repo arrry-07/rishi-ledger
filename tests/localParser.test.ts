@@ -12,7 +12,7 @@ describe('local natural language parser', () => {
     ['校园网 30 元', '居住'], ['咖啡 15 元', '咖啡'], ['水果 15 元', '餐饮'], ['水电费 120 元', '居住'],
     ['书包 120 元', '日用数码'], ['二手书 45 元', '学习成长'], ['书 45', '书'], ['书45元', '书'],
     ['喝星巴克 25 元', '餐饮'], ['书四十五元', '书'],
-    ['午饭花了 25 元', '餐饮'], ['花了 25 元', '其他'], ['花 25 元', '花']
+    ['午饭花了 25 元', '餐饮'], ['花了 25 元', '其他'], ['花 25 元', '其他']
   ])('分类按词长且单字须独立 %s', (text, category) => {
     expect(parseNaturalLanguage(text, named).transactions[0].category).toBe(category)
   })
@@ -60,6 +60,51 @@ describe('local natural language parser', () => {
     expect(parse('副业 500 元').transactions[0]).toMatchObject({ type: 'income', category: '副业', check: expect.stringContaining('核对') })
     expect(parse('副业到账 500 元').transactions[0].check).toBeUndefined()
     expect(parse('本月副业有几笔').notices?.[0]).toContain('核对')
+    expect(parse('本月副业多少')).toMatchObject({ query: { flow: 'income', categoryNames: ['副业'] }, notices: [expect.stringContaining('核对')] })
+  })
+
+  it.each([
+    ['本月买书收入多少', 'income'],
+    ['本月工资花了多少', 'expense'],
+    ['本月卖书赚了多少', 'income'],
+    ['本月红包发了多少', 'expense'],
+    ['本月红包收了多少', 'income'],
+    ['本月收入花销多少', 'expense'],
+    ['本月花销收入多少', 'income']
+  ])('查账方向以离问词最近的收支词为准 %s', (text, flow) => {
+    expect(parseNaturalLanguage(text, directions).query?.flow).toBe(flow)
+  })
+
+  it('动作单字分类不自动识别，也不影响其余词匹配', () => {
+    const actions = '花买卖付收用赚交充还存取转借'
+    const context = { categoryRows: [
+      ...[...actions].map(name => ({ id: `act-${name}`, name, flow: 'expense' as const, deletedAt: null })),
+      { id: 'cat-food', name: '餐饮', flow: 'expense' as const, deletedAt: null },
+      { id: 'cat-digital', name: '日用数码', flow: 'expense' as const, deletedAt: null }
+    ] }
+    for (const text of ['今天花多少钱', '本月一共花多少', '本月花几笔']) {
+      const result = parseNaturalLanguage(text, context)
+      expect(result.query?.categoryNames).toBeUndefined()
+      expect(result.notices).toBeUndefined()
+    }
+    expect(parseNaturalLanguage('花 25 买菜', context).transactions[0].category).toBe('餐饮')
+    expect(parseNaturalLanguage('花 15 吃饭', context).transactions[0].category).toBe('餐饮')
+    expect(parseNaturalLanguage('花 120 买鞋', context).transactions[0].category).toBe('日用数码')
+    for (const ch of actions) {
+      expect(parseNaturalLanguage(`${ch} 25 元`, context).transactions[0].category).not.toBe(ch)
+    }
+  })
+
+  it('与内置分类比长短时包含内置全名', () => {
+    const context = { categoryRows: [
+      { id: 'c1', name: '聚餐', flow: 'expense' as const, deletedAt: null },
+      { id: 'c2', name: '学习', flow: 'expense' as const, deletedAt: null },
+      { id: 'cat-social', name: '社交聚餐', flow: 'expense' as const, deletedAt: null },
+      { id: 'cat-learning', name: '学习成长', flow: 'expense' as const, deletedAt: null }
+    ] }
+    expect(parseNaturalLanguage('社交聚餐 100 元', context).transactions[0].category).toBe('社交聚餐')
+    expect(parseNaturalLanguage('学习成长 80 元', context).transactions[0].category).toBe('学习成长')
+    expect(parseNaturalLanguage('聚餐 100 元', context).transactions[0].category).toBe('聚餐')
   })
 
   it.each([
@@ -70,7 +115,10 @@ describe('local natural language parser', () => {
     ['本月副业买了多少', 'expense', '副业'],
     ['本月副业用了几笔', 'expense', '副业'],
     ['本月副业花了多少', 'expense', '副业'],
-    ['本月副业用了多少', 'expense', '副业']
+    ['本月副业用了多少', 'expense', '副业'],
+    ['本月副业花销多少', 'expense', '副业'],
+    ['本月副业花出去多少', 'expense', '副业'],
+    ['本月副业花几块', 'expense', '副业']
   ])('查账保留明确方向并提示未匹配的反向分类 %s', (text, flow, name) => {
     const result = parseNaturalLanguage(text, directions)
     expect(result.query).toMatchObject({ flow, categoryNames: undefined })
