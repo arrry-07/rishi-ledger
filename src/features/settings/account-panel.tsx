@@ -33,7 +33,7 @@ const MESSAGES: Record<Exclude<AccountErrorCode, 'locked'>, string> = {
 function explain(error: unknown): string {
   if (!(error instanceof AccountError)) return '没成功。本机的账还在，过一会儿再试。'
   if (error.code !== 'locked') return MESSAGES[error.code]
-  const minutes = Math.max(1, Math.ceil((error.retryAfter || 900) / 60))
+  const minutes = Math.ceil(error.retryAfter! / 60)
   return `试错次数太多，这个用户名暂时锁住了。还要等 ${minutes} 分钟，急用就点「忘记密码」重设。`
 }
 
@@ -106,8 +106,6 @@ export function useAccount() {
     clear()
     await refresh()
     toast('已登录')
-    // 账号接入不经过「同步中」，补对一次账，今日页才知道漏记的固定收支能不能补
-    void cloudSync.syncNow()
   }
 
   const create = async (kind: 'register' | 'setup') => {

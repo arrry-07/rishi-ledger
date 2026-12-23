@@ -25,6 +25,7 @@ export const test = base.extend<{ app: Page }>({
     page.on('pageerror', (error) => problems.push(`页面异常：${error}`))
     page.on('console', (message) => { if (message.type() === 'error' && !badFont(message.text()) && !message.location().url.includes('/local-api/') && !message.location().url.includes('/api/ai/chat') && !message.location().url.includes('/api/ledger') && !message.location().url.includes('/api/account')) problems.push(`控制台报错：${message.text()} ${message.location().url}`) })
     page.on('dialog', (dialog) => void dialog.accept())
+    await mockNoAccount(page)
     await page.route((url) => url.protocol.startsWith('http') && url.origin !== baseURL, (route) => { problems.push(`访问了外部地址：${route.request().url()}`); return route.abort() })
     await page.clock.install({ time: NOW })
     await page.goto('/')
@@ -102,6 +103,9 @@ export async function fakeModel(reply: () => { status?: number; content?: string
   return { url: `http://127.0.0.1:${(server.address() as AddressInfo).port}/v1`, requests, close: () => new Promise((resolve) => { server.close(resolve); server.closeAllConnections() }) }
 }
 
+/** 查账号时回「这本账还没有账号」，和 Worker 一样。 */
+const mockNoAccount = (page: Page) => page.route('**/api/account', (route) => route.fulfill({ status: 404, json: { error: 'not_found' } }))
+
 /** 「账号和同步」里直接用同步码的那部分默认收着。 */
 export const openSyncCode = (card: Locator) => card.getByText('用同步码', { exact: true }).click()
 
@@ -141,9 +145,10 @@ export async function mockAccounts(page: Page, ledgers: Map<string, unknown>, ac
   return { accounts, state }
 }
 
-/** 模拟 /api/ledger。两台设备传同一个 store 就是同一个云端。 */
+/** 模拟 /api/ledger。两台设备传同一个 store 就是同一个云端。账号默认没有，要账号的用例之后再挂 mockAccounts。 */
 export async function mockCloudLedger(page: Page, store = new Map<string, { revision: number; body: Buffer }>(), setupCode = 'demo-setup') {
   const state = { offline: false, skewMs: 0, revisions: [] as number[], reads: 0, hold: null as Promise<void> | null }
+  await mockNoAccount(page)
   await page.route('**/api/ledger', async (route) => {
     if (state.offline) return route.abort('failed')
     const req = route.request()

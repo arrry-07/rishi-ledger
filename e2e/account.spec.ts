@@ -314,6 +314,27 @@ test.describe('两份账', () => {
   })
 })
 
+test('换账本时本机只有草稿：也要选，且只能替换', async ({ app, browser, baseURL }) => {
+  const { ledger, account } = await cloud(app)
+  await seedAccount(browser, baseURL!, ledger.store, account.accounts, 'xiaoming')
+  const card = await panel(app)
+  await register(card, 'second')
+  await card.getByRole('button', { name: '我已经存好' }).click()
+  await card.getByRole('button', { name: '退出' }).click()
+  await go(app, 'today')
+  await app.fill('#cin', '还没记下的草稿 9 元')
+  await panel(app)
+
+  await login(card, 'xiaoming')
+  await expect(card).toContainText('两本不能合并')
+  await expect(card.getByRole('button', { name: '合并', exact: true })).toHaveCount(0)
+  await card.getByRole('button', { name: '用云端的替换这台' }).click()
+  await card.getByRole('button', { name: '确认替换' }).click()
+  await expect(card.locator('.who')).toHaveText('xiaoming')
+  await go(app, 'today')
+  await expect(app.locator('#cin')).toHaveValue('')
+})
+
 test('离线查不到用户名时照实说，不当成没登录；连上后补查', async ({ app }) => {
   const { ledger, account } = await cloud(app)
   const card = await panel(app)
