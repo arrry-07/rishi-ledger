@@ -1,4 +1,4 @@
-import { expect, go, record, test } from './app'
+import { clearDemo, expect, go, record, test } from './app'
 
 for (const route of ['today', 'calendar', 'insights'] as const) test(route + ' 连点前进后退箭头位置不变', async ({ app }) => {
   await go(app, route)
@@ -21,8 +21,7 @@ for (const route of ['today', 'calendar', 'insights'] as const) test(route + ' �
 for (const width of [390, 360]) test(width + ' 宽今日和月历四位数带小数金额不换行不挤压', async ({ app }) => {
   await app.setViewportSize({ width, height: 844 })
   await app.emulateMedia({ reducedMotion: 'reduce' })
-  await app.click('.demo button')
-  await expect(app.locator('.demo')).toHaveCount(0)
+  await clearDemo(app)
   await record(app, '工资收入 2345.67 元。午餐 6789.12 元')
   await expect(app.locator('.day .spent')).toHaveText('¥6,789.12')
   await expect(app.locator('.day .sum')).toContainText('+2,345.67')
@@ -44,8 +43,7 @@ for (const width of [390, 360]) test(width + ' 宽今日和月历四位数带小
 })
 
 test('月历收支分别定深浅，空日有浅底', async ({ app }) => {
-  await app.click('.demo button')
-  await expect(app.locator('.demo')).toHaveCount(0)
+  await clearDemo(app)
   await record(app, '工资收入 8000 元')
   await record(app, '昨天午餐 20 元')
   await go(app, 'calendar')
@@ -68,8 +66,7 @@ test('导入预览列明交易和分类，错文件说明原因并撤下确认',
 })
 
 test('本月至今只比上月同期，大幅变化改报差额', async ({ app }) => {
-  await app.click('.demo button')
-  await expect(app.locator('.demo')).toHaveCount(0)
+  await clearDemo(app)
   for (const [date, amount] of [['2026-11-20', '10'], ['2026-11-21', '200'], ['2026-12-20', '40'], ['2026-12-21', '80']]) {
     await app.fill('#cin', '午饭 ' + amount + ' 元')
     await app.fill('.review input[type=date]', date)

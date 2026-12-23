@@ -1,12 +1,8 @@
 import type { Page } from '@playwright/test'
-import { expect, go, picture, record, test } from './app'
+import { clearDemo, expect, go, picture, record, test } from './app'
 
 /** 月历、洞察、回顾、攒钱四页 v3 版面的行为。 */
 
-const clearDemo = async (app: Page) => {
-  await app.click('.demo button')
-  await expect(app.locator('.demo')).toHaveCount(0)
-}
 /** 页面里正在跑的脚本动画（换月横移这类），不算样式表里的进场。 */
 const moving = (app: Page, selector: string) => app.evaluate((target) => document.querySelector(target)!.getAnimations().filter((item) => !(item instanceof CSSAnimation) && !(item instanceof CSSTransition)).length, selector)
 

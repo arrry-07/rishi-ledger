@@ -461,3 +461,94 @@ it('替换空账户和分类时同事务补默认项，补写失败回滚整本'
   expect(await b.db.accounts.get('account-cash')).toBeDefined()
   expect(await b.db.categories.get('cat-food')).toBeDefined()
 })
+
+it('忘 PIN 重置后，另一标签迟到的账号登录、选择合并/替换、重设密码与注册均不得重新接入', async () => {
+  const origin = await registered()
+  const recoveryCode = origin.sync.getState().syncCode!
+
+  // 1. 登录响应迟到（/login 返回期间另一标签忘 PIN 重置）
+  let wipeOnLogin = false
+  const a = device(async (input, init) => {
+    const res = await send(input, init)
+    if (wipeOnLogin && String(input).endsWith('/login')) {
+      wipeOnLogin = false
+      await tabA.resetLocalForForgottenPin()
+    }
+    return res
+  })
+  const tabA = new LedgerRepository(a.db, new UndoStack())
+  wipeOnLogin = true
+  await expect(a.client.login(user, password)).rejects.toMatchObject({ code: 'connection_changed' })
+  expect(a.sync.getState().enabled).toBe(false)
+  expect(await a.repo.getMeta('cloudSync')).toBeUndefined()
+  expect(await a.ids()).toEqual([])
+
+  // 2. 登录进入选择后，另一标签忘 PIN 重置，再点合并或替换均被拒绝
+  const b = device()
+  const tabB = new LedgerRepository(b.db, new UndoStack())
+  await b.put('mine')
+  const choice = await b.client.login(user, password)
+  assert(choice.status === 'choice_required')
+  await tabB.resetLocalForForgottenPin()
+  await expect(choice.proceed('merge')).rejects.toMatchObject({ code: 'connection_changed' })
+  await expect(choice.proceed('replace')).rejects.toMatchObject({ code: 'connection_changed' })
+  expect(b.sync.getState().enabled).toBe(false)
+  expect(await b.repo.getMeta('cloudSync')).toBeUndefined()
+  expect(await b.ids()).toEqual([])
+
+  // 3. 重设密码响应迟到（/ledger 拉取期间另一标签忘 PIN 重置）
+  let wipeOnReset = false
+  const c = device(async (input, init) => {
+    const res = await send(input, init)
+    if (wipeOnReset && String(input).endsWith('/ledger') && init?.method === 'GET') {
+      wipeOnReset = false
+      await tabC.resetLocalForForgottenPin()
+    }
+    return res
+  })
+  const tabC = new LedgerRepository(c.db, new UndoStack())
+  wipeOnReset = true
+  await expect(c.client.resetPassword(user, recoveryCode, 'new-pass-12345')).rejects.toMatchObject({ code: 'connection_changed' })
+  expect(c.sync.getState().enabled).toBe(false)
+  expect(await c.repo.getMeta('cloudSync')).toBeUndefined()
+  expect(await c.ids()).toEqual([])
+
+  // 4. 注册建账本 PUT 响应迟到，另一标签忘 PIN 重置后不注册账号也不接入
+  let wipeOnRegister = false
+  const d = device(async (input, init) => {
+    const res = await send(input, init)
+    if (wipeOnRegister && String(input).endsWith('/ledger') && init?.method === 'PUT') {
+      wipeOnRegister = false
+      await tabD.resetLocalForForgottenPin()
+    }
+    return res
+  })
+  const tabD = new LedgerRepository(d.db, new UndoStack())
+  wipeOnRegister = true
+  await expect(d.client.register('late_user', 'new-pass-12345', setup)).rejects.toMatchObject({ code: 'connection_changed' })
+  expect(d.sync.getState().enabled).toBe(false)
+  expect(await d.repo.getMeta('cloudSync')).toBeUndefined()
+  expect(server.raw.prepare('SELECT username FROM accounts WHERE username = ?').get('late_user')).toBeUndefined()
+})
+
+it('待选择期间导出备份等正常元信息更新不影响确认替换，替换后另一标签旧撤销失效', async () => {
+  await registered()
+  const b = device()
+  const stackOther = new UndoStack()
+  const tabOther = new LedgerRepository(b.db, stackOther)
+  await tabOther.putTransaction({
+    id: 'old-other', date: '2026-12-21', type: 'expense', accountId: 'cash', categoryId: 'food', amountCents: 123,
+    time: '12:00', note: 'old-other', tags: [], worthy: false, source: 'manual', updatedAt: Date.now(), deletedAt: null
+  })
+  await tabOther.softDeleteTransaction('old-other')
+  const staleUndo = stackOther.peek()!
+  await b.put('mine')
+  const choice = await b.client.login(user, password)
+  assert(choice.status === 'choice_required')
+  // 模拟选择弹窗内先点「导出 ZIP」写入 lastBackupAt
+  await b.repo.setMeta('lastBackupAt', Date.now())
+  expect((await choice.proceed('replace')).status).toBe('connected')
+  expect(await b.ids()).toEqual(['remote'])
+  expect(await stackOther.undo(staleUndo)).toBe(false)
+  expect(await b.ids()).toEqual(['remote'])
+})

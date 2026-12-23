@@ -5,6 +5,7 @@ import { Duo, Icon } from '../../components/icons'
 import { Button, Card, Grow, Ink, Meter, Rows, Tool, useSlip } from '../../components/kit'
 import { JournalRow, TxRow } from '../../components/records'
 import { ConfirmDrawer, MoodPicker, Rolling } from '../../components/ui'
+import { useSaveLock } from '../../components/useLocalDraft'
 import { db } from '../../db/database'
 import { repository } from '../../db/repository'
 import { recurringToTransaction, type DueRule } from '../../domain/recurring/scheduler'
@@ -132,18 +133,30 @@ export function TodayPage({ date, setDate }: { date: string; setDate: (date: str
   const lunar = lunarLabel(date)
   const term = solarTerm(date)
   const [confirmClear, setConfirmClear] = useState(false)
+  const [exporting, setExporting] = useState(false)
+  const { saving: clearing, run: runClearLock } = useSaveLock()
+  const busy = exporting || clearing
   const demo = snapshot.meta.find((item) => item.key === 'demoMode')?.value === 'loaded'
-  const hasOwn = [...snapshot.transactions, ...snapshot.journalEntries].some((item) => !item.deletedAt && !item.id.startsWith('demo-'))
   const setMood = async (mood: number) => { await repository.patchDay(date, { mood: mood || -1 }); await refresh() }
-  const runClear = async () => {
-    setConfirmClear(false)
-    await repository.clearLedger(); setOtherDrafts([]); composer.reset(); await refresh(); toast('已经清空，从今天开始记', true)
+  const runClear = () => {
+    if (exporting) return
+    void runClearLock(async () => {
+      await repository.clearLedger()
+      setConfirmClear(false)
+      setOtherDrafts([])
+      composer.reset()
+      await refresh()
+      toast('已经清空，从今天开始记', true)
+    })
   }
-  const clear = () => {
-    if (hasOwn) setConfirmClear(true)
-    else void runClear()
+  const clear = () => setConfirmClear(true)
+  const exportZip = async () => {
+    if (busy) return
+    setExporting(true)
+    try { await saveZip(); await refresh(); toast('ZIP 已导出，图片在里面') }
+    catch (error) { toast(reason(error, 'ZIP 没有导出来')) }
+    finally { setExporting(false) }
   }
-  const exportZip = async () => { try { await saveZip(snapshot); await refresh(); toast('ZIP 已导出，图片在里面') } catch (error) { toast(reason(error, 'ZIP 没有导出来')) } }
   return <div className="view today" ref={page}>
     <div className="feed">
       {demo && <p className="demo"><span>这是演示数据，不是你的账。</span><button type="button" onClick={clear}>清空，从零开始</button></p>}
@@ -171,6 +184,6 @@ export function TodayPage({ date, setDate }: { date: string; setDate: (date: str
     </div>
     <aside className="sidecol" aria-label={`${Number(date.slice(5, 7))}月`}><Budget date={date} /><Week date={date} onPick={setDate} /><TodaySavings /><Echo date={date} /></aside>
     <Past key={date} date={date} onPick={turn} />
-    {confirmClear && <ConfirmDrawer title={`清空这台上的 ${qty(ix.tx.length, '笔账')}、${qty(ix.journals.length, '条记事')}？`} body={<p className="mu">除了演示数据，也会清空你自己记的全部记录和图片。15 秒内可以撤销，建议先导出 ZIP。</p>} confirmLabel="清空这台" onExport={() => void exportZip()} onConfirm={() => void runClear()} onClose={() => setConfirmClear(false)} />}
+    {confirmClear && <ConfirmDrawer title={`清空这台上的 ${qty(ix.tx.length, '笔账')}、${qty(ix.journals.length, '条记事')}？`} body={<p className="mu">除了演示数据，也会清空你自己记的全部记录、图片、个人设置和未入账草稿。账目、记事和图片 15 秒内可以撤销，建议先导出 ZIP；未入账草稿不在 ZIP 和撤销范围内。</p>} confirmLabel="清空这台" busy={busy} onExport={() => void exportZip()} onConfirm={runClear} onClose={() => { if (!busy) setConfirmClear(false) }} />}
   </div>
 }

@@ -1,4 +1,4 @@
-import { expect, go, picture, record, test, undo } from './app'
+import { clearDemo, expect, go, picture, record, test, undo } from './app'
 
 test('编辑图片压缩中禁保存，连选两批并移除旧图不互相覆盖', async ({ app }) => {
   await record(app, '今天去看日出')
@@ -27,8 +27,7 @@ test('编辑图片压缩中禁保存，连选两批并移除旧图不互相覆�
 })
 
 test('只有未来支出时总额保留，日均和分类为零且脚注解释', async ({ app }) => {
-  await app.click('.demo button')
-  await expect(app.locator('.demo')).toHaveCount(0)
+  await clearDemo(app)
   await app.fill('#cin', '午餐 80 元')
   await app.fill('.review input[type=date]', '2026-12-21')
   await app.click('.review .pri')
@@ -70,7 +69,7 @@ test('整本提示到期后显示自动入账通知', async ({ app }) => {
 })
 
 test('清空后立即记账只撤销新记的一笔', async ({ app }) => {
-  await app.click('.demo button')
+  await clearDemo(app)
   await expect(app.locator('.toast')).toContainText('已经清空')
   await record(app, '午餐 33 元')
   await expect(app.locator('.toast')).toContainText('记下了')

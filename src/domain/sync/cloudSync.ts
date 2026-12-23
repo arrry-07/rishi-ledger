@@ -171,6 +171,7 @@ export class CloudSyncClient {
   private suppressChange = false
   private debounceTimer: ReturnType<typeof setTimeout> | null = null
   private unsubRepo: (() => void) | null = null
+  private unsubReset: (() => void) | null = null
   private listeners = new Set<(state: CloudSyncState) => void>()
 
   private state = DISABLED_STATE
@@ -183,6 +184,19 @@ export class CloudSyncClient {
     this.isOnline = options.isOnline ?? (() => (typeof navigator === 'undefined' || typeof navigator.onLine !== 'boolean' ? true : navigator.onLine))
     this.debounceMs = options.debounceMs ?? DEFAULT_DEBOUNCE_MS
     this.unsubRepo = this.repo.onChange(() => this.markLocalChange())
+    this.unsubReset = this.repo.onReset(() => this.forgetConnection(this.config?.syncCode))
+  }
+
+  localEpoch(): Promise<string> {
+    return this.repo.localEpoch()
+  }
+
+  async ensureEpoch(expectedEpoch: string): Promise<void> {
+    if (await this.repo.localEpoch() === expectedEpoch) return
+    const saved = await this.repo.getMeta<CloudSyncConfig>(CLOUD_SYNC_META_KEY)
+    if (!saved && this.config) this.forgetConnection(this.config.syncCode)
+    else if (!this.config) this.setState(DISABLED_STATE)
+    throw new AccountError('connection_changed')
   }
 
   getState(): CloudSyncState {
@@ -207,14 +221,35 @@ export class CloudSyncClient {
     this.setState({ clockSkewMs: skewMs, clockSkewWarning: formatClockSkewWarning(skewMs) })
   }
 
-  private async isCurrent(code: string): Promise<boolean> {
+  private async isCurrent(code: string, expectedEpoch?: string): Promise<boolean> {
     const saved = await this.repo.getMeta<CloudSyncConfig>(CLOUD_SYNC_META_KEY)
-    return this.config?.syncCode === code && saved?.syncCode === code
+    if (this.config?.syncCode !== code || saved?.syncCode !== code) return false
+    if (expectedEpoch !== undefined && await this.repo.localEpoch() !== expectedEpoch) return false
+    return true
   }
 
-  private async persistConfig(config: CloudSyncConfig): Promise<boolean> {
+  private async abortStaleSync(code: string): Promise<CloudSyncState> {
+    const saved = await this.repo.getMeta<CloudSyncConfig>(CLOUD_SYNC_META_KEY)
+    if (this.config?.syncCode !== code || saved?.syncCode !== code) {
+      return this.forgetConnection(code)
+    }
+    this.rerunNeeded = false
+    this.config = saved
+    return this.setState({
+      enabled: true,
+      phase: 'idle',
+      statusText: saved.pendingUpload ? '有改动待同步' : '已同步',
+      syncCode: saved.syncCode,
+      revision: saved.revision,
+      lastSyncedAt: saved.lastSyncedAt,
+      pendingChanges: saved.pendingUpload,
+      error: null
+    })
+  }
+
+  private async persistConfig(config: CloudSyncConfig, expectedEpoch?: string): Promise<boolean> {
     if (this.config?.syncCode !== config.syncCode) return false
-    if (!await this.repo.updateCloudConnection(config.syncCode, config)) return false
+    if (!await this.repo.updateCloudConnection(config.syncCode, config, expectedEpoch)) return false
     if (this.config?.syncCode !== config.syncCode) return false
     this.config = config
     return true
@@ -246,10 +281,18 @@ export class CloudSyncClient {
     }, this.debounceMs)
   }
 
-  private async commitConnection(config: CloudSyncConfig, credentials: SyncCredentials, remote?: Partial<LedgerSnapshot>, login?: 'check' | LoginChoice) {
+  private async commitConnection(
+    config: CloudSyncConfig,
+    credentials: SyncCredentials,
+    remote?: Partial<LedgerSnapshot>,
+    login?: 'check' | LoginChoice,
+    expectedEpoch?: string
+  ) {
     const ledgerId = await sha256Hex(credentials.accessToken)
     const local = await this.repo.commitCloudConnection(
-      { key: CLOUD_SYNC_META_KEY, value: config, updatedAt: this.now() }, remote, { ledgerId, login }
+      { key: CLOUD_SYNC_META_KEY, value: config, updatedAt: this.now() },
+      remote,
+      { ledgerId, login, expectedEpoch }
     )
     this.credentials = credentials
     this.config = config
@@ -269,6 +312,7 @@ export class CloudSyncClient {
   }
 
   async init(): Promise<CloudSyncState> {
+    const expectedEpoch = await this.repo.localEpoch()
     const saved = await this.repo.getMeta<CloudSyncConfig>(CLOUD_SYNC_META_KEY)
     if (!saved?.enabled || !saved.syncCode) {
       this.config = null
@@ -276,17 +320,22 @@ export class CloudSyncClient {
       return this.setState(DISABLED_STATE)
     }
     try {
-      this.credentials = await deriveSyncCredentials(saved.syncCode)
-      await this.repo.rememberLedger(saved.syncCode, await sha256Hex(this.credentials.accessToken))
-      this.config = saved
+      const credentials = await deriveSyncCredentials(saved.syncCode)
+      await this.repo.rememberLedger(saved.syncCode, await sha256Hex(credentials.accessToken), expectedEpoch)
+      const latest = await this.repo.getMeta<CloudSyncConfig>(CLOUD_SYNC_META_KEY)
+      if (latest?.syncCode !== saved.syncCode || await this.repo.localEpoch() !== expectedEpoch) {
+        return this.config ? this.getState() : this.setState(DISABLED_STATE)
+      }
+      this.credentials = credentials
+      this.config = latest
       this.setState({
         enabled: true,
-        phase: saved.pendingUpload ? 'offline' : 'idle',
-        statusText: saved.pendingUpload ? '还没同步' : '已连接云同步',
-        syncCode: saved.syncCode,
-        revision: saved.revision,
-        lastSyncedAt: saved.lastSyncedAt,
-        pendingChanges: saved.pendingUpload,
+        phase: latest.pendingUpload ? 'offline' : 'idle',
+        statusText: latest.pendingUpload ? '还没同步' : '已连接云同步',
+        syncCode: latest.syncCode,
+        revision: latest.revision,
+        lastSyncedAt: latest.lastSyncedAt,
+        pendingChanges: latest.pendingUpload,
         error: null
       })
       return this.syncNow()
@@ -297,7 +346,7 @@ export class CloudSyncClient {
   }
 
   /** 生成新的 32 字节随机同步码，清理演示数据并首次创建云端账本。 */
-  async enableNew(setupCode: string): Promise<CloudSyncState & { httpStatus?: number }> {
+  async enableNew(setupCode: string, callerEpoch?: string): Promise<CloudSyncState & { httpStatus?: number; connectionChanged?: boolean }> {
     const trimmedSetup = setupCode.trim()
     if (!trimmedSetup) {
       return this.setState({ phase: 'error', statusText: '请先填写开启口令', error: '请先填写开启口令' })
@@ -306,12 +355,19 @@ export class CloudSyncClient {
       return this.setState({ phase: 'offline', statusText: '还没同步（当前离线）', error: '当前离线，无法创建云端账本' })
     }
     this.clearDebounce()
+    const expectedEpoch = callerEpoch ?? await this.repo.localEpoch()
     try {
+      if (callerEpoch !== undefined && await this.repo.localEpoch() !== callerEpoch) {
+        throw new AccountError('connection_changed')
+      }
       const syncCode = generateSyncCode()
       const credentials = await deriveSyncCredentials(syncCode)
       this.setState({ phase: 'syncing', statusText: '正在开启云同步', error: null })
 
       const local = withoutUnchangedDemo(await this.repo.snapshot())
+      if (await this.repo.localEpoch() !== expectedEpoch) {
+        throw new AccountError('connection_changed')
+      }
       const body = await encryptLedgerSnapshot(local, credentials.encryptionKey)
       const response = await this.fetchFn(this.endpoint, {
         method: 'PUT',
@@ -328,7 +384,13 @@ export class CloudSyncClient {
       }
       const revision = parseRevisionEtag(response.headers.get('ETag')) ?? 1
       const now = this.now()
-      const committed = await this.commitConnection({ enabled: true, syncCode, revision, lastSyncedAt: now, pendingUpload: false }, credentials)
+      const committed = await this.commitConnection(
+        { enabled: true, syncCode, revision, lastSyncedAt: now, pendingUpload: false },
+        credentials,
+        undefined,
+        undefined,
+        expectedEpoch
+      )
       // 首次上传期间仍可记账，有差异立即走正常增量同步。
       if (hasUploadableDiff(local, committed)) {
         this.setState({ enabled: true, syncCode, revision, pendingChanges: true })
@@ -345,6 +407,10 @@ export class CloudSyncClient {
         error: null
       })
     } catch (error) {
+      if ((error instanceof AccountError && error.code === 'connection_changed') || await this.repo.localEpoch() !== expectedEpoch) {
+        const state = this.config ? this.getState() : this.setState(DISABLED_STATE)
+        return { ...state, connectionChanged: true }
+      }
       if (error instanceof TypeError) {
         return this.setState({ phase: 'offline', statusText: '还没同步（网络不可用）', error: '连不上服务器，请稍后再试' })
       }
@@ -360,10 +426,14 @@ export class CloudSyncClient {
       return this.setState({ phase: 'offline', statusText: '还没同步（当前离线）', error: '当前离线，无法连接云端账本' })
     }
     this.clearDebounce()
+    const expectedEpoch = await this.repo.localEpoch()
     try {
       this.setState({ phase: 'syncing', statusText: '正在连接云端账本', error: null })
-      return await this.join(rawSyncCode)
+      return await this.join(rawSyncCode, undefined, expectedEpoch)
     } catch (error) {
+      if ((error instanceof AccountError && error.code === 'connection_changed') || await this.repo.localEpoch() !== expectedEpoch) {
+        return this.config ? this.getState() : this.setState(DISABLED_STATE)
+      }
       if (error instanceof TypeError) {
         return this.setState({ phase: 'offline', statusText: '还没同步（网络不可用）', error: '连不上服务器，请稍后再试' })
       }
@@ -375,12 +445,15 @@ export class CloudSyncClient {
   async accountSyncCode(): Promise<string | null> {
     const saved = await this.repo.getMeta<CloudSyncConfig>(CLOUD_SYNC_META_KEY)
     if (saved?.syncCode !== this.config?.syncCode) {
+      if (!saved && this.config) this.forgetConnection(this.config.syncCode)
       throw new AccountError(saved ? 'another_ledger' : 'connection_changed')
     }
     return saved?.syncCode ?? null
   }
 
-  async connectAccount(code: string, choice: 'check' | LoginChoice = 'check'): Promise<CloudSyncState> {
+  async connectAccount(code: string, choice: 'check' | LoginChoice = 'check', expectedEpoch?: string): Promise<CloudSyncState> {
+    const epoch = expectedEpoch ?? await this.repo.localEpoch()
+    if (expectedEpoch !== undefined) await this.ensureEpoch(expectedEpoch)
     const current = await this.accountSyncCode()
     if (current) {
       if (current !== code) throw new AccountError('another_ledger')
@@ -390,7 +463,7 @@ export class CloudSyncClient {
     this.setState({ phase: 'syncing', statusText: '正在连接云端账本', error: null })
     try {
       if (!this.isOnline()) throw new AccountError('offline')
-      return await this.join(code, choice)
+      return await this.join(code, choice, epoch)
     } catch (error) {
       if (!this.config) this.setState(DISABLED_STATE)
       if (error instanceof TypeError) throw new AccountError('offline')
@@ -401,7 +474,8 @@ export class CloudSyncClient {
     }
   }
 
-  private async join(rawSyncCode: string, login?: 'check' | LoginChoice): Promise<CloudSyncState> {
+  private async join(rawSyncCode: string, login?: 'check' | LoginChoice, expectedEpoch?: string): Promise<CloudSyncState> {
+    const epoch = expectedEpoch ?? await this.repo.localEpoch()
     const syncCode = normalizeSyncCode(rawSyncCode)
     const credentials = await deriveSyncCredentials(syncCode)
 
@@ -424,7 +498,7 @@ export class CloudSyncClient {
       lastSyncedAt: this.now(),
       pendingUpload: false
     }
-    const localCloud = await this.commitConnection(newConfig, credentials, remoteSnapshot, login)
+    const localCloud = await this.commitConnection(newConfig, credentials, remoteSnapshot, login, epoch)
     this.setState({
       enabled: true,
       phase: 'idle',
@@ -471,14 +545,16 @@ export class CloudSyncClient {
     if (!this.isOnline()) {
       return this.setState({ phase: 'offline', statusText: '还没同步（当前离线）', pendingChanges: true, error: null })
     }
+    const expectedEpoch = await this.repo.localEpoch()
     this.setState({ phase: 'syncing', statusText: '正在同步', error: null })
 
     try {
       const credentials = await this.getCredentials(config.syncCode)
-      if (!await this.isCurrent(config.syncCode)) return this.forgetConnection(config.syncCode)
+      if (!await this.isCurrent(config.syncCode, expectedEpoch)) return this.abortStaleSync(config.syncCode)
       this.credentials = credentials
 
       for (let attempt = 1; attempt <= MAX_CONFLICT_RETRIES; attempt += 1) {
+        if (attempt > 1 && !await this.isCurrent(config.syncCode, expectedEpoch)) return this.abortStaleSync(config.syncCode)
         const getRes = await this.fetchFn(this.endpoint, {
           method: 'GET',
           headers: this.authHeaders(credentials.accessToken)
@@ -494,8 +570,12 @@ export class CloudSyncClient {
         const remoteSnapshot = await decryptLedgerSnapshot(new Uint8Array(await getRes.arrayBuffer()), credentials.encryptionKey)
 
         // 先将远端合并进本地（单一读写事务，跳过撤销栈且不触发 onChange）
-        const localAfterMerge = await this.repo.mergeSnapshot(remoteSnapshot, { recordUndo: false, expectedSyncCode: config.syncCode })
-        if (!localAfterMerge) return this.forgetConnection(config.syncCode)
+        const localAfterMerge = await this.repo.mergeSnapshot(remoteSnapshot, {
+          recordUndo: false,
+          expectedSyncCode: config.syncCode,
+          expectedEpoch
+        })
+        if (!localAfterMerge) return this.abortStaleSync(config.syncCode)
         const localCloud = prepareCloudSnapshot(localAfterMerge)
 
         if (!hasUploadableDiff(remoteSnapshot, localCloud)) {
@@ -505,7 +585,7 @@ export class CloudSyncClient {
             revision: remoteRevision,
             lastSyncedAt: syncedAt,
             pendingUpload: this.rerunNeeded
-          })) return this.forgetConnection(config.syncCode)
+          }, expectedEpoch)) return this.abortStaleSync(config.syncCode)
           return this.setState({
             phase: 'idle',
             statusText: '已同步',
@@ -517,7 +597,7 @@ export class CloudSyncClient {
         }
 
         const encrypted = await encryptLedgerSnapshot(localAfterMerge, credentials.encryptionKey)
-        if (!await this.isCurrent(config.syncCode)) return this.forgetConnection(config.syncCode)
+        if (!await this.isCurrent(config.syncCode, expectedEpoch)) return this.abortStaleSync(config.syncCode)
         const putRes = await this.fetchFn(this.endpoint, {
           method: 'PUT',
           headers: this.authHeaders(credentials.accessToken, {
@@ -541,7 +621,7 @@ export class CloudSyncClient {
           revision: nextRevision,
           lastSyncedAt: syncedAt,
           pendingUpload: this.rerunNeeded
-        })) return this.forgetConnection(config.syncCode)
+        }, expectedEpoch)) return this.abortStaleSync(config.syncCode)
         return this.setState({
           phase: 'idle',
           statusText: this.rerunNeeded ? '有改动待同步' : '已同步',
@@ -553,7 +633,7 @@ export class CloudSyncClient {
       }
       throw new SyncHttpError(412, errorMessageForStatus(412, 'update'))
     } catch (error) {
-      if (!await this.persistConfig({ ...config, pendingUpload: true })) return this.forgetConnection(config.syncCode)
+      if (!await this.persistConfig({ ...config, pendingUpload: true }, expectedEpoch)) return this.abortStaleSync(config.syncCode)
       if (error instanceof TypeError) {
         return this.setState({ phase: 'offline', statusText: '还没同步（网络不可用）', pendingChanges: true, error: null })
       }
@@ -657,6 +737,8 @@ export class CloudSyncClient {
     this.clearDebounce()
     this.unsubRepo?.()
     this.unsubRepo = null
+    this.unsubReset?.()
+    this.unsubReset = null
     this.listeners.clear()
   }
 }

@@ -9,10 +9,11 @@ import { downloadBlob } from '../../lib/format'
 
 export const reason = (error: unknown, fallback: string) => error instanceof Error ? error.message : fallback
 
-/** 下载带照片的完整备份，并记下备份时间。 */
-export async function saveZip(snapshot: LedgerSnapshot): Promise<void> {
+/** 下载带照片的完整备份，并记下备份时间。未传快照时现读数据库最新内容。 */
+export async function saveZip(snapshot?: LedgerSnapshot): Promise<void> {
   const { exportLedgerZip } = await import('../../domain/sync/archiveZip')
-  downloadBlob(await exportLedgerZip(snapshot), `日拾备份-${todayISO()}.zip`)
+  const latest = snapshot ?? await repository.snapshot()
+  downloadBlob(await exportLedgerZip(latest), `日拾备份-${todayISO()}.zip`)
   await repository.setMeta('lastBackupAt', Date.now())
 }
 

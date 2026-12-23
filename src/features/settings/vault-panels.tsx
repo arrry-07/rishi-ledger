@@ -28,7 +28,7 @@ export function BackupPanel() {
   const last = snapshot.meta.find((item) => item.key === 'lastBackupAt')?.value
   const backedUp = async () => { await repository.setMeta('lastBackupAt', Date.now()); await refresh() }
   const exportJson = async () => { downloadBlob((await archive()).exportLedgerJson(snapshot), `日拾备份-${todayISO()}.json`); await backedUp(); toast('JSON 已导出，不含图片') }
-  const exportZip = async () => { try { await saveZip(snapshot); await refresh(); toast('ZIP 已导出，图片在里面') } catch (error) { toast(reason(error, 'ZIP 没有导出来')) } }
+  const exportZip = async () => { try { await saveZip(); await refresh(); toast('ZIP 已导出，图片在里面') } catch (error) { toast(reason(error, 'ZIP 没有导出来')) } }
   const restore = async (file: File) => {
     try {
       const zipped = file.name.toLowerCase().endsWith('.zip')
@@ -197,20 +197,31 @@ export function ResetPanel() {
   const { snapshot, ix, refresh, toast, syncState } = useApp()
   const { saving, run } = useSaveLock()
   const [confirming, setConfirming] = useState<'demo' | 'here' | 'both' | null>(null)
+  const [exporting, setExporting] = useState(false)
+  const busy = saving || exporting
   const isDemo = snapshot.meta.find((item) => item.key === 'demoMode')?.value === 'loaded'
-  const exportZip = async () => { try { await saveZip(snapshot); await refresh(); toast('ZIP 已导出，图片在里面') } catch (error) { toast(reason(error, 'ZIP 没有导出来')) } }
+  const exportZip = async () => {
+    if (busy) return
+    setExporting(true)
+    try { await saveZip(); await refresh(); toast('ZIP 已导出，图片在里面') }
+    catch (error) { toast(reason(error, 'ZIP 没有导出来')) }
+    finally { setExporting(false) }
+  }
   const demo = async () => {
+    if (exporting) return
     setConfirming(null)
     if (syncState.enabled) await cloudSync.disconnect()
     await repository.seedDemo(true)
     await refresh(); toast('演示账本已载入', true)
   }
   const clearHere = async () => {
+    if (exporting) return
     setConfirming(null)
     if (syncState.enabled) { await cloudSync.clearLocalAndDisconnect(); await refresh(); toast('已清空这台设备并断开同步', true); return }
     await repository.clearLedger(); await refresh(); toast('已经清空', true)
   }
   const clearBoth = async () => {
+    if (exporting) return
     setConfirming(null)
     const next = await cloudSync.clearLocalAndCloud()
     await refresh()
@@ -221,26 +232,26 @@ export function ResetPanel() {
     title: '载入演示账本？',
     body: <p className="mu">{syncState.enabled ? '会先断开云同步并换掉这台上的全部记录，云端数据不受影响。' : `会换掉这台上的 ${summary}。`}15 秒内可以撤销，想长期留着请先导出备份。</p>,
     confirmLabel: '载入演示',
-    onConfirm: () => void run(demo)
+    onConfirm: () => { if (!exporting) void run(demo) }
   } : confirming === 'here' ? {
     title: `清空这台上的 ${qty(ix.tx.length, '笔账')}、${qty(ix.journals.length, '条记事')}？`,
-    body: <p className="mu">{syncState.enabled ? `会清空这台上的 ${summary}，并断开云同步。云端和其他设备不受影响。` : `会清空这个浏览器里的 ${summary}。`}15 秒内可以撤销，建议先导出 ZIP。</p>,
+    body: <p className="mu">{syncState.enabled ? `会清空这台上的 ${summary}，并断开云同步。云端和其他设备不受影响。` : `会清空这个浏览器里的 ${summary}。`}15 秒内可以撤销，建议先导出 ZIP；未入账草稿不在 ZIP 和撤销范围内。</p>,
     confirmLabel: '清空这台',
-    onConfirm: () => void run(clearHere)
+    onConfirm: () => { if (!exporting) void run(clearHere) }
   } : confirming === 'both' ? {
     title: '清空本机和云端全部数据？',
-    body: <p className="mu">会清空这台上的 {summary}，并同步清空云端；其他设备同步后也会一起清空。15 秒内可以撤销，建议先导出 ZIP。</p>,
+    body: <p className="mu">会清空这台上的 {summary}，并同步清空云端；其他设备同步后也会一起清空。15 秒内可以撤销，建议先导出 ZIP；未入账草稿不在 ZIP 和撤销范围内。</p>,
     confirmLabel: '全部清空',
-    onConfirm: () => void run(clearBoth)
+    onConfirm: () => { if (!exporting) void run(clearBoth) }
   } : null
   return <>
     <p className="aside">{isDemo ? '账本里有演示数据，连同你自己记的，' : ''}一共有 {summary}。</p>
-    <Card><Row title="看演示账本" hint={`载入 ${qty(30, '天')}的示例，会换掉现在的内容。15 秒内可以撤销，想留着就先备份`}><Button disabled={saving} onClick={() => setConfirming('demo')}>载入</Button></Row></Card>
+    <Card><Row title="看演示账本" hint={`载入 ${qty(30, '天')}的示例，会换掉现在的内容。15 秒内可以撤销，想留着就先备份`}><Button disabled={busy} onClick={() => setConfirming('demo')}>载入</Button></Row></Card>
     <Card title="清空全部">
-      <Row title="只清这台" hint="这个浏览器里的都删掉。开着云同步时会先断开，云端和其他设备不受影响"><Button kind="danger" disabled={saving} onClick={() => setConfirming('here')}>清空这台…</Button></Row>
-      <Row title="云端也一起清" hint={syncState.enabled ? '其他设备同步后也会清空，旧数据不会复活' : '开了云同步才能选。其他设备同步后也会清空'}><Button kind="danger" disabled={saving || !syncState.enabled} onClick={() => setConfirming('both')}>全部清空…</Button></Row>
+      <Row title="只清这台" hint="这个浏览器里的都删掉。开着云同步时会先断开，云端和其他设备不受影响"><Button kind="danger" disabled={busy} onClick={() => setConfirming('here')}>清空这台…</Button></Row>
+      <Row title="云端也一起清" hint={syncState.enabled ? '其他设备同步后也会清空，旧数据不会复活' : '开了云同步才能选。其他设备同步后也会清空'}><Button kind="danger" disabled={busy || !syncState.enabled} onClick={() => setConfirming('both')}>全部清空…</Button></Row>
     </Card>
     <p className="aside">点了之后都会再问一次。</p>
-    {modal && <ConfirmDrawer title={modal.title} body={modal.body} confirmLabel={modal.confirmLabel} busy={saving} onExport={() => void exportZip()} onConfirm={modal.onConfirm} onClose={() => setConfirming(null)} />}
+    {modal && <ConfirmDrawer title={modal.title} body={modal.body} confirmLabel={modal.confirmLabel} busy={busy} onExport={() => void exportZip()} onConfirm={modal.onConfirm} onClose={() => { if (!busy) setConfirming(null) }} />}
   </>
 }

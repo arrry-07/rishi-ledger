@@ -118,9 +118,9 @@ export function useComposer(initial: string, onSaved: (saved: Saved) => void, dr
   const clearDraft = () => {
     const saved = local.value
     cancel()
-    local.clear()
+    const cleared = local.clear()
     setAnswer(null)
-    undoStack.push({ label: '清空草稿', undo: async () => { await local.restore(saved) } })
+    undoStack.push({ label: '清空草稿', undo: () => local.restore(saved, cleared) })
     toast('草稿已清空', true)
   }
   const afterCommit = (remaining?: ComposerDraft) => {

@@ -877,4 +877,84 @@ describe('CloudSyncClient', () => {
       expect.soft(await device.repo.getMeta('monthlyBudgetCents')).toBe(120000)
     }
   })
+
+  it('忘 PIN 重置后，另一标签迟到的 enableNew PUT、connectExisting GET 与 syncNow GET/PUT 均不得重新接入或写回', async () => {
+    const server = createServer()
+
+    // 1. 迟到的 enableNew PUT
+    let wipeDuringPut = false
+    const a1 = createDevice(async (input, init) => {
+      const res = await server.fetch(input, init)
+      if (wipeDuringPut && init?.method === 'PUT') {
+        wipeDuringPut = false
+        await tabB1.resetLocalForForgottenPin()
+      }
+      return res
+    }, { debounceMs: 60000 })
+    const tabB1 = new LedgerRepository(a1.database, new UndoStack())
+    await a1.repo.putTransaction(makeTx('old-local', '旧本地账', 100))
+    wipeDuringPut = true
+    const enabledLate = await a1.sync.enableNew(SETUP_CODE)
+    expect(enabledLate.enabled).toBe(false)
+    expect(await a1.repo.getMeta('cloudSync')).toBeUndefined()
+    expect(await a1.repo.getMeta('lastLedgerId')).toBeUndefined()
+    expect(liveTxIds(await a1.repo.snapshot())).toEqual([])
+
+    // 2. 迟到的 connectExisting GET（同步码首次接入）
+    const remoteSource = createDevice(server.fetch, { debounceMs: 60000 })
+    await remoteSource.repo.putTransaction(makeTx('remote-1', '远端账', 200))
+    const remoteCode = (await remoteSource.sync.enableNew(SETUP_CODE)).syncCode!
+    let wipeDuringJoin = false
+    const a2 = createDevice(async (input, init) => {
+      const res = await server.fetch(input, init)
+      if (wipeDuringJoin && init?.method === 'GET') {
+        wipeDuringJoin = false
+        await tabB2.resetLocalForForgottenPin()
+      }
+      return res
+    }, { debounceMs: 60000 })
+    const tabB2 = new LedgerRepository(a2.database, new UndoStack())
+    wipeDuringJoin = true
+    const joinLate = await a2.sync.connectExisting(remoteCode)
+    expect(joinLate.enabled).toBe(false)
+    expect(await a2.repo.getMeta('cloudSync')).toBeUndefined()
+    expect(await a2.repo.getMeta('lastLedgerId')).toBeUndefined()
+    expect(liveTxIds(await a2.repo.snapshot())).toEqual([])
+
+    // 3. 已开启同步后，迟到的 syncNow GET 与 syncNow PUT 均不能写回连接或旧数据
+    let wipeOnMethod: 'GET' | 'PUT' | null = null
+    const a3 = createDevice(async (input, init) => {
+      const res = await server.fetch(input, init)
+      if (wipeOnMethod && init?.method === wipeOnMethod) {
+        wipeOnMethod = null
+        await tabB3.resetLocalForForgottenPin()
+      }
+      return res
+    }, { debounceMs: 60000 })
+    const tabB3 = new LedgerRepository(a3.database, new UndoStack())
+    await a3.repo.putTransaction(makeTx('tx-sync-1', '同步旧账', 300))
+    await a3.sync.enableNew(SETUP_CODE)
+    wipeOnMethod = 'GET'
+    const getLate = await a3.sync.syncNow()
+    expect(getLate.enabled).toBe(false)
+    expect(await a3.repo.getMeta('cloudSync')).toBeUndefined()
+    expect(liveTxIds(await a3.repo.snapshot())).toEqual([])
+
+    // 重新开启后再测 PUT 期间忘 PIN 重置
+    await a3.repo.putTransaction(makeTx('tx-sync-2', '同步旧账二', 400))
+    await a3.sync.enableNew(SETUP_CODE)
+    await a3.repo.putTransaction(makeTx('tx-sync-3', '待上传账', 500))
+    wipeOnMethod = 'PUT'
+    const putLate = await a3.sync.syncNow()
+    expect(putLate.enabled).toBe(false)
+    expect(await a3.repo.getMeta('cloudSync')).toBeUndefined()
+    expect(liveTxIds(await a3.repo.snapshot())).toEqual([])
+
+    // 4. 同页无参调用 resetLocalForForgottenPin 也会通过 onReset 立即清理 cloudSync 内存态
+    await a3.sync.enableNew(SETUP_CODE)
+    expect(a3.sync.getState().enabled).toBe(true)
+    await a3.repo.resetLocalForForgottenPin()
+    expect(a3.sync.getState().enabled).toBe(false)
+    expect(a3.sync.getState().phase).toBe('disabled')
+  })
 })

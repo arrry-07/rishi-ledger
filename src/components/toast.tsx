@@ -28,12 +28,34 @@ export function Toast({ notice, onExpire, onUndo }: { notice: Notice; onExpire: 
     window.addEventListener('scroll', position, true)
     return () => { observer.disconnect(); window.removeEventListener('scroll', position, true) }
   }, [action])
+  const remaining = useRef(action?.scope === 'ledger' ? LEDGER_SHOWN : SHOWN)
+  const held = Boolean(notice.held)
   useEffect(() => {
-    let timer: number
-    const duration = action?.scope === 'ledger' ? LEDGER_SHOWN : SHOWN
-    const start = () => { timer = notice.held && hasLayer() ? window.setTimeout(start, 200) : window.setTimeout(onExpire, duration) }
-    start()
-    return () => window.clearTimeout(timer)
-  }, [notice.id, notice.held, action?.scope, onExpire])
+    let timer = 0
+    let startedAt: number | null = null
+    const run = () => {
+      if (held && hasLayer()) {
+        timer = window.setTimeout(run, 200)
+        return
+      }
+      if (remaining.current <= 0) {
+        onExpire()
+        return
+      }
+      startedAt = Date.now()
+      timer = window.setTimeout(() => {
+        remaining.current = 0
+        startedAt = null
+        onExpire()
+      }, remaining.current)
+    }
+    run()
+    return () => {
+      window.clearTimeout(timer)
+      if (startedAt !== null) {
+        remaining.current = Math.max(0, remaining.current - Math.max(0, Date.now() - startedAt))
+      }
+    }
+  }, [held, onExpire])
   return <div ref={ref} className="toast" role="status"><span>{notice.message}</span>{action && <button type="button" onClick={() => onUndo(action)}>撤销</button>}</div>
 }

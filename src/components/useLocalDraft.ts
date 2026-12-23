@@ -1,6 +1,7 @@
 import { useLayoutEffect, useMemo, useRef, useState, type SetStateAction } from 'react'
 import { useApp } from '../app-context'
 import { db } from '../db/database'
+import { repository } from '../db/repository'
 
 /**
  * 草稿里的图片先复制到内存。入账时会在同一步里删草稿、存图片，
@@ -13,6 +14,17 @@ async function detach<T>(value: T): Promise<T> {
   return Object.fromEntries(await Promise.all(Object.entries(value).map(async ([name, item]) => [name, await detach(item)]))) as T
 }
 
+export interface ClearedDraft {
+  version: number
+  token: Promise<string | null>
+}
+
+let draftWipeEpoch = 0
+/** 忘 PIN 清本机时递增代次，阻断清空前在途的图片压缩、语音或慢读回调写回草稿表。 */
+export function invalidateLocalDrafts(): void {
+  draftWipeEpoch++
+}
+
 /** 按编辑入口和日期切换草稿。读取完成才允许输入，避免慢读覆盖刚写的字。 */
 export function useLocalDraft<T extends object>(key: string, initial: T) {
   const { toast } = useApp()
@@ -21,15 +33,17 @@ export function useLocalDraft<T extends object>(key: string, initial: T) {
   const ready = loaded === key
   const [dirty, setDirty] = useState(false)
   // 日期切换时让旧异步回调仍然指向旧草稿。
-  const current = useMemo(() => ({ value: initial, active: false, generation: 0 }), [key])
+  const current = useMemo(() => ({ value: initial, active: false, generation: 0, version: 0, restoring: false, epoch: draftWipeEpoch }), [key])
   useLayoutEffect(() => {
     let alive = true
+    const startVersion = current.version
     current.active = true
     setLoaded('')
     setValue(current.value)
     setDirty(false)
     void db.drafts.get(key).then(detach).then((row) => {
-      if (!alive || !row) return
+      if (!alive || !row || current.version !== startVersion || current.epoch !== draftWipeEpoch) return
+      current.version++
       current.value = row.value as T
       setValue(current.value)
       setDirty(true)
@@ -40,25 +54,45 @@ export function useLocalDraft<T extends object>(key: string, initial: T) {
   // 入账事务已同步写回剩余内容，此处只更新界面。
   const reset = (remaining?: T) => {
     current.generation++
+    current.version++
     current.value = remaining ?? initial
     if (current.active) { setValue(current.value); setDirty(Boolean(remaining)) }
   }
-  const clear = () => {
+  const clear = (): ClearedDraft => {
     reset()
-    void db.drafts.delete(key).catch(() => toast('本机草稿清除失败'))
+    const version = current.version
+    const token = repository.clearDraft(key).catch(() => {
+      toast('本机草稿清除失败')
+      return null
+    })
+    return { version, token }
   }
-  const restore = async (saved: T) => {
-    // 撤销清空草稿时跳过 generation 检查并写回库；已切到别的日期时只写库，不动当前输入框。
-    current.generation++
-    current.value = saved
-    if (current.active) { setValue(saved); setDirty(true) }
-    try { await db.drafts.put({ key, value: saved }) }
-    catch { toast('草稿未能恢复，请检查本机存储空间') }
+  const restore = async (saved: T, cleared: ClearedDraft): Promise<boolean> => {
+    // 跨日期、跨页面、已有新修改或并发撤销时直接拒绝，持久化成功后再更新界面。
+    if (!current.active || current.restoring || current.version !== cleared.version || current.epoch !== draftWipeEpoch) return false
+    current.restoring = true
+    try {
+      const ownerToken = await cleared.token
+      if (!ownerToken || !current.active || current.version !== cleared.version || current.epoch !== draftWipeEpoch) return false
+      const restored = await repository.restoreDraftIfEmpty(key, saved, ownerToken)
+      if (!restored || !current.active || current.version !== cleared.version || current.epoch !== draftWipeEpoch) return false
+      current.generation++
+      current.version++
+      current.value = saved
+      setValue(saved)
+      setDirty(true)
+      return true
+    } catch {
+      return false
+    } finally {
+      current.restoring = false
+    }
   }
   const generation = current.generation
   const change = (patch: Partial<T> | ((value: T) => Partial<T>)) => {
-    // 清空或入账后，晚到的图片压缩和语音回调不能重建草稿。
-    if (current.generation !== generation) return
+    // 清空、入账或忘 PIN 重置后，晚到的图片压缩和语音回调不能重建草稿。
+    if (current.generation !== generation || current.epoch !== draftWipeEpoch) return
+    current.version++
     const next = { ...current.value, ...(typeof patch === 'function' ? patch(current.value) : patch) }
     current.value = next
     if (current.active) { setValue(next); setDirty(true) }

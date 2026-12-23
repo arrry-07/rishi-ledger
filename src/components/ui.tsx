@@ -180,12 +180,13 @@ export function Drawer({ title, sub, wide, inlineFeedback = true, onClose, child
 }
 
 export function ConfirmDrawer({ title, body, confirmLabel, busy, onExport, onConfirm, onClose }: { title: string; body: ReactNode; confirmLabel: string; busy?: boolean; onExport?: () => void; onConfirm: () => void; onClose: () => void }) {
-  return <Drawer title={title} inlineFeedback={false} onClose={onClose}>
+  const close = () => { if (!busy) onClose() }
+  return <Drawer title={title} inlineFeedback={false} onClose={close}>
     <div className="confirm-body">{body}</div>
     <FootBar>
       {onExport && <Button disabled={busy} onClick={onExport}>先导出 ZIP</Button>}
       <span className="sp" />
-      <Button disabled={busy} onClick={onClose}>取消</Button>
+      <Button disabled={busy} onClick={close}>取消</Button>
       <Button kind="danger" disabled={busy} onClick={onConfirm}>{confirmLabel}</Button>
     </FootBar>
   </Drawer>

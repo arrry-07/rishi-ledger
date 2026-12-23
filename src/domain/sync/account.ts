@@ -53,7 +53,8 @@ async function unseal({ username, wrapKey }: Keys, value: unknown) {
   }
 }
 
-function connectionCode(state: CloudSyncState & { httpStatus?: number }) {
+function connectionCode(state: CloudSyncState & { httpStatus?: number; connectionChanged?: boolean }) {
+  if (state.connectionChanged) throw new AccountError('connection_changed')
   if (state.httpStatus === 403) throw new AccountError('invalid_setup_code')
   if (state.httpStatus === 503) throw new AccountError('setup_code_unconfigured')
   if (state.phase === 'offline') throw new AccountError('offline')
@@ -121,49 +122,58 @@ export class AccountClient {
   }
 
   async register(name: string, password: string, setupCode = '') {
+    const expectedEpoch = await this.sync.localEpoch()
     const keys = await derive(name, password)
     let code = await this.sync.accountSyncCode()
     if (!code) {
       if (!setupCode.trim()) throw new AccountError('missing_setup_code')
-      code = connectionCode(await this.sync.enableNew(setupCode))
+      await this.sync.ensureEpoch(expectedEpoch)
+      code = connectionCode(await this.sync.enableNew(setupCode, expectedEpoch))
+    } else {
+      await this.sync.ensureEpoch(expectedEpoch)
     }
     await this.request('/register', await seal(keys, code), code)
+    if (await this.sync.accountSyncCode() !== code) throw new AccountError('connection_changed')
     return { username: keys.username, recoveryCode: code }
   }
 
-  private async signIn(keys: Keys) {
+  private async signIn(keys: Keys, expectedEpoch: string) {
+    await this.sync.ensureEpoch(expectedEpoch)
     const { username, authKey } = keys
     const wrappedCode = await this.request('/login', { username, authKey })
     const code = await unseal(keys, wrappedCode)
-    return this.connect(username, code)
+    return this.connect(username, code, undefined, expectedEpoch)
   }
 
-  private async connect(username: string, code: string, choice?: LoginChoice): Promise<LoginResult> {
+  private async connect(username: string, code: string, choice?: LoginChoice, expectedEpoch?: string): Promise<LoginResult> {
     try {
-      const state = await this.sync.connectAccount(code, choice)
+      const state = await this.sync.connectAccount(code, choice, expectedEpoch)
       if (connectionCode(state) !== code) throw new AccountError('another_ledger')
       return { status: 'connected', username }
     } catch (error) {
       if (!(error instanceof ChoiceRequired)) throw error
       return {
         status: 'choice_required', username, canMerge: error.canMerge,
-        proceed: selection => this.connect(username, code, selection)
+        proceed: selection => this.connect(username, code, selection, expectedEpoch)
       }
     }
   }
 
   async login(name: string, password: string) {
-    return this.signIn(await derive(name, password))
+    const expectedEpoch = await this.sync.localEpoch()
+    return this.signIn(await derive(name, password), expectedEpoch)
   }
 
   async resetPassword(name: string, recoveryCode: string, newPassword: string) {
+    const expectedEpoch = await this.sync.localEpoch()
     const code = normalizeSyncCode(recoveryCode)
     const keys = await derive(name, newPassword)
     const data = await seal(keys, code)
     const current = await this.sync.accountSyncCode()
     if (current && current !== code) throw new AccountError('another_ledger')
+    await this.sync.ensureEpoch(expectedEpoch)
     await this.request('/password', data, code)
-    return this.signIn(keys)
+    return this.signIn(keys, expectedEpoch)
   }
 
   logout() {

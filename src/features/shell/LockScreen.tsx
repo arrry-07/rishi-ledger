@@ -5,7 +5,14 @@ import { repository } from '../../db/repository'
 import { lockChannel, verifyPin, type PinRecord } from '../../domain/security/pinLock'
 import { cloudSync } from '../../domain/sync/cloudSync'
 
-export function LockScreen({ readFailed, refresh, onUnlock }: { readFailed: boolean; refresh: () => Promise<void>; onUnlock: () => void }) {
+export function LockScreen({ readFailed, refresh, onUnlock, onBeforeWipe, onWiped, onCheckWipe }: {
+  readFailed: boolean
+  refresh: () => Promise<void>
+  onUnlock: () => void
+  onBeforeWipe: () => void
+  onWiped: () => Promise<void>
+  onCheckWipe: () => Promise<boolean>
+}) {
   const [pin, setPin] = useState('')
   const [error, setError] = useState('')
   const [step, setStep] = useState<'closed' | 'explain' | 'confirm'>('closed')
@@ -14,9 +21,15 @@ export function LockScreen({ readFailed, refresh, onUnlock }: { readFailed: bool
   const submit = async () => {
     try {
       const record = await repository.getMeta<PinRecord | null>('pinAuth')
-      // 没有记录是隐私锁已经在别处关掉了，这一页没收到信号
-      if (!record || await verifyPin(pin, record) && (await repository.getMeta<PinRecord | null>('pinAuth'))?.hash === record.hash) {
-        if (readFailed || !record) await refresh()
+      // 没有记录是隐私锁已经在别处关掉了，这一页没收到信号；若是忘 PIN 清本机则走整页重置
+      if (!record) {
+        if (await onCheckWipe()) return
+        await refresh()
+        if (screen.current) onUnlock()
+        return
+      }
+      if (await verifyPin(pin, record) && (await repository.getMeta<PinRecord | null>('pinAuth'))?.hash === record.hash) {
+        if (readFailed) await refresh()
         // 再次收到上锁信号时旧锁屏已卸载，丢弃过期的验证结果。
         if (screen.current) onUnlock()
         return
@@ -28,15 +41,19 @@ export function LockScreen({ readFailed, refresh, onUnlock }: { readFailed: bool
     setPin('')
   }
   const wipe = async () => {
+    if (clearing) return
     setClearing(true)
     setError('')
     try {
-      // 不碰云端：断开同步后再清掉这台与 PIN，也不进撤销栈
-      if (cloudSync.getState().enabled) await cloudSync.disconnect()
-      await repository.clearLedger({ mode: 'local', clearPin: true, recordUndo: false })
-      lockChannel?.postMessage('off')
+      // 先卸载后台挂载树并清理内存态，避免清空期间或清空后旧组件写回本机
+      onBeforeWipe()
+      // 不碰云端：统一清空本机、推进代次、清 PIN 与撤销栈，并断开同步
+      await repository.resetLocalForForgottenPin({
+        disconnectSync: cloudSync.getState().enabled ? async () => { await cloudSync.disconnect() } : undefined
+      })
+      lockChannel?.postMessage('wipe')
       await refresh()
-      onUnlock()
+      if (screen.current) await onWiped()
     } catch {
       setError('清空没有完成，请重试。')
       setClearing(false)

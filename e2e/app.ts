@@ -43,6 +43,12 @@ export async function go(page: Page, route: keyof typeof READY, section?: string
   await expect(page.locator(section ? `#set-${section}` : READY[route])).toBeVisible()
 }
 
+export async function clearDemo(app: Page) {
+  await app.click('.demo button')
+  await app.getByRole('dialog').getByRole('button', { name: '清空这台' }).click()
+  await expect(app.locator('.demo')).toHaveCount(0)
+}
+
 /** 清单底下的「记下这 N 条」。 */
 export const confirm = (page: Page) => page.locator('.review').getByRole('button', { name: /^记下/ })
 
