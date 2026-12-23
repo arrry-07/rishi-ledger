@@ -11,7 +11,7 @@ import type { MediaAsset, Transaction } from '../domain/types'
 import { cssVars } from '../lib/css'
 import { dayLabel, nowHM, rangeLabel, todayISO } from '../lib/date'
 import { countRecords, handAdded, liveDraft, needsCheck, toDraft, toRecords, transferPair, wantsPhotoNote, withoutRow, type Draft, type DraftJournal, type DraftTx } from '../lib/draft'
-import { uid, yuan } from '../lib/format'
+import { qty, uid, yuan } from '../lib/format'
 import { accountFor, categoryFor, pickable } from '../lib/ledger'
 import { filesToAssets } from '../lib/photos'
 import { useLocalDraft, useSaveLock } from './useLocalDraft'
@@ -203,8 +203,8 @@ export function useComposer(initial: string, onSaved: (saved: Saved) => void, dr
     afterCommit(remaining)
     await refresh()
     onSaved({ date: draft.date, ids: [...transactions, ...journals].map((item) => item.id) })
-    toast(`记下了${transactions.length ? ` ${transactions.length} 笔账` : ''}${transactions.length && journals.length ? '、' : journals.length ? ' ' : ''}${journals.length ? `${journals.length} 条记事` : ''}`, true)
-  })
+    toast(`记下了${transactions.length ? ` ${qty(transactions.length, '笔账')}` : ''}${transactions.length && journals.length ? '、' : journals.length ? ' ' : ''}${journals.length ? qty(journals.length, '条记事') : ''}`, true)
+  }, '没有保存成功，刚填的还在，再试一次；一直不行就看看手机空间')
 
   const saveManual = () => {
     const amountCents = toCents(manual.amount)
@@ -224,8 +224,8 @@ export function useComposer(initial: string, onSaved: (saved: Saved) => void, dr
       afterCommit(remaining)
       await refresh()
       onSaved({ date, ids: [id] })
-      toast('记下了 1 笔账', true)
-    })
+      toast(`记下了 ${qty(1, '笔账')}`, true)
+    }, '没有保存成功，刚填的还在，再试一次；一直不行就看看手机空间')
     return true
   }
 
@@ -422,14 +422,14 @@ function DraftReview({ c, bare }: { c: Composer; bare?: boolean }) {
       <Star on={item.highlight} label="有意义的事" onClick={() => setJournal(item.id, { highlight: !item.highlight })} />
       <Remove label="去掉这条" onClick={() => c.setDraft(withoutRow(draft, item.id))} />
     </div></Grow>)}</Rows>
-    {(tags.length > 0 || c.photos.length > 0) && <p className="belong">{tags.length > 0 && `标签：${tags.map((tag) => `#${tag}`).join(' ')}　`}{c.photos.length > 0 && `${c.photos.length} 张图片会挂在${draft.journals.length ? '第一条记事' : '第一笔账'}上`}</p>}
+    {(tags.length > 0 || c.photos.length > 0) && <p className="belong">{tags.length > 0 && `标签：${tags.map((tag) => `#${tag}`).join(' ')}　`}{c.photos.length > 0 && `${qty(c.photos.length, '张图片')}会挂在${draft.journals.length ? '第一条记事' : '第一笔账'}上`}</p>}
     <div className="review-tools">
       <Button small onClick={addTx}>加一笔</Button><Button small onClick={addJournal}>加记事</Button>
       {(!bare || draft.date !== c.date) && <label className="whenpick">记到<b>{draft.date.slice(0, 4) === todayISO().slice(0, 4) ? '' : `${draft.date.slice(0, 4)}年`}{dayLabel(draft.date)}</b><input type="date" aria-label="记到哪一天" value={draft.date} onClick={(event) => { try { event.currentTarget.showPicker() } catch { /* 不支持就用键盘改 */ } }} onChange={(event) => { if (event.target.value) c.setDraft({ ...draft, date: event.target.value }) }} /></label>}
     </div>
     <footer>
       <Button onClick={() => c.setDraft(null)}>取消</Button>
-      <Button kind="pri" disabled={!count || c.saving || c.busy || c.reading} title={checking ? '跳到需要核对的金额' : 'Ctrl + 回车'} onClick={() => checking ? jumpToCheck() : void c.commit()}>{checking ? `还有 ${checkCount} 处要核对` : `记下${count > 0 ? `这 ${count} 条` : ''}`}</Button>
+      <Button kind="pri" disabled={!count || c.saving || c.busy || c.reading} title={checking ? '跳到需要核对的金额' : 'Ctrl + 回车'} onClick={() => checking ? jumpToCheck() : void c.commit()}>{checking ? `还有 ${qty(checkCount, '处')}要核对` : `记下${count > 0 ? `这 ${qty(count, '条')}` : ''}`}</Button>
     </footer>
   </section>
 }
@@ -439,15 +439,15 @@ export function QueryAnswer({ c }: { c: Composer }) {
   const { query, result, notices } = c.answer
   const range = query.dateRange && rangeLabel(query.dateRange.from, query.dateRange.to, todayISO())
   const name = { income: '收入', expense: '支出', transfer: '转账', net: '结余' }[query.flow ?? 'expense']
-  const main = query.aggregation === 'count' ? `${result.count} 笔` : yuan(query.aggregation === 'avg' ? result.averageCents : result.totalCents)
+  const main = query.aggregation === 'count' ? qty(result.count, '笔') : yuan(query.aggregation === 'avg' ? result.averageCents : result.totalCents)
   const title = `${range}的${query.accountNames ? `${query.accountNames.join('、')}` : ''}${query.worthyOnly ? '值得的' : ''}${query.categoryNames?.join('、') ?? ''}${name}${query.aggregation === 'avg' ? query.perDay ? '，平均每天' : '，平均每笔' : ''}`
   return <Card className="list answer" label="查账结果" title={title} extra={<Tool label="关闭查账结果" onClick={() => c.setAnswer(null)}><Icon name="close" /></Tool>}>
     <div aria-live="polite">
       <p className="num big">{main}</p>
       {notices?.map((text) => <p className="hintline bad" key={text}>{text}</p>)}
-      <p className="mu sm">{query.aggregation === 'count' ? `合计 ${yuan(result.totalCents)}` : `共 ${result.count} 笔`}{result.compareTotalCents !== undefined && `，前一段 ${yuan(result.compareTotalCents)}，${(result.deltaCents ?? 0) >= 0 ? '多' : '少'} ${yuan(Math.abs(result.deltaCents ?? 0))}`}</p>
+      <p className="mu sm">{query.aggregation === 'count' ? `合计 ${yuan(result.totalCents)}` : `共 ${qty(result.count, '笔')}`}{result.compareTotalCents !== undefined && `，前一段 ${yuan(result.compareTotalCents)}，${(result.deltaCents ?? 0) >= 0 ? '多' : '少'} ${yuan(Math.abs(result.deltaCents ?? 0))}`}</p>
     </div>
     <div className="rows">{result.matches.slice(-5).reverse().map(({ transaction }) => <TxRow key={transaction.id} item={transaction} dated />)}</div>
-    {result.matches.length > 5 && <p className="foot-note">还有 {result.matches.length - 5} 笔没有列出</p>}
+    {result.matches.length > 5 && <p className="foot-note">还有 {qty(result.matches.length - 5, '笔')}没有列出</p>}
   </Card>
 }

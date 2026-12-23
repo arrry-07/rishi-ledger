@@ -1,3 +1,4 @@
+import { qty } from '../../lib/format'
 import { defaultAccount } from './accounts'
 import { normalizeText } from './amount'
 import { CHECK_INCOME, customCategory, matchCategory } from './categories'
@@ -80,8 +81,8 @@ function narrativeDraft(text: string, context: NLPContext, linkedTransactionInde
 
 function hintFor(transactions: TransactionDraft[], journals: JournalDraft[]): string {
   if (transactions.some((item) => item.check)) return '有金额拿不准，入账前请核对'
-  if (transactions.length && journals.length) return `已拆成 ${transactions.length} 笔账和 ${journals.length} 条记事`
-  return transactions.length ? '金额已识别，确认后才会写入账本' : '这段话会作为一条有意义的事保存'
+  if (transactions.length && journals.length) return `已拆成 ${qty(transactions.length, '笔账')}和 ${qty(journals.length, '条记事')}`
+  return transactions.length ? '金额已识别，确认后才会写入账本' : '这段话会作为一条记事保存'
 }
 
 export function parseNaturalLanguage(input: string, options: NLPContext = {}): ParseResult {

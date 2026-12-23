@@ -83,7 +83,7 @@ test('ZIP 少图会报告数量，文字账照常恢复，坏账本不写入', a
   await expect(app.locator('.toast')).toContainText('2 张图片未恢复')
   await expect(app.locator('#row-reset')).toContainText('18 笔账')
   await restore('{')
-  await expect(app.locator('.toast')).toContainText('没有恢复')
+  await expect(app.locator('.toast')).toContainText('账本没有改动')
   await expect(app.locator('#row-reset')).toContainText('18 笔账')
 })
 

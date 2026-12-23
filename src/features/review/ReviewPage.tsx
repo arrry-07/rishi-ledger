@@ -9,7 +9,7 @@ import { findHistoricalEcho } from '../../domain/report/echoes'
 import type { JournalEntry, Transaction } from '../../domain/types'
 import { cssVars } from '../../lib/css'
 import { addDays, dayLabel, daysInMonth, monthLabel, shiftMonth, todayISO, toISO, WEEKDAYS, weekday } from '../../lib/date'
-import { yuan } from '../../lib/format'
+import { qty, yuan } from '../../lib/format'
 import { flow, MOODS } from '../../lib/ledger'
 import { echoNote, echoTitle } from '../today/figures'
 
@@ -78,7 +78,7 @@ function MoodGrid() {
   const start = addDays(today, -(77 + (weekday(today) + 6) % 7))
   return <Card title="最近十二周的心情">
     <div className="mg">{Array.from({ length: 84 }, (_, index) => { const date = addDays(start, index); const mood = ix.moodOf(date); const text = `${dayLabel(date)}${mood ? `，${MOODS[mood]}` : ''}`; return <button key={date} type="button" className={`${mood ? '' : 'blank'} ${date === today ? 'tdy' : ''}`} disabled={date > today} title={text} aria-label={text} style={cssVars({ '--p': HEAT[mood] })} onClick={() => open({ kind: 'day', date })} /> })}</div>
-    <div className="mlegend">低落{[1, 2, 3, 4, 5].map((level) => <i key={level} style={cssVars({ '--p': HEAT[level] })} />)}很好<i className="blank" />没记</div>
+    <div className="mlegend">{MOODS[1]}{[1, 2, 3, 4, 5].map((level) => <i key={level} style={cssVars({ '--p': HEAT[level] })} />)}{MOODS[5]}<i className="blank" />没记</div>
   </Card>
 }
 
@@ -97,7 +97,7 @@ function Echo() {
 }
 
 export function ReviewPage() {
-  const { ix, open } = useApp()
+  const { ix, go, open } = useApp()
   const [filter, setFilter] = useState(ALL)
   const [search, setSearch] = useState('')
   const [limit, setLimit] = useState(PAGE)
@@ -115,11 +115,11 @@ export function ReviewPage() {
   const column = useRef<HTMLDivElement>(null)
   useReveal(column, shown.map((item) => item.date).join())
   return <div className="view">
-    <PageHead sub={`一共记下 ${ix.journals.filter((item) => item.highlight).length} 件有意义的事，${ix.journals.length} 条记事，${ix.assets.length} 张照片`} title="回顾"><PhotoInput className="btn" onFiles={addPhotos}><Icon name="photo" />加照片</PhotoInput></PageHead>
+    <PageHead sub={`一共记下 ${qty(ix.journals.filter((item) => item.highlight).length, '件有意义的事')}，${qty(ix.journals.length, '条记事')}，${qty(ix.assets.length, '张照片')}`} title="回顾"><PhotoInput className="btn" onFiles={addPhotos}><Icon name="photo" />加照片</PhotoInput></PageHead>
     <div className="rg">
       <div ref={column}>
         <div className="searchbox"><Icon name="search" /><input type="search" aria-label="搜索记事和账目" placeholder="搜索记事和账目" value={search} onChange={(event) => { setSearch(event.target.value); setLimit(PAGE) }} /></div>
-        <div className="tags">{option(ALL, '全部')}{option(MEANINGFUL, '有意义')}{option(WITH_PHOTO, '有照片')}{listedTags.map((tag) => option(tag, `#${tag}`))}{tags.length > FEW_TAGS && <button type="button" aria-expanded={allTags} onClick={() => setAllTags(!allTags)}>{allTags ? '收起标签' : `全部 ${tags.length} 个标签`}</button>}</div>
+        <div className="tags">{option(ALL, '全部')}{option(MEANINGFUL, '有意义')}{option(WITH_PHOTO, '有照片')}{listedTags.map((tag) => option(tag, `#${tag}`))}{tags.length > FEW_TAGS && <button type="button" aria-expanded={allTags} onClick={() => setAllTags(!allTags)}>{allTags ? '收起标签' : `全部 ${qty(tags.length, '个标签')}`}</button>}</div>
         {shown.length ? <div className="tl">{shown.map((item, index) => {
           const month = item.date.slice(0, 7)
           const first = index === 0 || shown[index - 1].date.slice(0, 7) !== month
@@ -127,7 +127,7 @@ export function ReviewPage() {
           const spent = flow(all, 'expense')
           const earned = flow(all, 'income')
           return <div key={item.date} data-day={item.date}>
-            {first && <div className="tlm"><h2>{monthLabel(month)}</h2><span>{days.filter((entry) => entry.date.startsWith(month)).length} 天</span></div>}
+            {first && <div className="tlm"><h2>{monthLabel(month)}</h2><span>{qty(days.filter((entry) => entry.date.startsWith(month)).length, '天')}</span></div>}
             <article className={`tday ${item.journals.some((entry) => entry.highlight) ? 'hi' : ''}`}>
               <button type="button" className="dd num" aria-label={`打开${dayLabel(item.date)}`} onClick={() => open({ kind: 'day', date: item.date })}>{Number(item.date.slice(8))}<small>{WEEKDAYS[weekday(item.date)]}</small></button>
               <div className="bdy card">
@@ -138,13 +138,13 @@ export function ReviewPage() {
               </div>
             </article>
           </div>
-        })}</div> : <div className="card"><Empty title={search || filter ? '没有找到' : '还没有可以回顾的事'}>{search || filter ? '换个词试试，或者点「全部」。' : '写一句话，或把一笔值得的花费标出来。'}</Empty></div>}
+        })}</div> : <div className="card"><Empty title={search || filter ? '没有找到' : '还没有可以回顾的事'}>{search || filter ? '换个词试试，或者点「全部」。' : <>写一句话，或把一笔值得的花费标出来。<p style={{ marginTop: 14 }}><Button kind="pri" onClick={() => go('today', 'cin')}>去写一句</Button></p></>}</Empty></div>}
         {days.length > limit && <div className="rva" style={{ justifyContent: 'center' }}><Button onClick={() => setLimit(limit + PAGE)}>再往前看</Button></div>}
       </div>
       <aside className="sidecol">
         <MoodGrid />
         <Echo />
-        <Card title="照片" extra={latest.length > 0 && <span className="mu sm">{latest.length} 张</span>}>
+        <Card title="照片" extra={latest.length > 0 && <span className="mu sm">{qty(latest.length, '张')}</span>}>
           {latest.length ? <PhotoStrip className="wall" ids={latest.slice(0, 9).map((item) => item.id)} gallery={latest.map((item) => item.id)} /> : <p className="mu">给记事加上图片，会收在这里。图片先压缩，再存进这个浏览器，不会上传。</p>}
           <p className="foot-note">用「成长」「人与人」「远方」这样的标签，以后更容易找回这些片段。</p>
         </Card>

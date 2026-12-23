@@ -49,18 +49,20 @@ describe('提醒', () => {
   const at = (days: number) => [{ key: 'lastBackupAt', value: NOW.getTime() - days * 86_400_000, updatedAt: 0 }]
   it('超过 7 天才提醒备份', () => {
     expect(backupReminder({ ...demo, meta: at(7) }, NOW.getTime())).toBeNull()
-    expect(backupReminder({ ...demo, meta: at(12) }, NOW.getTime())).toBe('上次备份是 12 天前。')
+    expect(backupReminder({ ...demo, meta: at(12) }, NOW.getTime())).toBe('上次备份是 12\u00A0天前。')
     expect([null, 0, 7, 8].map((days) => backupStale(days))).toEqual([true, false, false, true])
     expect(backupLabel(daysSinceBackup(at(0), NOW.getTime()))).toBe('今天备份过')
+    expect(backupLabel(12)).toBe('12\u00A0天前备份')
   })
-  it('从没备份过：只有演示数据不提醒，记过自己的就提醒', () => {
+  it('从没备份过：纯演示和首条不满 7 天不提醒，满 7 天才提醒', () => {
     expect(backupReminder(demo, NOW.getTime())).toBeNull()
-    expect(backupReminder({ ...demo, transactions: [...demo.transactions, spend('mine', '2026-12-22', 100)] }, NOW.getTime())).toContain('还没有备份过')
+    expect(backupReminder({ ...demo, transactions: [...demo.transactions, spend('today', '2026-12-22', 100)] }, NOW.getTime())).toBeNull()
+    expect(backupReminder({ ...demo, transactions: [...demo.transactions, spend('week', '2026-12-15', 100)] }, NOW.getTime())).toContain('还没有备份过')
   })
   it('开着云同步：不说数据只在浏览器里，说清照片只在本机', () => {
-    const mine = { ...demo, transactions: [...demo.transactions, spend('mine', '2026-12-22', 100)] }
+    const mine = { ...demo, transactions: [...demo.transactions, spend('week', '2026-12-15', 100)] }
     expect(backupReminder(mine, NOW.getTime(), true)).toBe('还没有备份过。云同步不带照片，照片只在这台设备上。')
-    expect(backupReminder({ ...demo, meta: at(12) }, NOW.getTime(), true)).toBe('上次备份是 12 天前。云同步不带照片，照片只在这台设备上。')
+    expect(backupReminder({ ...demo, meta: at(12) }, NOW.getTime(), true)).toBe('上次备份是 12\u00A0天前。云同步不带照片，照片只在这台设备上。')
     expect(backupReminder(demo, NOW.getTime(), true)).toBeNull()
   })
   it('同步：没开不提醒，离线、出错、时钟偏差各说各的', () => {
@@ -73,10 +75,10 @@ describe('提醒', () => {
   })
   it('往日回响的说法', () => {
     const echo = demo.journalEntries[0]
-    expect(echoTitle(echo, '2026-12-22')).toBe('22 天前你写过')
+    expect(echoTitle(echo, '2026-12-22')).toBe('22\u00A0天前你写过')
     expect(echoNote(echo, '2026-12-22')).toMatch(/^11月30日，和室友/)
     expect(echoTitle(echo, '2027-11-30')).toBe('去年今天你写过')
-    expect(echoTitle(echo, '2028-11-30')).toBe('2 年前的今天你写过')
+    expect(echoTitle(echo, '2028-11-30')).toBe('2\u00A0年前的今天你写过')
   })
 })
 

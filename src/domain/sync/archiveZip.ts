@@ -75,9 +75,9 @@ export async function importLedgerZip(input: ArrayBuffer | Uint8Array) {
     }
   })
   const ledger = files['ledger.json']
-  if (!ledger) throw new Error('归档中没有 ledger.json')
+  if (!ledger) throw new Error('这不是日拾导出的备份，账本没有改动')
   const snapshot = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(ledger)) as Partial<LedgerSnapshot>
-  if (!Array.isArray(snapshot?.transactions)) throw new Error('这不是日拾导出的备份，没有恢复')
+  if (!Array.isArray(snapshot?.transactions)) throw new Error('这不是日拾导出的备份，账本没有改动')
   sizes.delete('ledger.json')
   const images = sizes.size ? readImages(bytes, sizes) : new Map<string, Uint8Array<ArrayBuffer>>()
   let skippedImages = 0

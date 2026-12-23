@@ -22,7 +22,7 @@ export function TxRow({ item, fresh, photos, gallery, dated }: { item: Transacti
   return <div>
     <button type="button" className={`tx ${fresh ? 'fresh' : ''}`} onClick={() => open({ kind: 'tx', record: item })} title="编辑这笔">
       <Tile name={badge.icon} color={badge.color} />
-      <span><span className="nt">{item.note}{item.worthy && <Icon name="star" />}</span><span className="meta">{where}{item.tags.map((tag) => ` #${tag}`)}</span></span>
+      <span><span className="nt">{item.note}</span><span className="meta">{item.worthy && <Icon name="star" />}{where}{item.tags.map((tag) => ` #${tag}`)}</span></span>
       <span className={`amt ${item.type === 'income' ? 'in' : move ? 'mu' : ''}`}>{listAmount(Math.abs(item.amountCents), item.type === 'income')}</span>
     </button>
     {photos && <PhotoStrip ids={item.assetIds ?? []} gallery={gallery} />}
@@ -98,7 +98,7 @@ function useEditor<T extends object>(owner: PhotoOwner, initial: T) {
   return {
     form, set, ...lock, ready: local.ready, clear, reset, dirty: local.dirty, resumed,
     changes, draftKey: local.key, added, removed, compressing,
-    submit: (save: () => Promise<void>) => { if (!pending.current) void lock.run(save) },
+    submit: (save: () => Promise<void>) => { if (!pending.current) void lock.run(save, '没有保存成功，刚填的还在，再试一次；一直不行就看看手机空间') },
     field: <div className="f full"><span>图片</span><PendingPhotos assets={known} onRemove={remove} /><PhotoInput className="btn small ghost" onFiles={(files) => void add(files)}><Icon name="photo" />加图片</PhotoInput></div>
   }
 }

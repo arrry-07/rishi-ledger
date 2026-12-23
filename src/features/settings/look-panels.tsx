@@ -49,7 +49,7 @@ export function LockPanel() {
     await repository.setMeta('pinAuth', await hashPin(pin), { recordUndo: false })
     lockChannel?.postMessage('lock')
     await refresh(); clear(); toast('隐私锁已设好，离开页面会自动锁上')
-  })
+  }, '没有保存成功，刚填的还在，再试一次；一直不行就看看手机空间')
   const turnOff = () => run(async () => {
     if (!await allowed()) return
     // 写一条空记录而不是删掉：撤销清空、合并这类整本操作时，现在没有的记录会被旧快照带回来

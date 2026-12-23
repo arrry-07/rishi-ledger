@@ -79,8 +79,10 @@ export function ReadPanel() {
     setMessage({ zhipu: next.zhipu!.apiKey.trim() ? '已保存。之后先问智谱，没回应就用本地规则。' : '已保存。还没填智谱 API Key，先用本地规则。', rules: '已保存，只用本地规则。', local: '已保存。之后先问本机接口，没回应就用本地规则。', custom: '已保存。之后先问你填的接口，没回应就用本地规则。' }[mode])
   }
   const test = async () => { setMessage(offline ? '正在测试，第一次要等模型载入' : '正在测试'); setMessage((await testAIConnection(config, mode)).message) }
+  const showLocal = (typeof location !== 'undefined' && ['localhost', '127.0.0.1'].includes(location.hostname)) || mode === 'local'
+  const modes = showLocal ? MODES : MODES.filter(([id]) => id !== 'local')
   return <>
-    <Card><Pick name="read-mode" label="识别方式" value={mode} options={MODES} onChange={(value) => void switchMode(value)} /></Card>
+    <Card><Pick name="read-mode" label="识别方式" value={mode} options={modes} onChange={(value) => void switchMode(value)} /></Card>
     <Card>
       {mode === 'zhipu' && <>
         <Row wide title="智谱 Key" hint="只存在这台设备上，不进备份和同步，其他设备要各填一次" htmlFor="ai-zhipu-key"><input id="ai-zhipu-key" type="password" autoComplete="off" placeholder="粘贴到这里" value={zhipu.apiKey} onChange={(event) => setZhipu({ apiKey: event.target.value })} /><a className="btn" href={ZHIPU_KEYS_URL} target="_blank" rel="noreferrer">去申请</a></Row>

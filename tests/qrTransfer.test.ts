@@ -8,6 +8,6 @@ describe('QR transfer envelope', () => {
     expect(chunks.length).toBeGreaterThan(1)
     const restored = await decodeQrChunksWithPassword(parseQrPayloads(chunks.map((chunk) => chunk.payload).join('\n')), 'folio-pass')
     expect(restored.transactions?.[0]).toMatchObject({ id: 'one', amountCents: 1234 })
-    await expect(decodeQrChunksWithPassword(chunks, 'wrong-pass')).rejects.toThrow('同步口令不正确')
+    await expect(decodeQrChunksWithPassword(chunks, 'wrong-pass')).rejects.toThrow('口令不对，或者内容没复制全')
   })
 })

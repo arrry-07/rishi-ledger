@@ -9,34 +9,33 @@ import { db } from '../../db/database'
 import { repository } from '../../db/repository'
 import { recurringToTransaction, type DueRule } from '../../domain/recurring/scheduler'
 import { findHistoricalEcho } from '../../domain/report/echoes'
+import { backupAlert } from '../../lib/backup'
 import { addDays, dayLabel, longWeekday, monthLabel, todayISO, WEEKDAYS, weekday } from '../../lib/date'
-import { listAmount, wholeYuan, yuan } from '../../lib/format'
+import { listAmount, qty, wholeYuan, yuan } from '../../lib/format'
 import { flow, net } from '../../lib/ledger'
 import { lunarLabel, solarTerm } from '../../lib/solarTerms'
 import { reason, saveZip } from '../settings/shared'
 import { TodaySavings } from '../savings/SavingsPage'
-import { backupReminder, budgetFigures, echoNote, echoTitle, pastDays, syncReminder, weekSpending } from './figures'
+import { budgetFigures, echoNote, echoTitle, pastDays, syncReminder, weekSpending } from './figures'
 
 function Notices({ isToday, drafts, onDraft }: { isToday: boolean; drafts: string[]; onDraft: (date: string) => void }) {
-  const { snapshot, refresh, toast, go, syncState, dueRules } = useApp()
+  const { refresh, toast, go, syncState, dueRules } = useApp()
   const today = todayISO()
   const due = isToday ? dueRules : []
   const sync = isToday ? syncReminder(syncState) : null
-  const backup = isToday ? backupReminder(snapshot, Date.now(), syncState.enabled) : null
   const post = async ({ rule, dates }: DueRule) => {
     let saved = 0
     for (const day of dates) if (await repository.postRecurringRule(rule, recurringToTransaction(rule, day), day)) saved += 1
     await refresh()
-    if (saved) toast(saved > 1 ? `${rule.title}记了 ${saved} 笔` : `${rule.title}已入账`, saved === 1)
+    if (saved) toast(saved > 1 ? `${rule.title}记了 ${qty(saved, '笔')}` : `${rule.title}已入账`, saved === 1)
   }
   const skip = async ({ rule, dates }: DueRule) => { await repository.skipRecurringRule(rule, dates[dates.length - 1]); await refresh(); toast(`这次先跳过${rule.title}`, true) }
-  const ask = (dates: string[]) => dates.length > 1 ? `${dayLabel(dates[0])}到${dayLabel(dates[dates.length - 1])}有 ${dates.length} 期没记，要补上吗？` : dates[0] === today ? '今天要记入吗？' : `${dayLabel(dates[0])}的还没记，要补上吗？`
-  if (!due.length && !sync && !backup && !drafts.length) return null
+  const ask = (dates: string[]) => dates.length > 1 ? `${dayLabel(dates[0])}到${dayLabel(dates[dates.length - 1])}有 ${qty(dates.length, '期')}没记，要补上吗？` : dates[0] === today ? '今天要记入吗？' : `${dayLabel(dates[0])}的还没记，要补上吗？`
+  if (!due.length && !sync && !drafts.length) return null
   return <Card className="notices" label="提醒">
     {drafts.length > 0 && <div className="notice"><Icon name="form" /><span>其他日期还有未入账的草稿</span><span className="do">{drafts.map((day) => <Button small key={day} onClick={() => onDraft(day)}>{day.slice(0, 4) === today.slice(0, 4) ? '' : `${day.slice(0, 4)}年`}{dayLabel(day)}的草稿</Button>)}</span></div>}
     {due.map((item) => <div className="notice" key={item.rule.id}><Duo name="repeat" color="var(--i-gold)" /><span><b>{item.rule.title}</b> {item.dates.length > 1 && '每期 '}{yuan(item.rule.amountCents)}，{ask(item.dates)}</span><span className="do"><Button small onClick={() => void skip(item)}>{item.dates.length > 1 ? '都跳过' : '跳过'}</Button><Button small kind="pri" onClick={() => void post(item)}>{item.dates.length > 1 ? '都入账' : '入账'}</Button></span></div>)}
     {sync && <div className="notice"><Duo name="sync" color="var(--i-teal)" /><span>{sync}</span><span className="do"><Button small onClick={() => go('settings', 'sync')}>查看</Button></span></div>}
-    {backup && <div className="notice"><Duo name="backup" color="var(--i-teal)" /><span>{backup}</span><span className="do"><Button small onClick={() => go('settings', 'backup')}>去备份</Button></span></div>}
   </Card>
 }
 
@@ -56,7 +55,7 @@ function Budget({ date }: { date: string }) {
   const name = `${Number(month.slice(5))}月`
   const over = got.leftCents < 0
   if (!got.totalCents) return <Card title={`${name}预算`}><p className="mu">还没有定预算。<button type="button" className="link" onClick={() => go('settings', 'budget')}>去设置里填一个</button></p></Card>
-  const days = got.daysLeft ? over ? `还有 ${got.daysLeft} 天，预算已经用完` : `剩下 ${got.daysLeft} 天，每天约 ${wholeYuan(got.perDayCents)}` : ''
+  const days = got.daysLeft ? over ? `还有 ${qty(got.daysLeft, '天')}，预算已经用完` : `剩下 ${qty(got.daysLeft, '天')}，每天约 ${wholeYuan(got.perDayCents)}` : ''
   return <Card title={over ? `${name}超了` : got.daysLeft ? `${name}还能花` : `${name}还剩`}>
     <p className={`left ${over ? 'bad' : ''}`}>{wholeYuan(Math.abs(got.leftCents))}</p>
     {days && <p className="mu">{days}</p>}
@@ -66,7 +65,7 @@ function Budget({ date }: { date: string }) {
       const badge = ix.badge(item.id)
       const past = usedCents > budgetCents
       return <div className="cat" key={item.id}><Duo name={badge.icon} color={badge.color} /><span>{item.name}</span>
-        {past ? <span className="bad">超了 {wholeYuan(usedCents - budgetCents)}</span> : <span>{wholeYuan(usedCents).slice(1)} <span className="mu">/ {wholeYuan(budgetCents).slice(1)}</span></span>}
+        {past ? <span className="bad">超了 <span className="num">{wholeYuan(usedCents - budgetCents)}</span></span> : <span className="num">{wholeYuan(usedCents)} <span className="mu">/ {wholeYuan(budgetCents)}</span></span>}
         <Meter thin value={usedCents / budgetCents * 100} color={past ? 'var(--bad)' : badge.color} /></div>
     })}
   </Card>
@@ -107,9 +106,10 @@ function Past({ date, onPick }: { date: string; onPick: (date: string) => void }
 }
 
 export function TodayPage({ date, setDate }: { date: string; setDate: (date: string) => void }) {
-  const { snapshot, ix, refresh, toast } = useApp()
+  const { snapshot, ix, refresh, toast, go, syncState } = useApp()
   const today = todayISO()
   const isToday = date === today
+  const backup = isToday ? backupAlert(snapshot, Date.now(), syncState.enabled).message : null
   const [fresh, setFresh] = useState<string[]>([])
   const composer = useComposer(date, (saved) => { setFresh(saved.ids); if (saved.date !== date) setDate(saved.date) })
   const [otherDrafts, setOtherDrafts] = useState<string[]>([])
@@ -158,16 +158,19 @@ export function TodayPage({ date, setDate }: { date: string; setDate: (date: str
       <ComposerCard c={composer} placeholder={`${isToday ? '今天' : '这一天'}花了什么、遇到什么，写在一起就行。也可以问：本月餐饮花了多少`} />
       <QueryAnswer c={composer} />
       <Rows scope={date} className="day" data-slip>
-        {journals.length > 0 && <Grow id="notes"><Card className="list" title="有意义的事"><Rows scope={date} className="rows">{journals.map((item) => <Grow key={item.id} id={item.id}><JournalRow item={item} fresh={fresh.includes(item.id)} /></Grow>)}</Rows></Card></Grow>}
+        {journals.length > 0 && <Grow id="notes"><Card className="list" title="记事"><Rows scope={date} className="rows">{journals.map((item) => <Grow key={item.id} id={item.id}><JournalRow item={item} fresh={fresh.includes(item.id)} /></Grow>)}</Rows></Card></Grow>}
         <Card className="list" title={`${isToday ? '今天' : '这天'}的账`} extra={items.length > 0 && <Rolling key={date} cents={spent} className="spent" format={(cents) => `¥${listAmount(cents)}`} />}>
-          <Rows scope={date} className="rows">{items.map((item) => <Grow key={item.id} id={item.id}><TxRow item={item} photos fresh={fresh.includes(item.id)} /></Grow>)}</Rows>
-          {!items.length && <p className="none">没有记账。想起来了，写在上面就能补。</p>}
+          <Rows scope={date} className="rows">
+            {items.map((item) => <Grow key={item.id} id={item.id}><TxRow item={item} photos fresh={fresh.includes(item.id)} /></Grow>)}
+            {!items.length && <Grow id="none"><p className="none">没有记账。想起来了，写在上面就能补。</p></Grow>}
+          </Rows>
           {income > 0 && <div className="sum"><span>收入<b className="in">{listAmount(income, true)}</b></span><span>结余<b className="net">{listAmount(left)}</b></span></div>}
         </Card>
       </Rows>
-      <Past key={date} date={date} onPick={turn} />
+      {backup && <Card className="notices" label="备份提醒"><div className="notice"><Duo name="backup" color="var(--bad)" /><span>{backup}</span><span className="do"><Button small onClick={() => go('settings', 'backup')}>去备份</Button></span></div></Card>}
     </div>
     <aside className="sidecol" aria-label={`${Number(date.slice(5, 7))}月`}><Budget date={date} /><Week date={date} onPick={setDate} /><TodaySavings /><Echo date={date} /></aside>
-    {confirmClear && <ConfirmDrawer title={`清空这台上的 ${ix.tx.length} 笔账、${ix.journals.length} 条记事？`} body={<p className="mu">除了演示数据，也会清空你自己记的全部记录和图片。15 秒内可以撤销，建议先导出 ZIP。</p>} confirmLabel="清空这台" onExport={() => void exportZip()} onConfirm={() => void runClear()} onClose={() => setConfirmClear(false)} />}
+    <Past key={date} date={date} onPick={turn} />
+    {confirmClear && <ConfirmDrawer title={`清空这台上的 ${qty(ix.tx.length, '笔账')}、${qty(ix.journals.length, '条记事')}？`} body={<p className="mu">除了演示数据，也会清空你自己记的全部记录和图片。15 秒内可以撤销，建议先导出 ZIP。</p>} confirmLabel="清空这台" onExport={() => void exportZip()} onConfirm={() => void runClear()} onClose={() => setConfirmClear(false)} />}
   </div>
 }

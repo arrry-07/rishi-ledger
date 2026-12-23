@@ -29,6 +29,7 @@ ol, ul { list-style: none; padding: 0; }
 h1, h2 { font-family: var(--disp); font-weight: var(--disp-w); font-synthesis: none; letter-spacing: 0; }
 h1 { font-size: clamp(1.9rem, 4vw, 2.7rem); line-height: 1.15; text-wrap: balance; }
 .long h1 { font-size: clamp(1.5rem, 2.8vw, 2.1rem); line-height: 1.3; }
+.vh.long h1 span { display: inline-block; text-wrap: wrap; }
 h2 { font-size: 1.25rem; line-height: 1.4; }
 h3 { font-size: .94rem; line-height: 1.4; font-weight: 600; }
 [data-look='swiss'] h1 { letter-spacing: -.02em; }
@@ -62,7 +63,6 @@ kbd { font: 500 .75rem/1.5 var(--body); border: 1px solid var(--edge); border-ra
 .tool { padding: 0 9px; }
 .tool.live { color: var(--ac); background: var(--wash); }
 .btn:active:not(:disabled) { transform: scale(.97); transition-duration: 0s; }
-.btn:active:not(:disabled) { transform: scale(.97); transition-duration: 0s; }
 .tool:active .icon, .ib:active .icon, .star:active .icon, .line .x:active .icon, .tab a:active .icon { transform: scale(.88); transition-duration: 0s; }
 .seg button:active, .tags button:active, .wk button:active, .pall button:active, .quiet:active, .more:active, .up:active, .toast button:active { opacity: .6; transition-duration: 0s; }
 @media (hover: hover) {
@@ -92,8 +92,8 @@ kbd { font: 500 .75rem/1.5 var(--body); border: 1px solid var(--edge); border-ra
 .star { width: 40px; height: 40px; display: grid; place-items: center; flex: none; color: var(--mu); border-radius: 8px; transition: transform .12s; }
 .star .icon { width: 18px; height: 18px; }
 .star.on { color: var(--ac); }
-.empty, .none { animation: fade .2s ease; }
-.empty { padding: 26px 8px; text-align: center; color: var(--mu); }
+.empty { animation: fade .2s ease; }
+.empty { padding: 26px 8px; text-align: center; color: var(--mu); text-wrap: pretty; }
 .empty b { display: block; font-family: var(--disp); font-weight: var(--disp-w); color: var(--ink); font-size: 1.15rem; margin-bottom: 4px; }
 input[type='text'], input[type='search'], input[type='password'], input[type='url'], input[type='number'], input[type='date'], input[type='time'], select, textarea.box { height: 40px; width: 100%; border: 1px solid var(--ctl); border-radius: var(--r-ctl); background: var(--sf); padding: 0 12px; }
 select { padding: 0 8px; }
@@ -122,7 +122,7 @@ input.num::placeholder { font: .875rem var(--body); }
 .hb .v small { color: var(--mu); font-size: .82rem; margin-left: 5px; display: inline-block; }
 .hb .x { display: block; font: 400 .8rem var(--body); color: var(--mu); }
 .hb .x.bad { color: var(--bad); }
-.foot-note { font-size: .875rem; color: var(--mu); margin-top: 10px; }
+.foot-note { font-size: .875rem; color: var(--mu); margin-top: 10px; text-wrap: pretty; }
 .quote { font-family: var(--disp); font-weight: var(--disp-w); font-size: 1.15rem; margin: 10px 0; }
 .msg { font-size: .9rem; padding: 10px 12px; background: var(--sf2); border-radius: 8px; margin-top: 10px; }
 
@@ -141,6 +141,7 @@ input.num::placeholder { font: .875rem var(--body); }
 :is(.nav a, .tab a, .tool)[aria-current] > .icon { color: var(--ac); }
 .rail .foot { margin-top: auto; padding-top: 16px; display: grid; gap: 2px; font-size: .875rem; color: var(--mu); }
 .rail .foot > a, .rail .foot > button { display: flex; align-items: center; gap: 10px; min-height: 38px; padding: 0 10px; border-radius: var(--r-ctl); text-decoration: none; transition: background .15s; white-space: nowrap; }
+.rail .foot > a.bad { color: var(--bad); }
 .rail .foot kbd { margin-left: auto; }
 .rail .seg { display: grid; grid-template-columns: repeat(3, 1fr); margin-top: 6px; }
 .rail .seg button { padding: 0; text-align: center; font-size: .82rem; }
@@ -158,7 +159,7 @@ input.num::placeholder { font: .875rem var(--body); }
 @media (min-width: 1081px) {
   .vh.long .acts { align-self: flex-start; }
 }
-.vh .sub { color: var(--mu); margin-bottom: 6px; }
+.vh .sub { color: var(--mu); margin-bottom: 6px; text-wrap: pretty; }
 .vh > div:first-child { flex: 1 1 320px; }
 .acts { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 
@@ -214,6 +215,7 @@ exit-shadow .drw-out, exit-shadow .palb { animation: away .15s ease both !import
 .pall button small { color: var(--mu); font-size: .82rem; white-space: nowrap; }
 .pall button.sel { background: var(--sf2); }
 .pall .grp { font-size: .82rem; color: var(--mu); padding: 10px 14px 4px; }
+.pall .pal-more { font-size: .82rem; color: var(--mu); padding: 8px 14px 10px; }
 :is(.toast, .toast-out) { position: fixed; left: 50%; bottom: 28px; transform: translateX(-50%); z-index: 90; background: var(--ink); color: var(--bg); padding: 9px 12px 9px 18px; min-height: 48px; border-radius: 12px; display: flex; gap: 14px; align-items: center; box-shadow: 0 14px 34px -16px rgba(0, 0, 0, .45); animation: tup .24s cubic-bezier(.2, .7, .2, 1); max-width: calc(100% - 32px); width: max-content; }
 body:has([aria-modal='true'], .review) .toast:not(:has(button)) { display: none; }
 :is(.toast, .toast-out).above-review, body:has([aria-modal='true']) :is(.toast, .toast-out):has(button) { top: calc(16px + env(safe-area-inset-top, 0px)); bottom: auto; }
@@ -225,6 +227,10 @@ body:has([aria-modal='true'], .review) .toast:not(:has(button)) { display: none;
 :is(.lock, .lock-out) input { text-align: center; letter-spacing: .4em; height: 48px; }
 :is(.lock, .lock-out) .btn { width: 100%; }
 .loading { min-height: 100vh; display: grid; place-items: center; font-family: var(--disp); font-size: 1.2rem; }
+.fail-box { width: min(400px, 100%); display: grid; gap: 12px; justify-items: center; text-align: center; padding: 24px; font: .94rem/1.6 var(--body); }
+.fail-box h1 { font-size: 1.5rem; }
+.fail-box details { width: 100%; text-align: left; }
+.fail-box details p { margin-top: 6px; word-break: break-word; }
 
 @media (max-width: 1180px) {
   .app { gap: 0 28px; }
@@ -244,6 +250,9 @@ body:has([aria-modal='true'], .review) .toast:not(:has(button)) { display: none;
   .tab a[aria-current]::before { inset: 0 auto auto calc(50% - 24px); width: 48px; height: 27px; border-radius: 99px; }
   .tab .rec { position: relative; justify-self: center; width: 48px; min-height: 48px; padding: 0; border-radius: calc(16px * var(--rs)); }
   .vh { margin-bottom: 18px; }
+  .vh:not(.long) > div:first-child { flex: 1 1 0; }
+  .vh:not(.long) .acts { flex: none; }
+  .pall kbd { display: none; }
   :is(.toast, .toast-out) { bottom: calc(80px + env(safe-area-inset-bottom, 0px)); }
   /* 手指点得准，iOS 聚焦时不放大 */
   .btn, .btn.small, .seg button, .check { min-height: 44px; }

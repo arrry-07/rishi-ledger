@@ -76,12 +76,11 @@
 .list > h2 > .num { font: var(--num-w) 1.25rem var(--num); white-space: nowrap; }
 .rows > * + *, .list > h2 + *, .list .rows > :first-child { border-top: 1px solid var(--ln); }
 .list > h2 + .rows { border-top: 0; }
-.list > h2 + .rows:empty + * { border-top: 1px solid var(--ln); }
 .tx { position: relative; isolation: isolate; display: grid; grid-template-columns: 34px minmax(0, 1fr) auto; gap: 0 14px; align-items: center; width: 100%; padding: calc(10px * var(--gap)) 0; }
 .tx::before { content: ''; position: absolute; inset: 0 -10px; border-radius: 8px; background: var(--sf2); opacity: 0; z-index: -1; pointer-events: none; transition: opacity .12s; }
 .tx:active::before { opacity: 1; transition-duration: 0s; }
 .tx .nt { display: block; font-weight: 500; font-size: 1rem; line-height: 1.4; overflow-wrap: anywhere; }
-.tx .nt .icon { width: 14px; height: 14px; color: var(--ac); display: inline-block; vertical-align: -2px; margin-left: 6px; }
+.tx .meta .icon { width: 13px; height: 13px; color: var(--ac); display: inline-block; vertical-align: -2px; margin-right: 4px; }
 .tx .meta { display: block; font-size: .82rem; color: var(--mu); }
 .amt { font: var(--num-w) 1.12rem/1.4 var(--num); text-align: right; white-space: nowrap; }
 .fresh { position: relative; isolation: isolate; }

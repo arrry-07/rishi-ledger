@@ -87,7 +87,7 @@ test.describe('洞察', () => {
 
   test('余额曲线的读数跟着指针', async ({ app }) => {
     await go(app, 'insights')
-    await app.getByRole('button', { name: '累计结余' }).click()
+    await app.getByRole('button', { name: '账户余额' }).click()
     const tip = chart(app).locator('.chart-tip')
     await point(app, 5)
     await expect(tip).toContainText('12月5日')
@@ -120,7 +120,7 @@ test.describe('洞察', () => {
     const bars = chart(app).locator('g.day').first()
     await expect(bars).toHaveCSS('animation-name', 'sprout')
     await expect(chart(app).locator('.sprout')).toHaveCount(0)
-    await app.getByRole('button', { name: '累计结余' }).click()
+    await app.getByRole('button', { name: '账户余额' }).click()
     await app.getByRole('button', { name: '每天支出' }).click()
     await app.getByRole('button', { name: '前一月' }).click()
     await expect(chart(app).locator('.sprout')).toHaveCount(0)
@@ -308,7 +308,7 @@ test('减少动态效果时，四页没有任何动画和过渡在跑', async ({
   await app.keyboard.press('Escape')
   await go(app, 'insights')
   await app.getByRole('button', { name: '渠道' }).click()
-  await app.getByRole('button', { name: '累计结余' }).click()
+  await app.getByRole('button', { name: '账户余额' }).click()
   expect(await running()).toBe(0)
   await go(app, 'savings')
   await app.locator('.pot').getByLabel(/的金额$/).fill('50')
@@ -346,7 +346,7 @@ test.describe('功能清单里其他测试没点到的入口', () => {
     expect(await app.locator('.tday').count()).toBeGreaterThan(45)
   })
 
-  test('洞察换成周报、深色图片，能导出；「去存一笔」到攒钱页看存取记录', async ({ app }) => {
+  test('洞察换成周报、深色图片，能导出；攒钱页能看存取记录', async ({ app }) => {
     await go(app, 'insights')
     await app.getByRole('button', { name: '近 7 天' }).click()
     await expect(app.locator('.rpt h2')).toContainText('这七天')
@@ -354,7 +354,7 @@ test.describe('功能清单里其他测试没点到的入口', () => {
     const download = app.waitForEvent('download')
     await app.getByRole('button', { name: '导出图片' }).click()
     expect((await download).suggestedFilename()).toBe('日拾-2026-12-14-2026-12-20.png')
-    await app.getByRole('button', { name: '去存一笔' }).click()
+    await go(app, 'savings')
     await app.locator('.pot summary').click()
     await expect(app.locator('.pot details .li')).toHaveCount(1)
     await expect(app.locator('.pot details .li')).toContainText('存入')

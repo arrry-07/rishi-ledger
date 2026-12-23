@@ -192,7 +192,8 @@ export function Empty({ title, children }: { title: string; children?: ReactNode
 }
 
 export function PageHead({ sub, title, long, children }: { sub: ReactNode; title: string; long?: boolean; children?: ReactNode }) {
-  return <header className={`vh ${long ? 'long' : ''}`}><div><p className="sub">{sub}</p><h1>{title}</h1></div>{children && <div className="acts">{children}</div>}</header>
+  const parts = long ? (title.match(/[^，]+，?/g) ?? [title]) : null
+  return <header className={`vh ${long ? 'long' : ''}`}><div><p className="sub">{sub}</p><h1>{parts ? parts.map((part, index) => <span key={index}>{part}</span>) : title}</h1></div>{children && <div className="acts">{children}</div>}</header>
 }
 
 export function Stepper({ unit, label, showReset, onStep, onReset }: { unit: string; label: string; showReset: boolean; onStep: (amount: number) => void; onReset: () => void }) {

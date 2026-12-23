@@ -8,9 +8,17 @@ export function listAmount(cents: number, plus = false): string { return `${cent
 /** 右栏和标题用的整元；不到一块钱的写到分，免得「超了 ¥0」。 */
 export const wholeYuan = (cents: number) => formatCents(Math.abs(cents) < 100 ? cents : Math.round(cents / 100) * 100)
 export const signed = (cents: number) => formatCents(cents, true, '')
+/** 数量和单位之间用不换行空格，免得「19」和「天」拆到两行。 */
+export const qty = (n: number | string, unit: string): string => `${n}\u00A0${unit}`
 export function signedShort(cents: number): string {
   const value = Math.round(Math.abs(cents) / 100)
-  return `${cents < 0 ? '−' : '+'}${value >= 10000 ? `${formatCents(value / 100, false, '')}万` : value}`
+  const sign = cents < 0 ? '−' : '+'
+  if (value >= 1_000_000) return `${sign}${Math.round(value / 10000)}万`
+  if (value >= 10000) {
+    const wan = Math.round(value / 1000) / 10
+    return `${sign}${Number.isInteger(wan) ? wan : wan.toFixed(1)}万`
+  }
+  return `${sign}${value}`
 }
 export function percent(part: number, total: number): number { return total ? Math.round(part / total * 100) : 0 }
 

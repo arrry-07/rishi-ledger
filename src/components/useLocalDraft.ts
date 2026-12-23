@@ -81,12 +81,12 @@ export function useSaveLock() {
   const held = useRef(false)
   const [saving, setSaving] = useState(false)
   const { toast } = useApp()
-  const run = async (save: () => Promise<void>) => {
+  const run = async (save: () => Promise<void>, failMessage = '没有完成，账本没有改动的话再试一次') => {
     if (held.current) return
     held.current = true
     setSaving(true)
     try { await save() }
-    catch { toast('操作未完成，请核对账本后重试') }
+    catch { toast(failMessage) }
     finally { held.current = false; setSaving(false) }
   }
   return { saving, run }

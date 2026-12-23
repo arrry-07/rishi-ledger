@@ -32,18 +32,20 @@ const SAY: Record<RuleCode, string> = {
 
 const quoted = (names: string[]) => names.map((name) => `「${name}」`).join('')
 
+const SAVE_FAIL = '没有保存成功，刚填的还在，再试一次；一直不行就看看手机空间'
+
 /** 改账户、分类和固定收支：连点只写一次；规则不允许时刷新列表，按 code 说清原因和下一步。 */
 function useRuleSave() {
   const { refresh, toast } = useApp()
   const { saving, run } = useSaveLock()
-  const attempt = (write: () => Promise<void>, say: Say = {}) => run(async () => {
+  const attempt = (write: () => Promise<void>, say: Say = {}, failMessage?: string) => run(async () => {
     try { await write() }
     catch (error) {
       if (!(error instanceof LedgerRuleError)) throw error
       await refresh()
       toast(say[error.code] ?? (error.ruleNames.length ? `固定收支${quoted(error.ruleNames)}还在用，先改它们或暂停` : SAY[error.code]))
     }
-  })
+  }, failMessage)
   return { saving, attempt }
 }
 
@@ -69,13 +71,13 @@ export function BudgetPanel() {
   const chosenIcon = icon ?? (type === 'expense' ? 'wallet' : 'cash')
   const chosenColor = color ?? CATEGORY_COLORS.reduce((best, token) => uses(token) < uses(best) ? token : best)
   const saveTotal = async (cents: number) => { await repository.setMeta(BUDGET_KEY, cents); await refresh(); toast(cents ? `每月总预算改成 ${wholeYuan(cents)}` : '每月总预算改成不限', true) }
-  const saveCategory = (category: Category, cents: number) => attempt(async () => { await repository.putCategory({ ...category, monthlyBudgetCents: cents || null, updatedAt: Date.now() }); await refresh(); toast(cents ? `${category.name}预算改成 ${wholeYuan(cents)}` : `${category.name}预算改成不限`, true) })
+  const saveCategory = (category: Category, cents: number) => attempt(async () => { await repository.putCategory({ ...category, monthlyBudgetCents: cents || null, updatedAt: Date.now() }); await refresh(); toast(cents ? `${category.name}预算改成 ${wholeYuan(cents)}` : `${category.name}预算改成不限`, true) }, {}, SAVE_FAIL)
   const add = () => attempt(async () => {
     const saved = await repository.addCategory({ name, flow: type, icon: chosenIcon, colorToken: chosenColor })
     const revived = snapshot.categories.some((item) => item.id === saved.id)
     setName(''); setIcon(undefined); setColor(undefined); await refresh()
     toast(revived ? `恢复了删掉过的「${saved.name}」，预算和图标还是原来的` : `${FLOW_NAMES[type]}分类「${saved.name}」已添加`, true)
-  }, { empty_name: '先给分类起个名字', duplicate_name: `已经有叫「${name.trim()}」的分类，换个名字` })
+  }, { empty_name: '先给分类起个名字', duplicate_name: `已经有叫「${name.trim()}」的分类，换个名字` }, SAVE_FAIL)
   const remove = (item: Category) => attempt(async () => { await repository.removeCategory(item.id); await refresh(); toast(`「${item.name}」已删除，旧账目还显示原名`, true) })
   const restore = (item: Category) => attempt(async () => { await repository.restoreCategory(item.id); await refresh(); toast(`「${item.name}」已恢复`, true) }, { duplicate_name: `已经有在用的「${item.name}」，先删掉那个再恢复` })
   const trash = (item: Category) => PROTECTED(item) ? <span className="nodel" /> : <Tool label={`删除${item.name}`} disabled={saving} onClick={() => void remove(item)}><Icon name="trash" /></Tool>
@@ -144,7 +146,7 @@ function AccountDrawer({ account, balance, onClose }: { account: Account; balanc
     if (!Object.keys(changes).length) { onClose(); return }
     await repository.editAccount(account.id, changes)
     await refresh(); onClose(); toast('账户已更新', true)
-  }, { empty_name: '先给账户起个名字', duplicate_name: '已经有同名账户，换一个名字', invalid_amount: '余额数字太大了，核对一下' })
+  }, { empty_name: '先给账户起个名字', duplicate_name: '已经有同名账户，换一个名字', invalid_amount: '余额数字太大了，核对一下' }, SAVE_FAIL)
   const disable = () => attempt(async () => {
     await repository.disableAccount(account.id)
     await refresh(); onClose(); toast(`「${account.name}」已停用`, true)
@@ -184,7 +186,7 @@ export function AccountsPanel() {
     const revived = snapshot.accounts.some((item) => item.id === saved.id)
     setName(''); await refresh()
     toast(!revived ? '新账户已添加' : `恢复了停用过的「${saved.name}」，旧账目接上了${saved.kind === kind ? '' : `，类型还是${kindName(saved.kind)}`}`, true)
-  }, { empty_name: '先给账户起个名字', duplicate_name: '已经有同名账户，换一个名字' })
+  }, { empty_name: '先给账户起个名字', duplicate_name: '已经有同名账户，换一个名字' }, SAVE_FAIL)
   const restore = (item: Account) => attempt(async () => { await repository.restoreAccount(item.id); await refresh(); toast(`「${item.name}」已恢复`, true) }, { duplicate_name: `已经有在用的「${item.name}」，先给那个改名再恢复` })
   const stoppedRows = stopped.map((item) => <Row key={item.id} badge={accountLook(item.kind)} title={item.name} hint={kindHint(item)}><Button small aria-label={`恢复${item.name}`} disabled={saving} onClick={() => void restore(item)}>恢复</Button></Row>)
   return <>
@@ -276,7 +278,7 @@ function RuleDrawer({ rule, onClose }: { rule: RecurringRule; onClose: () => voi
     if (!Object.keys(changes).length && !gone) { onClose(); return }
     await repository.editRecurringRule(rule.id, changes, todayISO())
     await refresh(); onClose(); toast('固定收支已更新', true)
-  })
+  }, {}, SAVE_FAIL)
   return <Drawer title="修改固定收支" sub={rule.title} inlineFeedback={false} onClose={onClose}>
     <form className="form" onSubmit={submit(save)}>
       {gone && <p className="msg">原来的{gone}。换成在用的再保存{rule.enabled ? '' : '，然后点「启用」'}。</p>}
@@ -300,7 +302,7 @@ export function RepeatPanel() {
     if (typeof next === 'string') { toast(next); return }
     await repository.putRecurringRule({ id: uid('rule'), ...next, enabled: true, startDate: todayISO(), lastTriggeredDate: null, updatedAt: Date.now(), deletedAt: null })
     fields.set({ title: '', amount: '' }); await refresh(); toast('固定收支已添加', true)
-  })
+  }, {}, SAVE_FAIL)
   const toggle = (rule: RecurringRule) => {
     // 账户停用或分类删掉了的，启用前要先改
     if (!rule.enabled && gone(rule)) { setEditing(rule.id); return }

@@ -41,7 +41,7 @@ test('编辑保存只合并改动，保留其他标签新金额、星标和照�
   })
   await drawer.locator('button[type=submit]').click()
   await expect(app.locator('.tx.fresh')).toContainText('78.50')
-  await expect(app.locator('.tx.fresh .nt svg')).toHaveCount(1)
+  await expect(app.locator('.tx.fresh .meta svg')).toHaveCount(1)
   await expect(app.locator('.tx.fresh')).toContainText('改备注')
 })
 
