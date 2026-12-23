@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test'
-import { expect, go, mockCloudLedger, test, undo } from './app'
+import { expect, go, mockCloudLedger, openSyncCode, test, undo } from './app'
 
 /** 现在是 2026-12-20，每月 15 号的规则上次处理到 11 月，12 月 15 日那期漏了。 */
 const rule = { id: 'phone', title: '测试话费', type: 'expense', amountCents: 3000, categoryId: 'cat-food', accountId: 'account-wechat', cadence: 'monthly', dayOfPeriod: 15, autoPost: false, enabled: true, startDate: '2026-10-01', lastTriggeredDate: '2026-11-15', updatedAt: Date.parse('2026-11-15T09:00:00+08:00'), deletedAt: null }
@@ -100,6 +100,7 @@ test('另一台已处理过的那期：没对完账不补，连不上时改为�
   await restore(app, { autoPost: true, dayOfPeriod: 22, lastTriggeredDate: '2026-11-22' })
   await go(app, 'settings', 'sync')
   const card = app.locator('#set-sync')
+  await openSyncCode(card)
   await card.getByLabel('开启口令').fill('demo-setup')
   await card.getByRole('button', { name: '生成同步码并开启' }).click()
   await expect(card).toContainText(/已开启云同步|已同步/)
@@ -114,6 +115,7 @@ test('另一台已处理过的那期：没对完账不补，连不上时改为�
   await other.clock.install({ time: new Date('2026-12-20T12:00:00+08:00') })
   await other.goto('/#settings/sync')
   const second = other.locator('#set-sync')
+  await openSyncCode(second)
   await second.getByRole('radio', { name: '另一台已经开了' }).click()
   await second.locator('#cloud-code-in').fill(code)
   await second.getByRole('button', { name: '连接并同步' }).click()

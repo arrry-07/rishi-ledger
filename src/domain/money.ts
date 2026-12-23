@@ -77,6 +77,11 @@ export function calculateAccountBalances(accounts: Account[], transactions: Tran
   return [...byAccount.values()]
 }
 
+export function initialBalanceFor(account: Account, transactions: Transaction[], actualBalanceCents: number): number {
+  const [balance] = calculateAccountBalances([{ ...account, initialBalanceCents: 0, deletedAt: null }], transactions)
+  return actualBalanceCents - balance.balanceCents
+}
+
 export function netWorthCents(accounts: Account[], transactions: Transaction[]): number {
   const balances = calculateAccountBalances(accounts, transactions)
   const included = new Set(accounts.filter((account) => account.includeInNetWorth && !account.deletedAt).map((account) => account.id))

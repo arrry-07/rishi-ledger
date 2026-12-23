@@ -8,12 +8,13 @@ const SOLD = /(?<!外)卖(?!家|方|场|[^，。]{0,6}的(?:人|阿姨|大妈|�
 const SPENDING = /花了|花费|付了|支付(?!宝)|买|交了|交(?:学费|房租)|支出|消费|充值|请客/
 const USUALLY_IN = /收入|收到|工资|奖学金|奖金|报销|红包|稿费|兼职|家教|生活费|收益|利息|压岁钱|补贴|中奖/
 
-export function inferFlow(text: string): 'income' | 'expense' {
+export function inferFlow(text: string): 'income' | 'expense' | undefined {
   if (CLEARLY_OUT.test(text)) return 'expense'
   if (/花了|付了/.test(text)) return 'expense'
   if (CLEARLY_IN.test(text) || SOLD.test(text)) return 'income'
   if (SPENDING.test(text)) return 'expense'
-  return USUALLY_IN.test(text) ? 'income' : 'expense'
+  if (USUALLY_IN.test(text)) return 'income'
+  if (/付款|花掉|开销|开支|用了|用掉|[花付]\s*[¥\d零一二两三四五六七八九十百千万]/.test(text)) return 'expense'
 }
 
 const MOVE = /转|提现|存|取|充|划|还/

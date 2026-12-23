@@ -9,14 +9,14 @@ import { parseAlipayCsv } from '../../domain/csv/alipayParser'
 import { deduplicateTransactions, type ImportedTransaction } from '../../domain/csv/deduplicator'
 import { parseWechatCsv } from '../../domain/csv/wechatParser'
 import { cloudSync } from '../../domain/sync/cloudSync'
-import { LedgerSizeError, MAX_ARCHIVE_BYTES } from '../../domain/sync/ledgerInput'
 import { bindDirectoryAndSync, supportsDirectorySync } from '../../domain/sync/fileSystemSync'
 import { decodeQrChunksWithPassword, encodeQrChunksWithPassword, parseQrPayloads, qrDataUrl, type QrChunk } from '../../domain/sync/qrTransfer'
 import type { LedgerSnapshot, Transaction } from '../../domain/types'
+import { checkBackupSize } from '../../lib/backup'
 import { dayLabel, todayISO, toISO } from '../../lib/date'
 import { downloadBlob, listAmount, uid, yuan } from '../../lib/format'
-import { accountFor, categoryFor } from '../../lib/ledger'
-import { Camera, FileButton, reason } from './shared'
+import { accountFor, categoryFor, pickable } from '../../lib/ledger'
+import { Camera, FileButton, reason, saveZip } from './shared'
 
 const archive = () => import('../../domain/sync/archiveZip')
 /** 同步文件和二维码都不带图片内容、API Key 和 PIN。 */
@@ -28,11 +28,12 @@ export function BackupPanel() {
   const last = snapshot.meta.find((item) => item.key === 'lastBackupAt')?.value
   const backedUp = async () => { await repository.setMeta('lastBackupAt', Date.now()); await refresh() }
   const exportJson = async () => { downloadBlob((await archive()).exportLedgerJson(snapshot), `日拾备份-${todayISO()}.json`); await backedUp(); toast('JSON 已导出，不含图片') }
-  const exportZip = async () => { try { downloadBlob(await (await archive()).exportLedgerZip(snapshot), `日拾备份-${todayISO()}.zip`); await backedUp(); toast('ZIP 已导出，图片在里面') } catch (error) { toast(reason(error, 'ZIP 没有导出来')) } }
+  const exportZip = async () => { try { await saveZip(snapshot); await refresh(); toast('ZIP 已导出，图片在里面') } catch (error) { toast(reason(error, 'ZIP 没有导出来')) } }
   const restore = async (file: File) => {
     try {
-      if (file.size > MAX_ARCHIVE_BYTES) throw new LedgerSizeError()
-      const zip = file.name.toLowerCase().endsWith('.zip') ? await (await archive()).importLedgerZip(await file.arrayBuffer()) : null
+      const zipped = file.name.toLowerCase().endsWith('.zip')
+      checkBackupSize(file.size, zipped)
+      const zip = zipped ? await (await archive()).importLedgerZip(await file.arrayBuffer()) : null
       const data = zip ?? JSON.parse(await file.text()) as Partial<LedgerSnapshot>
       if (!Array.isArray(data?.transactions)) throw new Error('这不是日拾导出的备份，没有恢复')
       await repository.mergeSnapshot(data)
@@ -108,10 +109,11 @@ export function BinPanel() {
   </Card>
 }
 
-/** 预览最多列这么多笔，再多页面会卡。 */
+/** 预览一次多列这么多笔，全列出来页面会卡。 */
 const LISTED = 200
 type Platform = 'wechat' | 'alipay'
-interface Preview { platform: Platform; encoding: string; added: ImportedTransaction[]; duplicates: ImportedTransaction[] }
+/** changed 是用户在预览里改过的分类（账目 id → 分类 id），只管这一次导入：换文件或取消就跟着预览一起丢掉。 */
+interface Preview { platform: Platform; encoding: string; added: ImportedTransaction[]; duplicates: ImportedTransaction[]; changed: Record<string, string>; listed: number }
 interface Batch { createdAt?: number; transactionIds?: string[]; journalIds?: string[] }
 
 export function ImportPanel() {
@@ -121,7 +123,11 @@ export function ImportPanel() {
   const [problem, setProblem] = useState('')
   const request = useRef(0)
   const { saving, run } = useSaveLock()
-  const category = (item: ImportedTransaction) => categoryFor(snapshot.categories, item.category, item.type === 'income' ? 'income' : 'expense')
+  const flowOf = (item: ImportedTransaction) => item.type === 'income' ? 'income' as const : 'expense' as const
+  const category = (item: ImportedTransaction) => ix.categories.find((entry) => entry.id === preview?.changed[item.id]) ?? categoryFor(snapshot.categories, item.category, flowOf(item))
+  const recategorize = (items: ImportedTransaction[], categoryId: string) => setPreview((current) => current && { ...current, changed: { ...current.changed, ...Object.fromEntries(items.map((item) => [item.id, categoryId])) } })
+  /** 备注相同、收支相同而分类还不一样的其余几笔。 */
+  const namesakes = (item: ImportedTransaction) => preview!.added.filter((other) => other.id !== item.id && other.type === item.type && other.note === item.note && category(other).id !== category(item).id)
   const read = async (file: File) => {
     const id = ++request.current
     setProblem('')
@@ -131,7 +137,7 @@ export function ImportPanel() {
       const buffer = await file.arrayBuffer()
       const parsed = platform === 'wechat' ? await parseWechatCsv(buffer) : await parseAlipayCsv(buffer)
       const { added, duplicates } = deduplicateTransactions(parsed.rows, snapshot.transactions)
-      if (request.current === id) setPreview({ platform, encoding: parsed.encoding, added, duplicates })
+      if (request.current === id) setPreview({ platform, encoding: parsed.encoding, added, duplicates, changed: {}, listed: LISTED })
     } catch (error) { if (request.current === id) setProblem(reason(error, '这个文件读不出账单')) }
   }
   const confirm = async () => {
@@ -157,7 +163,7 @@ export function ImportPanel() {
   }).filter(({ value }) => value.transactionIds?.length || value.journalIds?.length)
     .sort((a, b) => (b.value.createdAt ?? 0) - (a.value.createdAt ?? 0)).slice(0, 5)
   const revert = async (key: string) => { await repository.revertImportBatch(key.slice('batch:'.length)); await refresh(); toast('这一批已撤销', true) }
-  const list = preview?.added.slice(0, LISTED) ?? []
+  const list = preview?.added.slice(0, preview.listed) ?? []
   return <>
     <Card>
       <Row title="账单来源"><Seg label="账单来源" value={platform} options={[['wechat', '微信'], ['alipay', '支付宝']]} onChange={(value) => { request.current++; setPlatform(value); setPreview(null); setProblem('') }} /></Row>
@@ -166,7 +172,18 @@ export function ImportPanel() {
     </Card>
     {preview && <Card title="会写入这些">
       <Row wide title={`新增 ${preview.added.length} 笔，重复 ${preview.duplicates.length} 笔会跳过`} hint={`${preview.platform === 'wechat' ? '微信' : '支付宝'}账单（${preview.encoding}），其中内部转账 ${preview.added.filter((item) => item.type === 'transfer').length} 笔`}><Button onClick={() => setPreview(null)}>取消</Button><Button kind="pri" disabled={saving || !preview.added.length} onClick={() => void run(confirm)}>确认导入</Button></Row>
-      {list.length > 0 && <div className="preview">{list.map((item) => <Row key={item.id} badge={ix.badge(category(item).id, item.type)} title={item.note} hint={`${item.date} ${item.time}，${item.type === 'transfer' ? '转账' : category(item).name}`}><span className={`num ${item.type === 'income' ? 'in' : ''}`}>{listAmount(item.amountCents, item.type === 'income')}</span></Row>)}{preview.added.length > LISTED && <p className="foot-note">还有 {preview.added.length - LISTED} 笔没有列出，会一起写入</p>}</div>}
+      {list.length > 0 && <div className="preview">
+        {list.map((item) => {
+          const chosen = category(item)
+          const transfer = item.type === 'transfer'
+          const same = preview.changed[item.id] ? namesakes(item) : []
+          return <Row key={item.id} badge={ix.badge(chosen.id, item.type)} title={item.note} hint={`${item.date} ${item.time}${transfer ? '，转账' : ''}`} below={same.length > 0 && <Button small onClick={() => recategorize(same, chosen.id)}>同名的 {same.length} 笔一起改</Button>}>
+            {!transfer && <select aria-label={`${item.note}的分类`} value={chosen.id} onChange={(event) => recategorize([item], event.target.value)}>{pickable(ix.categories, flowOf(item)).map((entry) => <option key={entry.id} value={entry.id}>{entry.name}</option>)}</select>}
+            <span className={`num ${item.type === 'income' ? 'in' : ''}`}>{listAmount(item.amountCents, item.type === 'income')}</span>
+          </Row>
+        })}
+        {preview.added.length > list.length && <><p className="foot-note">还有 {preview.added.length - list.length} 笔没有列出，会一起写入</p><div className="do-row"><Button small onClick={() => setPreview({ ...preview, listed: preview.listed + LISTED })}>再列 {Math.min(LISTED, preview.added.length - list.length)} 笔</Button></div></>}
+      </div>}
     </Card>}
     {batches.length > 0 && <Card title="写入记录">{batches.map(({ key, value }) => <Row key={key} title={key.startsWith('batch:import-') ? '账单导入' : '记账'} hint={`${dayLabel(toISO(new Date(value.createdAt ?? 0)))}写入，${value.transactionIds?.length ?? 0} 笔账，${value.journalIds?.length ?? 0} 条记事`}><Button small onClick={() => void revert(key)}>撤销这一批</Button></Row>)}</Card>}
   </>

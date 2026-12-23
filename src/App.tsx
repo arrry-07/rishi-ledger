@@ -93,7 +93,12 @@ export default function App() {
 
   const pin = snapshot?.meta.find((item) => item.key === 'pinAuth')?.value as PinRecord | undefined
   useEffect(() => {
-    const lockFromOtherTab = () => {
+    const lockFromOtherTab = ({ data }: MessageEvent) => {
+      // 别的标签页关掉了隐私锁：数据库里确实没有了才放开这一页
+      if (data === 'off') {
+        void repository.getMeta<PinRecord | null>('pinAuth').then(async (record) => { if (!record) { await refresh(); setLocked(false); setLockReadFailed(false) } }).catch(() => {})
+        return
+      }
       setLocked(true)
       setLockVersion((version) => version + 1)
       void refresh().then(() => setLockReadFailed(false), () => setLockReadFailed(true))
@@ -198,7 +203,7 @@ export default function App() {
   const open = useCallback((layer: Layer) => setLayers((current) => [...current, layer]), [])
   const write = useCallback(() => go('today', 'cin'), [go])
   const nextSkin = useCallback(() => { const next = CYCLE[(CYCLE.findIndex((item) => item.id === look.skin) + 1) % CYCLE.length]; setLook({ skin: next.id }); toast(`风格：${next.name}`) }, [look.skin, setLook, toast])
-  const undo = async (action: UndoAction) => { setNotice(null); const done = await undoStack.undo(action); await refresh(); if (done) toast('已撤销') }
+  const undo = async (action: UndoAction) => { setNotice(null); const done = await undoStack.undo(action); await refresh(); toast(done ? '已撤销' : '没撤销成，这条内容后来又变过') }
   const lock = useCallback(() => {
     if (pin) {
       setLocked(true)

@@ -1,15 +1,16 @@
 import { useRef, useState } from 'react'
 import { useLocalDraft, useSaveLock } from './useLocalDraft'
 import { useApp } from '../app-context'
-import { repository } from '../db/repository'
+import { LedgerRuleError, repository } from '../db/repository'
 import { inputCents, toCents } from '../domain/money'
 import type { JournalEntry, MediaAsset, Transaction } from '../domain/types'
 import { dayLabel } from '../lib/date'
 import { listAmount, splitTags } from '../lib/format'
-import { MOODS, pickable } from '../lib/ledger'
+import { linkedTransactions, MOODS, pickable } from '../lib/ledger'
 import { filesToAssets } from '../lib/photos'
 import { Icon, Tile } from './icons'
 import { AddPhotos, PendingPhotos, PhotoInput, PhotoStrip, type PhotoOwner } from './photos'
+import { FootBar } from './kit'
 import { Drawer, Field, Seg, Star } from './ui'
 
 export function TxRow({ item, fresh, photos, gallery, dated }: { item: Transaction; fresh?: boolean; photos?: boolean; gallery?: string[]; dated?: boolean }) {
@@ -43,7 +44,7 @@ export function JournalRow({ item, fresh, large, gallery, linked = [] }: { item:
     <Star on={item.highlight} label={item.highlight ? '取消「有意义」' : '标为有意义'} onClick={() => void toggle()} />
     {!repeated && body && <p className="bd">{body}</p>}
     <PhotoStrip ids={item.assetIds} large={large} gallery={gallery} />
-    <div className="meta">{item.mood && <span>{item.mood}</span>}{linked.map((entry) => <button key={entry.id} type="button" className="mini" title="编辑这笔账" onClick={() => open({ kind: 'tx', record: entry })}><span className={`num ${entry.type === 'income' ? 'in' : ''}`}>{listAmount(Math.abs(entry.amountCents), entry.type === 'income')}</span></button>)}{item.tags.map((tag) => <span key={tag}>#{tag}</span>)}<AddPhotos owner={{ kind: 'journal', record: item }} /></div>
+    <div className="meta">{item.mood && <span>{item.mood}</span>}{linked.map((entry) => <button key={entry.id} type="button" className="mini" title="编辑这笔账" onClick={() => open({ kind: 'tx', record: entry })}><span className={`num ${entry.type === 'income' ? 'in' : ''}`}>{listAmount(Math.abs(entry.amountCents), entry.type === 'income')}</span>{entry.date !== item.date && <span>{dayLabel(entry.date)}</span>}</button>)}{item.tags.map((tag) => <span key={tag}>#{tag}</span>)}<AddPhotos owner={{ kind: 'journal', record: item }} /></div>
   </article>
 }
 
@@ -93,23 +94,54 @@ function useEditor<T extends object>(owner: PhotoOwner, initial: T) {
 }
 
 function EditorActions({ onDelete, onClose, saving, clear }: { saving: boolean; clear?: () => void; onDelete: () => void; onClose: () => void }) {
-  return <div className="rva"><button type="button" className="btn ghost" onClick={onDelete}><Icon name="trash" />删除</button>{clear && <button type="button" className="link sm" onClick={clear}>清空草稿</button>}<span className="sp" /><button type="button" className="btn" onClick={onClose}>取消</button><button disabled={saving} type="submit" className="btn pri">保存</button></div>
+  return <FootBar><button type="button" className="btn ghost" onClick={onDelete}><Icon name="trash" />删除</button>{clear && <button type="button" className="link sm" onClick={clear}>清空草稿</button>}<span className="sp" /><button type="button" className="btn" onClick={onClose}>取消</button><button disabled={saving} type="submit" className="btn pri">保存</button></FootBar>
+}
+
+/** 停用了的账户不在列表里，账目还记在它上面时要补上原名，不然下拉框会悄悄显示成第一个。 */
+function AccountOptions({ value }: { value: string }) {
+  const { ix } = useApp()
+  return <>
+    {!ix.accounts.some((item) => item.id === value) && <option value={value}>{value ? `${ix.account(value)?.name ?? '原账户'}（已停用）` : '没选'}</option>}
+    {ix.accounts.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+  </>
+}
+
+const clip = (text: string) => text.length > 12 ? `${text.slice(0, 12)}…` : text
+/** 记事里手动勾过、还没保存的账目；没动过的照账本现状。 */
+const NO_LINKS: Record<string, boolean> = {}
+
+/** 保存时发现关联对不上：刷新列表，让人重选。别的错误交给通用提示。 */
+async function onBadLink(error: unknown, refresh: () => Promise<void>, toast: (message: string) => void): Promise<void> {
+  if (!(error instanceof LedgerRuleError) || error.code !== 'invalid_link') throw error
+  await refresh()
+  toast('关联的记事或账目已删除，或不是同一天。重新选一下再保存')
 }
 
 export function TxEditor({ record, onClose }: { record: Transaction; onClose: () => void }) {
   const { ix, refresh, toast } = useApp()
-  const photos = useEditor({ kind: 'tx', record }, { ...record, amount: inputCents(record.amountCents), tagText: record.tags.join(' ') })
+  const original = record.linkedJournalId ?? ''
+  const photos = useEditor({ kind: 'tx', record }, { ...record, amount: inputCents(record.amountCents), tagText: record.tags.join(' '), link: original })
   const { form, set } = photos
   if (!photos.ready) return null
+  const sameDay = ix.journalsOn(form.date)
+  // 原来关联的那条不在这一天：照样列着，不选别的就一直保留
+  const kept = original && !sameDay.some((item) => item.id === original) ? ix.journals.find((item) => item.id === original) : undefined
+  const gone = original && !ix.journals.some((item) => item.id === original)
+  const redate = (date: string) => {
+    const stays = !form.link || form.link === original || ix.journalsOn(date).some((item) => item.id === form.link)
+    set({ date, ...(!stays && { link: original }) })
+  }
   const choices = form.type === 'transfer' ? ix.categories.filter((item) => item.id === form.categoryId) : pickable(ix.categories, form.type)
   const save = async () => {
     const amountCents = toCents(form.amount)
     if (amountCents <= 0) { toast('金额要大于 0'); return }
-    const { amount, tagText, ...changes } = photos.changes
+    const { amount, tagText, link, ...changes } = photos.changes
+    if (link !== undefined) changes.linkedJournalId = link || undefined
     if (amount !== undefined) changes.amountCents = amountCents
     if (tagText !== undefined) changes.tags = splitTags(tagText)
     if (changes.note !== undefined) changes.note = form.note.trim() || ix.category(form.categoryId)?.name || '未命名'
-    await repository.saveTransaction({ id: record.id, changes, draftKey: photos.draftKey }, photos.added, photos.removed)
+    try { await repository.saveTransaction({ id: record.id, changes, draftKey: photos.draftKey }, photos.added, photos.removed) }
+    catch (error) { await onBadLink(error, refresh, toast); return }
     photos.reset(); await refresh(); onClose(); toast('改好了', true)
   }
   const remove = async () => { await repository.softDeleteTransaction(record.id); photos.clear(); await refresh(); onClose(); toast('删掉了一笔', true) }
@@ -119,12 +151,18 @@ export function TxEditor({ record, onClose }: { record: Transaction; onClose: ()
         {form.type !== 'transfer' && <div className="full"><Seg label="收支类型" value={form.type} options={[['expense', '支出'], ['income', '收入']]} onChange={(type) => set({ type, categoryId: pickable(ix.categories, type)[0]?.id ?? form.categoryId })} /></div>}
         <Field label="金额（元）"><input type="text" className="num" inputMode="decimal" value={form.amount} onChange={(event) => set({ amount: event.target.value })} /></Field>
         <Field label="分类"><select value={form.categoryId} onChange={(event) => set({ categoryId: event.target.value })}>{!choices.some((item) => item.id === form.categoryId) && <option value={form.categoryId}>{ix.category(form.categoryId)?.name ?? '未分类'}</option>}{choices.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></Field>
-        <Field label="日期"><input type="date" required value={form.date} onChange={(event) => set({ date: event.target.value })} /></Field>
+        <Field label="日期"><input type="date" required value={form.date} onChange={(event) => redate(event.target.value)} /></Field>
         <Field label="时间"><input type="time" value={form.time} onChange={(event) => set({ time: event.target.value })} /></Field>
-        <Field label={form.type === 'transfer' ? '转出账户' : '账户'} full={form.type !== 'transfer'}><select value={form.accountId} onChange={(event) => set({ accountId: event.target.value })}>{ix.accounts.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></Field>
-        {form.type === 'transfer' && <Field label="转入账户"><select value={form.targetAccountId ?? ''} onChange={(event) => set({ targetAccountId: event.target.value })}>{ix.accounts.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></Field>}
+        <Field label={form.type === 'transfer' ? '转出账户' : '账户'} full={form.type !== 'transfer'}><select value={form.accountId} onChange={(event) => set({ accountId: event.target.value })}><AccountOptions value={form.accountId} /></select></Field>
+        {form.type === 'transfer' && <Field label="转入账户"><select value={form.targetAccountId ?? ''} onChange={(event) => set({ targetAccountId: event.target.value })}><AccountOptions value={form.targetAccountId ?? ''} /></select></Field>}
         <Field label="备注" full><input type="text" value={form.note} onChange={(event) => set({ note: event.target.value })} /></Field>
         <Field label="标签" full><input type="text" value={form.tagText} placeholder="用空格分开" onChange={(event) => set({ tagText: event.target.value })} /></Field>
+        <Field label="关联记事" full><select value={form.link} onChange={(event) => set({ link: event.target.value })}>
+          <option value="">不关联</option>
+          {gone && <option value={original}>原记事已删除，找回后自动接上</option>}
+          {kept && <option value={kept.id}>{dayLabel(kept.date)}：{kept.title}</option>}
+          {sameDay.map((item) => <option key={item.id} value={item.id}>{item.title}</option>)}
+        </select></Field>
         <label className="check full"><input type="checkbox" checked={form.worthy} onChange={(event) => set({ worthy: event.target.checked })} />值得的花费，放进回顾</label>
         {photos.field}
       </div>
@@ -134,19 +172,43 @@ export function TxEditor({ record, onClose }: { record: Transaction; onClose: ()
 }
 
 export function JournalEditor({ record, onClose }: { record: JournalEntry; onClose: () => void }) {
-  const { refresh, toast } = useApp()
-  const photos = useEditor({ kind: 'journal', record }, { ...record, tagText: record.tags.join(' ') })
+  const { ix, refresh, toast } = useApp()
+  const photos = useEditor({ kind: 'journal', record }, { ...record, tagText: record.tags.join(' '), links: NO_LINKS })
   const { form, set } = photos
   if (!photos.ready) return null
+  const linked = linkedTransactions(ix.tx, record.id)
+  const bills = [...ix.txOn(form.date), ...linked.filter((item) => item.date !== form.date)]
+  const picked = (item: Transaction) => form.links[item.id] ?? item.linkedJournalId === record.id
+  const relink = (links: Record<string, boolean>) => Object.keys(links).length ? links : NO_LINKS
+  const pick = (item: Transaction, on: boolean) => {
+    const links = { ...form.links }
+    if (on === (item.linkedJournalId === record.id)) delete links[item.id]
+    else links[item.id] = on
+    set({ links: relink(links) })
+  }
+  // 换了日期，刚勾上的原那天账目跟着取消；已经关联的不动
+  const redate = (date: string) => set({ date, links: relink(Object.fromEntries(Object.entries(form.links).filter(([id, on]) => !on || ix.txOn(date).some((item) => item.id === id)))) })
+  const moving = (item: Transaction) => {
+    if (!item.linkedJournalId || item.linkedJournalId === record.id) return ''
+    const other = ix.journalFor(item.id)
+    const from = other ? `「${clip(other.title)}」` : '一条已删除的记事'
+    return picked(item) ? `保存后从${from}移过来` : `现在记在${from}`
+  }
   const save = async () => {
     const title = form.title.trim() || form.body.trim().slice(0, 18)
     if (!title) { toast('写几个字再保存'); return }
-    const { tagText, ...changes } = photos.changes
+    const { tagText, links, ...changes } = photos.changes
     if (tagText !== undefined) changes.tags = splitTags(tagText)
     if (changes.title !== undefined) changes.title = title
     if (changes.body !== undefined) changes.body = form.body.trim()
     if ('mood' in changes) changes.mood = form.mood?.trim() || undefined
-    await repository.saveJournal({ id: record.id, changes, draftKey: photos.draftKey }, photos.added, photos.removed)
+    // 草稿里只记勾过什么，完整列表按现在的账本拼，不会把别处刚关联的解掉
+    const ids = links && [
+      ...linked.filter((item) => links[item.id] !== false),
+      ...ix.txOn(form.date).filter((item) => links[item.id] && item.linkedJournalId !== record.id)
+    ].map((item) => item.id)
+    try { await repository.saveJournal({ id: record.id, changes, draftKey: photos.draftKey }, photos.added, photos.removed, ids) }
+    catch (error) { await onBadLink(error, refresh, toast); return }
     photos.reset(); await refresh(); onClose(); toast('改好了', true)
   }
   const remove = async () => { await repository.softDeleteJournal(record.id); photos.clear(); await refresh(); onClose(); toast('删掉了一条记事', true) }
@@ -155,11 +217,18 @@ export function JournalEditor({ record, onClose }: { record: JournalEntry; onClo
       <div className="fgrid">
         <Field label="标题" full><input type="text" value={form.title} onChange={(event) => set({ title: event.target.value })} /></Field>
         <Field label="正文" full><textarea className="box" rows={4} value={form.body} onChange={(event) => set({ body: event.target.value })} /></Field>
-        <Field label="日期"><input type="date" required value={form.date} onChange={(event) => set({ date: event.target.value })} /></Field>
+        <Field label="日期"><input type="date" required value={form.date} onChange={(event) => redate(event.target.value)} /></Field>
         <Field label="心情"><input type="text" list="mood-words" value={form.mood ?? ''} placeholder="松弛、充实、开心" onChange={(event) => set({ mood: event.target.value })} /></Field>
         <datalist id="mood-words">{MOODS.slice(1).map((item) => <option key={item} value={item} />)}</datalist>
         <Field label="标签" full><input type="text" value={form.tagText} placeholder="成长 人与人 远方" onChange={(event) => set({ tagText: event.target.value })} /></Field>
         <label className="check full"><input type="checkbox" checked={form.highlight} onChange={(event) => set({ highlight: event.target.checked })} />有意义的事</label>
+        <div className="f full links" role="group" aria-label="关联账目"><span>关联账目</span>
+          {bills.map((item) => <label key={item.id} className="check"><input type="checkbox" checked={picked(item)} onChange={(event) => pick(item, event.target.checked)} />
+            <span>{item.note}<small>{[item.date !== form.date && dayLabel(item.date), item.type === 'transfer' ? '转账' : ix.category(item.categoryId)?.name, moving(item)].filter(Boolean).join('，')}</small></span>
+            <span className={`amt ${item.type === 'income' ? 'in' : ''}`}>{listAmount(Math.abs(item.amountCents), item.type === 'income')}</span>
+          </label>)}
+          {!bills.length && <p className="mu sm">这天还没有账目</p>}
+        </div>
         {photos.field}
       </div>
       <EditorActions saving={photos.saving || photos.compressing} clear={photos.dirty ? photos.clear : undefined} onDelete={() => void photos.run(remove)} onClose={() => { photos.clear(); onClose() }} />

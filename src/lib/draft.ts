@@ -1,5 +1,5 @@
 import { inputCents, toCents } from '../domain/money'
-import type { JournalEntry, LedgerSnapshot, Transaction } from '../domain/types'
+import type { Account, JournalEntry, LedgerSnapshot, Transaction } from '../domain/types'
 import type { ParseResult } from '../domain/nlp/types'
 import { accountFor, categoryFor } from './ledger'
 import { uid } from './format'
@@ -17,6 +17,13 @@ interface Live { said: string; dropped: string[] }
 
 const text = (value: unknown, fallback = '') => typeof value === 'string' ? value : fallback
 const list = (value: unknown): string[] => Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : []
+
+/** 逐项填转账的两头：转出按名字找，转入不能和它相同，没选过或选的已经不能用就取另一个。只有一个账户时没有 target。 */
+export function transferPair(accounts: Account[], from: string, to?: string) {
+  const source = accountFor(accounts, from)
+  const others = accounts.filter((item) => !item.deletedAt && item.id !== source?.id)
+  return { source, others, target: others.find((item) => item.name === to) ?? others[0] }
+}
 
 /** 解析结果 → 草稿。大模型返回的字段可能不全，金额也可能是「元」，在这里统一。 */
 export function toDraft(result: ParseResult, snapshot: LedgerSnapshot, date: string, extraTags: string[]): Draft {

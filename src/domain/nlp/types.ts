@@ -1,4 +1,4 @@
-import type { FlowType } from '../types'
+import type { Category, FlowType } from '../types'
 
 export type ParseSource = 'local' | 'ai'
 
@@ -7,6 +7,7 @@ export interface NLPContext {
   time?: string
   accounts?: string[]
   categories?: string[]
+  categoryRows?: readonly Pick<Category, 'id' | 'name' | 'flow' | 'deletedAt'>[]
 }
 
 export interface TransactionDraft {

@@ -1,3 +1,5 @@
+import { withoutSecrets } from './archiveZip'
+import { toBase64Url } from './accountProtocol'
 import { inflateLedger, LedgerSizeError, MAX_LEDGER_BYTES } from './ledgerInput'
 import { deflateSync, strToU8 } from 'fflate'
 import QRCode from 'qrcode'
@@ -9,12 +11,6 @@ export interface QrChunk {
   payload: string
 }
 
-function base64Url(bytes: Uint8Array): string {
-  let binary = ''
-  for (const byte of bytes) binary += String.fromCharCode(byte)
-  return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
-}
-
 function fromBase64Url(value: string): Uint8Array {
   const normalized = value.replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - value.length % 4) % 4)
   const binary = atob(normalized)
@@ -22,10 +18,10 @@ function fromBase64Url(value: string): Uint8Array {
 }
 
 export function encodeQrChunks(snapshot: Partial<LedgerSnapshot>, chunkSize = 1200): QrChunk[] {
-  const plain = strToU8(JSON.stringify(snapshot))
+  const plain = strToU8(JSON.stringify(withoutSecrets(snapshot)))
   if (plain.length > MAX_LEDGER_BYTES) throw new LedgerSizeError()
   const compressed = deflateSync(plain)
-  const encoded = base64Url(compressed)
+  const encoded = toBase64Url(compressed)
   const total = Math.max(1, Math.ceil(encoded.length / chunkSize))
   return Array.from({ length: total }, (_, index) => ({ index, total, payload: `FOLIO1.${index + 1}.${total}.${encoded.slice(index * chunkSize, (index + 1) * chunkSize)}` }))
 }
@@ -36,7 +32,7 @@ async function deriveTransferKey(password: string, salt: Uint8Array): Promise<Cr
 }
 
 export async function encodeQrChunksWithPassword(snapshot: Partial<LedgerSnapshot>, password: string, chunkSize = 1200): Promise<QrChunk[]> {
-  const plain = strToU8(JSON.stringify(snapshot))
+  const plain = strToU8(JSON.stringify(withoutSecrets(snapshot)))
   if (plain.length > MAX_LEDGER_BYTES) throw new LedgerSizeError()
   const compressed = deflateSync(plain)
   let payloadBytes = compressed
@@ -52,7 +48,7 @@ export async function encodeQrChunksWithPassword(snapshot: Partial<LedgerSnapsho
     payloadBytes.set(encrypted, salt.length + iv.length)
     mode = 'locked'
   }
-  const encoded = base64Url(payloadBytes)
+  const encoded = toBase64Url(payloadBytes)
   const total = Math.max(1, Math.ceil(encoded.length / chunkSize))
   return Array.from({ length: total }, (_, index) => ({ index, total, payload: `FOLIO2.${index + 1}.${total}.${mode}.${encoded.slice(index * chunkSize, (index + 1) * chunkSize)}` }))
 }

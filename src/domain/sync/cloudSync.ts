@@ -1,3 +1,6 @@
+import Dexie from 'dexie'
+import { sha256Hex } from './accountProtocol'
+import { AccountError, type LoginChoice } from './accountTypes'
 import { withoutUnchangedDemo } from '../../db/demoSeed'
 import { repository as defaultRepository, type LedgerRepository } from '../../db/repository'
 import type { LedgerSnapshot, SavingsDeposit, SavingsGoal } from '../types'
@@ -140,6 +143,19 @@ class SyncHttpError extends Error {
   }
 }
 
+const DISABLED_STATE: CloudSyncState = {
+  enabled: false,
+  phase: 'disabled',
+  statusText: '未开启同步',
+  syncCode: null,
+  revision: null,
+  lastSyncedAt: null,
+  pendingChanges: false,
+  clockSkewMs: null,
+  clockSkewWarning: null,
+  error: null
+}
+
 export class CloudSyncClient {
   private readonly repo: LedgerRepository
   private readonly fetchFn: typeof globalThis.fetch
@@ -157,18 +173,7 @@ export class CloudSyncClient {
   private unsubRepo: (() => void) | null = null
   private listeners = new Set<(state: CloudSyncState) => void>()
 
-  private state: CloudSyncState = {
-    enabled: false,
-    phase: 'disabled',
-    statusText: '未开启同步',
-    syncCode: null,
-    revision: null,
-    lastSyncedAt: null,
-    pendingChanges: false,
-    clockSkewMs: null,
-    clockSkewWarning: null,
-    error: null
-  }
+  private state = DISABLED_STATE
 
   constructor(options: CloudSyncClientOptions = {}) {
     this.repo = options.repository ?? defaultRepository
@@ -241,8 +246,11 @@ export class CloudSyncClient {
     }, this.debounceMs)
   }
 
-  private async commitConnection(config: CloudSyncConfig, credentials: SyncCredentials, remote?: Partial<LedgerSnapshot>) {
-    const local = await this.repo.commitCloudConnection({ key: CLOUD_SYNC_META_KEY, value: config, updatedAt: this.now() }, remote)
+  private async commitConnection(config: CloudSyncConfig, credentials: SyncCredentials, remote?: Partial<LedgerSnapshot>, login?: 'check' | LoginChoice) {
+    const ledgerId = await sha256Hex(credentials.accessToken)
+    const local = await this.repo.commitCloudConnection(
+      { key: CLOUD_SYNC_META_KEY, value: config, updatedAt: this.now() }, remote, { ledgerId, login }
+    )
     this.credentials = credentials
     this.config = config
     return prepareCloudSnapshot(local)
@@ -265,19 +273,11 @@ export class CloudSyncClient {
     if (!saved?.enabled || !saved.syncCode) {
       this.config = null
       this.credentials = null
-      return this.setState({
-        enabled: false,
-        phase: 'disabled',
-        statusText: '未开启同步',
-        syncCode: null,
-        revision: null,
-        lastSyncedAt: null,
-        pendingChanges: false,
-        error: null
-      })
+      return this.setState(DISABLED_STATE)
     }
     try {
       this.credentials = await deriveSyncCredentials(saved.syncCode)
+      await this.repo.rememberLedger(saved.syncCode, await sha256Hex(this.credentials.accessToken))
       this.config = saved
       this.setState({
         enabled: true,
@@ -297,7 +297,7 @@ export class CloudSyncClient {
   }
 
   /** 生成新的 32 字节随机同步码，清理演示数据并首次创建云端账本。 */
-  async enableNew(setupCode: string): Promise<CloudSyncState> {
+  async enableNew(setupCode: string): Promise<CloudSyncState & { httpStatus?: number }> {
     const trimmedSetup = setupCode.trim()
     if (!trimmedSetup) {
       return this.setState({ phase: 'error', statusText: '请先填写开启口令', error: '请先填写开启口令' })
@@ -349,7 +349,8 @@ export class CloudSyncClient {
         return this.setState({ phase: 'offline', statusText: '还没同步（网络不可用）', error: '连不上服务器，请稍后再试' })
       }
       const message = error instanceof Error ? error.message : '开启云同步失败'
-      return this.setState({ phase: 'error', statusText: message, error: message })
+      const state = this.setState({ phase: 'error', statusText: message, error: message })
+      return error instanceof SyncHttpError ? { ...state, httpStatus: error.status } : state
     }
   }
 
@@ -360,45 +361,8 @@ export class CloudSyncClient {
     }
     this.clearDebounce()
     try {
-      const syncCode = normalizeSyncCode(rawSyncCode)
-      const credentials = await deriveSyncCredentials(syncCode)
       this.setState({ phase: 'syncing', statusText: '正在连接云端账本', error: null })
-
-      const response = await this.fetchFn(this.endpoint, {
-        method: 'GET',
-        headers: this.authHeaders(credentials.accessToken)
-      })
-      this.updateClockSkew(response)
-      if (!response.ok) {
-        throw new SyncHttpError(response.status, errorMessageForStatus(response.status, 'fetch'))
-      }
-      const revision = parseRevisionEtag(response.headers.get('ETag'))
-      const remoteBytes = new Uint8Array(await response.arrayBuffer())
-      const remoteSnapshot = await decryptLedgerSnapshot(remoteBytes, credentials.encryptionKey)
-
-      const newConfig: CloudSyncConfig = {
-        enabled: true,
-        syncCode,
-        revision,
-        lastSyncedAt: this.now(),
-        pendingUpload: false
-      }
-      const localCloud = await this.commitConnection(newConfig, credentials, remoteSnapshot)
-      this.setState({
-        enabled: true,
-        phase: 'idle',
-        statusText: '已连接并同步',
-        syncCode,
-        revision,
-        lastSyncedAt: newConfig.lastSyncedAt,
-        pendingChanges: false,
-        error: null
-      })
-
-      if (hasUploadableDiff(remoteSnapshot, localCloud)) {
-        return this.syncNow()
-      }
-      return this.getState()
+      return await this.join(rawSyncCode)
     } catch (error) {
       if (error instanceof TypeError) {
         return this.setState({ phase: 'offline', statusText: '还没同步（网络不可用）', error: '连不上服务器，请稍后再试' })
@@ -406,6 +370,76 @@ export class CloudSyncClient {
       const message = error instanceof Error ? error.message : '连接云端账本失败'
       return this.setState({ phase: 'error', statusText: message, error: message })
     }
+  }
+
+  async accountSyncCode(): Promise<string | null> {
+    const saved = await this.repo.getMeta<CloudSyncConfig>(CLOUD_SYNC_META_KEY)
+    if (saved?.syncCode !== this.config?.syncCode) {
+      throw new AccountError(saved ? 'another_ledger' : 'connection_changed')
+    }
+    return saved?.syncCode ?? null
+  }
+
+  async connectAccount(code: string, choice: 'check' | LoginChoice = 'check'): Promise<CloudSyncState> {
+    const current = await this.accountSyncCode()
+    if (current) {
+      if (current !== code) throw new AccountError('another_ledger')
+      return this.syncNow()
+    }
+    // 固定收支依靠 syncing 到 idle 的转换确认今天已拉取云端。
+    this.setState({ phase: 'syncing', statusText: '正在连接云端账本', error: null })
+    try {
+      if (!this.isOnline()) throw new AccountError('offline')
+      return await this.join(code, choice)
+    } catch (error) {
+      if (!this.config) this.setState(DISABLED_STATE)
+      if (error instanceof TypeError) throw new AccountError('offline')
+      if (error instanceof SyncHttpError) throw new AccountError(error.status === 404 ? 'ledger_missing' : 'sync_failed')
+      if (error instanceof SyncCryptoError) throw new AccountError('decrypt_failed')
+      if (error instanceof DOMException || error instanceof Dexie.DexieError) throw new AccountError('storage_error')
+      throw error
+    }
+  }
+
+  private async join(rawSyncCode: string, login?: 'check' | LoginChoice): Promise<CloudSyncState> {
+    const syncCode = normalizeSyncCode(rawSyncCode)
+    const credentials = await deriveSyncCredentials(syncCode)
+
+    const response = await this.fetchFn(this.endpoint, {
+      method: 'GET',
+      headers: this.authHeaders(credentials.accessToken)
+    })
+    this.updateClockSkew(response)
+    if (!response.ok) {
+      throw new SyncHttpError(response.status, errorMessageForStatus(response.status, 'fetch'))
+    }
+    const revision = parseRevisionEtag(response.headers.get('ETag'))
+    const remoteBytes = new Uint8Array(await response.arrayBuffer())
+    const remoteSnapshot = await decryptLedgerSnapshot(remoteBytes, credentials.encryptionKey)
+
+    const newConfig: CloudSyncConfig = {
+      enabled: true,
+      syncCode,
+      revision,
+      lastSyncedAt: this.now(),
+      pendingUpload: false
+    }
+    const localCloud = await this.commitConnection(newConfig, credentials, remoteSnapshot, login)
+    this.setState({
+      enabled: true,
+      phase: 'idle',
+      statusText: '已连接并同步',
+      syncCode,
+      revision,
+      lastSyncedAt: newConfig.lastSyncedAt,
+      pendingChanges: false,
+      error: null
+    })
+
+    if (hasUploadableDiff(remoteSnapshot, localCloud)) {
+      return this.syncNow()
+    }
+    return this.getState()
   }
 
   async syncNow(): Promise<CloudSyncState> {
@@ -543,18 +577,7 @@ export class CloudSyncClient {
     this.rerunNeeded = false
     this.config = null
     this.credentials = null
-    return this.setState({
-      enabled: false,
-      phase: 'disabled',
-      statusText: '未开启同步',
-      syncCode: null,
-      revision: null,
-      lastSyncedAt: null,
-      pendingChanges: false,
-      clockSkewMs: null,
-      clockSkewWarning: null,
-      error: null
-    })
+    return this.setState(DISABLED_STATE)
   }
 
   /** 「只清这台」：断开云同步并清空本地表（不影响云端）。 */

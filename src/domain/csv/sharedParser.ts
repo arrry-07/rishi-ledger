@@ -117,7 +117,8 @@ export async function parseCsvWithOptions(input: string | ArrayBuffer | Uint8Arr
   const missing = [indexes.date < 0 && '交易时间', indexes.type < 0 && '收支', indexes.amount < 0 && '金额'].filter(Boolean)
   if (missing.length) throw new Error(`账单表头缺少${missing.join('、')}列。`)
   const readLegacy = legacyReader(header, options)
-  const output: ImportedTransaction[] = []
+  // 指纹一起算，不逐行等：每行要算两次，几百笔就是几百次往返
+  const pending: Array<Promise<ImportedTransaction>> = []
   for (const row of rows.slice(headerIndex + 1)) {
     const dateValue = row[indexes.date] ?? ''
     const amountValue = row[indexes.amount] ?? ''
@@ -141,10 +142,10 @@ export async function parseCsvWithOptions(input: string | ArrayBuffer | Uint8Arr
     const counterparty = row[indexes.counterparty] ?? ''
     const orderNo = indexes.orderNo >= 0 ? row[indexes.orderNo] : undefined
     const original = { platform: options.platform, orderNo, date: dateTime.date, time: dateTime.time, amountCents, counterparty, note }
-    const fingerprint = await transactionFingerprint({
+    const hashes = Promise.all([transactionFingerprint({
       ...original, time: `${dateTime.time}:${dateTime.seconds}`, platform: refund ? `${options.platform}:refund` : options.platform
-    })
-    output.push({
+    }), readLegacy(row)])
+    pending.push(hashes.then(([fingerprint, legacy]) => ({
       id: `import-${fingerprint.slice(0, 16)}`,
       platform: options.platform,
       date: dateTime.date,
@@ -158,11 +159,12 @@ export async function parseCsvWithOptions(input: string | ArrayBuffer | Uint8Arr
       counterparty,
       status,
       fingerprint,
-      ...await readLegacy(row),
+      ...legacy,
       legacyMatchesTime: refund && Boolean(orderNo),
       source: options.source
-    })
+    })))
   }
+  const output = await Promise.all(pending)
   if (!output.length) throw new Error('没有可导入的交易，请检查金额和交易状态，已关闭或撤销的交易会跳过。')
   return { rows: output, encoding: decoded.encoding }
 }

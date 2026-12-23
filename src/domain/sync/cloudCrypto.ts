@@ -1,3 +1,4 @@
+import { decodeBase64Url, toBase64Url } from './accountProtocol'
 import { inflateLedger, LedgerSizeError, MAX_LEDGER_BYTES, normalizeLedger } from './ledgerInput'
 import { deflateSync, strToU8 } from 'fflate'
 import type { LedgerSnapshot } from '../types'
@@ -9,7 +10,6 @@ const SYNC_CODE_BYTES = 32
 const IV_BYTES = 12
 const AUTH_TAG_BYTES = 16
 const MAGIC = new Uint8Array([0x52, 0x53, 0x48, 0x31]) // "RSH1"
-const BASE64URL_PATTERN = /^[A-Za-z0-9_-]+$/
 
 const encoder = new TextEncoder()
 const HKDF_SALT = encoder.encode('rishi-ledger-sync-v1')
@@ -33,31 +33,6 @@ export interface SyncCredentials {
   encryptionKey: CryptoKey
 }
 
-function toBase64Url(bytes: Uint8Array): string {
-  let binary = ''
-  for (let i = 0; i < bytes.length; i += 1) binary += String.fromCharCode(bytes[i])
-  return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
-}
-
-function fromBase64Url(value: string): Uint8Array {
-  if (!value || !BASE64URL_PATTERN.test(value)) {
-    throw new SyncCryptoError('invalid_sync_code', '同步码格式不对，请检查是否漏抄或多抄了字符')
-  }
-  const normalized = value.replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - (value.length % 4)) % 4)
-  let binary: string
-  try {
-    binary = atob(normalized)
-  } catch {
-    throw new SyncCryptoError('invalid_sync_code', '同步码格式不对，请检查是否漏抄或多抄了字符')
-  }
-  const out = Uint8Array.from(binary, (char) => char.charCodeAt(0))
-  // 拒绝非规范末尾填充位
-  if (toBase64Url(out) !== value) {
-    throw new SyncCryptoError('invalid_sync_code', '同步码格式不对，请检查是否漏抄或多抄了字符')
-  }
-  return out
-}
-
 export function generateSyncCode(): string {
   const bytes = crypto.getRandomValues(new Uint8Array(SYNC_CODE_BYTES))
   return toBase64Url(bytes)
@@ -68,11 +43,8 @@ export function normalizeSyncCode(input: string): string {
 }
 
 export function decodeSyncCode(input: string): Uint8Array {
-  const normalized = normalizeSyncCode(input)
-  const bytes = fromBase64Url(normalized)
-  if (bytes.byteLength !== SYNC_CODE_BYTES) {
-    throw new SyncCryptoError('invalid_sync_code', '同步码长度不对，请检查是否完整复制')
-  }
+  const bytes = decodeBase64Url(normalizeSyncCode(input), SYNC_CODE_BYTES)
+  if (!bytes) throw new SyncCryptoError('invalid_sync_code', '同步码格式不对，请检查是否完整复制')
   return bytes
 }
 

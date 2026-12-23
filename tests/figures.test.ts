@@ -57,6 +57,12 @@ describe('提醒', () => {
     expect(backupReminder(demo, NOW.getTime())).toBeNull()
     expect(backupReminder({ ...demo, transactions: [...demo.transactions, spend('mine', '2026-12-22', 100)] }, NOW.getTime())).toContain('还没有备份过')
   })
+  it('开着云同步：不说数据只在浏览器里，说清照片只在本机', () => {
+    const mine = { ...demo, transactions: [...demo.transactions, spend('mine', '2026-12-22', 100)] }
+    expect(backupReminder(mine, NOW.getTime(), true)).toBe('还没有备份过。云同步不带照片，照片只在这台设备上。')
+    expect(backupReminder({ ...demo, meta: at(12) }, NOW.getTime(), true)).toBe('上次备份是 12 天前。云同步不带照片，照片只在这台设备上。')
+    expect(backupReminder(demo, NOW.getTime(), true)).toBeNull()
+  })
   it('同步：没开不提醒，离线、出错、时钟偏差各说各的', () => {
     const state = { enabled: true, phase: 'idle' as const, error: null, clockSkewWarning: null }
     expect(syncReminder(state)).toBeNull()

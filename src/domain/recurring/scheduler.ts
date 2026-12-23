@@ -1,5 +1,6 @@
 import { addDays, daysInMonth, toISO, weekday } from '../../lib/date'
 import type { RecurringRule, Transaction } from '../types'
+import { cleanName, LedgerRuleError } from '../ledgerRules'
 
 export interface DueRule {
   rule: RecurringRule
@@ -56,16 +57,32 @@ export function planRecurring(rules: RecurringRule[], today: string, cloud: Clou
   return plan
 }
 
+export type RuleEdit = Partial<Pick<RecurringRule, 'title' | 'type' | 'amountCents' | 'categoryId' | 'accountId' | 'cadence' | 'dayOfPeriod' | 'autoPost'>>
+
+export function editedRule(rule: RecurringRule, changes: RuleEdit, today: string): RecurringRule {
+  const next = { ...rule, ...changes }
+  next.title = cleanName(next.title)
+  if (!Number.isSafeInteger(next.amountCents) || next.amountCents <= 0) throw new LedgerRuleError('invalid_amount')
+  if (next.cadence === rule.cadence && next.dayOfPeriod === rule.dayOfPeriod) {
+    // 旧规则不能补写 startDate，否则漏期会从询问变成自动入账。
+    return beforeDate(next, today)
+  }
+  if (next.cadence === 'daily') next.dayOfPeriod = 1
+  const day = next.dayOfPeriod
+  if (day === null || !Number.isInteger(day) || day < 1 || day > (next.cadence === 'weekly' ? 7 : 31)) throw new LedgerRuleError('invalid_day')
+  return { ...next, startDate: today }
+}
+
+export function recurringFields(rule: RecurringRule) {
+  return { type: rule.type, amountCents: rule.amountCents, categoryId: rule.categoryId, accountId: rule.accountId, note: rule.title }
+}
+
 export function recurringToTransaction(rule: RecurringRule, date: string, now = new Date()): Transaction {
   return {
     id: crypto.randomUUID(),
     date,
     time: date === toISO(now) ? new Intl.DateTimeFormat('zh-CN', { hour: '2-digit', minute: '2-digit', hour12: false }).format(now) : '12:00',
-    type: rule.type,
-    amountCents: rule.amountCents,
-    categoryId: rule.categoryId,
-    accountId: rule.accountId,
-    note: rule.title,
+    ...recurringFields(rule),
     tags: ['固定收支'],
     worthy: false,
     source: 'recurring',

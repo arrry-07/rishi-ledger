@@ -117,12 +117,3 @@ export function mergeLedgers(local: LedgerSnapshot, remote: LedgerSnapshot): Mer
   output.meta = mergeMeta(local.meta, remote.meta ?? [])
   return { snapshot: output, stats }
 }
-
-export function countMergeStats(stats: Record<LedgerCollection, MergeStats>): MergeStats {
-  return Object.values(stats).reduce((total, current) => ({
-    inserted: total.inserted + current.inserted,
-    updated: total.updated + current.updated,
-    deleted: total.deleted + current.deleted,
-    keptLocal: total.keptLocal + current.keptLocal
-  }), blankStats())
-}

@@ -31,8 +31,8 @@ function runFilter(transactions: Transaction[], dsl: QueryDSL, categories: Categ
     .filter((transaction) => dsl.flow === undefined || dsl.flow === 'net' || transaction.type === dsl.flow)
     .filter((transaction) => !dsl.worthyOnly || transaction.worthy)
     .map((transaction) => ({ transaction, category: categoryById.get(transaction.categoryId), account: accountById.get(transaction.accountId) }))
-    .filter(({ category, account }) => !dsl.categoryNames?.length || Boolean(category && dsl.categoryNames.includes(category.name)))
-    .filter(({ account }) => !dsl.accountNames?.length || Boolean(account && dsl.accountNames.includes(account.name)))
+    .filter(({ category }) => !dsl.categoryNames?.length || Boolean(category && dsl.categoryNames.some(name => name.trim() === category.name.trim())))
+    .filter(({ account }) => !dsl.accountNames?.length || Boolean(account && dsl.accountNames.some(name => name.trim() === account.name.trim())))
 }
 
 function aggregate(matches: QueryMatch[], flow: QueryDSL['flow']): number {

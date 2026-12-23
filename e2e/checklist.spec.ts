@@ -1,4 +1,4 @@
-import { expect, go, picture, record, test } from './app'
+import { expect, go, openSyncCode, picture, record, test } from './app'
 import type { Page } from '@playwright/test'
 
 /** 功能清单里别的用例没有点到的按钮，在这里都真点一遍。 */
@@ -206,6 +206,7 @@ test.describe('设置', () => {
     await record(app, '午餐 25 元')
     await go(app, 'settings', 'sync')
     const card = app.locator('#set-sync')
+    await openSyncCode(card)
     await card.getByLabel('开启口令').fill('demo-setup')
     await card.getByRole('button', { name: '生成同步码并开启' }).click()
     await expect(card).toContainText(/已开启云同步|已同步/)
@@ -214,13 +215,15 @@ test.describe('设置', () => {
     expect((await clipboard(app)).length).toBe(43)
     const before = await app.locator('#row-reset').innerText()
     await card.getByRole('button', { name: '删除…' }).click()
+    await openSyncCode(card)
     await expect(card.getByRole('radio', { name: '这是第一台设备' })).toBeVisible()
     expect(removed).toBe(1)
     expect(await app.locator('#row-reset').innerText()).toBe(before)
   })
 
   test('隐私锁：更换 PIN，立即上锁，侧栏也能锁', async ({ app }) => {
-    const set = async (pin: string) => {
+    const set = async (pin: string, current?: string) => {
+      if (current) await app.getByLabel('现在的 PIN').fill(current)
       await app.locator('#pin').fill(pin)
       await app.getByLabel('再输一次 PIN').fill(pin)
       await app.getByRole('button', { name: '保存 PIN' }).click()
@@ -231,7 +234,7 @@ test.describe('设置', () => {
     await expect(app.getByRole('button', { name: '立即上锁' })).toBeDisabled()
     await set('1234')
     await expect(app.locator('#set-lock')).toContainText('换一个 PIN')
-    await set('5678')
+    await set('5678', '1234')
     await app.getByRole('button', { name: '立即上锁' }).click()
     await unlock('1234')
     await expect(app.locator('.lock')).toContainText('不对')
@@ -255,6 +258,7 @@ test.describe('设置', () => {
       const gate = new Promise<void>((open) => Object.assign(window, { open }))
       crypto.subtle.deriveBits = async (...args) => { await gate; return derive(...args) }
     })
+    await app.getByLabel('现在的 PIN').fill('1234')
     await type('5678')
     await save.click()
     await expect(lock).toBeDisabled()

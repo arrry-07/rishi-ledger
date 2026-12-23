@@ -1,6 +1,7 @@
 import { accountPattern, findAccounts } from './accounts'
 import { findAmounts, parseChineseNumber } from './amount'
-import { matchCategory } from './categories'
+import { CHECK_INCOME, customCategory, matchCategory } from './categories'
+import { inferFlow } from './flow'
 import type { NLPContext, QueryDSL } from './types'
 
 const PERIOD = '(?:今天|今日|昨天|昨日|前天|本周|这周|这个?星期|这个?礼拜|上周|上个?星期|上个?礼拜|本月|这个?月|当月|上个?月|今年|去年|全年|\\d{1,2}月(?:\\d{1,2}[日号])?|[一二三四五六七八九十]{1,2}月|(?:最近|近|过去)\\s*(?:\\d+|[一二两三四五六七八九十]+)?\\s*个?(?:天|日|周|星期|礼拜|月))'
@@ -11,7 +12,7 @@ const QUESTION = [
   new RegExp(`${FLOW}(?:一共|总共|合计|大概)?(?:是|有)?多少`),
   // 没有问字的短句：本月支出合计、对比上月支出、今天花费
   new RegExp(`^(?:对比|比较|看看|查一?下|查查)?(?:${PERIOD}(?:和|跟|与|比)?){1,2}的?.{0,6}${FLOW}(?:合计|总计|总额|总共|对比|比较|结构|情况|明细)?[?？]?$`),
-  new RegExp(`${PERIOD}.{0,8}(?:多少)[?？]?$`)
+  new RegExp(`${PERIOD}.{0,8}(?:多少|花销几块)[?？]?$`)
 ]
 /** 叙述里的「多少」：没花多少钱、不记得花了多少。 */
 const NARRATIVE = /(?:没|没有|不用|花不了|用不了|要不了)(?:花|用|吃|喝|赚)?(?:了)?多少|不知道花|不记得花|忘了花|忘记花/
@@ -83,19 +84,28 @@ function previousWindow(range: Range): Range {
 }
 
 /** 问句 → 查询条件。missed 是没认出来的条件，界面要告诉用户结果没有按它筛。 */
-export function readQuery(input: string, now = new Date(), context: NLPContext = {}): { query: QueryDSL; missed?: string } {
+export function readQuery(input: string, now = new Date(), context: NLPContext = {}): { query: QueryDSL; missed?: string; check?: string } {
   const period = readPeriod(input, now)
   const dateRange = period?.range ?? { from: `${iso(now).slice(0, 7)}-01`, to: iso(now) }
   const aggregation: QueryDSL['aggregation'] = /几笔|多少笔|笔数/.test(input) ? 'count' : /平均|每[天日笔]/.test(input) ? 'avg' : /对比|比较|相比|比(?:上|去|昨)/.test(input) ? 'compare' : 'sum'
   const flow: QueryDSL['flow'] = /结余/.test(input) ? 'net' : /收入|进账|赚/.test(input) ? 'income' : /转账|提现/.test(input) ? 'transfer' : 'expense'
-  const accounts = [...new Set(findAccounts(input, context.accounts).map((item) => item.name))]
-  const topic = input.replace(period?.word ?? '', '').replace(new RegExp(accountPattern(context.accounts), 'g'), '')
-  const category = flow === 'transfer' || flow === 'net' ? undefined : matchCategory(topic, flow === 'income' ? 'income' : 'expense', context.categories)
-  const missed = category ? '' : leftover(topic, [])
+  const byCategory = flow === 'income' || flow === 'expense'
+  const words = input.replace(period?.word ?? '', '')
+  const ask = words.search(/多少|几块|几笔/)
+  const hits = [...words.matchAll(/(收入|进账|赚)|(支出|花费|开销|开支|消费|花销|红包.{0,3}发了|发了.{0,4}红包)|(收(?:了|到)?(?=多少|几块|几笔))|([花付用](?:了|掉|出去)?(?=(?:一共|总共|合计|大概)?(?:多少|几块|几笔)))/g)]
+  const closest = (ask >= 0 ? hits.filter((hit) => hit.index < ask).at(-1) : hits.at(-1)) ?? hits[0]
+  const direction = closest ? (closest[1] || closest[3] ? 'income' : 'expense') : inferFlow(words)
+  const custom = byCategory ? customCategory(words, direction, context, true) : undefined
+  const rest = custom ? input.replace(custom.name, '') : input
+  const accounts = [...new Set(findAccounts(rest, context.accounts).map((item) => item.name))]
+  const topic = rest.replace(period?.word ?? '', '').replace(new RegExp(accountPattern(context.accounts), 'g'), '')
+  const selected = byCategory ? direction ?? custom?.flow ?? flow : flow
+  const category = custom?.name ?? (selected === 'expense' || selected === 'income' ? matchCategory(topic, selected, context, true) : undefined)
+  const missed = category ? '' : customCategory(words, undefined, context, true)?.name ?? leftover(topic, [])
   return {
     query: {
       dateRange,
-      flow,
+      flow: selected,
       categoryNames: category ? [category] : undefined,
       accountNames: accounts.length ? accounts : undefined,
       worthyOnly: /值得|高光/.test(input) || undefined,
@@ -103,7 +113,8 @@ export function readQuery(input: string, now = new Date(), context: NLPContext =
       perDay: aggregation === 'avg' && /每[天日]/.test(input) || undefined,
       compareRange: aggregation === 'compare' ? period?.previous ?? previousWindow(dateRange) : undefined
     },
-    missed: missed || undefined
+    missed: missed || undefined,
+    check: !direction && custom?.flow === 'income' ? CHECK_INCOME : undefined
   }
 }
 

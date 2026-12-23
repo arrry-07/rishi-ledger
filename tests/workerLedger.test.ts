@@ -1,93 +1,16 @@
 import { createHash } from 'node:crypto'
-import { existsSync, readdirSync, readFileSync } from 'node:fs'
-import { createRequire } from 'node:module'
+import { existsSync, readFileSync } from 'node:fs'
+import { createSqliteD1, type SqliteDatabase } from './sqliteD1'
 import { resolve } from 'node:path'
 import type { D1Database, Fetcher } from '@cloudflare/workers-types'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { handleRequest, MAX_LEDGER_BYTES, type Env } from '../worker/index'
-
-type SQLInputValue = string | number | bigint | Uint8Array | null
-interface SqliteDatabase {
-  exec(sql: string): void
-  prepare(sql: string): {
-    get(...params: SQLInputValue[]): Record<string, unknown> | undefined
-    all(...params: SQLInputValue[]): Array<Record<string, unknown>>
-    run(...params: SQLInputValue[]): { changes: number | bigint; lastInsertRowid: number | bigint }
-  }
-}
-const { DatabaseSync } = createRequire(import.meta.url)('node:sqlite') as { DatabaseSync: new (path: string) => SqliteDatabase }
 
 const TOKEN_A = 'tok-device-alpha-very-secret-001'
 const TOKEN_B = 'tok-device-beta-very-secret-002'
 const SETUP_CODE = 'setup-code-for-test-only-987'
 
 const sha256Hex = (value: string) => createHash('sha256').update(value).digest('hex')
-
-function toD1Value(value: unknown): unknown {
-  if (value instanceof Uint8Array) return Array.from(value)
-  return value
-}
-
-function toD1Row<T>(row: T): T {
-  if (!row || typeof row !== 'object') return row
-  const out: Record<string, unknown> = {}
-  for (const [key, value] of Object.entries(row as Record<string, unknown>)) {
-    out[key] = toD1Value(value)
-  }
-  return out as T
-}
-
-function normalizeSqlInput(param: unknown): SQLInputValue {
-  if (param instanceof ArrayBuffer) return new Uint8Array(param)
-  if (ArrayBuffer.isView(param)) return new Uint8Array(param.buffer, param.byteOffset, param.byteLength)
-  return param as SQLInputValue
-}
-
-function createSqliteD1(): { db: D1Database; raw: SqliteDatabase } {
-  const raw = new DatabaseSync(':memory:')
-  const migrationsDir = resolve(process.cwd(), 'migrations')
-  const files = readdirSync(migrationsDir).filter((name) => name.endsWith('.sql')).sort()
-  for (const file of files) {
-    raw.exec(readFileSync(resolve(migrationsDir, file), 'utf8'))
-  }
-
-  const makeStatement = (sql: string, params: unknown[] = []) => ({
-    bind: (...next: unknown[]) => makeStatement(sql, next),
-    first: async <T = unknown>(col?: string): Promise<T | null> => {
-      const row = raw.prepare(sql).get(...params.map(normalizeSqlInput))
-      if (!row) return null
-      const converted = toD1Row(row) as Record<string, unknown>
-      if (col) return (converted[col] ?? null) as T | null
-      return converted as T
-    },
-    run: async () => {
-      const info = raw.prepare(sql).run(...params.map(normalizeSqlInput))
-      return {
-        success: true,
-        results: [],
-        meta: { changes: Number(info.changes), last_row_id: Number(info.lastInsertRowid) }
-      }
-    },
-    all: async <T = unknown>() => {
-      const rows = raw.prepare(sql).all(...params.map(normalizeSqlInput))
-      return {
-        success: true,
-        results: rows.map((row) => toD1Row(row) as T),
-        meta: {}
-      }
-    },
-    raw: async () => {
-      const rows = raw.prepare(sql).all(...params.map(normalizeSqlInput))
-      return rows.map((row) => Object.values(row as Record<string, unknown>).map(toD1Value))
-    }
-  })
-
-  const db = {
-    prepare: (sql: string) => makeStatement(sql)
-  } as unknown as D1Database
-
-  return { db, raw }
-}
 
 function apiRequest(method: string, path = '/api/ledger', options: {
   token?: string

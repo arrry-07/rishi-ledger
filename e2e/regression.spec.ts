@@ -1,4 +1,4 @@
-import { confirm, expect, fakeModel, go, mockCloudLedger, picture, record, test, undo } from './app'
+import { confirm, expect, fakeModel, go, mockCloudLedger, openSyncCode, picture, record, test, undo } from './app'
 
 test.describe('记账', () => {
   test('一段话拆成多笔，确认后入账，刷新还在', async ({ app }) => {
@@ -356,6 +356,7 @@ test.describe('云同步界面', () => {
     await go(app, 'settings', 'sync')
     const card = app.locator('#set-sync')
     await expect(card).toBeVisible()
+    await openSyncCode(card)
     await card.getByLabel('开启口令').fill('demo-setup')
     await card.getByRole('button', { name: '生成同步码并开启' }).click()
     await expect(card).toContainText(/已开启云同步|已同步/)
@@ -371,6 +372,7 @@ test.describe('云同步界面', () => {
     await expect(card.getByRole('alert')).toContainText('5 分钟')
 
     await card.getByRole('button', { name: '断开', exact: true }).click()
+    await openSyncCode(card)
     await expect(card.getByRole('radio', { name: '这是第一台设备' })).toBeVisible()
   })
 
@@ -378,6 +380,7 @@ test.describe('云同步界面', () => {
     const cloud = await mockCloudLedger(app)
     await go(app, 'settings', 'sync')
     const card = app.locator('#set-sync')
+    await openSyncCode(card)
     await card.getByLabel('开启口令').fill('demo-setup')
     await card.getByRole('button', { name: '生成同步码并开启' }).click()
     await expect(card).toContainText(/已开启云同步|已同步/)
@@ -401,6 +404,7 @@ test.describe('云同步界面', () => {
     expect(asked.at(-1)).toContain('云端和其他设备不受影响')
     await expect(reset.getByRole('button', { name: '全部清空…' })).toBeDisabled()
     await go(app, 'settings', 'sync')
+    await openSyncCode(card)
     await expect(card.getByRole('radio', { name: '这是第一台设备' })).toBeVisible()
     expect(cloud.state.revisions.at(-1)).toBe(2)
 
@@ -421,6 +425,7 @@ test.describe('云同步界面', () => {
     const cloud = await mockCloudLedger(app)
     await go(app, 'settings', 'sync')
     const card = app.locator('#set-sync')
+    await openSyncCode(card)
     await card.getByLabel('开启口令').fill('demo-setup')
     await card.getByRole('button', { name: '生成同步码并开启' }).click()
     await expect(card).toContainText(/已开启云同步|已同步/)
@@ -443,6 +448,7 @@ test.describe('云同步界面', () => {
   async function enableSync(page: import('@playwright/test').Page) {
     await go(page, 'settings', 'sync')
     const card = page.locator('#set-sync')
+    await openSyncCode(card)
     await card.getByLabel('开启口令').fill('demo-setup')
     await card.getByRole('button', { name: '生成同步码并开启' }).click()
     await expect(card).toContainText(/已开启云同步|已同步/)
@@ -541,6 +547,7 @@ test.describe('云同步界面', () => {
     const released = () => app.evaluate(() => (window as unknown as { fakeCameraTracks: MediaStreamTrack[] }).fakeCameraTracks.map((track) => track.readyState))
 
     await fakeCamera(codeImage)
+    await openSyncCode(card)
     await card.getByRole('radio', { name: '另一台已经开了' }).check()
     await card.getByRole('button', { name: '相机扫码' }).click()
     await expect(card.getByLabel('同步码', { exact: true })).toHaveValue(syncCode)

@@ -6,6 +6,10 @@ import { prepareCloudSnapshot } from '../src/domain/sync/cloudCrypto'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { LedgerRepository, UndoStack } from '../src/db/repository'
 import { FolioDB } from '../src/db/schema'
+import { netWorthCents } from '../src/domain/money'
+import { accountFor, buildIndex, categoryFor, linkedTransactions } from '../src/lib/ledger'
+import { addDays, todayISO } from '../src/lib/date'
+import { CATEGORY_COLORS, CATEGORY_ICONS } from '../src/lib/categoryLook'
 import { mergeLedgers } from '../src/domain/sync/mergeEngine'
 import { pendingDates, planRecurring } from '../src/domain/recurring/scheduler'
 import type { Account, Category, JournalEntry, LedgerSnapshot, MediaAsset, RecurringRule, SavingsGoal, Transaction } from '../src/domain/types'
@@ -123,6 +127,361 @@ describe('LedgerRepository 同步边界', () => {
   let stack: UndoStack
   let repo: LedgerRepository
   let dbCounter = 0
+
+  it.each([true, false])('另一台跳过一期后撤销本机改金额，保留处理进度（旧规则 %s）', async legacy => {
+    await repo.ensureBasics()
+    const day = '2026-12-01'
+    const rule = { ...makeRule('r', '餐费', new Date('2026-11-20T12:00:00').getTime()), ...(!legacy && { startDate: '2026-11-20' }) }
+    await repo.putRecurringRule(rule)
+    const edited = await repo.editRecurringRule('r', { amountCents: 6800 }, day)
+    const remote = { ...edited, startDate: edited.startDate ?? day, lastTriggeredDate: day, updatedAt: edited.updatedAt + 1 }
+    await repo.mergeSnapshot({ recurringRules: [remote] }, { recordUndo: false })
+    expect(await stack.undo(stack.peek()!)).toBe(true)
+    const [restored] = (await repo.snapshot()).recurringRules
+    expect(restored).toMatchObject({ amountCents: 3000, startDate: remote.startDate, lastTriggeredDate: day })
+    expect(restored.updatedAt).toBeGreaterThan(remote.updatedAt)
+    expect(pendingDates(restored, day)).toEqual([])
+  })
+
+  it('另一台也改了金额时撤销返回失败，不覆盖同步也不发成功通知', async () => {
+    await repo.ensureBasics()
+    await repo.putRecurringRule(makeRule('r', '餐费'))
+    const edited = await repo.editRecurringRule('r', { amountCents: 6800 }, '2026-12-01')
+    const remote = { ...edited, amountCents: 8300, lastTriggeredDate: '2026-12-01', updatedAt: edited.updatedAt + 1 }
+    await repo.mergeSnapshot({ recurringRules: [remote] }, { recordUndo: false })
+    const changed = vi.fn()
+    repo.onChange(changed)
+    const action = stack.peek()!
+    expect(await stack.undo(action)).toBe(false)
+    expect(stack.peek()).not.toBe(action)
+    expect(changed).not.toHaveBeenCalled()
+    expect((await repo.snapshot()).recurringRules).toEqual([remote])
+  })
+
+  it('无起始日的旧规则暂停再撤销，漏期仍先问', async () => {
+    const today = todayISO()
+    const start = addDays(today, -2)
+    const rule = { ...makeRule('r', '早餐', new Date(start + 'T12:00:00').getTime()), cadence: 'daily' as const, autoPost: true }
+    await repo.putRecurringRule(rule)
+    await repo.putRecurringRule({ ...rule, enabled: false, updatedAt: Date.now() })
+    expect(await stack.undo(stack.peek()!)).toBe(true)
+    const [restored] = (await repo.snapshot()).recurringRules
+    expect(planRecurring([restored], today, 'ready')).toEqual({ post: [], ask: [{ rule: restored, dates: [start, addDays(start, 1), today] }] })
+  })
+
+  it.each(['enable', 'edit'] as const)('无起始日的旧规则暂停再%s，连撤两次保留漏期且仍先问', async nextAction => {
+    await repo.ensureBasics()
+    const today = todayISO()
+    const start = addDays(today, -2)
+    const rule = { ...makeRule('r', '早餐', new Date(start + 'T12:00:00').getTime()), cadence: 'daily' as const, autoPost: true }
+    await repo.putRecurringRule(rule)
+    await repo.putRecurringRule({ ...rule, enabled: false, updatedAt: Date.now() })
+    const paused = (await repo.snapshot()).recurringRules[0]
+    if (nextAction === 'enable') await repo.putRecurringRule({ ...paused, enabled: true, updatedAt: Date.now() })
+    else await repo.editRecurringRule('r', { amountCents: 6800 }, today)
+    expect(await stack.pop()).toBeTruthy()
+    expect(await stack.pop()).toBeTruthy()
+    const [restored] = (await repo.snapshot()).recurringRules
+    expect(restored).toMatchObject({ enabled: true, amountCents: 3000 })
+    expect(restored.startDate).toBeUndefined()
+    expect(planRecurring([restored], today, 'ready')).toEqual({ post: [], ask: [{ rule: restored, dates: [start, addDays(start, 1), today] }] })
+  })
+
+  it('无起始日的旧规则删除再撤销，保留漏期且仍先问', async () => {
+    const today = todayISO()
+    const start = addDays(today, -2)
+    const rule = { ...makeRule('r', '早餐', new Date(start + 'T12:00:00').getTime()), cadence: 'daily' as const, autoPost: true }
+    await repo.putRecurringRule(rule)
+    await repo.softDeleteRecurringRule('r')
+    expect(await stack.pop()).toBeTruthy()
+    const [restored] = (await repo.snapshot()).recurringRules
+    expect(restored.deletedAt).toBeNull()
+    expect(restored.startDate).toBeUndefined()
+    expect(planRecurring([restored], today, 'ready')).toEqual({ post: [], ask: [{ rule: restored, dates: [start, addDays(start, 1), today] }] })
+  })
+
+  it('同步后键顺序变化且缺少 undefined 键，撤销仍成功', async () => {
+    await repo.ensureBasics()
+    const day = '2026-12-01'
+    const rule = { ...makeRule('r', '餐费', new Date('2026-11-20T12:00:00').getTime()), startDate: undefined }
+    await repo.putRecurringRule(rule)
+    const edited = await repo.editRecurringRule('r', { amountCents: 6800 }, day)
+    const entries = Object.entries(edited).filter(([, value]) => value !== undefined).reverse()
+    const synced = { ...Object.fromEntries(entries), updatedAt: edited.updatedAt + 1 } as RecurringRule
+    await repo.mergeSnapshot({ recurringRules: [synced] }, { recordUndo: false })
+    expect(await stack.undo(stack.peek()!)).toBe(true)
+    expect((await repo.snapshot()).recurringRules[0].amountCents).toBe(3000)
+  })
+
+  it('从旧备份读名字时忽略首尾空白，恢复后再合并旧墓碑仍在用', async () => {
+    await repo.ensureBasics()
+    const account = makeAccount('a', ' 私房钱 ')
+    const cat = makeCategory('c', ' 宠物 ')
+    await repo.mergeSnapshot({ accounts: [account], categories: [cat] })
+    const old = await repo.snapshot()
+    expect(categoryFor(old.categories, '宠物').id).toBe('c')
+    expect(accountFor(old.accounts, ' 私房钱').id).toBe('a')
+    await repo.disableAccount('a')
+    await repo.removeCategory('c')
+    const backup = await repo.snapshot()
+    await repo.restoreAccount('a')
+    await repo.restoreCategory('c')
+    await repo.mergeSnapshot(backup)
+    const ix = buildIndex(await repo.snapshot())
+    expect(ix.account('a')).toMatchObject({ name: '私房钱', deletedAt: null })
+    expect(ix.category('c')).toMatchObject({ name: '宠物', deletedAt: null })
+  })
+
+  it('记事完整勾选跨日保留、转移、解除，和照片正文只撤销一次', async () => {
+    const j = { ...makeJournal('j', '旧标题'), linkedTxIds: ['wrong'] }
+    await repo.putBatch([
+      { ...makeTx('cross', '跨日'), date: '2026-12-19', linkedJournalId: 'j' },
+      { ...makeTx('move', '转入'), linkedJournalId: 'other' },
+      { ...makeTx('drop', '解除'), linkedJournalId: 'j' },
+      { ...makeTx('deleted', '已删', 200, 200), linkedJournalId: 'j' }
+    ], [j, makeJournal('other', '另一条')], 'batch')
+    stack.clear()
+    const ids = async () => linkedTransactions((await repo.snapshot()).transactions, 'j').map(row => row.id)
+    expect(await ids()).toEqual(['cross', 'drop'])
+    await repo.saveJournal({ id: 'j', changes: { title: '新标题' } }, [makeAsset('pic', 'pic')], [], ['cross', 'move'])
+    expect(await ids()).toEqual(['cross', 'move'])
+    const applied = await repo.snapshot()
+    expect(applied.transactions.find(row => row.id === 'cross')?.updatedAt).toBe(100)
+    expect(applied.journalEntries[0]).toMatchObject({ title: '新标题', assetIds: ['pic'] })
+    await stack.pop()
+    expect(stack.peek()).toBeUndefined()
+    const undone = await repo.snapshot()
+    expect(await ids()).toEqual(['cross', 'drop'])
+    expect(undone.journalEntries[0]).toMatchObject({ title: '旧标题', assetIds: [] })
+    expect(undone.assets[0].deletedAt).toBeTruthy()
+    expect(mergeLedgers(applied, undone).snapshot.transactions.find(row => row.id === 'move')?.linkedJournalId).toBe('other')
+    await repo.saveJournal({ id: 'j', changes: {} }, [], [], [])
+    expect(await ids()).toEqual([])
+  })
+
+  it('账目侧允许解关联，保留跨日关联，删除记事再恢复不丢关联', async () => {
+    await repo.putBatch([makeTx('tx', '账')], [makeJournal('j', '记事')], 'b')
+    await repo.saveTransaction({ id: 'tx', changes: { linkedJournalId: 'j' } })
+    await repo.saveTransaction({ id: 'tx', changes: { date: '2026-12-21' } })
+    await repo.softDeleteJournal('j')
+    expect(buildIndex(await repo.snapshot()).journalFor('tx')).toBeUndefined()
+    await repo.restoreDeleted({ transactions: [], journals: ['j'] })
+    expect(buildIndex(await repo.snapshot()).journalFor('tx')?.title).toBe('记事')
+    await repo.saveTransaction({ id: 'tx', changes: { linkedJournalId: undefined } })
+    expect((await repo.snapshot()).transactions[0].linkedJournalId).toBeUndefined()
+    await expect(repo.saveTransaction({ id: 'tx', changes: { linkedJournalId: 'j' } })).rejects.toMatchObject({ code: 'invalid_link' })
+    await stack.pop()
+    expect(buildIndex(await repo.snapshot()).journalFor('tx')?.id).toBe('j')
+  })
+
+  it('新关联必须同日且存在，失败不写正文、照片或撤销', async () => {
+    await repo.putBatch([makeTx('a', '账'), { ...makeTx('b', '隔天'), date: '2026-12-21' }], [makeJournal('j', '旧')], 'b')
+    stack.clear()
+    for (const id of ['missing', 'b']) {
+      await expect(repo.saveJournal({ id: 'j', changes: { title: '新' } }, [makeAsset('pic', 'pic')], [], ['a', id])).rejects.toMatchObject({ code: 'invalid_link' })
+    }
+    const result = await repo.snapshot()
+    expect(result.journalEntries[0].title).toBe('旧')
+    expect(result.assets).toEqual([])
+    expect(result.transactions[0].linkedJournalId).toBeUndefined()
+    expect(stack.peek()).toBeUndefined()
+  })
+
+  it('旧规则日期为空只改名称不新增到期日，改到非法日期则拒绝', async () => {
+    await repo.ensureBasics()
+    await repo.putRecurringRule({ ...makeRule('r', '未设置'), cadence: 'daily', dayOfPeriod: null })
+    const edited = await repo.editRecurringRule('r', { title: '保留' }, '2026-12-20')
+    expect(pendingDates(edited, '2026-12-20')).toEqual([])
+    await expect(repo.editRecurringRule('r', { cadence: 'weekly', dayOfPeriod: 8 }, '2026-12-20')).rejects.toMatchObject({ code: 'invalid_day' })
+  })
+
+  it('暂停后分类删掉、账户停用，旧表单不得重新启用，预算不得恢复分类', async () => {
+    await repo.ensureBasics()
+    const rule = makeRule('r', '饭卡')
+    await repo.putRecurringRule({ ...rule, enabled: false })
+    const cat = buildIndex(await repo.snapshot()).category('cat-food')!
+    await repo.removeCategory('cat-food')
+    await expect(repo.putCategory({ ...cat, monthlyBudgetCents: 800 })).rejects.toMatchObject({ code: 'inactive_category' })
+    await expect(repo.putRecurringRule(rule)).rejects.toMatchObject({ code: 'inactive_category' })
+    await repo.disableAccount('account-wechat')
+    await expect(repo.editRecurringRule('r', { categoryId: 'cat-other' }, '2026-12-20')).rejects.toMatchObject({ code: 'inactive_account' })
+  })
+
+  it.each([
+    ['从未处理', '2026-10-15', null, ['2026-11-01', '2026-12-01']],
+    ['已经处理', '2026-12-18', '2026-11-01', ['2026-12-01']],
+    ['时钟偏快', '2027-01-13', null, ['2026-12-01']]
+  ] as const)('旧规则%s，编辑和撤销都保留漏期且仍先问', async (_, changed, lastTriggeredDate, dates) => {
+    await repo.ensureBasics()
+    const today = '2026-12-01'
+    const rule = { ...makeRule('r', '餐费', new Date(changed + 'T12:00:00').getTime()), lastTriggeredDate, autoPost: true }
+    await repo.putRecurringRule(rule)
+    const check = async (title: string) => {
+      const [row] = (await repo.snapshot()).recurringRules
+      expect(row.title).toBe(title)
+      expect(row.startDate).toBeUndefined()
+      expect(pendingDates(row, today)).toEqual(dates)
+      expect(planRecurring([row], '2026-12-02', 'ready').ask[0].dates).toEqual(dates)
+    }
+    await repo.editRecurringRule('r', { title: ' 饭卡 ', amountCents: 600 }, today)
+    await check('饭卡')
+    await repo.editRecurringRule('r', { cadence: 'daily', dayOfPeriod: 1 }, today)
+    await stack.pop()
+    await check('饭卡')
+    await stack.pop()
+    await check('餐费')
+  })
+
+  it('改日期今天起算，已处理的今天不重复，旧提示不能追记或跳过之前的期数', async () => {
+    await repo.ensureBasics()
+    const today = '2026-12-20'
+    const old = { ...makeRule('a', '饭卡'), startDate: '2026-10-01' }
+    await repo.putRecurringRule(old)
+    const rule = await repo.editRecurringRule('a', { dayOfPeriod: 20 }, today)
+    expect(pendingDates(rule, today)).toEqual([today])
+    await repo.skipRecurringRule(old, '2026-12-01')
+    expect((await repo.snapshot()).recurringRules[0]).toEqual(rule)
+    await repo.skipRecurringRule(rule, today)
+    const daily = await repo.editRecurringRule('a', { cadence: 'daily', dayOfPeriod: 1 }, today)
+    expect(pendingDates(daily, '2026-12-21')).toEqual(['2026-12-21'])
+    await stack.pop()
+    expect(pendingDates((await repo.snapshot()).recurringRules[0], today)).toEqual([])
+  })
+
+  it('只改内容时已入账不变，旧提示补记也用新内容，撤销还原旧规则', async () => {
+    await repo.ensureBasics()
+    const old = { ...makeRule('a', '饭卡'), startDate: '2026-10-01' }
+    await repo.putRecurringRule(old)
+    const post = (date: string) => repo.postRecurringRule(old, { ...makeTx('x', '饭卡'), source: 'recurring', date }, date)
+    await post('2026-10-01')
+    const first = (await repo.snapshot()).transactions[0]
+    const edited = await repo.editRecurringRule('a', {
+      title: '助学', type: 'income', categoryId: 'cat-income', accountId: 'account-bank', amountCents: 9800, autoPost: true
+    }, '2026-12-20')
+    expect(pendingDates(edited, '2026-12-20')).toEqual(['2026-11-01', '2026-12-01'])
+    expect(await post('2026-11-01')).toBe(true)
+    const book = await repo.snapshot()
+    expect(book.transactions[0]).toEqual(first)
+    expect(book.transactions[1]).toMatchObject({ note: '助学', amountCents: 9800, type: 'income', categoryId: 'cat-income', accountId: 'account-bank' })
+    await stack.pop()
+    await stack.pop()
+    expect((await repo.snapshot()).recurringRules[0].title).toBe('饭卡')
+  })
+
+  it('自定义分类跨收支去重，删除后仅历史可见，再添加同方向恢复原外观和预算', async () => {
+    await repo.ensureBasics()
+    expect(CATEGORY_COLORS).toHaveLength(8)
+    expect(CATEGORY_ICONS).toContain('food')
+    const input = { name: ' 夜宵 ', flow: 'expense' as const, icon: 'food', colorToken: 'fun' }
+    const cat = await repo.addCategory(input)
+    await expect(repo.addCategory({ ...input, flow: 'income' })).rejects.toMatchObject({ code: 'duplicate_name' })
+    await repo.putCategory({ ...cat, monthlyBudgetCents: 1500 })
+    await repo.removeCategory(cat.id)
+    const ix = buildIndex(await repo.snapshot())
+    expect(ix.categories.some(row => row.id === cat.id)).toBe(false)
+    expect(ix.budgetCents).toBe(0)
+    expect(ix.category(cat.id)?.name).toBe('夜宵')
+    expect(ix.badge(cat.id)).toEqual({ icon: 'food', color: 'var(--c-fun)' })
+    expect(ix.badge('cat-food')).toEqual({ icon: 'food', color: 'var(--c-food)' })
+    const income = await repo.addCategory({ ...input, flow: 'income' })
+    expect(income.id).not.toBe(cat.id)
+    await expect(repo.restoreCategory(cat.id)).rejects.toMatchObject({ code: 'duplicate_name' })
+    await stack.pop()
+    expect(await repo.addCategory({ ...input, icon: 'fun' })).toMatchObject({ id: cat.id, icon: 'food', monthlyBudgetCents: 1500 })
+    await stack.pop()
+    expect((await repo.restoreCategory(cat.id)).deletedAt).toBeNull()
+  })
+
+  it('保留兜底和转账，未知外观回退，只有启用中的固定收支阻止操作', async () => {
+    await repo.ensureBasics()
+    for (const id of ['cat-other', 'cat-other-income', 'cat-transfer']) {
+      await expect(repo.removeCategory(id)).rejects.toMatchObject({ code: 'protected_category' })
+    }
+    await repo.mergeSnapshot({
+      categories: [makeCategory('unknown', '未知')],
+      recurringRules: [makeRule('a', '饭卡'), makeRule('b', '外卖'), { ...makeRule('c', '暂停'), enabled: false }, makeRule('d', '已删', 100, 100)]
+    })
+    const ix = buildIndex(await repo.snapshot())
+    expect(ix.badge('unknown')).toEqual(ix.badge('cat-other'))
+    const error = { code: 'in_use', ruleNames: ['饭卡', '外卖'] }
+    await expect(repo.removeCategory('cat-food')).rejects.toMatchObject(error)
+    await expect(repo.disableAccount('account-wechat')).rejects.toMatchObject(error)
+    await repo.softDeleteRecurringRule('a')
+    await repo.softDeleteRecurringRule('b')
+    await repo.removeCategory('cat-food')
+    await repo.disableAccount('account-wechat')
+  })
+
+  it('按实际余额校准，转账另一端停用仍入账，恢复沿用原账户', async () => {
+    const a = await repo.addAccount({ name: ' 信用卡 ', kind: 'bank' })
+    const b = await repo.addAccount({ name: '钱包', kind: 'cash' })
+    const tx = { ...makeTx('transfer', '转入'), type: 'transfer' as const, accountId: a.id, targetAccountId: b.id }
+    await repo.putTransaction(tx)
+    await repo.disableAccount(a.id)
+    const disabled = await repo.snapshot()
+    expect(netWorthCents(disabled.accounts, disabled.transactions)).toBe(1200)
+    expect(buildIndex(disabled).account(a.id)?.name).toBe('信用卡')
+    await repo.editAccount(b.id, { actualBalanceCents: -900, kind: 'other', name: ' 零钱 ' })
+    const edited = await repo.snapshot()
+    expect(buildIndex(edited).accounts).toMatchObject([{ name: '零钱', kind: 'other', initialBalanceCents: -2100 }])
+    expect(edited.transactions).toEqual(disabled.transactions)
+    await stack.pop()
+    expect(netWorthCents((await repo.snapshot()).accounts, [tx])).toBe(1200)
+    expect((await repo.addAccount({ name: '信用卡', kind: 'other' })).id).toBe(a.id)
+    await stack.pop()
+    expect(buildIndex(await repo.snapshot()).accounts).toHaveLength(1)
+    await repo.restoreAccount(a.id)
+    expect(netWorthCents((await repo.snapshot()).accounts, [tx])).toBe(0)
+  })
+
+  it('账户校验在同一事务内，失败不进撤销栈', async () => {
+    const a = await repo.addAccount({ name: '卡', kind: 'bank' })
+    const undo = stack.peek()
+    await expect(repo.disableAccount(a.id)).rejects.toMatchObject({ code: 'last_account' })
+    await expect(repo.editAccount(a.id, { name: ' ' })).rejects.toMatchObject({ code: 'empty_name' })
+    await expect(repo.addAccount({ name: ' 卡 ', kind: 'cash' })).rejects.toMatchObject({ code: 'duplicate_name' })
+    expect(stack.peek()).toBe(undo)
+    const b = await repo.addAccount({ name: '钱包', kind: 'cash' })
+    await repo.disableAccount(a.id)
+    await repo.editAccount(b.id, { name: '卡' })
+    await expect(repo.restoreAccount(a.id)).rejects.toMatchObject({ code: 'duplicate_name' })
+    await expect(repo.editAccount(a.id, { name: '旧卡' })).rejects.toMatchObject({ code: 'inactive_account' })
+  })
+
+  it('停用与改名并发时沿用整行合并，同时间停用胜出，撤销改名不复活', async () => {
+    await repo.ensureBasics()
+    const row = await repo.editAccount('account-bank', { name: '工资卡' })
+    const renamed = await repo.snapshot()
+    const disabled = { ...row, name: '银行卡', deletedAt: row.updatedAt }
+    await repo.mergeSnapshot({ accounts: [disabled] }, { recordUndo: false })
+    const merged = await repo.snapshot()
+    expect(mergeLedgers(merged, renamed).snapshot.accounts).toEqual(merged.accounts)
+    await stack.pop()
+    expect(buildIndex(await repo.snapshot()).account(row.id)).toEqual(disabled)
+  })
+
+  it('本机清空后用同步码接入新账本，旧撤销按钮也失效', async () => {
+    await repo.putTransaction(makeTx('old', '旧账'))
+    await repo.clearLedger()
+    const clear = stack.peek()!
+    await repo.commitCloudConnection({ key: 'cloudSync', value: {}, updatedAt: 123 }, { transactions: [makeTx('new', '新账')] }, { ledgerId: 'new' })
+    expect(await stack.undo(clear)).toBe(false)
+    expect((await repo.snapshot()).transactions.map(row => row.id)).toEqual(['new'])
+  })
+
+  it('清演示时保留停用和删除的版本，旧备份不能复活', async () => {
+    await repo.seedDemo()
+    const old = await repo.snapshot()
+    const stamp = old.accounts[0].updatedAt + 100
+    await repo.mergeSnapshot({
+      accounts: [{ ...old.accounts[0], deletedAt: stamp, updatedAt: stamp }],
+      categories: [{ ...old.categories[0], deletedAt: stamp, updatedAt: stamp }]
+    })
+    await repo.commitCloudConnection({ key: 'cloudSync', value: {}, updatedAt: 123 }, old)
+    const result = await repo.snapshot()
+    expect(result.accounts[0].deletedAt).toBe(stamp)
+    expect(result.categories[0].deletedAt).toBe(stamp)
+  })
 
   it('入账事务写回另一种方式的未提交内容', async () => {
     const keep = { input: '晚餐', manual: { amount: '' } }

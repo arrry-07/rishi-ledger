@@ -1,6 +1,6 @@
 # 云同步后端交接文档
 
-给接手的 AI 或开发者。状态：**已上线。2026-12-23 做过一轮后端全面检查和修复（PR #19），结论、现行规则和未实测项见「[2026-12-23 全面检查](#2026-12-23-全面检查pr-19)」，与下文旧记录冲突时以那一节为准**。
+同步码版已上线，最近一次全面检查见 [PR #19 记录](#2026-12-23-全面检查pr-19)。[最简登录](#最简登录客户端交接)已接上界面（设置 → 账号和同步）。合并前必须先在线上 D1 建 `accounts` 表，步骤见 [deploy.md](deploy.md) 的「登录版上线顺序」。
 
 ## 目标
 
@@ -11,7 +11,7 @@
 ## 现状
 
 - 前端：React 19 + TypeScript + Vite，数据在浏览器 IndexedDB（Dexie，库名 `folio-db`）。
-- 后端：Cloudflare Worker（部署入口 `worker/entry.ts`，逻辑在 `worker/index.ts`）+ D1（`migrations/0001_create_ledgers.sql`），与前端同域部署，只存密文。
+- 后端：Cloudflare Worker（部署入口 `worker/entry.ts`，分发在 `worker/index.ts`，账号在 `worker/account.ts`）+ D1。账本内容和账号保管的同步码都是密文，用户名、关联账本 id、核对值、时间戳和锁定状态可见。
 - `src/domain/sync/mergeEngine.ts` 的 `mergeLedgers` 已能合并两份账本：按 `updatedAt` 取新，删除靠 `deletedAt` 标记，攒钱的存取明细按 id 合并。
 - `src/domain/sync/archiveZip.ts` 的 `withoutSecrets` 会去掉 API Key 和 PIN，上传前必须经过它（`cloudCrypto.ts` 的 `prepareCloudSnapshot` 还会剔除本机元信息与照片二进制）。
 - `src/domain/sync/cloudCrypto.ts` 与 `src/domain/sync/cloudSync.ts` 已实现 HKDF-SHA-256 派生、AES-256-GCM 加解密、412 重试与生命周期监听。
@@ -116,7 +116,7 @@ D1 单行上限 2,000,000 字节（2026-12-20 查证）。先压缩再加密，�
 - **冲突裁决**（`mergeEngine.ts`）：先比 `updatedAt`，相同则删除优先，再按内容定序，两端结果一致。
 - **连接归属**：同步的每一步都核对本机当前的同步码，断开或换码后，旧标签页和迟到的响应不能写回。
 - **全部清空**：在线时先拉取再清；离线时记下 `pendingCloudClearAt`（只存本机），联网后补清此前没见过的旧账。撤销清空会一并去掉它。
-- **固定收支**：流水 id 由规则和到期日确定，同一期只入账一次。`lastTriggeredDate` 记处理到哪一期，入账和跳过都算；`startDate` 是新建或重新启用那天，更早的不补。
+- **固定收支**：流水 id 由规则和到期日确定，同一期只入账一次。`lastTriggeredDate` 记处理到哪一期，入账和跳过都算。`startDate` 是新建、重新启用或更改周期和日期那天，更早的不补。只改内容时保留漏期，旧规则沿用首次询问，见[阶段 2 接口](stage2-design.md#8-给界面用的接口)。
   - 漏掉的日子最多往回找一年，流水记在原到期日。规则选了自动入账就直接补，否则在今日页一直提醒。
   - 没有 `startDate` 的旧规则，第一次漏记先问，防止和手动记过的重复。
   - 开了云同步时，当天对过账才补；连不上时漏掉的改为询问。补记不覆盖已有流水，也不恢复删掉的。自动入账的规则，撤销等于跳过这一期。
@@ -129,6 +129,23 @@ D1 单行上限 2,000,000 字节（2026-12-20 查证）。先压缩再加密，�
 
 没有实测：真实智谱、真机（含 iOS Safari）、真实摄像头、生产环境的跨设备同步、256 MiB 的大备份。
 已知边界：设备时钟差得很多时，离线清空和冲突先后可能判断不准；同步文件夹和本机数据库不能一起回滚；网站的「删除云端数据」不带版本号，点了就删；到期当天连不上云端时仍会自动入账，同一天在另一台改过或删过这笔的话，联网后以较晚写入的为准。
+
+## 最简登录客户端交接
+
+协议与限制见 [设计第 2 至 5 节](login-design.md)，二进制编码约定见 [实施计划](login-backend-plan.md)。使用 `src/domain/sync/account.ts` 导出的单例 `account`，它与现有页面共用 `cloudSync`。等应用现有的 `cloudSync.init()` 完成后调用，以下方法均异步。
+
+| 调用 | 界面处理 |
+| --- | --- |
+| `currentUsername()` | 返回规范化用户名，未连接或账本未绑定时为 `null`。离线查询失败不能当成已退出。 |
+| `register(name, password, setupCode?)` | 返回 `{username, recoveryCode}`。只有新建账本才传开启口令。成功必须展示恢复码，提醒密码和恢复码都丢失的后果。若第二步失败，先查当前用户名和同步状态，已开启的账本无需重建。 |
+| `login(name, password)` | 返回 `LoginResult`。保留密码首尾空格。 |
+| `resetPassword(name, recoveryCode, newPassword)` | 重设成功后接着登录，也返回 `LoginResult`。接入取消或下载失败不会撤销已完成的改密。 |
+| `logout()` | 断开并返回 `CloudSyncState`，保留本机账目和归属。 |
+
+- `LoginResult.status === 'connected'` 时显示 `username`，刷新本机快照。恢复码取现有 `cloudSync.getState().syncCode`，不要另存。
+- `status === 'choice_required'` 时尚未写本机。仅当 `canMerge` 才能给出 `await result.proceed('merge')`。替换前明确提醒先导出 ZIP，包含只在本机的照片，确认后调用 `await result.proceed('replace')`。两者均返回 `LoginResult`。取消时直接丢弃结果，勿持久化回调。替换后同步刷新页面草稿和账目。
+- 用 `instanceof AccountError` 及 `code` 分流，完整联合类型见同模块导出的 `AccountErrorCode`。例如 `locked` 的 `retryAfter` 是秒数，`another_ledger` 提示先退出，`connection_changed` 提示刷新，`merge_forbidden` 不允许合并。不要凭报错文本判断，也不要记录密码、恢复码或接口请求体。
+- 本机归属只存于 IndexedDB 的 `lastLedgerId`，断开保留，清本机删除。用账号或同步码接入已有账本时，在写事务内核对归属。切换账本或替换成功后清掉当前撤销栈，包括清空本机留下的撤销按钮。仅给本机账本新开同步时保留原撤销，清理演示数据的情况除外。
 
 ## 验收
 

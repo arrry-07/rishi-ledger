@@ -119,12 +119,12 @@ export function withoutUnchangedDemo(book: LedgerSnapshot): LedgerSnapshot {
     accounts: book.accounts.map((row) => {
       const example = seed.accounts.find((entry) => entry.id === row.id)
       if (!example || row.initialBalanceCents !== example.initialBalanceCents) return row
-      return { ...row, initialBalanceCents: 0, updatedAt: content(row) === content(example) ? 0 : row.updatedAt }
+      return { ...row, initialBalanceCents: 0, updatedAt: !row.deletedAt && content(row) === content(example) ? 0 : row.updatedAt }
     }),
     categories: book.categories.map((row) => {
       const example = seed.categories.find((entry) => entry.id === row.id)
       if (!example || row.monthlyBudgetCents !== example.monthlyBudgetCents) return row
-      return { ...row, monthlyBudgetCents: null, updatedAt: content(row) === content(example) ? 0 : row.updatedAt }
+      return { ...row, monthlyBudgetCents: null, updatedAt: !row.deletedAt && content(row) === content(example) ? 0 : row.updatedAt }
     }),
     meta: book.meta.map((row) => row === flag ? { ...flag, value: 'cleared', updatedAt: Date.now() } : row)
   }

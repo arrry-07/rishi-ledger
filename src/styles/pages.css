@@ -125,6 +125,7 @@
 .tags button { min-height: 34px; padding: 0 13px; border-radius: 999px; border: 1px solid var(--ln); background: var(--sf); font-size: .875rem; }
 [data-look='swiss'] .tags button { border-radius: var(--r-ctl); border-color: var(--edge); }
 .tags button[aria-pressed='true'] { background: var(--wash); color: var(--deep); border-color: transparent; font-weight: 600; }
+.tags button[aria-expanded] { color: var(--mu); }
 [data-look='swiss'] .tags button[aria-pressed='true'] { background: var(--ink); color: var(--bg); }
 .tl { position: relative; --axis: 72px; }
 .tl::before { content: ''; position: absolute; left: var(--axis); top: 24px; bottom: 0; width: 1px; background: color-mix(in oklab, var(--ink) 30%, var(--ln)); }
