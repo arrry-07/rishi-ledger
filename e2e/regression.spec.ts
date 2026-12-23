@@ -1,4 +1,4 @@
-import { confirm, expect, fakeModel, go, picture, record, test, undo } from './app'
+import { confirm, expect, fakeModel, go, mockCloudLedger, picture, record, test, undo } from './app'
 
 test.describe('记账', () => {
   test('一段话拆成多笔，确认后入账，刷新还在', async ({ app }) => {
@@ -351,49 +351,6 @@ test.describe('数据', () => {
 })
 
 test.describe('云同步界面', () => {
-  async function mockCloudLedger(page: import('@playwright/test').Page, setupCode = 'demo-setup') {
-    const store = new Map<string, { revision: number; body: Buffer }>()
-    const state = { offline: false, skewMs: 0, revisions: [] as number[], reads: 0, hold: null as Promise<void> | null }
-    await page.route('**/api/ledger', async (route) => {
-      if (state.offline) return route.abort('failed')
-      const req = route.request()
-      const auth = req.headers()['authorization'] ?? ''
-      const headers = { 'Cache-Control': 'no-store', 'X-Server-Time': String(Date.now() + state.skewMs) }
-      if (!auth.startsWith('Bearer ')) return route.fulfill({ status: 401, headers, contentType: 'application/json', body: JSON.stringify({ error: 'unauthorized' }) })
-      if (req.method() === 'GET') {
-        state.reads += 1
-        await state.hold
-        const entry = store.get(auth)
-        if (!entry) return route.fulfill({ status: 404, headers, contentType: 'application/json', body: JSON.stringify({ error: 'not_found' }) })
-        return route.fulfill({ status: 200, headers: { ...headers, ETag: `"${entry.revision}"` }, contentType: 'application/octet-stream', body: entry.body })
-      }
-      if (req.method() === 'PUT') {
-        const body = req.postDataBuffer() ?? Buffer.alloc(0)
-        const ifNoneMatch = req.headers()['if-none-match']
-        const ifMatch = req.headers()['if-match']
-        if (ifNoneMatch === '*') {
-          if (req.headers()['x-setup-code'] !== setupCode) return route.fulfill({ status: 403, headers, contentType: 'application/json', body: JSON.stringify({ error: 'forbidden' }) })
-          if (store.has(auth)) return route.fulfill({ status: 412, headers, contentType: 'application/json', body: JSON.stringify({ error: 'precondition_failed' }) })
-          store.set(auth, { revision: 1, body })
-          state.revisions.push(1)
-          return route.fulfill({ status: 201, headers: { ...headers, ETag: '"1"' }, contentType: 'application/json', body: JSON.stringify({ revision: 1, updatedAt: Date.now() }) })
-        }
-        const entry = store.get(auth)
-        if (!entry || ifMatch !== `"${entry.revision}"`) return route.fulfill({ status: 412, headers, contentType: 'application/json', body: JSON.stringify({ error: 'precondition_failed' }) })
-        const next = entry.revision + 1
-        store.set(auth, { revision: next, body })
-        state.revisions.push(next)
-        return route.fulfill({ status: 200, headers: { ...headers, ETag: `"${next}"` }, contentType: 'application/json', body: JSON.stringify({ revision: next, updatedAt: Date.now() }) })
-      }
-      if (req.method() === 'DELETE') {
-        store.delete(auth)
-        return route.fulfill({ status: 204, headers })
-      }
-      return route.fulfill({ status: 405, headers })
-    })
-    return { store, state }
-  }
-
   test('首次开启云同步、展示同步码与二维码、时钟偏差提醒与断开同步', async ({ app }) => {
     const cloud = await mockCloudLedger(app)
     await go(app, 'settings', 'sync')

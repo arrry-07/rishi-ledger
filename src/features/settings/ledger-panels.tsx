@@ -73,10 +73,10 @@ export function RepeatPanel() {
     const day = Math.round(Number(form.day))
     if (!form.title.trim() || toCents(form.amount) <= 0) { toast('名称和金额都要填'); return }
     if (form.cadence !== 'daily' && !(day >= 1 && day <= limit)) { toast(form.cadence === 'weekly' ? '每周填 1 到 7，1 是周一' : '每月填 1 到 31'); return }
-    await repository.putRecurringRule({ id: uid('rule'), title: form.title.trim(), type: form.type, amountCents: toCents(form.amount), categoryId: form.categoryId || categories[0]?.id || '', accountId: form.accountId || ix.accounts[0]?.id || '', cadence: form.cadence, dayOfPeriod: form.cadence === 'daily' ? 1 : day, autoPost: form.auto, enabled: true, lastTriggeredDate: null, updatedAt: Date.now(), deletedAt: null })
+    await repository.putRecurringRule({ id: uid('rule'), title: form.title.trim(), type: form.type, amountCents: toCents(form.amount), categoryId: form.categoryId || categories[0]?.id || '', accountId: form.accountId || ix.accounts[0]?.id || '', cadence: form.cadence, dayOfPeriod: form.cadence === 'daily' ? 1 : day, autoPost: form.auto, enabled: true, startDate: todayISO(), lastTriggeredDate: null, updatedAt: Date.now(), deletedAt: null })
     set({ title: '', amount: '' }); await refresh(); toast('固定收支已添加', true)
   }
-  const toggle = async (rule: RecurringRule) => { await repository.putRecurringRule({ ...rule, enabled: !rule.enabled, updatedAt: Date.now() }); await refresh(); toast(rule.enabled ? `${rule.title}已暂停` : `${rule.title}已启用`, true) }
+  const toggle = async (rule: RecurringRule) => { await repository.putRecurringRule({ ...rule, enabled: !rule.enabled, ...(!rule.enabled && { startDate: todayISO() }), updatedAt: Date.now() }); await refresh(); toast(rule.enabled ? `${rule.title}已暂停` : `${rule.title}已启用`, true) }
   const remove = async (rule: RecurringRule) => { await repository.softDeleteRecurringRule(rule.id); await refresh(); toast(`${rule.title}已删除`, true) }
   return <>
     <Card><Rows>{rules.map((item) => <Grow key={item.id} id={item.id}><Row badge={ix.badge(item.categoryId, item.type)} title={item.title} hint={<>{when(item)}，{ix.account(item.accountId)?.name}，<span className={item.type === 'income' ? 'in' : ''}>{listAmount(item.amountCents, item.type === 'income')}</span>{item.autoPost ? '，自动入账' : ''}{item.enabled ? '' : '，已暂停'}</>}>

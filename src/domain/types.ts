@@ -76,6 +76,9 @@ export interface RecurringRule extends SyncFields {
   dayOfPeriod: number | null
   autoPost: boolean
   enabled: boolean
+  /** 从哪天起算到期：新建或重新启用的那天。旧规则没有 */
+  startDate?: string
+  /** 处理到哪一期，入账和跳过都算 */
   lastTriggeredDate: string | null
 }
 

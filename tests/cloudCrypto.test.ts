@@ -1,4 +1,4 @@
-import { dueRecurringRules } from '../src/domain/recurring/scheduler'
+import { pendingDates } from '../src/domain/recurring/scheduler'
 import { deflateSync, strToU8 } from 'fflate'
 import { describe, expect, it } from 'vitest'
 import {
@@ -194,9 +194,9 @@ describe('cloudCrypto', () => {
     book.recurringRules = (['daily', 'weekly', 'monthly'] as const).map((cadence) => ({
       ...rule, id: cadence, cadence, dayOfPeriod: null, autoPost: true
     }))
-    expect.soft(dueRecurringRules(book.recurringRules, '2026-12-01')).toEqual([])
+    expect.soft(book.recurringRules.flatMap((row) => pendingDates(row, '2026-12-01'))).toEqual([])
     const restored = await decryptLedgerSnapshot(await encryptLedgerSnapshot(book, encryptionKey), encryptionKey)
     expect(restored.recurringRules?.map((row) => row.dayOfPeriod)).toEqual([null, null, null])
-    expect(dueRecurringRules(restored.recurringRules!, '2026-12-31')).toEqual([])
+    expect(restored.recurringRules!.flatMap((row) => pendingDates(row, '2026-12-31'))).toEqual([])
   })
 })

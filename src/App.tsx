@@ -8,9 +8,9 @@ import { JournalEditor, TxEditor } from './components/records'
 import { Toast } from './components/toast'
 import { hasLayer, layerHistoryPending, navigate, Seg } from './components/ui'
 import { repository, undoStack, type UndoAction } from './db/repository'
-import { dueRecurringRules, recurringToTransaction } from './domain/recurring/scheduler'
+import { planRecurring, recurringToTransaction } from './domain/recurring/scheduler'
 import { lockChannel, type PinRecord } from './domain/security/pinLock'
-import { cloudSync, type CloudSyncState } from './domain/sync/cloudSync'
+import { cloudSync, CLOUD_SYNC_META_KEY, type CloudSyncConfig, type CloudSyncState } from './domain/sync/cloudSync'
 import type { LedgerSnapshot } from './domain/types'
 import { CalendarPage, ComposeDrawer, DayDrawer } from './features/calendar/CalendarPage'
 import { InsightsPage } from './features/insights/InsightsPage'
@@ -54,6 +54,8 @@ export default function App() {
   const rail = useGlide<HTMLElement>()
   const bottom = useGlide<HTMLElement>()
   const [syncState, setSyncState] = useState<CloudSyncState>(() => cloudSync.getState())
+  /** 哪天和云端对过账 */
+  const [syncedOn, setSyncedOn] = useState('')
 
   const refresh = useCallback(async () => setSnapshot(await repository.snapshot()), [])
   const toast = useCallback((message: string, undoable = false, automatic = false) => {
@@ -67,8 +69,11 @@ export default function App() {
     let prevRev = cloudSync.getState().revision
     const unsub = cloudSync.subscribe((next) => {
       setSyncState(next)
-      if ((prevPhase === 'syncing' && next.phase === 'idle') || (next.revision !== null && next.revision !== prevRev)) {
-        void refresh()
+      const done = prevPhase === 'syncing' && next.phase === 'idle'
+      const left = prevPhase !== 'disabled' && next.phase === 'disabled'
+      if (done || left || (next.revision !== null && next.revision !== prevRev)) {
+        // 先读到合并后的账本，再放行补记
+        void refresh().then(() => { if (done) setSyncedOn(todayISO()) })
       }
       prevPhase = next.phase
       prevRev = next.revision
@@ -115,20 +120,26 @@ export default function App() {
     return () => document.removeEventListener('visibilitychange', listener)
   }, [pin])
 
-  // 到期的固定收支自动入账，每条规则每次打开只处理一次
+  // 漏掉的那几期可能已在另一台设备处理过，开了云同步就等当天对过账再补
+  const today = todayISO()
+  const linked = (snapshot?.meta.find((item) => item.key === CLOUD_SYNC_META_KEY)?.value as CloudSyncConfig | undefined)?.enabled
+  const cloud = !linked || syncedOn === today ? 'ready' : syncState.phase === 'offline' || syncState.phase === 'error' ? 'offline' : 'waiting'
+  const recurring = useMemo(() => planRecurring(snapshot?.recurringRules ?? [], today, cloud), [snapshot, today, cloud])
+
+  // 到期的固定收支自动入账，每一期每次打开只处理一次
   const posted = useRef(new Set<string>())
   useEffect(() => {
-    if (!snapshot) return
-    const today = todayISO()
-    const due = dueRecurringRules(snapshot.recurringRules, today).filter((rule) => rule.autoPost && !posted.current.has(rule.id))
-    if (!due.length) return
-    due.forEach((rule) => posted.current.add(rule.id))
-    void Promise.all(due.map((rule) => repository.postRecurringRule(rule, recurringToTransaction(rule, today), today))).then(async (results) => {
-      const count = results.filter(Boolean).length
+    const jobs = recurring.post.flatMap(({ rule, dates }) => dates.map((day) => ({ rule, day, key: `${rule.id}:${day}` }))).filter(({ key }) => !posted.current.has(key))
+    if (!jobs.length) return
+    jobs.forEach(({ key }) => posted.current.add(key))
+    void (async () => {
+      let count = 0
+      // 同一条规则要从早到晚记，不能并行
+      for (const { rule, day } of jobs) if (await repository.postRecurringRule(rule, recurringToTransaction(rule, day), day)) count += 1
       await refresh()
       if (count) toast(`${count} 条固定收支已自动入账`, count === 1, true)
-    })
-  }, [snapshot, refresh, toast])
+    })()
+  }, [recurring, refresh, toast])
 
   useEffect(() => {
     let last = readPlace(location.hash)
@@ -196,7 +207,7 @@ export default function App() {
   }, [pin])
 
   const ix = useMemo(() => snapshot && buildIndex(snapshot), [snapshot])
-  const context = useMemo<AppContextValue | null>(() => snapshot && ix && { snapshot, ix, look, setLook, refresh, toast, feedback: notice?.action ? undefined : notice?.message, go, openDay, open, lock, hasPin: Boolean(pin), syncState }, [snapshot, ix, look, setLook, refresh, toast, go, openDay, open, lock, pin, syncState, notice])
+  const context = useMemo<AppContextValue | null>(() => snapshot && ix && { snapshot, ix, look, setLook, refresh, toast, feedback: notice?.action ? undefined : notice?.message, go, openDay, open, lock, hasPin: Boolean(pin), syncState, dueRules: recurring.ask }, [snapshot, ix, look, setLook, refresh, toast, go, openDay, open, lock, pin, syncState, recurring, notice])
 
   useEffect(() => {
     const listener = (event: KeyboardEvent) => {
