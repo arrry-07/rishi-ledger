@@ -1,6 +1,6 @@
 import { accountPattern, findAccounts } from './accounts'
 import { findAmounts, parseChineseNumber } from './amount'
-import { matchCategory } from './categories'
+import { categoryNames, customCategory, matchCategory } from './categories'
 import type { NLPContext, QueryDSL } from './types'
 
 const PERIOD = '(?:今天|今日|昨天|昨日|前天|本周|这周|这个?星期|这个?礼拜|上周|上个?星期|上个?礼拜|本月|这个?月|当月|上个?月|今年|去年|全年|\\d{1,2}月(?:\\d{1,2}[日号])?|[一二三四五六七八九十]{1,2}月|(?:最近|近|过去)\\s*(?:\\d+|[一二两三四五六七八九十]+)?\\s*个?(?:天|日|周|星期|礼拜|月))'
@@ -88,14 +88,17 @@ export function readQuery(input: string, now = new Date(), context: NLPContext =
   const dateRange = period?.range ?? { from: `${iso(now).slice(0, 7)}-01`, to: iso(now) }
   const aggregation: QueryDSL['aggregation'] = /几笔|多少笔|笔数/.test(input) ? 'count' : /平均|每[天日笔]/.test(input) ? 'avg' : /对比|比较|相比|比(?:上|去|昨)/.test(input) ? 'compare' : 'sum'
   const flow: QueryDSL['flow'] = /结余/.test(input) ? 'net' : /收入|进账|赚/.test(input) ? 'income' : /转账|提现/.test(input) ? 'transfer' : 'expense'
-  const accounts = [...new Set(findAccounts(input, context.accounts).map((item) => item.name))]
-  const topic = input.replace(period?.word ?? '', '').replace(new RegExp(accountPattern(context.accounts), 'g'), '')
-  const category = flow === 'transfer' || flow === 'net' ? undefined : matchCategory(topic, flow === 'income' ? 'income' : 'expense', context.categories)
+  const byCategory = flow === 'income' || flow === 'expense'
+  const custom = byCategory ? customCategory(input, flow, context, true) : undefined
+  const rest = custom ? input.replace(custom.name, '') : input
+  const accounts = [...new Set(findAccounts(rest, context.accounts).map((item) => item.name))]
+  const topic = rest.replace(period?.word ?? '', '').replace(new RegExp(accountPattern(context.accounts), 'g'), '')
+  const category = custom?.name ?? (byCategory ? matchCategory(topic, flow, categoryNames(context, true)) : undefined)
   const missed = category ? '' : leftover(topic, [])
   return {
     query: {
       dateRange,
-      flow,
+      flow: custom?.flow ?? flow,
       categoryNames: category ? [category] : undefined,
       accountNames: accounts.length ? accounts : undefined,
       worthyOnly: /值得|高光/.test(input) || undefined,

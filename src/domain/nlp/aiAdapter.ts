@@ -1,7 +1,7 @@
 import { toJpeg } from '../media/imageCompressor'
 import { defaultAccount } from './accounts'
 import { findAmounts, normalizeText } from './amount'
-import { CATEGORY_NAMES } from './categories'
+import { categoryNames } from './categories'
 import { localDate, parseNaturalLanguage } from './localParser'
 import { readQuery } from './queryParser'
 import type { JournalDraft, NLPContext, ParseResult, QueryDSL, TransactionDraft } from './types'
@@ -188,7 +188,7 @@ export function systemPrompt(context: NLPContext): string {
   return `你是个人账本的解析器。把用户的一段话拆成账目和记事，只返回一个 JSON 对象，不要解释。
 
 这段话写在 ${date}（星期${WEEK[new Date(`${date}T12:00:00`).getDay()]}），「昨天」「上周五」都按这一天推算。一周从星期一开始。
-可用分类：${(context.categories ?? CATEGORY_NAMES).filter((name) => name !== '内部转账').join('、')}
+可用分类：${categoryNames(context).filter((name) => name !== '内部转账').join('、')}
 可用账户：${(context.accounts ?? ['微信', '支付宝', '银行卡', '现金']).join('、')}
 
 返回格式：
@@ -235,7 +235,8 @@ function readModelQuery(value: unknown, text: string, context: NLPContext): Pars
   const range = record(raw.dateRange)
   const from = day(range?.from)
   const to = day(range?.to)
-  const categories = words(raw.categoryNames).filter((name) => (context.categories ?? CATEGORY_NAMES).includes(name))
+  const available = categoryNames(context, true)
+  const categories = words(raw.categoryNames).filter((name) => available.includes(name))
   const accounts = words(raw.accountNames).filter((name) => context.accounts?.includes(name))
   const query: QueryDSL = {
     ...local,
@@ -257,7 +258,7 @@ export function normalizeAIResult(value: unknown, text: string, context: NLPCont
   if (raw.kind === 'query') return fromImage ? null : readModelQuery(raw.query, text, context)
   if (raw.kind !== 'entry') return null
   const accounts = context.accounts ?? ['微信', '支付宝', '银行卡', '现金']
-  const categories = context.categories ?? CATEGORY_NAMES
+  const categories = categoryNames(context)
   const latest = [context.date ?? '', localDate()].sort().at(-1) ?? ''
   const pick = (value: unknown) => { const found = day(value); return found && found <= latest ? found : undefined }
   const date = pick(raw.date) ?? context.date ?? latest

@@ -1,7 +1,46 @@
 import { describe, expect, it } from 'vitest'
 import { parseChineseNumber, parseNaturalLanguage, parseQueryDSL } from '../src/domain/nlp/localParser'
+import { systemPrompt } from '../src/domain/nlp/aiAdapter'
 
 describe('local natural language parser', () => {
+  it('自定义直接命中优先，长名字优先，收入按真实方向，记账和模型提示词排除已删除', () => {
+    const context = { categoryRows: [
+      { id: 'cat-food', name: '餐饮', flow: 'expense', deletedAt: null },
+      { id: 'a', name: '猫', flow: 'expense', deletedAt: null },
+      { id: 'b', name: '猫咖', flow: 'expense', deletedAt: null },
+      { id: 'c', name: '猫咖兼职', flow: 'income', deletedAt: null },
+      { id: 'd', name: '宠物医院', flow: 'expense', deletedAt: 100 },
+      { id: 'cat-transport', name: '交通出行', flow: 'expense', deletedAt: 100 }
+    ] as const }
+    const parse = (text: string) => parseNaturalLanguage(text, context)
+    expect(parse('猫咖喝咖啡 25 元').transactions[0].category).toBe('猫咖')
+    expect(parse('猫咖兼职 250 元').transactions[0]).toMatchObject({ type: 'income', category: '猫咖兼职' })
+    expect(parse('宠物医院 20 元').transactions[0].category).toBe('其他')
+    expect(parse('地铁 2 元').transactions[0].category).toBe('其他')
+    expect(parse('本月猫咖花了多少').query?.categoryNames).toEqual(['猫咖'])
+    expect(parse('本月宠物医院花了多少').query?.categoryNames).toEqual(['宠物医院'])
+    expect(parseQueryDSL('本月地铁花了多少', new Date(), context).categoryNames).toEqual(['交通出行'])
+    expect(parseQueryDSL('本月猫咖兼职有几笔', new Date(), context)).toMatchObject({ flow: 'income', categoryNames: ['猫咖兼职'] })
+    expect(systemPrompt(context)).toContain('猫咖兼职')
+    expect(systemPrompt(context)).not.toContain('宠物医院')
+  })
+
+  it.each(['看了三体 2', '高数 90', '看完流浪地球 2', '英语 87', '看完了三体 2'])('编号或成绩不能直接当成金额 %s', text => {
+    const result = parseNaturalLanguage(text)
+    expect(result.transactions.length).toBeLessThanOrEqual(1)
+    expect(result.transactions.filter(row => !row.check)).toEqual([])
+    expect(result.journals.length + result.transactions.length).toBeGreaterThan(0)
+  })
+
+  it('单独的付款方式补齐本句前面的每笔并提示核对，保留明确的渠道', () => {
+    const result = parseNaturalLanguage('早餐 8 元，地铁 3 元，用支付宝。午餐 15 元')
+    expect(result.transactions.map(row => row.account)).toEqual(['支付宝', '支付宝', '微信'])
+    expect(result.transactions.map(row => Boolean(row.check))).toEqual([true, true, false])
+    const explicit = parseNaturalLanguage('现金早餐 8 元，地铁 3 元，用支付宝')
+    expect(explicit.transactions.map(row => row.account)).toEqual(['现金', '支付宝'])
+    expect(parseNaturalLanguage('高数 90 元').transactions[0]).toMatchObject({ amountCents: 9000, check: undefined })
+  })
+
   it('reads Chinese numerals and splits multiple transactions', () => {
     expect(parseChineseNumber('一百二十三')).toBe(123)
     const parsed = parseNaturalLanguage('午餐二十六元，用微信付；地铁三元，支付宝')

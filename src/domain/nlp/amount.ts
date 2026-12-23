@@ -154,7 +154,9 @@ export function findAmounts(text: string): AmountHit[] {
       if (!/[十百千万]/.test(match[0]) || /^[百千万]/.test(match[0]) || match[0].length < 2 || /[之初]$/.test(before)) continue
       if (!triggered && !ended && match[0].startsWith('十')) continue
     }
-    push((triggered || ended) && !letters?.[2] ? 'bare' : 'unsure', toCents(value))
+    // 片名后可能是续集编号，科目后可能是成绩。
+    const ambiguous = /(?:看[了完过]|读[了完过]|追[了完到])[^，,。；;]{1,20}$|(?:高数|线代|大学物理|语文|数学|英语|物理|化学|生物|历史|政治|地理|成绩)\s*[:：]?\s*$/.test(before)
+    push((triggered || ended && !ambiguous) && !letters?.[2] ? 'bare' : 'unsure', toCents(value))
   }
   return hits
 }

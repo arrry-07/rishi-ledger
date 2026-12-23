@@ -1,6 +1,6 @@
 import { defaultAccount } from './accounts'
 import { normalizeText } from './amount'
-import { matchCategory } from './categories'
+import { categoryNames, customCategory, matchCategory } from './categories'
 import { readDate } from './dates'
 import { inferFlow, readTransfer } from './flow'
 import { isHighlight, readMood, withoutNegated } from './mood'
@@ -43,14 +43,17 @@ function asTransfer(draft: TransactionDraft, part: MoneyPart, context: NLPContex
 }
 
 function draftOf(part: MoneyPart, context: NLPContext): TransactionDraft {
-  const type = inferFlow(part.text)
+  const inferred = inferFlow(part.text)
+  const custom = customCategory(part.text, inferred, context)
+  const type = custom?.flow ?? inferred
+  const name = custom?.name ?? matchCategory(part.text, type, categoryNames(context))
   return {
     id: uid('tx'),
     date: context.date ?? localDate(),
     time: context.time ?? localTime(),
     type,
     amountCents: part.cents,
-    category: matchCategory(part.text, type, context.categories) ?? (type === 'income' ? '其他收入' : '其他'),
+    category: name ?? (type === 'income' ? '其他收入' : '其他'),
     account: part.account ?? defaultAccount(context.accounts),
     note: part.note || (type === 'income' ? '收入' : '日常消费'),
     tags: extractTags(part.text),

@@ -108,7 +108,11 @@ export function splitParts(text: string, accounts?: string[]): Part[] {
         if (pay.only.test(piece)) {
           const account = findAccounts(piece, accounts)[0]?.name
           if (!bills.length) pending = account
-          else for (const bill of /^(?:都|全|均)/.test(piece) ? bills : bills.slice(-1)) bill.account ??= account
+          else for (const bill of bills) {
+            if (bill.account) continue
+            bill.account = account
+            if (bills.length > 1 && !/^(?:都|全|均)/.test(piece)) bill.check ??= '请核对这几笔是否用了同一付款方式'
+          }
           return
         }
         const words = tidy(piece, pay)

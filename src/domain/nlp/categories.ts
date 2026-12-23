@@ -1,3 +1,6 @@
+import { CATEGORY_LOOKS } from '../../lib/categoryLook'
+import type { NLPContext } from './types'
+
 /** 支出分类的关键词。从上往下先中先得，窄的、容易撞词的放前面（吃药不是餐饮，书包不是学习）。 */
 const EXPENSE: Array<[category: string, words: RegExp]> = [
   ['其他', /药|医院|看病|挂号|体检|理发|剪头|年费|手续费/],
@@ -16,6 +19,17 @@ const INCOME: Array<[category: string, words: RegExp]> = [
 const INCOME_NAMES = [...INCOME.map(([name]) => name), '其他收入']
 
 export const CATEGORY_NAMES = [...new Set(EXPENSE.map(([name]) => name)), ...INCOME_NAMES]
+
+export function categoryNames(context: NLPContext, history = false): string[] {
+  return context.categoryRows?.filter(row => history || !row.deletedAt).map(row => row.name.trim()) ?? context.categories ?? CATEGORY_NAMES
+}
+
+export function customCategory(text: string, flow: 'income' | 'expense', context: NLPContext, history = false) {
+  const custom = context.categoryRows
+    ?.filter(row => (history || !row.deletedAt) && !Object.hasOwn(CATEGORY_LOOKS, row.id) && row.name.trim() && text.includes(row.name.trim()))
+    .sort((a, b) => b.name.trim().length - a.name.trim().length || Number(b.flow === flow) - Number(a.flow === flow))[0]
+  return custom && { flow: custom.flow, name: custom.name.trim() }
+}
 
 /** 用户自己的分类名出现在话里就直接用；否则查关键词，账本里没有的分类落到「其他」。 */
 export function matchCategory(text: string, type: 'income' | 'expense', names?: string[]): string | undefined {
