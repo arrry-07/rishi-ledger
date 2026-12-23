@@ -143,6 +143,19 @@ class SyncHttpError extends Error {
   }
 }
 
+const DISABLED_STATE: CloudSyncState = {
+  enabled: false,
+  phase: 'disabled',
+  statusText: '未开启同步',
+  syncCode: null,
+  revision: null,
+  lastSyncedAt: null,
+  pendingChanges: false,
+  clockSkewMs: null,
+  clockSkewWarning: null,
+  error: null
+}
+
 export class CloudSyncClient {
   private readonly repo: LedgerRepository
   private readonly fetchFn: typeof globalThis.fetch
@@ -160,18 +173,7 @@ export class CloudSyncClient {
   private unsubRepo: (() => void) | null = null
   private listeners = new Set<(state: CloudSyncState) => void>()
 
-  private state: CloudSyncState = {
-    enabled: false,
-    phase: 'disabled',
-    statusText: '未开启同步',
-    syncCode: null,
-    revision: null,
-    lastSyncedAt: null,
-    pendingChanges: false,
-    clockSkewMs: null,
-    clockSkewWarning: null,
-    error: null
-  }
+  private state = DISABLED_STATE
 
   constructor(options: CloudSyncClientOptions = {}) {
     this.repo = options.repository ?? defaultRepository
@@ -271,16 +273,7 @@ export class CloudSyncClient {
     if (!saved?.enabled || !saved.syncCode) {
       this.config = null
       this.credentials = null
-      return this.setState({
-        enabled: false,
-        phase: 'disabled',
-        statusText: '未开启同步',
-        syncCode: null,
-        revision: null,
-        lastSyncedAt: null,
-        pendingChanges: false,
-        error: null
-      })
+      return this.setState(DISABLED_STATE)
     }
     try {
       this.credentials = await deriveSyncCredentials(saved.syncCode)
@@ -393,14 +386,13 @@ export class CloudSyncClient {
       if (current !== code) throw new AccountError('another_ledger')
       return this.syncNow()
     }
-    const before = this.getState()
     // 固定收支依靠 syncing 到 idle 的转换确认今天已拉取云端。
     this.setState({ phase: 'syncing', statusText: '正在连接云端账本', error: null })
     try {
       if (!this.isOnline()) throw new AccountError('offline')
       return await this.join(code, choice)
     } catch (error) {
-      if (!this.config) this.setState(before)
+      if (!this.config) this.setState(DISABLED_STATE)
       if (error instanceof TypeError) throw new AccountError('offline')
       if (error instanceof SyncHttpError) throw new AccountError(error.status === 404 ? 'ledger_missing' : 'sync_failed')
       if (error instanceof SyncCryptoError) throw new AccountError('decrypt_failed')
@@ -585,18 +577,7 @@ export class CloudSyncClient {
     this.rerunNeeded = false
     this.config = null
     this.credentials = null
-    return this.setState({
-      enabled: false,
-      phase: 'disabled',
-      statusText: '未开启同步',
-      syncCode: null,
-      revision: null,
-      lastSyncedAt: null,
-      pendingChanges: false,
-      clockSkewMs: null,
-      clockSkewWarning: null,
-      error: null
-    })
+    return this.setState(DISABLED_STATE)
   }
 
   /** 「只清这台」：断开云同步并清空本地表（不影响云端）。 */
