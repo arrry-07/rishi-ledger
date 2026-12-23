@@ -32,6 +32,7 @@ function problems(item: ParserCase): string[] {
     differ('金额', Number(tx.amount), yuan)
     if (item.note) differ('备注', tx.note, item.note)
     differ('方向', tx.type, type)
+    if (item.check !== undefined) differ('核对', Boolean(result.transactions[index]?.check), item.check)
     if (category) differ('分类', tx.category, category)
     if (account) differ('渠道', tx.account, account)
   })
