@@ -1,4 +1,10 @@
+import { LedgerSizeError, MAX_ARCHIVE_BYTES, MAX_LEDGER_BYTES } from '../domain/sync/ledgerInput'
 import type { AppMetaRecord } from '../domain/types'
+
+/** 恢复前先看文件大小，超了抛 LedgerSizeError：JSON 全是文字，上限比带照片的 ZIP 小。 */
+export function checkBackupSize(bytes: number, zipped: boolean): void {
+  if (bytes > (zipped ? MAX_ARCHIVE_BYTES : MAX_LEDGER_BYTES)) throw new LedgerSizeError()
+}
 
 /** 超过这么多天没备份就提醒。 */
 export const STALE_DAYS = 7

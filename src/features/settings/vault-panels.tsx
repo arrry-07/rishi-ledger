@@ -9,10 +9,10 @@ import { parseAlipayCsv } from '../../domain/csv/alipayParser'
 import { deduplicateTransactions, type ImportedTransaction } from '../../domain/csv/deduplicator'
 import { parseWechatCsv } from '../../domain/csv/wechatParser'
 import { cloudSync } from '../../domain/sync/cloudSync'
-import { LedgerSizeError, MAX_ARCHIVE_BYTES } from '../../domain/sync/ledgerInput'
 import { bindDirectoryAndSync, supportsDirectorySync } from '../../domain/sync/fileSystemSync'
 import { decodeQrChunksWithPassword, encodeQrChunksWithPassword, parseQrPayloads, qrDataUrl, type QrChunk } from '../../domain/sync/qrTransfer'
 import type { LedgerSnapshot, Transaction } from '../../domain/types'
+import { checkBackupSize } from '../../lib/backup'
 import { dayLabel, todayISO, toISO } from '../../lib/date'
 import { downloadBlob, listAmount, uid, yuan } from '../../lib/format'
 import { accountFor, categoryFor, pickable } from '../../lib/ledger'
@@ -31,8 +31,9 @@ export function BackupPanel() {
   const exportZip = async () => { try { await saveZip(snapshot); await refresh(); toast('ZIP 已导出，图片在里面') } catch (error) { toast(reason(error, 'ZIP 没有导出来')) } }
   const restore = async (file: File) => {
     try {
-      if (file.size > MAX_ARCHIVE_BYTES) throw new LedgerSizeError()
-      const zip = file.name.toLowerCase().endsWith('.zip') ? await (await archive()).importLedgerZip(await file.arrayBuffer()) : null
+      const zipped = file.name.toLowerCase().endsWith('.zip')
+      checkBackupSize(file.size, zipped)
+      const zip = zipped ? await (await archive()).importLedgerZip(await file.arrayBuffer()) : null
       const data = zip ?? JSON.parse(await file.text()) as Partial<LedgerSnapshot>
       if (!Array.isArray(data?.transactions)) throw new Error('这不是日拾导出的备份，没有恢复')
       await repository.mergeSnapshot(data)
