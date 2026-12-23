@@ -8,7 +8,7 @@ import { JournalEditor, TxEditor } from './components/records'
 import { Toast } from './components/toast'
 import { hasLayer, layerHistoryPending, navigate, Seg, setLayerLocked } from './components/ui'
 import { invalidateLocalDrafts } from './components/useLocalDraft'
-import { repository, undoStack, type UndoAction } from './db/repository'
+import { repository, snapshotEpoch, undoStack, type UndoAction } from './db/repository'
 import { planRecurring, recurringToTransaction } from './domain/recurring/scheduler'
 import { lockChannel, type PinRecord } from './domain/security/pinLock'
 import { cloudSync, CLOUD_SYNC_META_KEY, type CloudSyncConfig, type CloudSyncState } from './domain/sync/cloudSync'
@@ -148,7 +148,7 @@ export default function App() {
   const handleRemoteWipe = useCallback(async (epoch: number) => {
     knownWipeEpoch.current = epoch
     resetForWipe()
-    await cloudSync.disconnect().catch(() => {})
+    cloudSync.forgetLocalConnection()
     window.location.reload()
   }, [resetForWipe])
   const checkMissedWipe = useCallback(async (): Promise<boolean> => {
@@ -394,7 +394,7 @@ export default function App() {
       }} onClose={() => setPalette(false)} write={write} />}
       {notice && <Toast key={`toast-${notice.id}`} notice={notice} onExpire={expire} onFeedbackExpire={expireFeedback} onUndo={(action) => void undo(action)} />}
     </div>}
-    {locked && <LockScreen key={`lock-${lockVersion}`} readFailed={lockReadFailed} refresh={refresh} onBeforeWipe={resetForWipe} onCheckWipe={checkMissedWipe} onWiped={async () => {
+    {locked && <LockScreen key={`lock-${lockVersion}`} epoch={snapshotEpoch(context.snapshot)} readFailed={lockReadFailed} refresh={refresh} onBeforeWipe={resetForWipe} onCheckWipe={checkMissedWipe} onWiped={async () => {
       knownWipeEpoch.current = await repository.getLocalWipeEpoch()
       setLockReadFailed(false)
       setLocked(false)

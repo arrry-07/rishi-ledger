@@ -1,7 +1,7 @@
 import { useId, useLayoutEffect, useRef, useState } from 'react'
 import { useLocalDraft, useSaveLock } from './useLocalDraft'
 import { useApp } from '../app-context'
-import { LedgerRuleError, repository } from '../db/repository'
+import { LedgerRuleError, repository, snapshotEpoch } from '../db/repository'
 import { inputCents, toCents } from '../domain/money'
 import type { JournalEntry, MediaAsset, Transaction } from '../domain/types'
 import { dayLabel } from '../lib/date'
@@ -30,10 +30,20 @@ export function TxRow({ item, fresh, photos, gallery, dated }: { item: Transacti
 }
 
 export function JournalRow({ item, fresh, large, gallery, linked = [] }: { item: JournalEntry; fresh?: boolean; large?: boolean; gallery?: string[]; linked?: Transaction[] }) {
-  const { open, refresh } = useApp()
+  const { snapshot, open, refresh, toast } = useApp()
   const { run } = useSaveLock()
   const toggle = () => run(async () => {
-    await repository.saveJournal({ id: item.id, changes: { highlight: !item.highlight } })
+    const expectedEpoch = snapshotEpoch(snapshot)
+    try {
+      await repository.saveJournal({ id: item.id, changes: { highlight: !item.highlight }, expectedEpoch })
+    } catch (error) {
+      if (error instanceof LedgerRuleError && error.code === 'stale_epoch') {
+        await refresh()
+        toast('账本已在别处更换，已刷新当前内容')
+        return
+      }
+      throw error
+    }
     await refresh()
   })
   const body = item.body.trim()
@@ -49,10 +59,11 @@ export function JournalRow({ item, fresh, large, gallery, linked = [] }: { item:
 }
 
 function useEditor<T extends object>(owner: PhotoOwner, initial: T, onConflict?: () => void) {
-  const { ix, toast } = useApp()
+  const { snapshot, ix, toast } = useApp()
+  const sourceEpoch = useRef(snapshotEpoch(snapshot)).current
   const local = useLocalDraft(`${owner.kind}:${owner.record.id}`, {
     changes: {} as Partial<T>, removed: [] as string[], added: [] as MediaAsset[]
-  }, { onConflict })
+  }, { expectedEpoch: sourceEpoch, onConflict })
   const { changes = {} as Partial<T>, removed = [], added } = local.value
   const form = { ...initial, ...changes }
   const set = (patch: Partial<T>) => {

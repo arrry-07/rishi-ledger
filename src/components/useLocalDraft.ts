@@ -19,6 +19,7 @@ export interface ClearedDraft {
 }
 
 export interface LocalDraftOptions {
+  expectedEpoch?: string
   onConflict?: () => void
 }
 
@@ -37,6 +38,8 @@ export function useLocalDraft<T extends object>(key: string, initial: T, options
   const [dirty, setDirty] = useState(false)
   const onConflictRef = useRef(options?.onConflict)
   onConflictRef.current = options?.onConflict
+  const expectedEpochRef = useRef(options?.expectedEpoch)
+  expectedEpochRef.current = options?.expectedEpoch
   // 日期切换时让旧异步回调仍然指向旧草稿。
   const current = useMemo(() => ({
     initial,
@@ -81,6 +84,21 @@ export function useLocalDraft<T extends object>(key: string, initial: T, options
         const next = raw === undefined ? undefined : await detach(raw)
         if (!current.active || current.loadSeq !== seq || current.wipeEpoch !== draftWipeEpoch) return
         current.loading = false
+        const expected = expectedEpochRef.current
+        if (expected !== undefined && epoch !== expected) {
+          current.ownerEpoch = null
+          current.generation++
+          current.version++
+          undoStack.clearEpoch(expected)
+          setLoaded('')
+          current.value = current.initial
+          setValue(current.initial)
+          setDirty(false)
+          toast('账本已在别处更换，已刷新当前内容')
+          onConflictRef.current?.()
+          await refresh().catch(() => {})
+          return
+        }
         current.ownerEpoch = epoch
         if (current.version === startVersion) {
           current.version++
@@ -131,13 +149,13 @@ export function useLocalDraft<T extends object>(key: string, initial: T, options
     current.value = current.initial
     setValue(current.initial)
     setDirty(false)
+    if (notify && current.wipeEpoch === draftWipeEpoch) {
+      toast('账本已在别处更换，已刷新当前内容')
+    }
     onConflictRef.current?.()
     await refresh().catch(() => {})
     if (current.active && current.wipeEpoch === draftWipeEpoch) {
       await load(true)
-    }
-    if (notify && current.active && current.wipeEpoch === draftWipeEpoch) {
-      toast('账本已在别处更换，已刷新当前内容')
     }
   }
 

@@ -187,3 +187,46 @@ test('离开今日页后在途图片压缩回调到达，不得销毁设置页�
   await go(app, 'today')
   await expect(app.locator('.day')).toContainText('保留这笔')
 })
+
+test('另一页重建演示账本后，旧列表打开同 ID 编辑器与旧 CSV 预览导入均不得修改新账本', async ({ app }) => {
+  const stale = await app.context().newPage()
+  await stale.clock.install({ time: NOW })
+  await stale.goto('/')
+  await expect(stale.locator('.day .tx').first()).toBeVisible()
+
+  // 另一页载入全新演示账本（保留相同 demo-* ID，但推进了账本代次）。
+  await go(app, 'settings', 'reset')
+  await app.getByRole('button', { name: '载入' }).click()
+  await app.getByRole('dialog').getByRole('button', { name: '载入演示' }).click()
+  await expect(app.locator('.toast')).toContainText('演示账本已载入')
+  await go(app, 'today')
+  const countBefore = await app.locator('.day .tx').count()
+
+  // 旧页点击列表第一笔同 ID 演示记录：应直接判定换代、关闭抽屉并刷新，不能删掉新账本记录。
+  await stale.locator('.day .tx').first().click()
+  await expect(stale.locator('.toast')).toContainText('账本已在别处更换')
+  await expect(stale.getByRole('dialog')).toHaveCount(0)
+  await app.reload()
+  await expect(app.locator('.day .tx')).toHaveCount(countBefore)
+
+  // 再测旧页 CSV 导入预览在另一页清空账本后确认导入被拒：
+  await go(stale, 'settings', 'import')
+  const csv = [
+    '微信支付账单明细',
+    '交易时间,交易类型,交易对方,商品,收/支,金额(元),支付方式,当前状态,交易单号,商户单号,备注',
+    '2026-12-20 12:30:00,商户消费,测试餐馆,盖浇饭,支出,¥28.00,零钱,支付成功,wx-stale-001,m-001,'
+  ].join('\n')
+  await stale.locator('#set-import input[type="file"]').setInputFiles({ name: 'wechat.csv', mimeType: 'text/csv', buffer: Buffer.from(csv, 'utf8') })
+  await expect(stale.getByRole('button', { name: '确认导入' })).toBeVisible()
+
+  await go(app, 'settings', 'reset')
+  await app.getByRole('button', { name: '清空这台…' }).click()
+  await app.getByRole('dialog').getByRole('button', { name: '清空这台' }).click()
+  await expect(app.locator('.toast')).toContainText('已经清空')
+
+  await stale.getByRole('button', { name: '确认导入' }).click()
+  await expect(stale.locator('.toast')).toContainText('账本已在别处更换')
+  await go(app, 'today')
+  await expect(app.locator('.day .tx')).toHaveCount(0)
+  await stale.close()
+})

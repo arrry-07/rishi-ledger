@@ -4,7 +4,7 @@ import { Button, Card, Grow, Row, Rows } from '../../components/kit'
 import { PhotoStrip } from '../../components/photos'
 import { useSaveLock } from '../../components/useLocalDraft'
 import { Seg, ConfirmDrawer } from '../../components/ui'
-import { LedgerRuleError, recentlyDeleted, repository, snapshotEpoch } from '../../db/repository'
+import { LedgerRuleError, recentlyDeleted, repository, snapshotEpoch, snapshotSyncCode } from '../../db/repository'
 import { parseAlipayCsv } from '../../domain/csv/alipayParser'
 import { deduplicateTransactions, type ImportedTransaction } from '../../domain/csv/deduplicator'
 import { parseWechatCsv } from '../../domain/csv/wechatParser'
@@ -26,17 +26,43 @@ export function BackupPanel() {
   const { snapshot, refresh, toast } = useApp()
   const [message, setMessage] = useState('')
   const last = snapshot.meta.find((item) => item.key === 'lastBackupAt')?.value
-  const backedUp = async (expectedEpoch: string) => {
-    if (await repository.setMeta('lastBackupAt', Date.now(), { expectedEpoch, recordUndo: false })) await refresh()
+  const backedUp = async (expectedEpoch: string): Promise<boolean> => {
+    const saved = await repository.setMeta('lastBackupAt', Date.now(), { expectedEpoch, recordUndo: false })
+    if (saved) await refresh()
+    return saved
   }
   const exportJson = async () => {
+    const expectedEpoch = snapshotEpoch(snapshot)
     const fresh = await repository.snapshot()
-    const expectedEpoch = snapshotEpoch(fresh)
+    if (snapshotEpoch(fresh) !== expectedEpoch) {
+      await refresh()
+      toast('账本已在别处更换，请刷新后重新导出')
+      return
+    }
     downloadBlob((await archive()).exportLedgerJson(fresh), `日拾备份-${todayISO()}.json`)
-    await backedUp(expectedEpoch)
+    if (!await backedUp(expectedEpoch)) {
+      await refresh()
+      toast('账本已在别处更换，请刷新后重新导出')
+      return
+    }
     toast('JSON 已导出，不含图片')
   }
-  const exportZip = async () => { try { await saveZip(); await refresh(); toast('ZIP 已导出，图片在里面') } catch (error) { toast(reason(error, 'ZIP 没有导出来')) } }
+  const exportZip = async () => {
+    const expectedEpoch = snapshotEpoch(snapshot)
+    try {
+      const saved = await saveZip({ expectedEpoch })
+      if (!saved) { await refresh(); toast('账本已在别处更换，请刷新后重新导出'); return }
+      await refresh()
+      toast('ZIP 已导出，图片在里面')
+    } catch (error) {
+      if (error instanceof LedgerRuleError && error.code === 'stale_epoch') {
+        await refresh()
+        toast('账本已在别处更换，请刷新后重新导出')
+        return
+      }
+      toast(reason(error, 'ZIP 没有导出来'))
+    }
+  }
   const restore = async (file: File) => {
     const expectedEpoch = snapshotEpoch(snapshot)
     try {
@@ -168,7 +194,7 @@ export function BinPanel() {
 const LISTED = 200
 type Platform = 'wechat' | 'alipay'
 /** changed 是用户在预览里改过的分类（账目 id → 分类 id），只管这一次导入：换文件或取消就跟着预览一起丢掉。 */
-interface Preview { platform: Platform; encoding: string; added: ImportedTransaction[]; duplicates: ImportedTransaction[]; changed: Record<string, string>; listed: number }
+interface Preview { platform: Platform; encoding: string; added: ImportedTransaction[]; duplicates: ImportedTransaction[]; changed: Record<string, string>; listed: number; epoch: string }
 interface Batch { createdAt?: number; transactionIds?: string[]; journalIds?: string[] }
 
 export function ImportPanel() {
@@ -185,6 +211,7 @@ export function ImportPanel() {
   const namesakes = (item: ImportedTransaction) => preview!.added.filter((other) => other.id !== item.id && other.type === item.type && other.note === item.note && category(other).id !== category(item).id)
   const read = async (file: File) => {
     const id = ++request.current
+    const expectedEpoch = snapshotEpoch(snapshot)
     setProblem('')
     setPreview(null)
     try {
@@ -192,8 +219,14 @@ export function ImportPanel() {
       if (!/\.csv$/i.test(file.name)) throw new Error('请选择 CSV 文件，压缩包需要先解压。')
       const buffer = await file.arrayBuffer()
       const parsed = platform === 'wechat' ? await parseWechatCsv(buffer) : await parseAlipayCsv(buffer)
+      if (request.current !== id) return
+      if (await repository.localEpoch() !== expectedEpoch) {
+        await refresh()
+        setProblem('账本已在别处更换，请重新选择文件')
+        return
+      }
       const { added, duplicates } = deduplicateTransactions(parsed.rows, snapshot.transactions)
-      if (request.current === id) setPreview({ platform, encoding: parsed.encoding, added, duplicates, changed: {}, listed: LISTED })
+      if (request.current === id) setPreview({ platform, encoding: parsed.encoding, added, duplicates, changed: {}, listed: LISTED, epoch: expectedEpoch })
     } catch (error) { if (request.current === id) setProblem(reason(error, '这个文件读不出账单')) }
   }
   const confirm = async () => {
@@ -203,7 +236,18 @@ export function ImportPanel() {
       id: item.id, date: item.date, time: item.time, type: item.type, amountCents: item.amountCents, categoryId: category(item).id, accountId: accountFor(snapshot.accounts, item.account).id,
       targetAccountId: item.targetAccount ? accountFor(snapshot.accounts, item.targetAccount).id : undefined, note: item.note, tags: ['账单导入'], worthy: false, source: item.source, fingerprint: item.fingerprint, importBatchId, updatedAt: Date.now() + index, deletedAt: null
     }))
-    const count = await repository.putBatch(rows, [], importBatchId)
+    let count: number
+    try {
+      count = await repository.putBatch(rows, [], importBatchId, [], undefined, { expectedEpoch: preview.epoch })
+    } catch (error) {
+      if (error instanceof LedgerRuleError && error.code === 'stale_epoch') {
+        setPreview(null)
+        await refresh()
+        toast('账本已在别处更换，本次导入已取消')
+        return
+      }
+      throw error
+    }
     await refresh(); setPreview(null); toast(`导入了 ${qty(count, '笔')}，重复的已跳过`, count > 0)
   }
   const liveTransactions = new Map(ix.tx.map((item) => [item.id, item]))
@@ -251,58 +295,68 @@ export function ImportPanel() {
 export function ResetPanel() {
   const { snapshot, ix, refresh, toast, syncState } = useApp()
   const { saving, run } = useSaveLock()
-  const [confirming, setConfirming] = useState<{ kind: 'demo' | 'here' | 'both'; epoch: string } | null>(null)
+  const [confirming, setConfirming] = useState<{ kind: 'demo' | 'here' | 'both'; epoch: string; syncCode: string | null } | null>(null)
   const [exporting, setExporting] = useState(false)
   const busy = saving || exporting
   const isDemo = snapshot.meta.find((item) => item.key === 'demoMode')?.value === 'loaded'
-  const openConfirm = (kind: 'demo' | 'here' | 'both') => setConfirming({ kind, epoch: snapshotEpoch(snapshot) })
+  const openConfirm = (kind: 'demo' | 'here' | 'both') => setConfirming({ kind, epoch: snapshotEpoch(snapshot), syncCode: snapshotSyncCode(snapshot) })
   const handleStaleEpoch = async () => {
+    setConfirming(null)
     await refresh()
     toast('账本已在别处更换，已刷新当前内容，请确认后再操作')
   }
   const exportZip = async () => {
     if (busy) return
+    const expectedEpoch = confirming?.epoch ?? snapshotEpoch(snapshot)
     setExporting(true)
-    try { await saveZip(); await refresh(); toast('ZIP 已导出，图片在里面') }
-    catch (error) { toast(reason(error, 'ZIP 没有导出来')) }
-    finally { setExporting(false) }
+    try {
+      const saved = await saveZip({ expectedEpoch })
+      if (!saved) { await handleStaleEpoch(); return }
+      await refresh()
+      toast('ZIP 已导出，图片在里面')
+    } catch (error) {
+      if (error instanceof LedgerRuleError && error.code === 'stale_epoch') { await handleStaleEpoch(); return }
+      toast(reason(error, 'ZIP 没有导出来'))
+    } finally { setExporting(false) }
   }
-  const demo = async (expectedEpoch: string) => {
+  const demo = async (target: { epoch: string; syncCode: string | null }) => {
     if (exporting) return
     setConfirming(null)
     try {
-      await repository.seedDemo(true, {
-        expectedEpoch,
-        disconnectSync: syncState.enabled ? async () => { await cloudSync.disconnect() } : undefined
-      })
+      if (target.syncCode !== null) {
+        await cloudSync.seedDemoAndDisconnect({ expectedEpoch: target.epoch, expectedSyncCode: target.syncCode })
+      } else {
+        await repository.seedDemo(true, { expectedEpoch: target.epoch, expectedSyncCode: null })
+      }
     } catch (error) {
       if (error instanceof LedgerRuleError && error.code === 'stale_epoch') { await handleStaleEpoch(); return }
       throw error
     }
     await refresh(); toast('演示账本已载入', true)
   }
-  const clearHere = async (expectedEpoch: string) => {
+  const clearHere = async (target: { epoch: string; syncCode: string | null }) => {
     if (exporting) return
     setConfirming(null)
     try {
-      if (syncState.enabled) {
-        await cloudSync.clearLocalAndDisconnect({ expectedEpoch })
+      if (target.syncCode !== null) {
+        await cloudSync.clearLocalAndDisconnect({ expectedEpoch: target.epoch, expectedSyncCode: target.syncCode })
         await refresh()
         toast('已清空这台设备并断开同步', true)
         return
       }
-      await repository.clearLedger({ expectedEpoch })
+      await repository.clearLedger({ expectedEpoch: target.epoch, expectedSyncCode: null })
     } catch (error) {
       if (error instanceof LedgerRuleError && error.code === 'stale_epoch') { await handleStaleEpoch(); return }
       throw error
     }
     await refresh(); toast('已经清空', true)
   }
-  const clearBoth = async (expectedEpoch: string) => {
+  const clearBoth = async (target: { epoch: string; syncCode: string | null }) => {
     if (exporting) return
     setConfirming(null)
     try {
-      const next = await cloudSync.clearLocalAndCloud({ expectedEpoch })
+      const next = await cloudSync.clearLocalAndCloud({ expectedEpoch: target.epoch, expectedSyncCode: target.syncCode })
+      if (!next.enabled) { await handleStaleEpoch(); return }
       await refresh()
       toast(next.phase === 'idle' ? '本地和云端都已清空' : '本地已清空，联网后会自动同步到云端', true)
     } catch (error) {
@@ -315,17 +369,17 @@ export function ResetPanel() {
     title: '载入演示账本？',
     body: <p className="mu">{syncState.enabled ? '会先断开云同步并换掉这台上的全部记录，云端数据不受影响。' : `会换掉这台上的 ${summary}。`}15 秒内可以撤销，想长期留着请先导出备份。</p>,
     confirmLabel: '载入演示',
-    onConfirm: () => { if (!exporting) void run(() => demo(confirming.epoch)) }
+    onConfirm: () => { if (!exporting) void run(() => demo(confirming)) }
   } : confirming?.kind === 'here' ? {
     title: `清空这台上的 ${qty(ix.tx.length, '笔账')}、${qty(ix.journals.length, '条记事')}？`,
     body: <p className="mu">{syncState.enabled ? `会清空这台上的 ${summary}，并断开云同步。云端和其他设备不受影响。` : `会清空这个浏览器里的 ${summary}。`}15 秒内可以撤销，建议先导出 ZIP；未入账草稿不在 ZIP 和撤销范围内。</p>,
     confirmLabel: '清空这台',
-    onConfirm: () => { if (!exporting) void run(() => clearHere(confirming.epoch)) }
+    onConfirm: () => { if (!exporting) void run(() => clearHere(confirming)) }
   } : confirming?.kind === 'both' ? {
     title: '清空本机和云端全部数据？',
     body: <p className="mu">会清空这台上的 {summary}，并同步清空云端；其他设备同步后也会一起清空。15 秒内可以撤销，建议先导出 ZIP；未入账草稿不在 ZIP 和撤销范围内。</p>,
     confirmLabel: '全部清空',
-    onConfirm: () => { if (!exporting) void run(() => clearBoth(confirming.epoch)) }
+    onConfirm: () => { if (!exporting) void run(() => clearBoth(confirming)) }
   } : null
   return <>
     <p className="aside">{isDemo ? '账本里有演示数据，连同你自己记的，' : ''}一共有 {summary}。</p>

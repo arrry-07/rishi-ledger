@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { useApp } from '../../app-context'
 import { Button, Card, Pick, Row } from '../../components/kit'
 import { ConfirmDrawer } from '../../components/ui'
+import { LedgerRuleError, snapshotEpoch } from '../../db/repository'
 import { cloudSync } from '../../domain/sync/cloudSync'
 import { dayLabel, toISO } from '../../lib/date'
 import { AccountEntry, AccountSetup, ChoiceCard, CodeShare, exclusive, RecoveryStep, useAccount, type AccountFlow } from './account-panel'
@@ -87,7 +88,7 @@ function CodeWay({ busy, onStart }: { busy: boolean; onStart: () => void }) {
 
 /** 已经在同步：有账号、没账号、暂时查不到账号三种，同步操作都一样。 */
 function Synced({ flow }: { flow: AccountFlow }) {
-  const { syncState, refresh, toast } = useApp()
+  const { snapshot, syncState, refresh, toast } = useApp()
   const [busy, setBusy] = useState(false)
   const [exporting, setExporting] = useState(false)
   const [confirmDelete, setConfirmDelete] = useState(false)
@@ -136,10 +137,22 @@ function Synced({ flow }: { flow: AccountFlow }) {
   const locked = busy || exporting || manualSync || Boolean(flow.busy)
   const exportZip = async () => {
     if (locked) return
+    const expectedEpoch = snapshotEpoch(snapshot)
     setExporting(true)
-    try { await saveZip(); await refresh(); toast('ZIP 已导出，图片在里面') }
-    catch (error) { toast(reason(error, 'ZIP 没有导出来')) }
-    finally { setExporting(false) }
+    try {
+      const saved = await saveZip({ expectedEpoch })
+      if (!saved) { setConfirmDelete(false); await refresh(); toast('账本已在别处更换，请刷新后重新操作'); return }
+      await refresh()
+      toast('ZIP 已导出，图片在里面')
+    } catch (error) {
+      if (error instanceof LedgerRuleError && error.code === 'stale_epoch') {
+        setConfirmDelete(false)
+        await refresh()
+        toast('账本已在别处更换，请刷新后重新操作')
+        return
+      }
+      toast(reason(error, 'ZIP 没有导出来'))
+    } finally { setExporting(false) }
   }
   const deleteCloud = async () => {
     if (locked) return

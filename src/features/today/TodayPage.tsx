@@ -7,7 +7,7 @@ import { JournalRow, TxRow } from '../../components/records'
 import { ConfirmDrawer, MoodPicker, Rolling } from '../../components/ui'
 import { useSaveLock } from '../../components/useLocalDraft'
 import { db } from '../../db/database'
-import { LedgerRuleError, repository, snapshotEpoch } from '../../db/repository'
+import { LedgerRuleError, repository, snapshotEpoch, snapshotSyncCode } from '../../db/repository'
 import { recurringToTransaction, type DueRule } from '../../domain/recurring/scheduler'
 import { findHistoricalEcho } from '../../domain/report/echoes'
 import { backupAlert } from '../../lib/backup'
@@ -132,24 +132,27 @@ export function TodayPage({ date, setDate }: { date: string; setDate: (date: str
   const left = net(items)
   const lunar = lunarLabel(date)
   const term = solarTerm(date)
-  const [confirmClear, setConfirmClear] = useState<string | null>(null)
+  const [confirmClear, setConfirmClear] = useState<{ epoch: string; syncCode: string | null } | null>(null)
   const [exporting, setExporting] = useState(false)
   const { saving: clearing, run: runClearLock } = useSaveLock()
   const busy = exporting || clearing
   const demo = snapshot.meta.find((item) => item.key === 'demoMode')?.value === 'loaded'
   const setMood = async (mood: number) => { await repository.patchDay(date, { mood: mood || -1 }); await refresh() }
+  const handleStaleClear = async () => {
+    setConfirmClear(null)
+    await composer.reset()
+    await refresh()
+    toast('账本已在别处更换，已刷新当前内容，请确认后再操作')
+  }
   const runClear = () => {
     if (exporting || !confirmClear) return
-    const expectedEpoch = confirmClear
+    const target = confirmClear
     void runClearLock(async () => {
       try {
-        await repository.clearLedger({ expectedEpoch })
+        await repository.clearLedger({ expectedEpoch: target.epoch, expectedSyncCode: target.syncCode })
       } catch (error) {
         if (error instanceof LedgerRuleError && error.code === 'stale_epoch') {
-          setConfirmClear(null)
-          await composer.reset()
-          await refresh()
-          toast('账本已在别处更换，已刷新当前内容，请确认后再操作')
+          await handleStaleClear()
           return
         }
         throw error
@@ -161,13 +164,20 @@ export function TodayPage({ date, setDate }: { date: string; setDate: (date: str
       toast('已经清空，从今天开始记', true)
     })
   }
-  const clear = () => setConfirmClear(snapshotEpoch(snapshot))
+  const clear = () => setConfirmClear({ epoch: snapshotEpoch(snapshot), syncCode: snapshotSyncCode(snapshot) })
   const exportZip = async () => {
     if (busy) return
+    const expectedEpoch = confirmClear?.epoch ?? snapshotEpoch(snapshot)
     setExporting(true)
-    try { await saveZip(); await refresh(); toast('ZIP 已导出，图片在里面') }
-    catch (error) { toast(reason(error, 'ZIP 没有导出来')) }
-    finally { setExporting(false) }
+    try {
+      const saved = await saveZip({ expectedEpoch })
+      if (!saved) { await handleStaleClear(); return }
+      await refresh()
+      toast('ZIP 已导出，图片在里面')
+    } catch (error) {
+      if (error instanceof LedgerRuleError && error.code === 'stale_epoch') { await handleStaleClear(); return }
+      toast(reason(error, 'ZIP 没有导出来'))
+    } finally { setExporting(false) }
   }
   return <div className="view today" ref={page}>
     <div className="feed">

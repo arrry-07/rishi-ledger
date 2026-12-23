@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { useApp } from '../../app-context'
 import { Button, Card, Pick, Row, submit } from '../../components/kit'
+import { LedgerRuleError, snapshotEpoch } from '../../db/repository'
 import { account, AccountError, type AccountErrorCode, type LoginChoice, type LoginResult } from '../../domain/sync/account'
 import { cloudSync } from '../../domain/sync/cloudSync'
 import { qrDataUrl } from '../../domain/sync/qrTransfer'
@@ -289,17 +290,29 @@ export function RecoveryStep({ flow }: { flow: AccountFlow }) {
 }
 
 export function ChoiceCard({ flow }: { flow: AccountFlow }) {
-  const { refresh, toast } = useApp()
+  const { snapshot, refresh, toast } = useApp()
   const [confirming, setConfirming] = useState(false)
   const [exporting, setExporting] = useState(false)
+  const sourceEpoch = useRef(snapshotEpoch(snapshot)).current
   const { result, reset } = flow.choice!
   const busy = Boolean(flow.busy) || exporting
   const exportZip = async () => {
     if (busy) return
     setExporting(true)
-    try { await saveZip(); await refresh(); toast('ZIP 已导出，图片在里面') }
-    catch (error) { toast(reason(error, 'ZIP 没有导出来')) }
-    finally { setExporting(false) }
+    try {
+      const saved = await saveZip({ expectedEpoch: sourceEpoch })
+      if (!saved) { flow.clear(); await refresh(); toast('账本已在别处更换，请刷新后重新操作'); return }
+      await refresh()
+      toast('ZIP 已导出，图片在里面')
+    } catch (error) {
+      if (error instanceof LedgerRuleError && error.code === 'stale_epoch') {
+        flow.clear()
+        await refresh()
+        toast('账本已在别处更换，请刷新后重新操作')
+        return
+      }
+      toast(reason(error, 'ZIP 没有导出来'))
+    } finally { setExporting(false) }
   }
   return <Step><Card title={confirming ? '确定替换这台上的账？' : '这台设备上有另一份账'}>
     {confirming ? <>
