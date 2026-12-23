@@ -393,10 +393,14 @@ export class CloudSyncClient {
       if (current !== code) throw new AccountError('another_ledger')
       return this.syncNow()
     }
-    if (!this.isOnline()) throw new AccountError('offline')
+    const before = this.getState()
+    // 固定收支依靠 syncing 到 idle 的转换确认今天已拉取云端。
+    this.setState({ phase: 'syncing', statusText: '正在连接云端账本', error: null })
     try {
+      if (!this.isOnline()) throw new AccountError('offline')
       return await this.join(code, choice)
     } catch (error) {
+      if (!this.config) this.setState(before)
       if (error instanceof TypeError) throw new AccountError('offline')
       if (error instanceof SyncHttpError) throw new AccountError(error.status === 404 ? 'ledger_missing' : 'sync_failed')
       if (error instanceof SyncCryptoError) throw new AccountError('decrypt_failed')

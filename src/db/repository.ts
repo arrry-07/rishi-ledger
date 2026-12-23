@@ -616,8 +616,8 @@ export class LedgerRepository {
       if (options?.login) {
         if (local.meta.some(row => row.key === 'cloudSync')) throw new AccountError('another_ledger')
         if (last && last !== options.ledgerId && options.login === 'merge') throw new AccountError('merge_forbidden')
-        if (options.login === 'check' && last !== options.ledgerId && hasPersonalData(local)) {
-          throw new ChoiceRequired(!last)
+        if (options.login === 'check' && last !== options.ledgerId) {
+          if (hasPersonalData(local) || (last && await this.database.drafts.count())) throw new ChoiceRequired(!last)
         }
       }
       const replace = options?.login === 'replace'
@@ -634,6 +634,7 @@ export class LedgerRepository {
       } else if (incoming) merged = mergeLedgers(local, incoming).snapshot
       if (merged !== latest) await this.writeAllTables(merged)
       else await this.database.meta.bulkDelete([PENDING_CLEAR, CLEAR_UNDO])
+      if (replace) await this.ensureBasicsInTx()
       await this.database.meta.put(config)
       if (options) await this.database.meta.put({ key: LAST_LEDGER, value: options.ledgerId, updatedAt: config.updatedAt })
       // 清空后仍能撤销整本旧账，不能把这个操作带进新账号。

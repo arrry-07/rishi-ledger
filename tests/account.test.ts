@@ -321,3 +321,116 @@ it('服务端锁定的等待时间交给界面显示，响应错误不回显密�
   const a = device(async () => Response.json({ error: 'locked' }, { status: 429, headers: { 'Retry-After': '45' } }))
   await expect(a.client.login(user, password)).rejects.toMatchObject({ code: 'locked', retryAfter: 45 })
 })
+
+function observe(sync: CloudSyncClient) {
+  const states: string[] = []
+  sync.subscribe(({ phase, enabled }) => {
+    const change = phase + (enabled ? ':connected' : ':disconnected')
+    if (states.at(-1) !== change) states.push(change)
+  })
+  return states
+}
+
+it('账号接入无差异也通知 syncing → idle', async () => {
+  await registered()
+  const b = device()
+  const states = observe(b.sync)
+  expect((await b.client.login(user, password)).status).toBe('connected')
+  expect(states).toEqual(['syncing:disconnected', 'idle:connected'])
+})
+
+it('账号接入待选择时恢复原状态，确认后重新通知同步完成', async () => {
+  await registered()
+  const b = device()
+  await b.put('personal')
+  const before = b.sync.getState()
+  const states = observe(b.sync)
+  const result = await b.client.login(user, password)
+  assert(result.status === 'choice_required')
+  expect(states).toEqual(['syncing:disconnected', 'disabled:disconnected'])
+  expect(b.sync.getState()).toEqual(before)
+  await result.proceed('replace')
+  expect(states.slice(2)).toEqual(['syncing:disconnected', 'idle:connected'])
+})
+
+it('账号接入断网、解密或写入失败都通知恢复原状态', async () => {
+  const a = await registered()
+  const code = a.sync.getState().syncCode!
+  for (const fault of ['offline', 'decrypt_failed', 'storage_error']) {
+    const b = device(async (input, init) => {
+      if (fault === 'offline') throw new TypeError('offline')
+      if (fault === 'decrypt_failed') return new Response('broken')
+      return send(input, init)
+    })
+    if (fault === 'storage_error') vi.spyOn(b.db.transactions, 'bulkPut').mockRejectedValueOnce(new DOMException('full', 'QuotaExceededError'))
+    const before = b.sync.getState()
+    const states = observe(b.sync)
+    await expect(b.sync.connectAccount(code)).rejects.toMatchObject({ code: fault })
+    expect(states).toEqual(['syncing:disconnected', 'disabled:disconnected'])
+    expect(b.sync.getState()).toEqual(before)
+  }
+})
+
+it.each([
+  [200, '<html>error</html>'], [200, 'null'], [200, '{}'], [200, '{"wrappedCode":0}'],
+  [401, '{"error":"unauthorized"}'], [403, '{"error":"forbidden"}'], [409, 'not JSON'],
+  [429, '{"error":"rate_limited"}', '30'], [429, '{"error":"locked"}'],
+  ...['0', '-1', '1.5', '1e2', 'abc', '9007199254740992'].map(value => [429, '{"error":"locked"}', value] as const)
+] as const)('登录异常响应 %i %s %s 统一返回 server_error', async (status, body, retry?: string) => {
+  const a = device(async () => new Response(body, { status, headers: retry ? { 'Retry-After': retry } : {} }))
+  await expect(a.client.login(user, password)).rejects.toMatchObject({ code: 'server_error' })
+})
+
+it('账号查询、注册和重设缺少用户名或返回非预期错误码时拒绝', async () => {
+  const a = device()
+  const code = (await a.sync.enableNew(setup)).syncCode!
+  for (const reply of [() => Response.json({}), () => Response.json({ error: 'upstream' }, { status: 404 })]) {
+    const client = new AccountClient(a.sync, async () => reply())
+    await expect(client.currentUsername()).rejects.toMatchObject({ code: 'server_error' })
+    await expect(client.register(user, password)).rejects.toMatchObject({ code: 'server_error' })
+    await expect(client.resetPassword(user, code, password)).rejects.toMatchObject({ code: 'server_error' })
+  }
+  const bad = new AccountClient(a.sync, async () => Response.json({ error: 'denied' }, { status: 403 }))
+  await expect(bad.resetPassword(user, code, password)).rejects.toMatchObject({ code: 'server_error' })
+})
+
+it('仅有草稿时，跨账本只能替换，首次接入则保留草稿', async () => {
+  await registered()
+  const draft = { key: 'local', value: 'unfinished' }
+  const b = device()
+  await b.sync.enableNew(setup)
+  await b.client.logout()
+  await b.db.drafts.put(draft)
+  const choice = await b.client.login(user, password)
+  assert(choice.status === 'choice_required')
+  expect(choice.canMerge).toBe(false)
+  expect(await b.db.drafts.get(draft.key)).toEqual(draft)
+  await expect(choice.proceed('merge')).rejects.toMatchObject({ code: 'merge_forbidden' })
+  await choice.proceed('replace')
+  expect(await b.db.drafts.count()).toBe(0)
+
+  const c = device()
+  await c.db.drafts.put(draft)
+  expect((await c.client.login(user, password)).status).toBe('connected')
+  expect(await c.db.drafts.get(draft.key)).toEqual(draft)
+})
+
+it('替换空账户和分类时同事务补默认项，补写失败回滚整本', async () => {
+  const a = await registered()
+  expect(await a.db.accounts.count()).toBe(0)
+  expect(await a.db.categories.count()).toBe(0)
+  const b = device()
+  await b.put('mine')
+  const choice = await b.client.login(user, password)
+  assert(choice.status === 'choice_required')
+  const before = await b.repo.snapshot()
+  const failInsert = () => { throw new DOMException('full', 'QuotaExceededError') }
+  b.db.accounts.hook('creating', failInsert)
+  await expect(choice.proceed('replace')).rejects.toMatchObject({ code: 'storage_error' })
+  b.db.accounts.hook('creating').unsubscribe(failInsert)
+  expect(await b.repo.snapshot()).toEqual(before)
+  await choice.proceed('replace')
+  expect(await b.ids()).toEqual(['remote'])
+  expect(await b.db.accounts.get('account-cash')).toBeDefined()
+  expect(await b.db.categories.get('cat-food')).toBeDefined()
+})
