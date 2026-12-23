@@ -1,3 +1,5 @@
+import { sha256Hex } from '../src/domain/sync/accountProtocol'
+import { handleAccount } from './account'
 import type { D1Database, ExecutionContext, ExportedHandler, Fetcher } from '@cloudflare/workers-types'
 import { relayAI } from './aiRelay'
 import { baseHeaders, type HeadersArg, jsonResponse, parseBearerToken, readBoundedBody } from './http'
@@ -31,13 +33,6 @@ function emptyResponse(status: number, extraHeaders?: HeadersArg): Response {
 async function sha256Bytes(value: string): Promise<Uint8Array> {
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value))
   return new Uint8Array(digest)
-}
-
-async function sha256Hex(value: string): Promise<string> {
-  const bytes = await sha256Bytes(value)
-  let hex = ''
-  for (const byte of bytes) hex += byte.toString(16).padStart(2, '0')
-  return hex
 }
 
 async function constantTimeEqual(provided: string, expected: string): Promise<boolean> {
@@ -144,15 +139,15 @@ async function handlePut(request: Request, env: Env, ledgerId: string): Promise<
 async function handleDelete(request: Request, env: Env, ledgerId: string): Promise<Response> {
   if (request.headers.has('If-None-Match')) return jsonResponse(400, { error: 'invalid_precondition' })
   const ifMatch = request.headers.get('If-Match')
-  if (ifMatch === null) {
-    // 已发布的客户端使用无条件幂等删除。
-    await env.DB.prepare('DELETE FROM ledgers WHERE id = ?').bind(ledgerId).run()
-    return emptyResponse(204)
-  }
-  const revision = writeRevision(ifMatch)
+  const revision = ifMatch === null ? null : writeRevision(ifMatch)
   if (revision === undefined) return jsonResponse(400, { error: 'invalid_if_match' })
-  const result = await env.DB.prepare('DELETE FROM ledgers WHERE id = ? AND revision = ?').bind(ledgerId, revision).run()
-  if (!result.meta.changes) return jsonResponse(412, { error: 'precondition_failed' })
+  // 旧客户端不带版本号，仍然幂等删除。两个操作共用同一个版本条件。
+  const where = 'id = ? AND (? IS NULL OR revision = ?)'
+  const [, ledger] = await env.DB.batch([
+    env.DB.prepare(`DELETE FROM accounts WHERE ledger_id IN (SELECT id FROM ledgers WHERE ${where})`).bind(ledgerId, revision, revision),
+    env.DB.prepare(`DELETE FROM ledgers WHERE ${where}`).bind(ledgerId, revision, revision)
+  ])
+  if (revision !== null && !ledger.meta.changes) return jsonResponse(412, { error: 'precondition_failed' })
   return emptyResponse(204)
 }
 
@@ -166,21 +161,24 @@ export async function handleRequest(request: Request, env: Env, send?: typeof fe
   // 智谱转发不碰账本，也不要账本令牌
   if (url.pathname === '/api/ai/chat') return relayAI(request, send)
 
-  if (url.pathname !== '/api/ledger') {
-    return jsonResponse(404, { error: 'not_found' })
-  }
-
-  const method = request.method.toUpperCase()
-  if (method !== 'GET' && method !== 'PUT' && method !== 'DELETE') {
-    return jsonResponse(405, { error: 'method_not_allowed' }, { Allow: 'GET, PUT, DELETE' })
-  }
-
-  const token = parseBearerToken(request.headers.get('Authorization'))
-  if (!token) {
-    return jsonResponse(401, { error: 'unauthorized' })
-  }
-
   try {
+    if (url.pathname === '/api/account' || url.pathname.startsWith('/api/account/')) {
+      return await handleAccount(request, url.pathname, env.DB)
+    }
+    if (url.pathname !== '/api/ledger') {
+      return jsonResponse(404, { error: 'not_found' })
+    }
+
+    const method = request.method.toUpperCase()
+    if (method !== 'GET' && method !== 'PUT' && method !== 'DELETE') {
+      return jsonResponse(405, { error: 'method_not_allowed' }, { Allow: 'GET, PUT, DELETE' })
+    }
+
+    const token = parseBearerToken(request.headers.get('Authorization'))
+    if (!token) {
+      return jsonResponse(401, { error: 'unauthorized' })
+    }
+
     const ledgerId = await sha256Hex(token)
     if (method === 'GET') return await handleGet(request, env, ledgerId)
     if (method === 'PUT') return await handlePut(request, env, ledgerId)

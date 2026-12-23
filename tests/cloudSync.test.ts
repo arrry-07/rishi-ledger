@@ -1,8 +1,5 @@
 import 'fake-indexeddb/auto'
-import { readdirSync, readFileSync } from 'node:fs'
-import { createRequire } from 'node:module'
-import { resolve } from 'node:path'
-import type { D1Database } from '@cloudflare/workers-types'
+import { createSqliteD1 } from './sqliteD1'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { LedgerRepository, UndoStack } from '../src/db/repository'
 import { FolioDB } from '../src/db/schema'
@@ -14,51 +11,9 @@ import { handleRequest, type Env } from '../worker/index'
 
 const SETUP_CODE = 'cloud-sync-setup-code-2026'
 
-type SQLInputValue = string | number | bigint | Uint8Array | null
-interface SqliteDatabase {
-  exec(sql: string): void
-  prepare(sql: string): {
-    get(...params: SQLInputValue[]): Record<string, unknown> | undefined
-    all(...params: SQLInputValue[]): Array<Record<string, unknown>>
-    run(...params: SQLInputValue[]): { changes: number | bigint; lastInsertRowid: number | bigint }
-  }
-}
-const { DatabaseSync } = createRequire(import.meta.url)('node:sqlite') as { DatabaseSync: new (path: string) => SqliteDatabase }
-
-function toD1Value(value: unknown): unknown {
-  return value instanceof Uint8Array ? Array.from(value) : value
-}
-
-function normalizeSqlInput(param: unknown): SQLInputValue {
-  if (param instanceof ArrayBuffer) return new Uint8Array(param)
-  if (ArrayBuffer.isView(param)) return new Uint8Array(param.buffer, param.byteOffset, param.byteLength)
-  return param as SQLInputValue
-}
-
 function createServer() {
-  const raw = new DatabaseSync(':memory:')
-  const migrationsDir = resolve(process.cwd(), 'migrations')
-  for (const file of readdirSync(migrationsDir).filter((name) => name.endsWith('.sql')).sort()) {
-    raw.exec(readFileSync(resolve(migrationsDir, file), 'utf8'))
-  }
-  const makeStatement = (sql: string, params: unknown[] = []) => ({
-    bind: (...next: unknown[]) => makeStatement(sql, next),
-    first: async <T = unknown>(): Promise<T | null> => {
-      const row = raw.prepare(sql).get(...params.map(normalizeSqlInput))
-      if (!row) return null
-      const out: Record<string, unknown> = {}
-      for (const [k, v] of Object.entries(row)) out[k] = toD1Value(v)
-      return out as T
-    },
-    run: async () => {
-      const info = raw.prepare(sql).run(...params.map(normalizeSqlInput))
-      return { success: true, results: [], meta: { changes: Number(info.changes) } }
-    }
-  })
-  const env: Env = {
-    DB: { prepare: (sql: string) => makeStatement(sql) } as unknown as D1Database,
-    SETUP_CODE
-  }
+  const { raw, db } = createSqliteD1()
+  const env: Env = { DB: db, SETUP_CODE }
   const fetchFn: typeof globalThis.fetch = async (input, init) => {
     const req = input instanceof Request ? input : new Request(String(input), init)
     return handleRequest(req, env)
