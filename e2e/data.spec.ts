@@ -85,6 +85,9 @@ test('ZIP 少图会报告数量，文字账照常恢复，坏账本不写入', a
   await restore('{')
   await expect(app.locator('.toast')).toContainText('账本没有改动')
   await expect(app.locator('#row-reset')).toContainText('18 笔账')
+  // 错误应立即可见，也不能挤掉上一份成功恢复的撤销入口。
+  await app.locator('.toast').getByRole('button', { name: '撤销' }).click()
+  await expect(app.locator('#row-reset')).toContainText('17 笔账')
 })
 
 test('同一 CSV 撤销和撤销整批后均可重导，活动流水仍去重', async ({ app }) => {

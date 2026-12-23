@@ -27,7 +27,7 @@ import { addDays, shiftMonth, todayISO } from './lib/date'
 import { qty } from './lib/format'
 import { buildIndex } from './lib/ledger'
 import { resolveSkin, SKINS, useLook, type Look } from './lib/look'
-import { dismissed, type Notice } from './lib/notice'
+import { dismissed, enqueueNotice, expireNotice, expireNoticeFeedback, feedbackMessage, type Notice } from './lib/notice'
 import { readPlace } from './lib/route'
 import { NARROW, settleDetail } from './lib/settingsHistory'
 
@@ -82,9 +82,10 @@ export default function App() {
   }, [])
   const toast = useCallback((message: string, undoable = false, automatic = false) => {
     const next: Notice = { id: ++noticeId.current, message, action: undoable ? undoStack.peek() : undefined }
-    setNotice((current) => current?.action?.scope === 'ledger' && (automatic || !next.action) ? { ...current, after: next } : next)
+    setNotice((current) => enqueueNotice(current, next, automatic))
   }, [])
-  const expire = useCallback(() => setNotice((current) => current?.after ?? null), [])
+  const expire = useCallback((feedbackLeft?: number) => setNotice((current) => expireNotice(current, feedbackLeft)), [])
+  const expireFeedback = useCallback((id: number) => setNotice((current) => expireNoticeFeedback(current, id)), [])
 
   useEffect(() => {
     let prevPhase = cloudSync.getState().phase
@@ -317,7 +318,7 @@ export default function App() {
   }, [pin])
 
   const ix = useMemo(() => snapshot && buildIndex(snapshot), [snapshot])
-  const context = useMemo<AppContextValue | null>(() => snapshot && ix && { snapshot, ix, look, setLook, refresh, toast, feedback: notice?.action ? undefined : notice?.message, go, openDay, open, lock, hasPin: Boolean(pin), syncState, dueRules: recurring.ask }, [snapshot, ix, look, setLook, refresh, toast, go, openDay, open, lock, pin, syncState, recurring, notice])
+  const context = useMemo<AppContextValue | null>(() => snapshot && ix && { snapshot, ix, look, setLook, refresh, toast, feedback: feedbackMessage(notice), go, openDay, open, lock, hasPin: Boolean(pin), syncState, dueRules: recurring.ask }, [snapshot, ix, look, setLook, refresh, toast, go, openDay, open, lock, pin, syncState, recurring, notice])
 
   useEffect(() => {
     const listener = (event: KeyboardEvent) => {
@@ -391,7 +392,7 @@ export default function App() {
         if (last) void undo(last)
         else toast('没有可以撤销的操作')
       }} onClose={() => setPalette(false)} write={write} />}
-      {notice && <Toast key={`toast-${notice.id}`} notice={notice} onExpire={expire} onUndo={(action) => void undo(action)} />}
+      {notice && <Toast key={`toast-${notice.id}`} notice={notice} onExpire={expire} onFeedbackExpire={expireFeedback} onUndo={(action) => void undo(action)} />}
     </div>}
     {locked && <LockScreen key={`lock-${lockVersion}`} readFailed={lockReadFailed} refresh={refresh} onBeforeWipe={resetForWipe} onCheckWipe={checkMissedWipe} onWiped={async () => {
       knownWipeEpoch.current = await repository.getLocalWipeEpoch()

@@ -4,7 +4,7 @@ import type { LedgerSnapshot, Transaction } from '../src/domain/types'
 import { backupReminder, budgetFigures, echoNote, echoTitle, pastDays, syncReminder, weekSpending } from '../src/features/today/figures'
 import { backupLabel, backupStale, daysSinceBackup } from '../src/lib/backup'
 import { buildIndex } from '../src/lib/ledger'
-import { dismissed } from '../src/lib/notice'
+import { dismissed, enqueueNotice, expireNotice, expireNoticeFeedback, feedbackMessage } from '../src/lib/notice'
 import { readPlace } from '../src/lib/route'
 
 const NOW = new Date('2026-12-22T12:00:00+08:00')
@@ -89,6 +89,20 @@ describe('地址和提示条', () => {
     expect(readPlace('#calendar/x')).toEqual({ page: 'calendar' })
     expect(readPlace('')).toEqual({ page: 'today' })
   })
+  it('坏备份立即报错，保留上一次整本撤销和排队的自动入账', () => {
+    const ledger = { id: 1, message: '备份已合并', action: { scope: 'ledger' as const, label: '合并', undo: async () => {} } }
+    const auto = { id: 2, message: '固定收支已自动入账' }
+    const queued = enqueueNotice(ledger, auto, true)
+    const error = { id: 3, message: '没有恢复' }
+    const both = enqueueNotice(queued, error)
+    expect(feedbackMessage(both)).toBe(error.message)
+    expect(both.action).toBe(ledger.action)
+    expect(expireNoticeFeedback(both, error.id)).toEqual(queued)
+    const tail = expireNotice(both, 500)
+    expect(tail).toEqual({ ...error, duration: 500, after: auto })
+    expect(expireNotice(tail)).toEqual(auto)
+  })
+
   it('打开弹层收起提示条，排队的自动入账留下来，再开一层也还在', () => {
     const after = { id: 2, message: '2 条固定收支已自动入账' }
     expect(dismissed({ id: 1, message: '已合并' })).toBeNull()
