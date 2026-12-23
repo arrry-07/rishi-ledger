@@ -17,8 +17,13 @@ function isShortcut(event: KeyboardEvent): boolean {
 }
 // 快捷键触发的变化不加动画：从按下起，到下一次点按或别的按键为止。样式里的动画由 base.css 的 data-hush 关掉
 const root = document.documentElement
-window.addEventListener('keydown', (event) => { if (!/^(Control|Shift|Alt|Meta)$/.test(event.key)) root.toggleAttribute('data-hush', isShortcut(event)) }, true)
-window.addEventListener('pointerdown', () => root.removeAttribute('data-hush'), true)
+// data-pointer：最后一次操作是点按还是键盘，base.css 用它决定脚本挪过去的焦点画不画框
+window.addEventListener('keydown', (event) => {
+  if (/^(Control|Shift|Alt|Meta)$/.test(event.key)) return
+  root.toggleAttribute('data-hush', isShortcut(event))
+  root.removeAttribute('data-pointer')
+}, true)
+window.addEventListener('pointerdown', () => { root.removeAttribute('data-hush'); root.setAttribute('data-pointer', '') }, true)
 
 /** 现在不该有动画：系统要求减弱，或者是快捷键触发的。 */
 export const quiet = () => still() || root.hasAttribute('data-hush')
