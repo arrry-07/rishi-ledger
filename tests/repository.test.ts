@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { LedgerRepository, UndoStack } from '../src/db/repository'
 import { FolioDB } from '../src/db/schema'
 import { netWorthCents } from '../src/domain/money'
-import { buildIndex } from '../src/lib/ledger'
+import { buildIndex, linkedTransactions } from '../src/lib/ledger'
 import { CATEGORY_COLORS, CATEGORY_ICONS } from '../src/lib/categoryLook'
 import { mergeLedgers } from '../src/domain/sync/mergeEngine'
 import { pendingDates, planRecurring } from '../src/domain/recurring/scheduler'
@@ -126,6 +126,61 @@ describe('LedgerRepository 同步边界', () => {
   let stack: UndoStack
   let repo: LedgerRepository
   let dbCounter = 0
+
+  it('记事完整勾选跨日保留、转移、解除，和照片正文只撤销一次', async () => {
+    const j = { ...makeJournal('j', '旧标题'), linkedTxIds: ['wrong'] }
+    await repo.putBatch([
+      { ...makeTx('cross', '跨日'), date: '2026-12-19', linkedJournalId: 'j' },
+      { ...makeTx('move', '转入'), linkedJournalId: 'other' },
+      { ...makeTx('drop', '解除'), linkedJournalId: 'j' },
+      { ...makeTx('deleted', '已删', 200, 200), linkedJournalId: 'j' }
+    ], [j, makeJournal('other', '另一条')], 'batch')
+    stack.clear()
+    const ids = async () => linkedTransactions((await repo.snapshot()).transactions, 'j').map(row => row.id)
+    expect(await ids()).toEqual(['cross', 'drop'])
+    await repo.saveJournal({ id: 'j', changes: { title: '新标题' } }, [makeAsset('pic', 'pic')], [], ['cross', 'move'])
+    expect(await ids()).toEqual(['cross', 'move'])
+    const applied = await repo.snapshot()
+    expect(applied.transactions.find(row => row.id === 'cross')?.updatedAt).toBe(100)
+    expect(applied.journalEntries[0]).toMatchObject({ title: '新标题', assetIds: ['pic'] })
+    await stack.pop()
+    expect(stack.peek()).toBeUndefined()
+    const undone = await repo.snapshot()
+    expect(await ids()).toEqual(['cross', 'drop'])
+    expect(undone.journalEntries[0]).toMatchObject({ title: '旧标题', assetIds: [] })
+    expect(undone.assets[0].deletedAt).toBeTruthy()
+    expect(mergeLedgers(applied, undone).snapshot.transactions.find(row => row.id === 'move')?.linkedJournalId).toBe('other')
+    await repo.saveJournal({ id: 'j', changes: {} }, [], [], [])
+    expect(await ids()).toEqual([])
+  })
+
+  it('账目侧允许解关联，保留跨日关联，删除记事再恢复不丢关联', async () => {
+    await repo.putBatch([makeTx('tx', '账')], [makeJournal('j', '记事')], 'b')
+    await repo.saveTransaction({ id: 'tx', changes: { linkedJournalId: 'j' } })
+    await repo.saveTransaction({ id: 'tx', changes: { date: '2026-12-21' } })
+    await repo.softDeleteJournal('j')
+    expect(buildIndex(await repo.snapshot()).journalFor('tx')).toBeUndefined()
+    await repo.restoreDeleted({ transactions: [], journals: ['j'] })
+    expect(buildIndex(await repo.snapshot()).journalFor('tx')?.title).toBe('记事')
+    await repo.saveTransaction({ id: 'tx', changes: { linkedJournalId: undefined } })
+    expect((await repo.snapshot()).transactions[0].linkedJournalId).toBeUndefined()
+    await expect(repo.saveTransaction({ id: 'tx', changes: { linkedJournalId: 'j' } })).rejects.toMatchObject({ code: 'invalid_link' })
+    await stack.pop()
+    expect(buildIndex(await repo.snapshot()).journalFor('tx')?.id).toBe('j')
+  })
+
+  it('新关联必须同日且存在，失败不写正文、照片或撤销', async () => {
+    await repo.putBatch([makeTx('a', '账'), { ...makeTx('b', '隔天'), date: '2026-12-21' }], [makeJournal('j', '旧')], 'b')
+    stack.clear()
+    for (const id of ['missing', 'b']) {
+      await expect(repo.saveJournal({ id: 'j', changes: { title: '新' } }, [makeAsset('pic', 'pic')], [], ['a', id])).rejects.toMatchObject({ code: 'invalid_link' })
+    }
+    const result = await repo.snapshot()
+    expect(result.journalEntries[0].title).toBe('旧')
+    expect(result.assets).toEqual([])
+    expect(result.transactions[0].linkedJournalId).toBeUndefined()
+    expect(stack.peek()).toBeUndefined()
+  })
 
   it('旧规则日期为空只改名称不新增到期日，改到非法日期则拒绝', async () => {
     await repo.ensureBasics()

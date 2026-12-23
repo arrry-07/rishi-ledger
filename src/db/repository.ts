@@ -1029,11 +1029,29 @@ export class LedgerRepository {
     this.notifyChanged()
   }
 
-  /** 保存一条记录以及它新增、移除的照片，撤销时一起还原。 */
-  private async saveWithPhotos<T extends Transaction | JournalEntry>(table: Table<T, string>, input: T | RecordEdit<T>, added: MediaAsset[], removedIds: string[], label: string): Promise<void> {
+  private async changeLinks(journal: JournalEntry, ids: readonly string[]) {
+    const { transactions } = this.database
+    const selected = new Set(ids)
+    const changes = []
+    for (const row of await transactions.toArray()) {
+      if (row.deletedAt) continue
+      const wanted = selected.delete(row.id)
+      if (wanted === (row.linkedJournalId === journal.id)) continue
+      if (wanted && row.date !== journal.date) throw new LedgerRuleError('invalid_link')
+      const linkedJournalId = wanted ? journal.id : undefined
+      changes.push({ id: row.id, previous: row.linkedJournalId, linkedJournalId, updatedAt: nextStamp(row.updatedAt) })
+    }
+    if (selected.size) throw new LedgerRuleError('invalid_link')
+    await transactions.bulkUpdate(changes.map(({ id, linkedJournalId, updatedAt }) => ({ key: id, changes: { linkedJournalId, updatedAt } })))
+    return changes
+  }
+
+  private async saveWithPhotos<T extends Transaction | JournalEntry>(
+    table: Table<T, string>, input: T | RecordEdit<T>, added: MediaAsset[], removedIds: string[], label: string, linkedTransactionIds?: readonly string[]
+  ): Promise<void> {
     await this.ready()
     const { transactions, journalEntries, assets, drafts } = this.database
-    const { record, previous, before, known, removedStamp, touched } = await this.database.transaction('rw', [transactions, journalEntries, assets, drafts], async () => {
+    const { record, previous, before, known, removedStamp, touched, links } = await this.database.transaction('rw', [transactions, journalEntries, assets, drafts], async () => {
       const existing = await table.get(input.id as never)
       let record: T
       if ('changes' in input) {
@@ -1042,6 +1060,12 @@ export class LedgerRepository {
         record = { ...existing, ...input.changes, assetIds: [...new Set([...ids, ...added.map((item) => item.id)])], updatedAt: nextStamp(existing.updatedAt) }
         if (input.draftKey) await drafts.delete(input.draftKey)
       } else record = input
+      // 已经关联的两条记录改日期后仍要保留；只校验新选中的记事。
+      if ('accountId' in record && record.linkedJournalId && !(existing && 'accountId' in existing && record.linkedJournalId === existing.linkedJournalId)) {
+        const journal = await journalEntries.get(record.linkedJournalId)
+        if (!journal || journal.deletedAt || journal.date !== record.date) throw new LedgerRuleError('invalid_link')
+      }
+      const links = linkedTransactionIds && 'body' in record ? await this.changeLinks(record, linkedTransactionIds) : []
       await table.put(record)
       // 只删除用户明确移除、且此刻没有其他记录引用的图片。
       const removed = new Set(removedIds.filter((id) => existing?.assetIds?.includes(id)))
@@ -1059,13 +1083,20 @@ export class LedgerRepository {
       const changes = before.map((item) => ({ ...item, deletedAt: removed.has(item.id) ? stamp : null, updatedAt: stamp }))
       await assets.bulkPut([...newPhotos, ...changes])
       const touched = [...newPhotos, ...changes].map((item) => item.id)
-      return { record, previous: existing, before, known, removedStamp: stamp, touched }
+      return { record, previous: existing, before, known, removedStamp: stamp, touched, links }
     })
     const freshAdded = added.filter((item) => !known.has(item.id))
     this.stack.push({
       label,
       undo: async () => {
-        await this.database.transaction('rw', [table, this.database.assets], async () => {
+        await this.database.transaction('rw', [transactions, journalEntries, assets], async () => {
+          // 关联以外的字段可能已在另一台设备改过。
+          for (const link of links) {
+            const row = await transactions.get(link.id)
+            if (row && row.linkedJournalId === link.linkedJournalId) {
+              await transactions.update(row.id, { linkedJournalId: link.previous, updatedAt: nextStamp(row.updatedAt, link.updatedAt) })
+            }
+          }
           const currentRecord = await table.get(record.id as never)
           const currentAssets = (await this.database.assets.bulkGet(touched)).filter((item): item is MediaAsset => Boolean(item))
           const currentById = new Map(currentAssets.map((item) => [item.id, item]))
@@ -1094,8 +1125,8 @@ export class LedgerRepository {
     await this.saveWithPhotos(this.database.transactions, record, added, removedIds, '账目已保存')
   }
 
-  async saveJournal(record: JournalEntry | RecordEdit<JournalEntry>, added: MediaAsset[] = [], removedIds: string[] = []): Promise<void> {
-    await this.saveWithPhotos(this.database.journalEntries, record, added, removedIds, '记事已保存')
+  async saveJournal(record: JournalEntry | RecordEdit<JournalEntry>, added: MediaAsset[] = [], removedIds: string[] = [], linkedTransactionIds?: readonly string[]): Promise<void> {
+    await this.saveWithPhotos(this.database.journalEntries, record, added, removedIds, '记事已保存', linkedTransactionIds)
   }
 
   /** 恢复时重新读取墓碑，避免设置页打开后收到的同步被旧快照覆盖。 */

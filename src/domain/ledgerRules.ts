@@ -1,7 +1,7 @@
 import type { Account, Category, RecurringRule } from './types'
 
 type RuleCode = 'empty_name' | 'duplicate_name' | 'last_account' | 'inactive_account' | 'in_use' | 'not_found' | 'invalid_amount'
-  | 'protected_category' | 'inactive_category' | 'invalid_day'
+  | 'protected_category' | 'inactive_category' | 'invalid_day' | 'invalid_link'
 
 export class LedgerRuleError extends Error {
   constructor(readonly code: RuleCode, readonly ruleNames: string[] = []) {

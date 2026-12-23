@@ -25,6 +25,7 @@ export interface LedgerIndex {
   journals: JournalEntry[]
   txOn: (date: string) => Transaction[]
   journalsOn: (date: string) => JournalEntry[]
+  journalFor: (transactionId: string) => JournalEntry | undefined
   txIn: (month: string) => Transaction[]
   accounts: Account[]
   categories: Category[]
@@ -46,11 +47,17 @@ function group<T extends { date: string }>(items: T[]): Map<string, T[]> {
   return map
 }
 
+export function linkedTransactions(transactions: Transaction[], journalId: string): Transaction[] {
+  return transactions.filter(row => !row.deletedAt && row.linkedJournalId === journalId)
+}
+
 export function buildIndex(snapshot: LedgerSnapshot): LedgerIndex {
   const tx = snapshot.transactions.filter((item) => !item.deletedAt).sort((a, b) => a.date.localeCompare(b.date) || a.time.localeCompare(b.time) || a.updatedAt - b.updatedAt)
   const journals = snapshot.journalEntries.filter((item) => !item.deletedAt).sort((a, b) => a.date.localeCompare(b.date) || a.updatedAt - b.updatedAt)
   const txMap = group(tx)
   const journalMap = group(journals)
+  const journalById = new Map(journals.map(row => [row.id, row]))
+  const linked = new Map(tx.filter(row => row.linkedJournalId).map(row => [row.id, journalById.get(row.linkedJournalId!)]))
   const monthMap = new Map<string, Transaction[]>()
   for (const item of tx) { const key = item.date.slice(0, 7); const list = monthMap.get(key); if (list) list.push(item); else monthMap.set(key, [item]) }
   const accounts = snapshot.accounts.filter((item) => !item.deletedAt).sort((a, b) => a.sortOrder - b.sortOrder)
@@ -66,6 +73,7 @@ export function buildIndex(snapshot: LedgerSnapshot): LedgerIndex {
   const day = (date: string) => days.get(date) ?? { mood: 0, line: '' }
   return {
     tx, journals, accounts, categories, assets, day, journalsOn,
+    journalFor: id => linked.get(id),
     txOn: (date) => txMap.get(date) ?? [],
     txIn: (month) => monthMap.get(month) ?? [],
     category: (id) => categoryMap.get(id),
