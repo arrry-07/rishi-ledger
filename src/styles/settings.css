@@ -64,6 +64,20 @@
 .cam video { width: 100%; background: #000; aspect-ratio: 1; object-fit: cover; border-radius: 8px; }
 .preview { max-height: 360px; overflow: auto; border-top: 1px solid var(--ln); }
 
+/* 账号和同步 */
+.det .acct-say { padding: 10px 0; font-size: .875rem; }
+.det .acct-say strong { display: block; margin-top: 4px; font-weight: 600; }
+.det .card > h2 + .acct-say { border-top: 1px solid var(--ln); }
+.det .acct-say + .acct-say { padding-top: 0; }
+.det .acct-say + form, .det .acct-say + .code { border-top: 1px solid var(--ln); }
+.who { font-weight: 600; overflow-wrap: anywhere; }
+/* 用户名最长 32 个字：名字换行，别把左边的标题挤成竖排 */
+.srow:has(.who) { grid-template-columns: max-content minmax(0, 1fr); }
+.srow .who { text-align: right; }
+.acct-step { scroll-margin: 64px 0 88px; }
+.codeway > summary { padding: 0 4px; }
+.det .codeway > .card { margin-top: calc(14px * var(--gap)); }
+
 .looks { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; padding: 8px 0 18px; }
 .looks label { position: relative; cursor: pointer; font-size: .875rem; font-weight: 500; }
 .looks small { display: block; font-weight: 400; color: var(--mu); font-size: .82rem; }

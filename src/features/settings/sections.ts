@@ -23,7 +23,7 @@ export const GROUPS: Array<{ name: string; items: Section[] }> = [
   { name: '数据', items: [
     { id: 'backup', name: '备份', hint: '账本只在这个浏览器里，清除网站数据会一起删掉。', icon: 'backup', color: 'var(--i-teal)' },
     { id: 'bin', name: '最近删除', hint: '删掉的账目和记事先放在这里，30 天内都能找回。照片只能从保存过原图的设备找回。', icon: 'bin', color: 'var(--i-teal)' },
-    { id: 'sync', name: '云同步', hint: '手机和电脑自动保持一致。内容先加密再上传，照片不同步。', icon: 'sync', color: 'var(--i-teal)' },
+    { id: 'sync', name: '账号和同步', hint: '手机和电脑自动保持一致。内容先加密再上传，照片不同步。', icon: 'sync', color: 'var(--i-teal)' },
     { id: 'move', name: '换设备', hint: '不用联网，把账本搬到另一台设备。照片请用 ZIP 搬。', icon: 'swap', color: 'var(--i-teal)' },
     { id: 'import', name: '导入账单', hint: '选好文件会先列出每一笔，确认后才写入，重复的自动跳过。', icon: 'bill', color: 'var(--i-teal)' }
   ] },

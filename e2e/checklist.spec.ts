@@ -1,4 +1,4 @@
-import { expect, go, picture, record, test } from './app'
+import { expect, go, openSyncCode, picture, record, test } from './app'
 import type { Page } from '@playwright/test'
 
 /** 功能清单里别的用例没有点到的按钮，在这里都真点一遍。 */
@@ -206,6 +206,7 @@ test.describe('设置', () => {
     await record(app, '午餐 25 元')
     await go(app, 'settings', 'sync')
     const card = app.locator('#set-sync')
+    await openSyncCode(card)
     await card.getByLabel('开启口令').fill('demo-setup')
     await card.getByRole('button', { name: '生成同步码并开启' }).click()
     await expect(card).toContainText(/已开启云同步|已同步/)
@@ -214,6 +215,7 @@ test.describe('设置', () => {
     expect((await clipboard(app)).length).toBe(43)
     const before = await app.locator('#row-reset').innerText()
     await card.getByRole('button', { name: '删除…' }).click()
+    await openSyncCode(card)
     await expect(card.getByRole('radio', { name: '这是第一台设备' })).toBeVisible()
     expect(removed).toBe(1)
     expect(await app.locator('#row-reset').innerText()).toBe(before)

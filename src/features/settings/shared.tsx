@@ -1,9 +1,20 @@
 import { useEffect, useRef, type ReactNode } from 'react'
 import { Button } from '../../components/kit'
 import { Drawer } from '../../components/ui'
+import { repository } from '../../db/repository'
 import { startQrCamera } from '../../domain/sync/qrCamera'
+import type { LedgerSnapshot } from '../../domain/types'
+import { todayISO } from '../../lib/date'
+import { downloadBlob } from '../../lib/format'
 
 export const reason = (error: unknown, fallback: string) => error instanceof Error ? error.message : fallback
+
+/** 下载带照片的完整备份，并记下备份时间。 */
+export async function saveZip(snapshot: LedgerSnapshot): Promise<void> {
+  const { exportLedgerZip } = await import('../../domain/sync/archiveZip')
+  downloadBlob(await exportLedgerZip(snapshot), `日拾备份-${todayISO()}.zip`)
+  await repository.setMeta('lastBackupAt', Date.now())
+}
 
 export function FileButton({ accept, onFile, kind, children }: { accept: string; onFile: (file: File) => void; kind?: 'pri'; children: ReactNode }) {
   const ref = useRef<HTMLInputElement>(null)

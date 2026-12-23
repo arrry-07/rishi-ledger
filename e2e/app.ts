@@ -1,6 +1,6 @@
 import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
-import { test as base, expect, type Page } from '@playwright/test'
+import { test as base, expect, type Locator, type Page } from '@playwright/test'
 
 /** 所有用例都从这一刻开始，「今天」「12 月 10 日」才有固定答案。 */
 export const NOW = new Date('2026-12-20T12:00:00+08:00')
@@ -23,7 +23,7 @@ export const test = base.extend<{ app: Page }>({
     // 用例故意给坏字体时，Firefox 会往控制台报字体错误，别的浏览器不报
     const badFont = (text: string) => browserName === 'firefox' && text.includes('downloadable font: rejected by sanitizer')
     page.on('pageerror', (error) => problems.push(`页面异常：${error}`))
-    page.on('console', (message) => { if (message.type() === 'error' && !badFont(message.text()) && !message.location().url.includes('/local-api/') && !message.location().url.includes('/api/ai/chat') && !message.location().url.includes('/api/ledger')) problems.push(`控制台报错：${message.text()} ${message.location().url}`) })
+    page.on('console', (message) => { if (message.type() === 'error' && !badFont(message.text()) && !message.location().url.includes('/local-api/') && !message.location().url.includes('/api/ai/chat') && !message.location().url.includes('/api/ledger') && !message.location().url.includes('/api/account')) problems.push(`控制台报错：${message.text()} ${message.location().url}`) })
     page.on('dialog', (dialog) => void dialog.accept())
     await page.route((url) => url.protocol.startsWith('http') && url.origin !== baseURL, (route) => { problems.push(`访问了外部地址：${route.request().url()}`); return route.abort() })
     await page.clock.install({ time: NOW })
@@ -100,6 +100,45 @@ export async function fakeModel(reply: () => { status?: number; content?: string
   })
   await new Promise<void>((resolve) => { server.listen(0, '127.0.0.1', resolve) })
   return { url: `http://127.0.0.1:${(server.address() as AddressInfo).port}/v1`, requests, close: () => new Promise((resolve) => { server.close(resolve); server.closeAllConnections() }) }
+}
+
+/** 「账号和同步」里直接用同步码的那部分默认收着。 */
+export const openSyncCode = (card: Locator) => card.getByText('用同步码', { exact: true }).click()
+
+/**
+ * 模拟 /api/account，规则照 worker/account.ts。ledgers 传 mockCloudLedger 的那个 store；
+ * 两台设备传同一个 accounts 和 ledgers 就是同一个云端。
+ */
+export async function mockAccounts(page: Page, ledgers: Map<string, unknown>, accounts = new Map<string, { ledger: string; authKey: string; wrappedCode: string }>()) {
+  const state = { offline: false, lockedSeconds: 0, registers: 0, hold: null as Promise<void> | null }
+  await page.route((url) => url.pathname === '/api/account' || url.pathname.startsWith('/api/account/'), async (route) => {
+    if (state.offline) return route.abort('failed')
+    const req = route.request()
+    const action = new URL(req.url()).pathname.slice('/api/account'.length)
+    const ledger = req.headers()['authorization'] ?? ''
+    const reply = (status: number, json: object, headers: Record<string, string> = {}) => route.fulfill({ status, json, headers })
+    const owned = [...accounts].find(([, item]) => item.ledger === ledger)
+    if (!action) return owned && ledgers.has(ledger) ? reply(200, { username: owned[0] }) : reply(404, { error: 'not_found' })
+    const { username, authKey, wrappedCode } = req.postDataJSON() as { username: string; authKey: string; wrappedCode: string }
+    const found = accounts.get(username)
+    if (action === '/login') {
+      if (state.lockedSeconds) return reply(429, { error: 'locked' }, { 'Retry-After': String(state.lockedSeconds) })
+      return found && ledgers.has(found.ledger) && found.authKey === authKey ? reply(200, { wrappedCode: found.wrappedCode }) : reply(401, { error: 'invalid_credentials' })
+    }
+    if (action === '/register') {
+      state.registers += 1
+      await state.hold
+      if (!ledgers.has(ledger)) return reply(403, { error: 'forbidden' })
+      if (found && ledgers.has(found.ledger) && found.ledger !== ledger) return reply(409, { error: 'username_taken' })
+      if (owned && owned[0] !== username) return reply(409, { error: 'ledger_has_account' })
+      accounts.set(username, { ledger, authKey, wrappedCode })
+      return reply(201, { username })
+    }
+    if (!found || found.ledger !== ledger) return reply(403, { error: 'forbidden' })
+    accounts.set(username, { ledger, authKey, wrappedCode })
+    return reply(200, { username })
+  })
+  return { accounts, state }
 }
 
 /** 模拟 /api/ledger。两台设备传同一个 store 就是同一个云端。 */

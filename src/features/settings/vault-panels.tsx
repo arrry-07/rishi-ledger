@@ -16,7 +16,7 @@ import type { LedgerSnapshot, Transaction } from '../../domain/types'
 import { dayLabel, todayISO, toISO } from '../../lib/date'
 import { downloadBlob, listAmount, uid, yuan } from '../../lib/format'
 import { accountFor, categoryFor } from '../../lib/ledger'
-import { Camera, FileButton, reason } from './shared'
+import { Camera, FileButton, reason, saveZip } from './shared'
 
 const archive = () => import('../../domain/sync/archiveZip')
 /** 同步文件和二维码都不带图片内容、API Key 和 PIN。 */
@@ -28,7 +28,7 @@ export function BackupPanel() {
   const last = snapshot.meta.find((item) => item.key === 'lastBackupAt')?.value
   const backedUp = async () => { await repository.setMeta('lastBackupAt', Date.now()); await refresh() }
   const exportJson = async () => { downloadBlob((await archive()).exportLedgerJson(snapshot), `日拾备份-${todayISO()}.json`); await backedUp(); toast('JSON 已导出，不含图片') }
-  const exportZip = async () => { try { downloadBlob(await (await archive()).exportLedgerZip(snapshot), `日拾备份-${todayISO()}.zip`); await backedUp(); toast('ZIP 已导出，图片在里面') } catch (error) { toast(reason(error, 'ZIP 没有导出来')) } }
+  const exportZip = async () => { try { await saveZip(snapshot); await refresh(); toast('ZIP 已导出，图片在里面') } catch (error) { toast(reason(error, 'ZIP 没有导出来')) } }
   const restore = async (file: File) => {
     try {
       if (file.size > MAX_ARCHIVE_BYTES) throw new LedgerSizeError()
