@@ -13,7 +13,7 @@ let server: ReturnType<typeof createSqliteD1>
 function call(path: string, token?: string, input?: unknown, method = input ? 'POST' : 'GET', headers: Record<string, string> = {}) {
   return handleRequest(new Request('https://local.test/api/' + path, {
     method, headers: { 'Content-Type': 'application/json', ...headers, ...(token && { Authorization: 'Bearer ' + token }) },
-    body: input && JSON.stringify(input)
+    body: JSON.stringify(input)
   }), { DB: server.db, SETUP_CODE: 'fake-setup' })
 }
 const create = (token: string) => call('ledger', token, 'test', 'PUT', { 'If-None-Match': '*', 'X-Setup-Code': 'fake-setup' })

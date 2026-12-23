@@ -1,4 +1,5 @@
 import 'fake-indexeddb/auto'
+import assert from 'node:assert/strict'
 import { createDecipheriv, createHash, hkdfSync, pbkdf2Sync } from 'node:crypto'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { FolioDB } from '../src/db/schema'
@@ -161,6 +162,7 @@ it('未改的演示直接接入，改过的需要选择，可取消或明确合�
   await b.put('local')
   const before = await b.repo.snapshot()
   const choice = await b.client.login(user, password)
+  assert(choice.status === 'choice_required')
   expect(choice).toMatchObject({ status: 'choice_required', canMerge: true })
   expect(await b.repo.snapshot()).toEqual(before)
   expect(b.sync.getState().enabled).toBe(false)
@@ -180,6 +182,7 @@ it('已有另一账本时先退出，退出后只能替换，旧账不受影响'
   expect(b.sync.getState().syncCode).toBe(old)
   await b.client.logout()
   const choice = await b.client.login(user, password)
+  assert(choice.status === 'choice_required')
   expect(choice).toMatchObject({ status: 'choice_required', canMerge: false })
   await expect(choice.proceed('merge')).rejects.toMatchObject({ code: 'merge_forbidden' })
   expect(await b.ids()).toEqual(['mine'])
@@ -212,7 +215,7 @@ it('替换前断网、密文损坏和事务中途失败均保留全部本地数�
   const before = await b.repo.snapshot()
   const undo = b.stack.peek()
   const choice = await b.client.login(user, password)
-  expect(choice.status).toBe('choice_required')
+  assert(choice.status === 'choice_required')
   for (const [failure, code] of [['network', 'offline'], ['cipher', 'decrypt_failed'], ['storage', 'storage_error']]) {
     fault = failure
     if (failure === 'storage') {
@@ -239,7 +242,7 @@ it('选择后另一标签页开启同步，迟到的替换不能覆盖它', asyn
   const b = device()
   await b.put('mine')
   const choice = await b.client.login(user, password)
-  expect(choice.status).toBe('choice_required')
+  assert(choice.status === 'choice_required')
   const tab = new CloudSyncClient({ repository: b.repo, fetch: send })
   try {
     const own = await tab.enableNew(setup)

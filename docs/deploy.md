@@ -21,6 +21,10 @@
 
 5. 点 **Save and Deploy**，等几分钟。成功后会给一个 `https://rishi-ledger.你的子域.workers.dev` 地址。
 
+## 登录版上线顺序
+
+先导出 ZIP。线上建表和合并分别需要项目主人确认。先在现有 D1 应用 `migrations/0002_create_accounts.sql`，核实新表后再合并发布。顺序反了，旧客户端删账本也会因缺表失败。不改 `DB`、`SETUP_CODE` 或原账本表。回退 Worker 时保留新表。旧 Worker 删除账本不会联删账号，再次上线前应核对孤立账号。
+
 ## 发布前在本机验证
 
 先运行 `npm ci`、`npm run build` 和 `npx wrangler deploy --dry-run`。干跑只验证打包，还要验证运行时能加载 `worker/entry.ts`。入口只导出默认处理器，测试用的函数和常量留在 `worker/index.ts`。
@@ -29,9 +33,10 @@
 
 ```sh
 npx wrangler d1 migrations apply DB --local --persist-to ./output/local-d1
-npx wrangler dev --local --persist-to ./output/local-d1 --var SETUP_CODE:local-only-test
+npx wrangler dev --local --ip 127.0.0.1 --port 49174 --inspector-port 49175 --persist-to ./output/local-d1 --var SETUP_CODE:local-only-test
 ```
 
+- 两份迁移都成功、服务就绪后，另一终端运行 `npx vite-node tests/localAccount.ts`。脚本固定请求本机 49174，用两个独立的内存 IndexedDB 客户端验证注册登录、双向记账、连续失败锁定、恢复码重设、旧密码失效、版本冲突和联删。看到五行 `PASS` 后停止本地服务。不要给脚本传真实凭据。
 - 用随机测试令牌和假数据走一次创建、读取、带版本更新、旧版本冲突（412）和删除。删除带 `If-Match` 时只删除匹配版本，不带时维持现有客户端的幂等删除。账本上限为 1,800,000 字节。
 - `/api` 和 `/api/*` 由 Worker 优先处理，未知接口返回 404。API 的禁止缓存和安全头来自 `worker/http.ts`。静态页的 `public/_headers` 只允许本站脚本，禁用对象、嵌入与修改基址，保留自填模型接口和本机图片预览。
 - `npm run test:e2e -- e2e/offline.spec.ts --workers=1` 验证首屏字体、断网打开和升级。只补存首次加载过的字体片，其余按需缓存。新版 Service Worker 装好后自动接管并清理旧预缓存，不强制刷新编辑页。构建把扫码解码等动态导入的 JS 合入主包，旧页面首次扫码也不需要再下载已下线的分片。
