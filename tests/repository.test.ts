@@ -6,6 +6,9 @@ import { prepareCloudSnapshot } from '../src/domain/sync/cloudCrypto'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { LedgerRepository, UndoStack } from '../src/db/repository'
 import { FolioDB } from '../src/db/schema'
+import { netWorthCents } from '../src/domain/money'
+import { buildIndex } from '../src/lib/ledger'
+import { CATEGORY_COLORS, CATEGORY_ICONS } from '../src/lib/categoryLook'
 import { mergeLedgers } from '../src/domain/sync/mergeEngine'
 import { pendingDates, planRecurring } from '../src/domain/recurring/scheduler'
 import type { Account, Category, JournalEntry, LedgerSnapshot, MediaAsset, RecurringRule, SavingsGoal, Transaction } from '../src/domain/types'
@@ -123,6 +126,98 @@ describe('LedgerRepository 同步边界', () => {
   let stack: UndoStack
   let repo: LedgerRepository
   let dbCounter = 0
+
+  it('自定义分类跨收支去重，删除后仅历史可见，再添加同方向恢复原外观和预算', async () => {
+    await repo.ensureBasics()
+    expect(CATEGORY_COLORS).toHaveLength(8)
+    expect(CATEGORY_ICONS).toContain('food')
+    const input = { name: ' 夜宵 ', flow: 'expense' as const, icon: 'food', colorToken: 'fun' }
+    const cat = await repo.addCategory(input)
+    await expect(repo.addCategory({ ...input, flow: 'income' })).rejects.toMatchObject({ code: 'duplicate_name' })
+    await repo.putCategory({ ...cat, monthlyBudgetCents: 1500 })
+    await repo.removeCategory(cat.id)
+    const ix = buildIndex(await repo.snapshot())
+    expect(ix.categories.some(row => row.id === cat.id)).toBe(false)
+    expect(ix.budgetCents).toBe(0)
+    expect(ix.category(cat.id)?.name).toBe('夜宵')
+    expect(ix.badge(cat.id)).toEqual({ icon: 'food', color: 'var(--c-fun)' })
+    expect(ix.badge('cat-food')).toEqual({ icon: 'food', color: 'var(--c-food)' })
+    const income = await repo.addCategory({ ...input, flow: 'income' })
+    expect(income.id).not.toBe(cat.id)
+    await expect(repo.restoreCategory(cat.id)).rejects.toMatchObject({ code: 'duplicate_name' })
+    await stack.pop()
+    expect(await repo.addCategory({ ...input, icon: 'fun' })).toMatchObject({ id: cat.id, icon: 'food', monthlyBudgetCents: 1500 })
+    await stack.pop()
+    expect((await repo.restoreCategory(cat.id)).deletedAt).toBeNull()
+  })
+
+  it('保留兜底和转账，未知外观回退，只有启用中的固定收支阻止操作', async () => {
+    await repo.ensureBasics()
+    for (const id of ['cat-other', 'cat-other-income', 'cat-transfer']) {
+      await expect(repo.removeCategory(id)).rejects.toMatchObject({ code: 'protected_category' })
+    }
+    await repo.mergeSnapshot({
+      categories: [makeCategory('unknown', '未知')],
+      recurringRules: [makeRule('a', '饭卡'), makeRule('b', '外卖'), { ...makeRule('c', '暂停'), enabled: false }, makeRule('d', '已删', 100, 100)]
+    })
+    const ix = buildIndex(await repo.snapshot())
+    expect(ix.badge('unknown')).toEqual(ix.badge('cat-other'))
+    const error = { code: 'in_use', ruleNames: ['饭卡', '外卖'] }
+    await expect(repo.removeCategory('cat-food')).rejects.toMatchObject(error)
+    await expect(repo.disableAccount('account-wechat')).rejects.toMatchObject(error)
+    await repo.softDeleteRecurringRule('a')
+    await repo.softDeleteRecurringRule('b')
+    await repo.removeCategory('cat-food')
+    await repo.disableAccount('account-wechat')
+  })
+
+  it('按实际余额校准，转账另一端停用仍入账，恢复沿用原账户', async () => {
+    const a = await repo.addAccount({ name: ' 信用卡 ', kind: 'bank' })
+    const b = await repo.addAccount({ name: '钱包', kind: 'cash' })
+    const tx = { ...makeTx('transfer', '转入'), type: 'transfer' as const, accountId: a.id, targetAccountId: b.id }
+    await repo.putTransaction(tx)
+    await repo.disableAccount(a.id)
+    const disabled = await repo.snapshot()
+    expect(netWorthCents(disabled.accounts, disabled.transactions)).toBe(1200)
+    expect(buildIndex(disabled).account(a.id)?.name).toBe('信用卡')
+    await repo.editAccount(b.id, { actualBalanceCents: -900, kind: 'other', name: ' 零钱 ' })
+    const edited = await repo.snapshot()
+    expect(buildIndex(edited).accounts).toMatchObject([{ name: '零钱', kind: 'other', initialBalanceCents: -2100 }])
+    expect(edited.transactions).toEqual(disabled.transactions)
+    await stack.pop()
+    expect(netWorthCents((await repo.snapshot()).accounts, [tx])).toBe(1200)
+    expect((await repo.addAccount({ name: '信用卡', kind: 'other' })).id).toBe(a.id)
+    await stack.pop()
+    expect(buildIndex(await repo.snapshot()).accounts).toHaveLength(1)
+    await repo.restoreAccount(a.id)
+    expect(netWorthCents((await repo.snapshot()).accounts, [tx])).toBe(0)
+  })
+
+  it('账户校验在同一事务内，失败不进撤销栈', async () => {
+    const a = await repo.addAccount({ name: '卡', kind: 'bank' })
+    const undo = stack.peek()
+    await expect(repo.disableAccount(a.id)).rejects.toMatchObject({ code: 'last_account' })
+    await expect(repo.editAccount(a.id, { name: ' ' })).rejects.toMatchObject({ code: 'empty_name' })
+    await expect(repo.addAccount({ name: ' 卡 ', kind: 'cash' })).rejects.toMatchObject({ code: 'duplicate_name' })
+    expect(stack.peek()).toBe(undo)
+    const b = await repo.addAccount({ name: '钱包', kind: 'cash' })
+    await repo.disableAccount(a.id)
+    await repo.editAccount(b.id, { name: '卡' })
+    await expect(repo.restoreAccount(a.id)).rejects.toMatchObject({ code: 'duplicate_name' })
+    await expect(repo.editAccount(a.id, { name: '旧卡' })).rejects.toMatchObject({ code: 'inactive_account' })
+  })
+
+  it('停用与改名并发时沿用整行合并，同时间停用胜出，撤销改名不复活', async () => {
+    await repo.ensureBasics()
+    const row = await repo.editAccount('account-bank', { name: '工资卡' })
+    const renamed = await repo.snapshot()
+    const disabled = { ...row, name: '银行卡', deletedAt: row.updatedAt }
+    await repo.mergeSnapshot({ accounts: [disabled] }, { recordUndo: false })
+    const merged = await repo.snapshot()
+    expect(mergeLedgers(merged, renamed).snapshot.accounts).toEqual(merged.accounts)
+    await stack.pop()
+    expect(buildIndex(await repo.snapshot()).account(row.id)).toEqual(disabled)
+  })
 
   it('本机清空后用同步码接入新账本，旧撤销按钮也失效', async () => {
     await repo.putTransaction(makeTx('old', '旧账'))

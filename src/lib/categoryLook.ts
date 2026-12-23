@@ -1,15 +1,14 @@
 import type { IconName } from '../components/icons'
-import type { Account, FlowType } from '../domain/types'
+import type { Account, Category, FlowType } from '../domain/types'
 
 export interface Badge { icon: IconName; color: string }
 
 const INCOME: Badge = { icon: 'income', color: 'var(--in)' }
 const OTHER: Badge = { icon: 'other', color: 'var(--c-other)' }
 
-/**
- * 分类的图标和颜色只在这里定一次，按分类 id 查，所以同一个分类在全站永远同一个样子。
- * 库里的 icon、colorToken 不读也不回写。
- */
+export const CATEGORY_ICONS: readonly IconName[] = ['food', 'social', 'digital', 'learn', 'move', 'home', 'fun', 'other', 'income', 'savings', 'wallet', 'star', 'photo', 'read', 'cash', 'card']
+export const CATEGORY_COLORS = ['food', 'social', 'digital', 'learn', 'move', 'home', 'fun', 'other'] as const
+
 export const CATEGORY_LOOKS: Record<string, Badge> = {
   'cat-food': { icon: 'food', color: 'var(--c-food)' },
   'cat-social': { icon: 'social', color: 'var(--c-social)' },
@@ -25,10 +24,13 @@ export const CATEGORY_LOOKS: Record<string, Badge> = {
   'cat-transfer': { icon: 'swapmoney', color: 'var(--c-other)' }
 }
 
-/** 没见过的 id（例如别的设备合并过来的）按收入或支出给默认样子。 */
-export function categoryLook(id: string | undefined, flow: FlowType = 'expense'): Badge {
+export function categoryLook(id: string | undefined, flow: FlowType = 'expense', category?: Category): Badge {
   if (flow === 'transfer') return CATEGORY_LOOKS['cat-transfer']
-  return (id !== undefined && Object.hasOwn(CATEGORY_LOOKS, id) ? CATEGORY_LOOKS[id] : undefined) ?? (flow === 'income' ? INCOME : OTHER)
+  if (id && Object.hasOwn(CATEGORY_LOOKS, id)) return CATEGORY_LOOKS[id]
+  const icon = CATEGORY_ICONS.find(name => name === category?.icon)
+  const color = CATEGORY_COLORS.find(name => name === category?.colorToken)
+  if (icon && color) return { icon, color: `var(--c-${color})` }
+  return flow === 'income' ? INCOME : OTHER
 }
 
 /** 账户按类型各画一个，颜色都用「记账」组的赭色，靠形状区分。 */

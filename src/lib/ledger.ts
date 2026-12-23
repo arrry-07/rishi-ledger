@@ -70,7 +70,7 @@ export function buildIndex(snapshot: LedgerSnapshot): LedgerIndex {
     txIn: (month) => monthMap.get(month) ?? [],
     category: (id) => categoryMap.get(id),
     account: (id) => accountMap.get(id),
-    badge: (id, type) => categoryLook(id, type ?? categoryMap.get(id)?.flow),
+    badge: (id, type) => categoryLook(id, type ?? categoryMap.get(id)?.flow, categoryMap.get(id)),
     asset: (id) => assetMap.get(id),
     moodOf: (date) => Math.max(0, day(date).mood) || (day(date).mood < 0 ? 0 : Math.max(0, ...journalsOn(date).map((item) => moodFromWord(item.mood)))),
     budgetCents: typeof total === 'number' ? total : sumCents(categories.filter((item) => item.flow === 'expense').map((item) => item.monthlyBudgetCents ?? 0))
@@ -91,4 +91,4 @@ export function accountFor(accounts: Account[], name: string): Account {
 }
 
 /** 选择分类时用；内部转账不是日常支出，不放进列表。 */
-export function pickable(categories: Category[], type: 'income' | 'expense'): Category[] { return categories.filter((item) => item.flow === type && item.name !== '内部转账') }
+export function pickable(categories: Category[], type: 'income' | 'expense'): Category[] { return categories.filter((item) => !item.deletedAt && item.flow === type && item.name !== '内部转账') }

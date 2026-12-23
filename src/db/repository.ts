@@ -1,6 +1,8 @@
 import { AccountError, ChoiceRequired, type LoginChoice } from '../domain/sync/accountTypes'
 import type { Table } from 'dexie'
 import { db, openDatabase } from './database'
+import { availableName, LedgerRuleError, nextOrder, unusedByRules } from '../domain/ledgerRules'
+import { initialBalanceFor } from '../domain/money'
 import { createDemoLedger, withoutUnchangedDemo } from './demoSeed'
 import { SCHEMA_VERSION, type FolioDB } from './schema'
 import { beforeDate } from '../domain/recurring/scheduler'
@@ -12,6 +14,8 @@ export function recentlyDeleted(item: SyncFields, now = Date.now()): boolean {
   return Boolean(item.deletedAt && item.deletedAt >= now - 30 * 86400000)
 }
 
+export { LedgerRuleError }
+interface AccountInput { name: string; kind: Account['kind']; actualBalanceCents?: number }
 interface RecordEdit<T> { id: string; changes: Partial<T>; draftKey?: string }
 
 export interface DayNote { mood: number; line: string }
@@ -425,17 +429,26 @@ export class LedgerRepository {
   }
 
   private async putSyncRecord<T extends SyncFields>(table: Table<T, string>, record: T, label: string): Promise<void> {
+    await this.writeRecord(table, label, async () => ({ ...record }))
+  }
+
+  private async writeRecord<T extends SyncFields>(table: Table<T, string>, label: string, prepare: () => Promise<T>, related: Table[] = []): Promise<T> {
     await this.ready()
-    const previous = await this.database.transaction('rw', table, async () => {
-      const existing = await table.get(record.id)
-      await table.put(existing ? { ...record, updatedAt: Math.max(record.updatedAt, existing.updatedAt + 1) } : record)
-      return existing
+    const { previous, record } = await this.database.transaction('rw', [table, ...related], async () => {
+      const record = await prepare()
+      const previous = await table.get(record.id)
+      if (previous) record.updatedAt = Math.max(record.updatedAt, previous.updatedAt + 1)
+      await table.put(record)
+      return { previous, record }
     })
     this.stack.push({
       label,
       undo: async () => {
         await this.database.transaction('rw', table, async () => {
           const current = await table.get(record.id)
+          // 同步改过内容时不覆盖。连续撤销会重写时间戳，不能只比时间。
+          if ((table.name === 'accounts' || table.name === 'categories') &&
+              current && !sameJson({ ...current, updatedAt: record.updatedAt }, record)) return
           const stamp = nextStamp(current?.updatedAt, record.updatedAt, previous?.updatedAt)
           if (previous) await table.put({ ...previous, updatedAt: stamp })
           else await table.put({ ...(current ?? record), deletedAt: stamp, updatedAt: stamp })
@@ -444,6 +457,7 @@ export class LedgerRepository {
       }
     })
     this.notifyChanged()
+    return record
   }
 
   private async softDeleteRecord<T extends SyncFields>(table: Table<T, string>, id: string, label: string): Promise<void> {
@@ -687,8 +701,93 @@ export class LedgerRepository {
     await this.putSyncRecord(this.database.transactions, transaction, undoLabel)
   }
 
+  private async calibrate(account: Account, actual?: number): Promise<Account> {
+    if (actual === undefined) return account
+    const initialBalanceCents = initialBalanceFor(account, await this.database.transactions.toArray(), actual)
+    if (!Number.isSafeInteger(initialBalanceCents)) throw new LedgerRuleError('invalid_amount')
+    return { ...account, initialBalanceCents }
+  }
+
+  addAccount(input: AccountInput): Promise<Account> {
+    const { accounts, transactions } = this.database
+    return this.writeRecord(accounts, '账户已添加', async () => {
+      const rows = await accounts.toArray()
+      const name = availableName(rows, input.name)
+      const old = rows.find(row => row.deletedAt && row.name.trim() === name)
+      const account = old ?? { id: crypto.randomUUID(), kind: input.kind, initialBalanceCents: 0, includeInNetWorth: true, sortOrder: nextOrder(rows) }
+      return this.calibrate({ ...account, name, deletedAt: null, updatedAt: nextStamp() }, input.actualBalanceCents)
+    }, [transactions])
+  }
+
+  editAccount(id: string, changes: Partial<AccountInput>): Promise<Account> {
+    const { accounts, transactions } = this.database
+    return this.writeRecord(accounts, '账户已更新', async () => {
+      const rows = await accounts.toArray()
+      const row = rows.find(item => item.id === id)
+      if (!row || row.deletedAt) throw new LedgerRuleError('inactive_account')
+      const name = availableName(rows, changes.name ?? row.name, id)
+      return this.calibrate({ ...row, name, kind: changes.kind ?? row.kind, updatedAt: nextStamp() }, changes.actualBalanceCents)
+    }, [transactions])
+  }
+
+  disableAccount(id: string): Promise<Account> {
+    const { accounts, recurringRules } = this.database
+    return this.writeRecord(accounts, '账户已停用', async () => {
+      const rows = await accounts.toArray()
+      const row = rows.find(item => item.id === id)
+      if (!row || row.deletedAt) throw new LedgerRuleError('inactive_account')
+      if (!rows.some(item => item.id !== id && !item.deletedAt)) throw new LedgerRuleError('last_account')
+      unusedByRules(await recurringRules.toArray(), 'accountId', id)
+      const stamp = nextStamp(row.updatedAt)
+      return { ...row, deletedAt: stamp, updatedAt: stamp }
+    }, [recurringRules])
+  }
+
+  restoreAccount(id: string): Promise<Account> {
+    return this.restoreNamed(this.database.accounts, id, '账户已恢复')
+  }
+
+  private restoreNamed<T extends Account | Category>(table: Table<T, string>, id: string, label: string): Promise<T> {
+    return this.writeRecord(table, label, async () => {
+      const rows = await table.toArray()
+      const row = rows.find(item => item.id === id)
+      if (!row?.deletedAt) throw new LedgerRuleError('not_found')
+      const name = availableName(rows, row.name)
+      return { ...row, name, deletedAt: null, updatedAt: nextStamp() }
+    })
+  }
+
   async putAccount(account: Account): Promise<void> {
     await this.putSyncRecord(this.database.accounts, account, '账户已保存')
+  }
+
+  addCategory(input: Pick<Category, 'name' | 'flow' | 'icon' | 'colorToken'>): Promise<Category> {
+    const { categories } = this.database
+    return this.writeRecord(categories, '分类已添加', async () => {
+      const rows = await categories.toArray()
+      const name = availableName(rows, input.name)
+      const old = rows.find(row => row.deletedAt && row.name.trim() === name && row.flow === input.flow)
+      const category = old ?? { ...input, id: crypto.randomUUID(), monthlyBudgetCents: null, sortOrder: nextOrder(rows) }
+      return { ...category, name, updatedAt: nextStamp(), deletedAt: null }
+    })
+  }
+
+  removeCategory(id: string): Promise<Category> {
+    const { categories, recurringRules } = this.database
+    return this.writeRecord(categories, '分类已删除', async () => {
+      const row = await categories.get(id)
+      if (!row || row.deletedAt) throw new LedgerRuleError('inactive_category')
+      if (['cat-other', 'cat-other-income', 'cat-transfer'].includes(id) || ['其他', '其他收入', '内部转账'].includes(row.name.trim())) {
+        throw new LedgerRuleError('protected_category')
+      }
+      unusedByRules(await recurringRules.toArray(), 'categoryId', id)
+      const stamp = nextStamp(row.updatedAt)
+      return { ...row, deletedAt: stamp, updatedAt: stamp }
+    }, [recurringRules])
+  }
+
+  restoreCategory(id: string): Promise<Category> {
+    return this.restoreNamed(this.database.categories, id, '分类已恢复')
   }
 
   async putCategory(category: Category): Promise<void> {
