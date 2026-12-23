@@ -1,10 +1,10 @@
 import 'fake-indexeddb/auto'
 import Dexie from 'dexie'
-import { exportLedgerZip, importLedgerZip, serializeLedger } from '../src/domain/sync/archiveZip'
+import { exportLedgerZip, importLedgerZip, serializeLedger, withoutSecrets } from '../src/domain/sync/archiveZip'
 import { decodeQrChunks, encodeQrChunks } from '../src/domain/sync/qrTransfer'
 import { prepareCloudSnapshot } from '../src/domain/sync/cloudCrypto'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { LedgerRepository, snapshotEpoch, UndoStack } from '../src/db/repository'
+import { LedgerRepository, snapshotEpoch, snapshotSyncCode, UndoStack } from '../src/db/repository'
 import { bindDirectoryAndSync } from '../src/domain/sync/fileSystemSync'
 import { FolioDB } from '../src/db/schema'
 import { netWorthCents } from '../src/domain/money'
@@ -1241,6 +1241,36 @@ describe('LedgerRepository 同步边界', () => {
     expect(await repo.getMeta('pendingCloudClearAt')).toBeUndefined()
   })
 
+  it('无草稿 CSV 预览换代后拒绝整批入账，当前代次可导入', async () => {
+    const expectedEpoch = await repo.localEpoch()
+    const row = makeTx('csv', '旧预览')
+    await new LedgerRepository(database, new UndoStack()).clearLedger()
+    await expect(repo.putBatch([row], [], 'old', [], undefined, { expectedEpoch }))
+      .rejects.toMatchObject({ name: 'LedgerRuleError', code: 'stale_epoch' })
+    expect((await repo.snapshot()).transactions).toEqual([])
+    expect(stack.peek()).toBeUndefined()
+    expect(await repo.putBatch([row], [], 'new', [], undefined, { expectedEpoch: await repo.localEpoch() })).toBe(1)
+  })
+
+  it('旧忘 PIN 确认不能重置新账本、清撤销栈或通知断开', async () => {
+    const expectedEpoch = await repo.localEpoch()
+    const other = new LedgerRepository(database, new UndoStack())
+    await other.clearLedger()
+    await other.setMeta('pinAuth', { enabled: true })
+    await repo.putTransaction(makeTx('new', '新账'))
+    const before = await repo.snapshot()
+    const undo = stack.peek()
+    const disconnectSync = vi.fn()
+    const onReset = vi.fn()
+    repo.onReset(onReset)
+    await expect(repo.resetLocalForForgottenPin({ expectedEpoch, disconnectSync }))
+      .rejects.toMatchObject({ name: 'LedgerRuleError', code: 'stale_epoch' })
+    expect(await repo.snapshot()).toEqual(before)
+    expect(stack.peek()).toBe(undo)
+    expect(disconnectSync).not.toHaveBeenCalled()
+    expect(onReset).not.toHaveBeenCalled()
+  })
+
   it('resetLocalForForgottenPin 原子清空本地、清 PIN/撤销并递增代次，代次元信息不导出不同步', async () => {
     expect(await repo.getLocalWipeEpoch()).toBe(0)
     await repo.putTransaction(makeTx('tx-secret', '隐私账目', 100))
@@ -1305,6 +1335,24 @@ describe('LedgerRepository 同步边界', () => {
     }
   })
 
+  it.each(['local', 'tombstone', 'demo'] as const)('纯本机首开同步未换代，%s 仍拒绝旧确认', async mode => {
+    await repo.putTransaction(makeTx('local', '本机账'))
+    const original = await repo.snapshot()
+    const expectedEpoch = snapshotEpoch(original)
+    expect(snapshotSyncCode(original)).toBeNull()
+    const other = new LedgerRepository(database, new UndoStack())
+    await other.commitCloudConnection({ key: 'cloudSync', value: { syncCode: 'new' }, updatedAt: 10 }, undefined, { ledgerId: 'new' })
+    const before = await other.snapshot()
+    expect(snapshotEpoch(before)).toBe(expectedEpoch)
+    expect(snapshotSyncCode(before)).toBe('new')
+    const disconnectSync = vi.fn()
+    const options = { expectedEpoch, expectedSyncCode: snapshotSyncCode(original), disconnectSync }
+    await expect(mode === 'demo' ? repo.seedDemo(true, options) : repo.clearLedger({ mode, ...options }))
+      .rejects.toMatchObject({ name: 'LedgerRuleError', code: 'stale_epoch' })
+    expect(await other.snapshot()).toEqual(before)
+    expect(disconnectSync).not.toHaveBeenCalled()
+  })
+
   it.each(['local', 'tombstone', 'demo'] as const)('旧确认 %s 拒绝清除另一页的新流水、连接与同日草稿', async mode => {
     await repo.seedDemo()
     const expectedEpoch = await repo.localEpoch()
@@ -1345,6 +1393,12 @@ describe('LedgerRepository 同步边界', () => {
     expect(stack.peek()).toBeUndefined()
   })
 
+  it('withoutSecrets 对直接传入的元信息也过滤 lastClearEpoch', () => {
+    const budget = { key: 'monthlyBudgetCents', value: 5000, updatedAt: 1 }
+    const meta = [budget, { key: 'lastClearEpoch', value: 'local-only', updatedAt: 2 }]
+    expect(withoutSecrets({ meta }).meta).toEqual([budget])
+  })
+
   it('选择目录期间已换代，不创建空账本文件', async () => {
     const getFileHandle = vi.fn()
     vi.stubGlobal('window', { showDirectoryPicker: async () => ({ getFileHandle }) })
@@ -1352,6 +1406,34 @@ describe('LedgerRepository 同步边界', () => {
       await expect(bindDirectoryAndSync(empty(), { assertCurrent: async () => false }))
         .rejects.toMatchObject({ code: 'stale_epoch' })
       expect(getFileHandle).not.toHaveBeenCalled()
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it.each(['createWritable', 'write'])('目录同步等待 %s 期间换代，中止写入且不提交文件', async step => {
+    const book = await repo.snapshot()
+    const writable = {
+      write: vi.fn(async () => {
+        if (step === 'write') await repo.resetLocalForForgottenPin()
+      }),
+      abort: vi.fn(async () => {}),
+      close: vi.fn()
+    }
+    const handle = {
+      getFile: async () => new Blob(),
+      createWritable: async () => {
+        if (step === 'createWritable') await repo.resetLocalForForgottenPin()
+        return writable
+      }
+    }
+    vi.stubGlobal('window', { showDirectoryPicker: async () => ({ getFileHandle: async () => handle }) })
+    try {
+      await expect(bindDirectoryAndSync(book, { assertCurrent: async () => await repo.localEpoch() === snapshotEpoch(book) }))
+        .rejects.toMatchObject({ name: 'LedgerRuleError', code: 'stale_epoch' })
+      expect(writable.write).toHaveBeenCalledTimes(step === 'write' ? 1 : 0)
+      expect(writable.abort).toHaveBeenCalledTimes(1)
+      expect(writable.close).not.toHaveBeenCalled()
     } finally {
       vi.unstubAllGlobals()
     }

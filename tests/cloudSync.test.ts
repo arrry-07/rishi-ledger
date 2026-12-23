@@ -755,6 +755,52 @@ describe('CloudSyncClient', () => {
     expect(liveTxIds(await reader.repo.snapshot())).toEqual(['new'])
   })
 
+  it.each(['clearLocalAndDisconnect', 'seedDemoAndDisconnect'] as const)('%s 保留纯本机确认时的空同步码，未传时按本页连接校验', async method => {
+    const a = createDevice(createServer().fetch)
+    await a.repo.putTransaction(makeTx('local', '本机账', 1))
+    const expectedEpoch = await a.repo.localEpoch()
+    await a.sync.enableNew(SETUP_CODE)
+    expect(await a.repo.localEpoch()).toBe(expectedEpoch)
+    const before = await a.repo.snapshot()
+    await expect(a.sync[method]({ expectedEpoch, expectedSyncCode: null })).rejects.toMatchObject({ code: 'stale_epoch' })
+    expect(a.sync.getState().enabled).toBe(true)
+    a.sync.forgetLocalConnection()
+    await expect(a.sync[method]({ expectedEpoch })).rejects.toMatchObject({ code: 'stale_epoch' })
+    expect(await a.repo.snapshot()).toEqual(before)
+  })
+
+  it('seedDemoAndDisconnect 在演示账本提交后仅断开本页，不误删另一页同码重连', async () => {
+    const a = createDevice(createServer().fetch)
+    const { syncCode } = await a.sync.enableNew(SETUP_CODE)
+    const other = new LedgerRepository(a.database, new UndoStack())
+    const saved = { syncCode, enabled: true, revision: 2 }
+    const seedDemo = a.repo.seedDemo.bind(a.repo)
+    // 在写事务提交和本页断开之间插入其他页的重连。
+    vi.spyOn(a.repo, 'seedDemo').mockImplementationOnce((force, options) => seedDemo(force, {
+      ...options,
+      disconnectSync: async () => {
+        expect(await other.getMeta('demoMode')).toBe('loaded')
+        expect(await other.getMeta('cloudSync')).toBeUndefined()
+        await other.commitCloudConnection({ key: 'cloudSync', value: saved, updatedAt: 2 })
+        await options?.disconnectSync?.()
+      }
+    }))
+    await a.sync.seedDemoAndDisconnect({ expectedEpoch: await a.repo.localEpoch(), expectedSyncCode: syncCode })
+    expect(a.sync.getState().enabled).toBe(false)
+    expect(await other.getMeta('cloudSync')).toEqual(saved)
+  })
+
+  it('迟到的忘 PIN 通知只断开本页内存，保留另一页同码重连', async () => {
+    const a = createDevice(createServer().fetch)
+    const { syncCode } = await a.sync.enableNew(SETUP_CODE)
+    const other = new LedgerRepository(a.database, new UndoStack())
+    await other.resetLocalForForgottenPin()
+    const saved = { syncCode, enabled: true, revision: 2 }
+    await other.commitCloudConnection({ key: 'cloudSync', value: saved, updatedAt: 2 })
+    expect(a.sync.forgetLocalConnection()).toMatchObject({ enabled: false, syncCode: null })
+    expect(await other.getMeta('cloudSync')).toEqual(saved)
+  })
+
   it.each(['clearLocalAndDisconnect', 'clearLocalAndCloud'] as const)('%s 拒绝旧确认，不预拉取或断开新连接', async method => {
     const fetch = vi.fn(createServer().fetch)
     const a = createDevice(fetch, { debounceMs: 60000 })
@@ -770,6 +816,40 @@ describe('CloudSyncClient', () => {
     expect(a.sync.getState().enabled).toBe(true)
     expect(await a.repo.snapshot()).toEqual(before)
     expect(a.stack.peek()).toBe(undo)
+  })
+
+  it.each(['本页断开', '另一页断开', '确认码不符', '预拉取中断开', '清空事务前断开'])('云端清空遇到%s，拒绝并保留本机流水', async step => {
+    const server = createServer()
+    const fetch = vi.fn(server.fetch)
+    const a = createDevice(fetch)
+    await a.repo.putTransaction(makeTx('local', '本机账', 1))
+    const { syncCode } = await a.sync.enableNew(SETUP_CODE)
+    const other = new LedgerRepository(a.database, new UndoStack())
+    const expectedEpoch = await a.repo.localEpoch()
+    const disconnect = () => other.updateCloudConnection(syncCode!)
+    fetch.mockClear()
+    if (step === '本页断开') await a.sync.disconnect()
+    if (step === '另一页断开') await disconnect()
+    if (step === '预拉取中断开') {
+      fetch.mockImplementationOnce(async (input, init) => {
+        await disconnect()
+        return server.fetch(input, init)
+      })
+    }
+    if (step === '清空事务前断开') {
+      const clear = a.repo.clearLedger.bind(a.repo)
+      vi.spyOn(a.repo, 'clearLedger').mockImplementationOnce(async options => {
+        await disconnect()
+        await clear(options)
+      })
+    }
+    const expectedSyncCode = step === '确认码不符' ? null : syncCode
+    await expect(a.sync.clearLocalAndCloud({ expectedEpoch, expectedSyncCode }))
+      .rejects.toMatchObject({ name: 'LedgerRuleError', code: 'stale_epoch' })
+    expect(fetch).toHaveBeenCalledTimes(step === '预拉取中断开' || step === '清空事务前断开' ? 1 : 0)
+    if (step !== '清空事务前断开') expect(a.sync.getState().enabled).toBe(false)
+    expect(liveTxIds(await a.repo.snapshot())).toEqual(['local'])
+    expect(await other.localEpoch()).toBe(expectedEpoch)
   })
 
   it('云端清空预拉取期间另一页换代，即使同步码不变也拒绝继续清空', async () => {

@@ -2,7 +2,7 @@ import Dexie from 'dexie'
 import { sha256Hex } from './accountProtocol'
 import { AccountError, type LoginChoice } from './accountTypes'
 import { withoutUnchangedDemo } from '../../db/demoSeed'
-import { repository as defaultRepository, type LedgerRepository } from '../../db/repository'
+import { repository as defaultRepository, type ClearLedgerOptions, type LedgerRepository } from '../../db/repository'
 import type { LedgerSnapshot, SavingsDeposit, SavingsGoal } from '../types'
 import {
   decryptLedgerSnapshot,
@@ -23,6 +23,8 @@ export const MAX_CONFLICT_RETRIES = 3
 export const DEFAULT_DEBOUNCE_MS = 5_000
 
 export type CloudSyncPhase = 'disabled' | 'idle' | 'syncing' | 'offline' | 'error'
+
+type ClearConfirmation = Pick<ClearLedgerOptions, 'expectedEpoch' | 'expectedSyncCode'>
 
 export interface CloudSyncConfig {
   enabled: boolean
@@ -185,7 +187,7 @@ export class CloudSyncClient {
     this.isOnline = options.isOnline ?? (() => (typeof navigator === 'undefined' || typeof navigator.onLine !== 'boolean' ? true : navigator.onLine))
     this.debounceMs = options.debounceMs ?? DEFAULT_DEBOUNCE_MS
     this.unsubRepo = this.repo.onChange(() => this.markLocalChange())
-    this.unsubReset = this.repo.onReset(() => this.forgetConnection(this.config?.syncCode))
+    this.unsubReset = this.repo.onReset(() => this.forgetLocalConnection())
   }
 
   localEpoch(): Promise<string> {
@@ -652,6 +654,11 @@ export class CloudSyncClient {
     return this.forgetConnection(code)
   }
 
+  /** 重置已提交，仅清理本页，保留其他页刚建立的连接。 */
+  forgetLocalConnection(): CloudSyncState {
+    return this.forgetConnection(this.config?.syncCode)
+  }
+
   private forgetConnection(code?: string): CloudSyncState {
     if (this.config?.syncCode !== code) return this.getState()
     this.clearDebounce()
@@ -662,33 +669,54 @@ export class CloudSyncClient {
   }
 
   /** 「只清这台」：断开云同步并清空本地表（不影响云端）。 */
-  async clearLocalAndDisconnect({ expectedEpoch }: { expectedEpoch?: string } = {}): Promise<void> {
+  clearLocalAndDisconnect(options: ClearConfirmation = {}): Promise<void> {
+    return this.replaceLocalAndDisconnect('clear', options)
+  }
+
+  seedDemoAndDisconnect(options: ClearConfirmation = {}): Promise<void> {
+    return this.replaceLocalAndDisconnect('demo', options)
+  }
+
+  private async replaceLocalAndDisconnect(action: 'clear' | 'demo', confirmation: ClearConfirmation): Promise<void> {
     const code = this.config?.syncCode
+    const { expectedEpoch, expectedSyncCode = code ?? null } = confirmation
+    const options = {
+      expectedEpoch,
+      expectedSyncCode,
+      // 事务已经清掉连接，只重置本页内存，避免再次写库影响其他页的新连接。
+      disconnectSync: () => { this.forgetConnection(code) }
+    }
     this.suppressChange = true
     try {
-      await this.repo.clearLedger({
-        mode: 'local',
-        expectedEpoch,
-        // 事务已经清掉连接，只重置本页内存，避免再次写库影响其他页的新连接。
-        disconnectSync: () => { this.forgetConnection(code) }
-      })
+      if (action === 'demo') await this.repo.seedDemo(true, options)
+      else await this.repo.clearLedger({ mode: 'local', ...options })
     } finally {
       this.suppressChange = false
     }
   }
 
   /** 「云端也清」：保留墓碑清空本地并立刻推送到云端，防止其他设备旧数据复活。 */
-  async clearLocalAndCloud({ expectedEpoch }: { expectedEpoch?: string } = {}): Promise<CloudSyncState> {
+  async clearLocalAndCloud({ expectedEpoch, expectedSyncCode }: ClearConfirmation = {}): Promise<CloudSyncState> {
     // 先拉取其他设备已上传的记录，清空时才能给它们也写入墓碑。
     const code = this.config?.syncCode
+    const checkConnection = async () => {
+      if (!code || (expectedSyncCode !== undefined && code !== expectedSyncCode) || !await this.isCurrent(code)) {
+        this.forgetConnection(code)
+        throw new LedgerRuleError('stale_epoch')
+      }
+    }
     const epoch = await this.repo.localEpoch()
+    await checkConnection()
     if (expectedEpoch !== undefined && expectedEpoch !== epoch) throw new LedgerRuleError('stale_epoch')
     const pulled = this.isOnline() && (await this.syncNow()).phase === 'idle'
+    await checkConnection()
     if (await this.repo.localEpoch() !== epoch) throw new LedgerRuleError('stale_epoch')
-    if (!code || !await this.isCurrent(code)) return this.forgetConnection(code)
     this.suppressChange = true
     try {
-      await this.repo.clearLedger({ mode: 'tombstone', expectedEpoch: epoch, pendingCloudClearAt: pulled ? undefined : this.now() })
+      await this.repo.clearLedger({
+        mode: 'tombstone', expectedEpoch: epoch, expectedSyncCode: code,
+        pendingCloudClearAt: pulled ? undefined : this.now()
+      })
     } finally {
       this.suppressChange = false
     }

@@ -37,6 +37,7 @@ export interface MergeSnapshotOptions {
 }
 
 export interface ResetForForgottenPinOptions {
+  expectedEpoch?: string
   /** 忘 PIN 清空后同步断开云同步内存态/定时器的钩子。 */
   disconnectSync?: () => void | Promise<void>
 }
@@ -51,6 +52,8 @@ export type ClearLedgerMode = 'local' | 'tombstone'
 
 export interface ClearLedgerOptions {
   expectedEpoch?: string
+  /** null 表示确认时仅本机使用，首次开启同步未必会换代。 */
+  expectedSyncCode?: string | null
   /** 离线全清时，联网后补清远端早于此刻、尚未拉取的记录。 */
   pendingCloudClearAt?: number
   /** 'local'（默认）：清表并可断开同步，兼容离线恢复旧备份；'tombstone'：保留墓碑与新时间戳，防止旧远端复活。 */
@@ -129,6 +132,11 @@ function epochValue(value: unknown): string {
 
 export function snapshotEpoch(snapshot: LedgerSnapshot): string {
   return epochValue(snapshot.meta.find(row => row.key === LOCAL_EPOCH)?.value)
+}
+
+export function snapshotSyncCode(snapshot: LedgerSnapshot): string | null {
+  const config = snapshot.meta.find(row => row.key === 'cloudSync')?.value as { syncCode: string } | undefined
+  return config?.syncCode ?? null
 }
 
 function isSyncedMetaKey(key: string): boolean {
@@ -664,11 +672,20 @@ export class LedgerRepository {
     return book
   }
 
-  async seedDemo(force = false, options?: Pick<ClearLedgerOptions, 'expectedEpoch' | 'disconnectSync'>): Promise<void> {
+  private async readForClearInTx(options: ClearLedgerOptions): Promise<LedgerSnapshot> {
+    if (options.expectedEpoch !== undefined) await this.assertEpochInTx(options.expectedEpoch)
+    const before = await this.readAllTables()
+    if (options.expectedSyncCode !== undefined && snapshotSyncCode(before) !== options.expectedSyncCode) {
+      throw new LedgerRuleError('stale_epoch')
+    }
+    return before
+  }
+
+  async seedDemo(force = false, options: Pick<ClearLedgerOptions, 'expectedEpoch' | 'expectedSyncCode' | 'disconnectSync'> = {}): Promise<void> {
     await this.ready()
     const previous = await this.database.transaction('rw', this.database.tables, async () => {
-      if (force && options?.expectedEpoch !== undefined) await this.assertEpochInTx(options.expectedEpoch)
-      if (!force) {
+      const before = force ? await this.readForClearInTx(options) : undefined
+      if (!before) {
         // 旧版本可能只有记事、账户或存款，从未创建流水和演示标记。
         if (await this.database.meta.get('demoMode')) return
         for (const table of this.database.tables) {
@@ -676,8 +693,7 @@ export class LedgerRepository {
         }
       }
       const demo = createDemoLedger()
-      if (force) {
-        const before = await this.readAllTables()
+      if (before) {
         const stamp = nextStamp()
         const epoch = crypto.randomUUID()
         const applied = { ...demo, assets: [], meta: [
@@ -703,7 +719,7 @@ export class LedgerRepository {
       ])
     })
     if (previous) {
-      await options?.disconnectSync?.()
+      await options.disconnectSync?.()
       this.rememberUndo('演示账本已载入', previous.before, previous.applied, previous.epoch)
     }
   }
@@ -725,6 +741,7 @@ export class LedgerRepository {
   async resetLocalForForgottenPin(options: ResetForForgottenPinOptions = {}): Promise<void> {
     await this.ready()
     await this.database.transaction('rw', this.database.tables, async () => {
+      if (options.expectedEpoch !== undefined) await this.assertEpochInTx(options.expectedEpoch)
       const nextWipeEpoch = (await this.readWipeEpochInTx()) + 1
       await Promise.all(this.database.tables.map((table) => table.clear()))
       const stamp = nextStamp()
@@ -745,8 +762,7 @@ export class LedgerRepository {
     const mode = options.mode ?? 'local'
     let previous!: LedgerSnapshot
     const { applied, epoch } = await this.database.transaction('rw', this.database.tables, async () => {
-      if (options.expectedEpoch !== undefined) await this.assertEpochInTx(options.expectedEpoch)
-      previous = await this.readAllTables()
+      previous = await this.readForClearInTx(options)
       if (mode === 'local') {
         await Promise.all(this.database.tables.map((table) => table.clear()))
         const stamp = nextStamp()
@@ -906,8 +922,7 @@ export class LedgerRepository {
       if (options.expectedEpoch !== undefined && epoch !== options.expectedEpoch) return
       local = await this.readAllTables()
       if (options.expectedSyncCode) {
-        const saved = local.meta.find((row) => row.key === 'cloudSync')?.value as { syncCode: string } | undefined
-        if (saved?.syncCode !== options.expectedSyncCode) return
+        if (snapshotSyncCode(local) !== options.expectedSyncCode) return
         const pending = local.meta.find((row) => row.key === PENDING_CLEAR)
         if (pending) clearUnseenRows(local, incoming, pending)
       }
@@ -1439,12 +1454,16 @@ export class LedgerRepository {
     await this.softDeleteRecord(this.database.journalEntries, id, '记事已删除', undefined, options)
   }
 
-  async putBatch(transactions: Transaction[], journals: JournalEntry[], batchId: string, assets: MediaAsset[] = [], draft?: DraftCommit): Promise<number> {
+  async putBatch(
+    transactions: Transaction[], journals: JournalEntry[], batchId: string,
+    assets: MediaAsset[] = [], draft?: DraftCommit, options?: { expectedEpoch?: string }
+  ): Promise<number> {
     if (draft && !draft.expectedEpoch) throw new LedgerRuleError('stale_epoch')
     await this.ready()
     const result = await this.database.transaction('rw', [this.database.transactions, this.database.journalEntries, this.database.assets, this.database.meta, this.database.drafts], async () => {
       const epoch = await this.readEpochInTx()
-      if (draft && epoch !== draft.expectedEpoch) throw new LedgerRuleError('stale_epoch')
+      const expectedEpoch = draft?.expectedEpoch ?? options?.expectedEpoch
+      if (expectedEpoch !== undefined && epoch !== expectedEpoch) throw new LedgerRuleError('stale_epoch')
       if (draft?.key) {
         if (draft.remaining === undefined) await this.database.drafts.delete(draft.key)
         else await this.database.drafts.put({ key: draft.key, value: draft.remaining })
