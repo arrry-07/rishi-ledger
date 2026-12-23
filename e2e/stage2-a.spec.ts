@@ -348,10 +348,13 @@ test('主屏图标：清单和页面都指到 PNG，尺寸对，maskable 主体�
     const pen = Object.assign(document.createElement('canvas'), { width: size, height: image.naturalHeight }).getContext('2d')!
     pen.drawImage(image, 0, 0)
     const { data } = pen.getImageData(0, 0, size, size)
+    const bgAt = (Math.floor(size / 2) + 2 * size) * 4
+    const bgR = data[bgAt], bgG = data[bgAt + 1], bgB = data[bgAt + 2]
     let reach = 0
     for (let y = 0; y < size; y += 1) for (let x = 0; x < size; x += 1) {
       const at = (y * size + x) * 4
-      if (data[at + 3] && data[at] < 128) reach = Math.max(reach, Math.hypot(x + .5 - size / 2, y + .5 - size / 2) / size)
+      const dist = Math.hypot(data[at] - bgR, data[at + 1] - bgG, data[at + 2] - bgB)
+      if (data[at + 3] > 128 && dist > 40) reach = Math.max(reach, Math.hypot(x + .5 - size / 2, y + .5 - size / 2) / size)
     }
     return { width: size, height: image.naturalHeight, corner: data[3], reach }
   }, src)

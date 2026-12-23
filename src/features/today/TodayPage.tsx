@@ -33,7 +33,7 @@ function Notices({ isToday, drafts, onDraft }: { isToday: boolean; drafts: strin
   const ask = (dates: string[]) => dates.length > 1 ? `${dayLabel(dates[0])}到${dayLabel(dates[dates.length - 1])}有 ${qty(dates.length, '期')}没记，要补上吗？` : dates[0] === today ? '今天要记入吗？' : `${dayLabel(dates[0])}的还没记，要补上吗？`
   if (!due.length && !sync && !drafts.length) return null
   return <Card className="notices" label="提醒">
-    {drafts.length > 0 && <div className="notice"><Icon name="form" /><span>其他日期还有未入账的草稿</span><span className="do">{drafts.map((day) => <Button small key={day} onClick={() => onDraft(day)}>{day.slice(0, 4) === today.slice(0, 4) ? '' : `${day.slice(0, 4)}年`}{dayLabel(day)}的草稿</Button>)}</span></div>}
+    {drafts.length > 0 && <div className="notice"><Icon name="write" /><span>其他日期还有未入账的草稿</span><span className="do">{drafts.map((day) => <Button small key={day} onClick={() => onDraft(day)}>{day.slice(0, 4) === today.slice(0, 4) ? '' : `${day.slice(0, 4)}年`}{dayLabel(day)}的草稿</Button>)}</span></div>}
     {due.map((item) => <div className="notice" key={item.rule.id}><Duo name="repeat" color="var(--i-gold)" /><span><b>{item.rule.title}</b> {item.dates.length > 1 && '每期 '}{yuan(item.rule.amountCents)}，{ask(item.dates)}</span><span className="do"><Button small onClick={() => void skip(item)}>{item.dates.length > 1 ? '都跳过' : '跳过'}</Button><Button small kind="pri" onClick={() => void post(item)}>{item.dates.length > 1 ? '都入账' : '入账'}</Button></span></div>)}
     {sync && <div className="notice"><Duo name="sync" color="var(--i-teal)" /><span>{sync}</span><span className="do"><Button small onClick={() => go('settings', 'sync')}>查看</Button></span></div>}
   </Card>
@@ -57,7 +57,7 @@ function Budget({ date }: { date: string }) {
   if (!got.totalCents) return <Card title={`${name}预算`}><p className="mu">还没有定预算。<button type="button" className="link" onClick={() => go('settings', 'budget')}>去设置里填一个</button></p></Card>
   const days = got.daysLeft ? over ? `还有 ${qty(got.daysLeft, '天')}，预算已经用完` : `剩下 ${qty(got.daysLeft, '天')}，每天约 ${wholeYuan(got.perDayCents)}` : ''
   return <Card title={over ? `${name}超了` : got.daysLeft ? `${name}还能花` : `${name}还剩`}>
-    <p className={`left ${over ? 'bad' : ''}`}>{wholeYuan(Math.abs(got.leftCents))}</p>
+    <p className={`left ${over ? 'bad' : ''}`}><Rolling key={month} cents={Math.abs(got.leftCents)} format={wholeYuan} /></p>
     {days && <p className="mu">{days}</p>}
     <Meter value={got.spentCents / got.totalCents * 100} color={over ? 'var(--bad)' : undefined} mark={over ? undefined : got.pace} title="按日期该到的位置" />
     <p className="mu">已花 {wholeYuan(got.spentCents)}，预算 {wholeYuan(got.totalCents)}</p>

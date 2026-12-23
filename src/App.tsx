@@ -37,9 +37,20 @@ export default function App() {
   const [look, applyLook] = useLook()
   // 换主题时整页一起变，不让各处颜色先后跳
   const setLook = useCallback((patch: Partial<Look>) => {
-    if (patch.skin === undefined || quiet() || !document.startViewTransition) applyLook(patch)
-    // 连着换时上一段会被打断，它的 ready 以失败告终，属于正常情况
-    else document.startViewTransition(() => flushSync(() => applyLook(patch))).ready.catch(() => {})
+    if (patch.skin === undefined) { applyLook(patch); return }
+    const root = document.documentElement
+    if (quiet() || !document.startViewTransition) {
+      root.setAttribute('data-swap', '')
+      applyLook(patch)
+      requestAnimationFrame(() => root.removeAttribute('data-swap'))
+      return
+    }
+    const clear = () => root.removeAttribute('data-swap')
+    const transition = document.startViewTransition(() => {
+      root.setAttribute('data-swap', '')
+      flushSync(() => applyLook(patch))
+    })
+    transition.ready.then(clear, clear)
   }, [applyLook])
   const [snapshot, setSnapshot] = useState<LedgerSnapshot | null>(null)
   const [date, setDate] = useState(todayISO)
@@ -279,7 +290,7 @@ export default function App() {
             <div title={look.skin === 'auto' ? '现在跟随系统' : undefined}><Seg label="风格" value={resolveSkin(look.skin)} options={CYCLE.map((item) => [item.id, item.name] as const)} onChange={(skin) => setLook({ skin })} /></div>
           </div>
         </aside>
-        <header className="top"><div className="brand"><Logo />日拾</div><div className="acts"><Tool label="切换风格" onClick={nextSkin}><Icon name="skin" /></Tool><Tool label="搜索" onClick={() => setPalette(true)}><Icon name="search" /></Tool>{corner('savings')}{corner('settings')}</div></header>
+        <header className="top"><div className="brand"><Logo />日拾</div><div className="acts"><Tool label="切换风格" onClick={nextSkin}><Icon name="look" /></Tool><Tool label="搜索" onClick={() => setPalette(true)}><Icon name="search" /></Tool>{corner('savings')}{corner('settings')}</div></header>
         <main>
           {route === 'today' && <TodayPage date={date} setDate={setDate} />}
           {route === 'calendar' && <CalendarPage month={calendarMonth} setMonth={setCalendarMonth} />}

@@ -93,16 +93,15 @@ function Report({ month }: { month: string }) {
   const poster = async () => {
     try {
       const sample = `日拾${full.closing}${full.topCategories.map((item) => item.name).join('')}${full.highlights.map((item) => item.title).join('')}支出落在这些地方值得记住这一段的净结余`
-      // 海报保留原来的字体（粗体文楷、带视觉尺寸的数字），界面用不到，导出时才载入。数字字体另起名字，不顶替界面上的
-      const css = await Promise.allSettled([import('lxgw-wenkai-webfont/lxgwwenkai-bold.css')])
+      // 海报改用常规文楷，不再载入粗体 CSS。数字字体带视觉尺寸且另起名字，导出时才载入，不顶替界面上的
       // 上次断网没下载下来的字体不会自己重试，换一个新的
       const loaded = [...document.fonts].find((font) => font.family.includes(POSTER_NUMBER))
       if (loaded?.status === 'error') document.fonts.delete(loaded)
       if (!loaded || loaded.status === 'error') document.fonts.add(new FontFace(POSTER_NUMBER, `url(${posterNumber})`, { weight: '200 800' }))
-      const fonts = await Promise.allSettled(['700 42px "LXGW WenKai"', '400 17px "Noto Sans SC Variable"', `500 64px "${POSTER_NUMBER}"`].map((font) => document.fonts.load(font, `${sample}¥0123456789`)))
+      const fonts = await Promise.allSettled(['400 42px "LXGW WenKai"', '400 17px "Noto Sans SC Variable"', `500 64px "${POSTER_NUMBER}"`].map((font) => document.fonts.load(font, `${sample}¥0123456789`)))
       downloadBlob(await renderReportPoster(full, { theme }), `日拾-${from}-${to}.png`)
       // 断网时字体可能下载不到，图照样导出
-      toast([...css, ...fonts].some((item) => item.status === 'rejected') ? '图片已导出，有的字体没下载下来，用了系统字体' : '图片已导出')
+      toast(fonts.some((item) => item.status === 'rejected') ? '图片已导出，有的字体没下载下来，用了系统字体' : '图片已导出')
     } catch (error) { toast(error instanceof Error ? error.message : '图片没有导出来') }
   }
   return <section className="card wide rpt">

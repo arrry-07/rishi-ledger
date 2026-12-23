@@ -112,8 +112,8 @@ export function DailyChart({ points, mode, month, legend }: { points: DayPoint[]
               {item.parts.map((part, at) => {
                 const tall = bar(part.cents)
                 floor -= tall
-                // 段与段之间留 1px 底色，挨着的两类分得开
-                const shown = at > 0 && tall > 2 ? tall - 1 : tall
+                // 段与段之间留 2px 底色，挨着的两类分得开
+                const shown = at > 0 && tall > 4 ? tall - 2 : tall
                 return at === item.parts.length - 1 ? <path key={part.id} d={capped(x, floor, step * .68, shown)} style={{ fill: part.color }} /> : <rect key={part.id} x={x} y={floor} width={step * .68} height={shown} style={{ fill: part.color }} />
               })}
               {item.income > 0 && <circle cx={index * step + step / 2} cy={12} r={Math.min(5, step * .28)} style={{ fill: 'var(--in)' }} />}

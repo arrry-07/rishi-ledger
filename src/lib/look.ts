@@ -18,7 +18,7 @@ export const ACCENTS: Accent[] = [
   { name: '默认', light: '', dark: '' },
   { name: '靛', light: '', dark: '', retired: true },
   { name: '黛', light: '#2f5d55', dark: '#8fc2b5' },
-  { name: '柿', light: '#a04e1d', dark: '#e8a27a' },
+  { name: '柿', light: '#946200', dark: '#dcb165' },
   { name: '莓', light: '#8e3456', dark: '#e29ab4' },
   { name: '墨', light: '#1e1e1e', dark: '#e8e2d4' }
 ]

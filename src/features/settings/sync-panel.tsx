@@ -63,7 +63,7 @@ function CodeWay({ busy, onStart }: { busy: boolean; onStart: () => void }) {
   })
 
   const notes = <>
-    {syncState.error && <p className="msg" role="alert">{syncState.error}</p>}
+    {syncState.error && <p className="msg bad" role="alert">{syncState.error}</p>}
     {message && <p className="msg" role="status">{message}</p>}
   </>
   return <>
@@ -152,12 +152,12 @@ function Synced({ flow }: { flow: AccountFlow }) {
       {!none && <Row title="用户名" hint={username === undefined ? flow.lookupError || '正在查账号…' : undefined}>
         {username ? <b className="who">{username}</b> : flow.lookupError && <Button onClick={flow.lookUp}>重试</Button>}
       </Row>}
-      <Row badge={{ icon: 'sync', color: fine ? 'var(--i-teal)' : 'var(--bad)' }} title={syncState.statusText} hint={[syncState.revision && `版本 #${syncState.revision}`, syncState.lastSyncedAt && `上次同步 ${formatSyncTime(syncState.lastSyncedAt)}`].filter(Boolean).join('，')}><Button kind={none ? undefined : 'pri'} disabled={busy || syncing} aria-busy={syncing} onClick={() => void syncNow()}>{syncing ? '同步中…' : '立即同步'}</Button></Row>
-      {syncState.clockSkewWarning && <p className="msg" role="alert">{syncState.clockSkewWarning}</p>}
-      {syncState.error && <p className="msg" role="alert">{syncState.error}</p>}
+      <Row badge={{ icon: 'sync', color: fine ? 'var(--i-teal)' : 'var(--bad)' }} title={fine ? syncState.statusText : <span className="bad">{syncState.statusText}</span>} hint={[syncState.revision && `版本 #${syncState.revision}`, syncState.lastSyncedAt && `上次同步 ${formatSyncTime(syncState.lastSyncedAt)}`].filter(Boolean).join('，')}><Button kind={none ? undefined : 'pri'} disabled={busy || syncing} aria-busy={syncing} onClick={() => void syncNow()}>{syncing ? '同步中…' : '立即同步'}</Button></Row>
+      {syncState.clockSkewWarning && <p className="msg bad" role="alert">{syncState.clockSkewWarning}</p>}
+      {syncState.error && <p className="msg bad" role="alert">{syncState.error}</p>}
       {syncNotice && <p className="msg" role="status">{syncNotice}</p>}
       {message && <p className="msg" role="status">{message}</p>}
-      {!none && flow.error && <p className="msg" role="alert">{flow.error}</p>}
+      {!none && flow.error && <p className="msg bad" role="alert">{flow.error}</p>}
     </Card>
     {syncState.syncCode && <Card title={username ? '恢复码' : '同步码'}>
       <CodeShare code={syncState.syncCode} noun={username ? '恢复码' : '同步码'}

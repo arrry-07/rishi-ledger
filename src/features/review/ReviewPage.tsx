@@ -1,7 +1,7 @@
 import { useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import { useApp } from '../../app-context'
 import { Icon } from '../../components/icons'
-import { Button, Card, still } from '../../components/kit'
+import { Button, Card, play } from '../../components/kit'
 import { PhotoInput, PhotoStrip } from '../../components/photos'
 import { JournalRow, TxRow } from '../../components/records'
 import { Empty, PageHead } from '../../components/ui'
@@ -51,25 +51,15 @@ function useTimeline(filter: string, search: string): { days: Day[]; linked: Map
   }, [ix, filter, search])
 }
 
-/** 时间线的每一天滚进视口时淡入上移，各一次。减少动态效果时什么都不藏。 */
-function useReveal(ref: RefObject<HTMLElement | null>, dates: string) {
-  const seen = useRef(new Set<string>())
+/** 首屏可见的时间线日期依次淡入上移一次，不藏内容。 */
+function useReveal(ref: RefObject<HTMLElement | null>) {
   useLayoutEffect(() => {
-    if (still() || !ref.current) return
-    const waiting = [...ref.current.querySelectorAll<HTMLElement>('[data-day]')].filter((node) => !seen.current.has(node.dataset.day ?? ''))
-    if (!waiting.length) return
-    const observer = new IntersectionObserver((entries) => {
-      entries.filter((entry) => entry.isIntersecting).forEach((entry, order) => {
-        const node = entry.target as HTMLElement
-        observer.unobserve(node)
-        seen.current.add(node.dataset.day ?? '')
-        node.classList.remove('wait')
-        if (!still()) node.animate([{ opacity: 0, transform: 'translateY(14px)' }, { opacity: 1, transform: 'none' }], { duration: 230, delay: Math.min(order, 5) * 40, easing: 'cubic-bezier(.2, .7, .2, 1)', fill: 'backwards' })
-      })
-    })
-    for (const node of waiting) { node.classList.add('wait'); observer.observe(node) }
-    return () => { observer.disconnect(); for (const node of waiting) node.classList.remove('wait') }
-  }, [ref, dates])
+    if (!ref.current) return
+    const nodes = [...ref.current.querySelectorAll<HTMLElement>('[data-day]')]
+    const visible = nodes.filter((node) => node.getBoundingClientRect().top < innerHeight).slice(0, 6)
+    const list = visible.length ? visible : nodes.slice(0, 6)
+    list.forEach((node, index) => play(node, [{ opacity: 0, transform: 'translateY(6px)' }, { opacity: 1, transform: 'none' }], { name: 'reveal', delay: index * 40 }))
+  }, [ref])
 }
 
 function MoodGrid() {
@@ -113,7 +103,7 @@ export function ReviewPage() {
   const option = (value: string, text: string) => <button key={value} type="button" aria-pressed={filter === value} onClick={() => pick(filter === value ? ALL : value)}>{text}</button>
   const addPhotos = (files: File[]) => open({ kind: 'compose', date: todayISO(), files })
   const column = useRef<HTMLDivElement>(null)
-  useReveal(column, shown.map((item) => item.date).join())
+  useReveal(column)
   return <div className="view">
     <PageHead sub={`一共记下 ${qty(ix.journals.filter((item) => item.highlight).length, '件有意义的事')}，${qty(ix.journals.length, '条记事')}，${qty(ix.assets.length, '张照片')}`} title="回顾"><PhotoInput className="btn" onFiles={addPhotos}><Icon name="photo" />加照片</PhotoInput></PageHead>
     <div className="rg">

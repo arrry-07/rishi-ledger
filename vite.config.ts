@@ -44,8 +44,8 @@ export default defineConfig({
         name: '日拾',
         short_name: '日拾',
         description: '把日子记下来，也把花费想明白。',
-        theme_color: '#F3EFE6',
-        background_color: '#F3EFE6',
+        theme_color: '#f4f0e8',
+        background_color: '#f4f0e8',
         display: 'standalone',
         lang: 'zh-CN',
         // PNG 都由 rishi.svg 导出。maskable 那张四角铺满底色，主体本来就在中间 80% 的安全区内

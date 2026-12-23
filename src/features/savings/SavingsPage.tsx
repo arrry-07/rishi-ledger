@@ -2,14 +2,14 @@ import { useEffect, useId, useRef, useState } from 'react'
 import { useApp } from '../../app-context'
 import { useSaveLock } from '../../components/useLocalDraft'
 import { Icon, Tile } from '../../components/icons'
-import { Button, Card, FootBar, Meter, quiet, still, submit } from '../../components/kit'
-import { Drawer, Empty, Field, PageHead, Seg } from '../../components/ui'
+import { Button, Card, FootBar, Meter, play, quiet, submit } from '../../components/kit'
+import { Drawer, Empty, Field, PageHead, Rolling, Seg } from '../../components/ui'
 import { repository } from '../../db/repository'
 import { inputCents, toCents } from '../../domain/money'
 import { deadlineFor, openGoals, savingsPlan, type SavingsPlan } from '../../domain/savings/plan'
 import type { SavingsGoal } from '../../domain/types'
 import { addDays, dayLabel, daysBetween, nowHM, todayISO } from '../../lib/date'
-import { percent, qty, uid, yuan } from '../../lib/format'
+import { percent, qty, uid, wholeYuan, yuan } from '../../lib/format'
 import { accountFor, categoryFor, pickable } from '../../lib/ledger'
 
 const fullDate = (date: string, today: string) => `${date.slice(0, 4) === today.slice(0, 4) ? '' : `${date.slice(0, 4)}年`}${dayLabel(date)}`
@@ -36,8 +36,8 @@ export function TodaySavings() {
   if (!goals.length) return null
   return <Card id="today-savings" title="攒钱" extra={<button type="button" className="link sm" onClick={() => go('savings')}>全部</button>}>
     {goals.map(({ goal, plan }) => <div key={goal.id}>
-      <div className="pot-row"><Tile name="savings" color="var(--i-green)" /><b>{goal.name}</b>{plan.dueTodayCents > 0 ? <Button small onClick={() => void deposit(goal, plan.dueTodayCents)}>存 {yuan(plan.dueTodayCents)}</Button> : <span className="sm mu">{plan.status === 'done' ? '可以买了' : plan.status === 'overdue' ? '' : '今天已存够'}</span>}</div>
-      <Meter value={goal.currentCents / Math.max(1, goal.targetCents) * 100} color="var(--i-green)" />
+      <div className="pot-row"><Tile name="savings" color="var(--in)" /><b>{goal.name}</b>{plan.dueTodayCents > 0 ? <Button small onClick={() => void deposit(goal, plan.dueTodayCents)}>存 {yuan(plan.dueTodayCents)}</Button> : <span className="sm mu">{plan.status === 'done' ? '可以买了' : plan.status === 'overdue' ? '' : '今天已存够'}</span>}</div>
+      <Meter value={goal.currentCents / Math.max(1, goal.targetCents) * 100} color="var(--in)" />
       <p className="mu">{plan.status === 'done' ? '已经攒够了' : plan.status === 'overdue' ? `过了计划日期，还差 ${yuan(plan.leftCents)}` : `还差 ${yuan(plan.leftCents)}，剩 ${qty(plan.daysLeft, '天')}`}</p>
     </div>)}
   </Card>
@@ -59,8 +59,8 @@ function useSink(cents: number) {
   useEffect(() => {
     const from = before.current
     before.current = cents
-    if (cents <= from || still()) return
-    ref.current?.animate([{ transform: 'none' }, { transform: 'translateY(4px) scale(1.04, .93)', offset: .4 }, { transform: 'none' }], { duration: 340, easing: 'cubic-bezier(.2, .7, .2, 1)' })
+    if (cents <= from) return
+    play(ref.current, [{ transform: 'none' }, { transform: 'translateY(4px) scale(1.04, .93)', offset: .4 }, { transform: 'none' }], { name: 'sink', duration: 240 })
   }, [cents])
   return ref
 }
@@ -88,13 +88,13 @@ function GoalCard({ goal, onEdit, onBuy }: { goal: SavingsGoal; onEdit: () => vo
   const liveDeposits = goal.deposits.filter((item) => !item.deletedAt)
   return <article className="card pot" aria-label={goal.name}>
     <div className="pot-state">
-      <header className="pot-head"><span className="jar" ref={jar}><Tile name="savings" color="var(--i-green)" /></span><h2>{goal.name}</h2><Button small kind="ghost" onClick={onEdit}>修改</Button></header>
+      <header className="pot-head"><span className="jar" ref={jar}><Tile name="savings" color="var(--in)" /></span><h2>{goal.name}</h2><Button small kind="ghost" onClick={onEdit}>修改</Button></header>
       <p className="sm mu">计划{fullDate(goal.deadline, today)}前攒够</p>
-      <p className="num saved"><span>{yuan(goal.currentCents)}</span> <span className="mu">/ {yuan(goal.targetCents)}</span></p>
-      <div role="progressbar" aria-label="攒钱进度" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.min(100, progress)}><Meter value={goal.currentCents / Math.max(1, goal.targetCents) * 100} color="var(--i-green)" /></div>
+      <p className="num saved"><Rolling key={goal.id} cents={goal.currentCents} format={(value) => value === goal.currentCents ? yuan(value) : wholeYuan(value)} /> <span className="mu">/ {yuan(goal.targetCents)}</span></p>
+      <div role="progressbar" aria-label="攒钱进度" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.min(100, progress)}><Meter value={goal.currentCents / Math.max(1, goal.targetCents) * 100} color="var(--in)" /></div>
       {!done && <dl className="facts">
         <div><dt>还差</dt><dd className="num">{yuan(plan.leftCents)}</dd></div>
-        <div><dt>剩下</dt><dd className="num">{plan.daysLeft ? qty(plan.daysLeft, '天') : '已到期'}</dd></div>
+        <div><dt>剩下</dt>{plan.daysLeft ? <dd className="num">{plan.daysLeft}<small className="unit">天</small></dd> : <dd className="unit-txt">已到期</dd>}</div>
         <div><dt>每天存</dt><dd className="num">{plan.perDayCents ? yuan(plan.perDayCents) : '—'}</dd></div>
       </dl>}
     </div>
@@ -216,7 +216,7 @@ export function SavingsPage() {
   return <div className="view">
     <PageHead title="攒钱" sub={goals.length === 1 ? `存了 ${yuan(saved)}，还差 ${yuan(left)}` : goals.length > 1 ? `存了 ${yuan(saved)}，还差 ${yuan(left)}，${due ? `今天还该存 ${yuan(due)}` : '今天没有要存的了'}` : '想买的东西，一天一天攒出来'}>{goals.length > 0 && add}</PageHead>
     {goals.length ? <div className="pots">{goals.map((goal) => <GoalCard key={goal.id} goal={goal} onEdit={() => setEditing(goal)} onBuy={() => setBuying(goal)} />)}</div>
-      : <div className="card"><Tile name="savings" color="var(--i-green)" className="none-yet" /><Empty title="还没有想攒的东西">写下名字和价钱，这里会算出每天存多少、哪天能买。<p style={{ marginTop: 14 }}>{add}</p></Empty></div>}
+      : <div className="card"><Tile name="savings" color="var(--in)" className="none-yet" /><Empty title="还没有想攒的东西">写下名字和价钱，这里会算出每天存多少、哪天能买。<p style={{ marginTop: 14 }}>{add}</p></Empty></div>}
     <p className="foot-note">这里的存入和取出只是给钱做记号，不算收支，也不改变账户余额。点「买到了」才会记一笔支出。</p>
     {bought.length > 0 && <Card className="list bought" title="已经买到"><div className="rows">{bought.map((goal) => <div className="li" key={goal.id}><div>{goal.name}<small>{fullDate(goal.boughtAt ?? today, today)}</small></div><span className="num">{yuan(goal.targetCents)}</span></div>)}</div></Card>}
     {editing && <GoalEditor goal={editing === 'new' ? undefined : editing} onClose={() => setEditing(null)} />}

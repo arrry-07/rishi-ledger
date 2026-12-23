@@ -349,7 +349,7 @@ export function ComposerCard({ c, bare, placeholder }: { c: Composer; bare?: boo
     <div className="bar">
       <PhotoInput className="tool" onFiles={(files) => void c.addFiles(files)}><Icon name="photo" /><span>加图</span></PhotoInput>
       {!manual && <Tool label="语音输入" className={c.listening ? 'live' : ''} onClick={c.listen}><Icon name="mic" /><span>{c.listening ? '在听' : '说话'}</span></Tool>}
-      <Tool className="words" onClick={() => { setManualError(''); c.setMode(manual ? 'natural' : 'manual') }}><Icon name="form" /><span>{manual ? '写一段话' : '逐项填'}</span></Tool>
+      <Tool className="words" onClick={() => { setManualError(''); c.setMode(manual ? 'natural' : 'manual') }}><Icon name={manual ? 'write' : 'form'} /><span>{manual ? '写一段话' : '逐项填'}</span></Tool>
       {c.dirty && !listed && <button type="button" className="quiet" onClick={c.clearDraft}>清空草稿</button>}
       {(!listed || query) && <Button kind="pri" disabled={c.busy || c.saving} title="Ctrl + 回车" onClick={main}>{c.busy ? '识别中' : asking && !manual ? '查账' : '记下'}</Button>}
     </div>

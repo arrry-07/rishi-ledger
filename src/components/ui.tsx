@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { useApp } from '../app-context'
 import { MOODS } from '../lib/ledger'
 import { yuan } from '../lib/format'
@@ -114,13 +114,23 @@ export function setLayerLocked(locked: boolean): void { layerLocked = locked }
 
 export function useLayer(onClose: () => void, onKey?: (event: KeyboardEvent) => void) {
   const ref = useRef<HTMLDivElement>(null)
+  const idRef = useRef<{ close: () => void } | null>(null)
   const handlers = useRef({ onClose, onKey })
   handlers.current = { onClose, onKey }
-  useEffect(() => {
+  useLayoutEffect(() => {
     const id = { close: () => handlers.current.onClose() }
+    idRef.current = id
     layers.push(id)
     window.dispatchEvent(new Event('folio-layer-open'))
     queueMicrotask(syncHistory)
+    return () => {
+      layers.splice(layers.indexOf(id), 1)
+      idRef.current = null
+      queueMicrotask(syncHistory)
+    }
+  }, [])
+  useEffect(() => {
+    const id = idRef.current
     const opener = document.activeElement as HTMLElement | null
     const overflow = document.body.style.overflow
     document.body.style.overflow = 'hidden'
@@ -140,8 +150,6 @@ export function useLayer(onClose: () => void, onKey?: (event: KeyboardEvent) => 
     window.addEventListener('keydown', listener, true)
     return () => {
       window.removeEventListener('keydown', listener, true)
-      layers.splice(layers.indexOf(id), 1)
-      queueMicrotask(syncHistory)
       document.body.style.overflow = overflow
       opener?.focus?.({ preventScroll: true })
     }

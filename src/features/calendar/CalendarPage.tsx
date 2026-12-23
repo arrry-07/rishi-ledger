@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef } from 'react'
 import { useApp } from '../../app-context'
 import { ComposerCard, QueryAnswer, useComposer } from '../../components/composer'
 import { Icon } from '../../components/icons'
-import { Button, Card, still } from '../../components/kit'
+import { Button, Card, play } from '../../components/kit'
 import { JournalRow, TxRow } from '../../components/records'
 import { Drawer, Empty, PageHead, Stepper } from '../../components/ui'
 import { findHistoricalEcho } from '../../domain/report/echoes'
@@ -18,8 +18,8 @@ function useSlide(month: string) {
   useLayoutEffect(() => {
     const before = from.current
     from.current = null
-    if (before === null || before === month || still()) return
-    ref.current?.animate([{ transform: `translateX(${month > before ? 40 : -40}px)`, opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 220, easing: 'cubic-bezier(.2, .7, .2, 1)' })
+    if (before === null || before === month) return
+    play(ref.current, [{ transform: `translateX(${month > before ? 40 : -40}px)`, opacity: 0 }, { transform: 'none', opacity: 1 }], { name: 'slide', duration: 220 })
   }, [month])
   return { ref, arm: () => { from.current = month } }
 }

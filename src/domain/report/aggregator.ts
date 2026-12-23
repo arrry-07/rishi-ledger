@@ -9,7 +9,7 @@ export interface ReportSummary {
   expenseCents: number
   netCents: number
   transactionCount: number
-  topCategories: Array<{ name: string; cents: number; share: number; colorToken: string }>
+  topCategories: Array<{ id: string; name: string; cents: number; share: number; colorToken: string }>
   worthyTransactions: Transaction[]
   highlights: JournalEntry[]
   closing: string
@@ -29,7 +29,7 @@ export function aggregateReport(transactions: Transaction[], journals: JournalEn
   const topCategories = [...categoryTotals.entries()]
     .sort((a, b) => b[1] - a[1])
     .slice(0, 6)
-    .map(([id, cents]) => ({ name: categoryById.get(id)?.name ?? '其他', cents, share: expenseCents ? cents / expenseCents : 0, colorToken: categoryById.get(id)?.colorToken ?? 'coral' }))
+    .map(([id, cents]) => ({ id, name: categoryById.get(id)?.name ?? '其他', cents, share: expenseCents ? cents / expenseCents : 0, colorToken: categoryById.get(id)?.colorToken ?? 'coral' }))
   const highlights = journals.filter((item) => !item.deletedAt && item.highlight && inRange(item.date, from, to))
   const worthyTransactions = scoped.filter((item) => item.worthy).sort((a, b) => b.amountCents - a.amountCents).slice(0, 5)
   const closing = expenseCents === 0 ? '这一段日子还很轻，留一点空间给下一笔记录。' : incomeCents >= expenseCents ? `收入覆盖了支出，留下 ${formatCents(incomeCents - expenseCents)} 的余地。` : `这段时间支出比收入多 ${formatCents(expenseCents - incomeCents)}。`
