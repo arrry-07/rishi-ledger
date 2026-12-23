@@ -209,6 +209,8 @@ test.describe('A5 关闭隐私锁', () => {
     await expect(app.locator('#pin')).toHaveValue('5678')
     await expect(app.locator('#pin-again')).toHaveValue('5678')
     await close(app, '0000')
+    // 上一次的错误提示可能仍在，等这次校验清空旧 PIN。
+    await expect(app.locator('#pin-now')).toHaveValue('')
     await expect(app.locator('.toast')).toContainText('现在的 PIN 不对')
     await expect(app.locator('#pin')).toHaveValue('5678')
     await expect(app.locator('#row-lock')).toContainText('开着')

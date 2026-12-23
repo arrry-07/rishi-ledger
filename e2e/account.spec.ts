@@ -330,6 +330,8 @@ test('换账本时本机只有草稿：也要选，且只能替换', async ({ ap
   await expect(card.getByRole('button', { name: '合并', exact: true })).toHaveCount(0)
   await card.getByRole('button', { name: '用云端的替换这台' }).click()
   await card.getByRole('button', { name: '确认替换' }).click()
+  // 确认框也会显示用户名，等已连接的面板出现再切走。
+  await expect(card.getByRole('button', { name: '立即同步', exact: true })).toBeVisible()
   await expect(card.locator('.who')).toHaveText('xiaoming')
   await go(app, 'today')
   await expect(app.locator('#cin')).toHaveValue('')
