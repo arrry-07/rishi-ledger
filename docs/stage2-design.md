@@ -66,3 +66,49 @@
 | 界面一 | A3、A4、A5、A7、JSON 上限、备份提醒、图标 |
 | 界面二 | 账户、分类、固定收支、关联的界面，等数据层接口提交后再做 |
 | 工具维护 | 测试工具升级、没用的依赖、CI 重复跑、一条偶发失败的用例 |
+
+## 8 给界面用的接口
+
+从 `src/db/repository.ts` 导入 `repository` 和 `LedgerRuleError`。下面的写操作都要 `await`，成功后刷新并用现有撤销提示。一次保存只压入一个撤销操作。账户、分类和固定收支的新增接口或编辑接口返回保存后的对象，金额单位都是分。
+
+### 账户与分类
+
+- `addAccount({ name, kind, actualBalanceCents? })`、`editAccount(id, { name?, kind?, actualBalanceCents? })`、`disableAccount(id)`、`restoreAccount(id)`。新增遇到已停用同名账户会恢复原 ID 和原类型。省略余额时保留原期初，新账户默认 0。只有用户校准余额时才传实际余额，允许负数。
+- 停用前用 `src/domain/money.ts` 的 `calculateAccountBalances(snapshot.accounts, snapshot.transactions)` 展示本次移出总额的钱。预览期初可用 `initialBalanceFor(account, transactions, actualBalanceCents)`。保存时仓库按事务内最新流水重算。
+- `addCategory({ name, flow, icon, colorToken })`、`removeCategory(id)`、`restoreCategory(id)`。同名同方向恢复原 ID、预算和外观。图标名从 `src/lib/categoryLook.ts` 的 `CATEGORY_ICONS` 取，颜色名从 `CATEGORY_COLORS` 取，预览颜色用 `var(--c-颜色名)`。显示用 `ix.badge(categoryId, type)`。
+- `src/features/settings/ledger-panels.tsx` 账户新增改用 `addAccount`。选择框和预算用 `ix.accounts`、`ix.categories` 和 `pickable`。恢复列表从快照筛 `deletedAt`，旧记录用 `ix.account(id)`、`ix.category(id)`。报告继续传完整分类快照。
+
+### 固定收支
+
+- 设置页编辑用 `editRecurringRule(id, changes, todayISO())`。只传改过的字段，支持 `title`、`type`、`amountCents`、`categoryId`、`accountId`、`cadence`、`dayOfPeriod`、`autoPost`。每日填 1，每周周一到周日填 1–7，每月填 1–31，短月按月末处理。改收支方向同时选同方向分类。
+- 周期或日期变动时提示旧漏期不再提醒。不要传入旧表单的时间戳、起始日或已处理日期。新增、暂停和重新启用沿用 `putRecurringRule`，重新启用时要处理账户和分类已停用的情况。
+
+### 账目和记事
+
+- `src/components/records.tsx` 在 `saveTransaction({ id, changes, draftKey }, added, removedIds)` 的 `changes` 里传 `linkedJournalId: journalId` 选中，显式传 `linkedJournalId: undefined` 解除，省略保留。草稿序列化会丢掉 undefined，保存时按用户操作组装。
+- `saveJournal(record, added, removedIds, linkedTransactionIds?)` 第四个参数是关联的完整账目 ID 列表。省略保留，`[]` 全部解除。勾选已有其他记事的账目会将其移到本记事。新关联必须同日，跨日旧关联要列出并保留在勾选列表中。
+- 从 `src/lib/ledger.ts` 导入 `linkedTransactions(ix.tx, journalId)` 取已关联的全部在用账目。候选用 `ix.txOn(date)` 和 `ix.journalsOn(date)`。由账找在用记事直接用 `ix.journalFor(transactionId)`，也适用于 `src/features/review/ReviewPage.tsx` 的跨日查找。记事删除时结果为空，找回后自动可见。
+
+### 本地识别与查账
+
+- 在 `src/components/composer.tsx` 的共享 `context` 中加入 `categoryRows: snapshot.categories`，并把 `snapshot.categories` 加进 `useMemo` 依赖。保留在用账户名列表。新的分类参数优先于旧的 `categories: string[]`，不传时沿用原分类解析。
+- 同一份上下文供实时预览、重新拆分和本地提交的 `parseNaturalLanguage(text, context)`、`parseWithAIFallback`、`readImages` 使用。独立查账调用 `readQuery(text, now, context)` 或 `parseQueryDSL(text, now, context)`。入账和模型提示词只取在用分类，查账包含已删除分类。结果计算沿用 `queryTransactions(ix.tx, query, snapshot.categories, snapshot.accounts)`。
+- B8 复用 `TransactionDraft.check`，确认卡照旧提示核对。只有未指定付款方式的账目才会补上本句末尾的渠道。
+
+### 规则错误
+
+| `LedgerRuleError.code` | 界面处理 |
+| --- | --- |
+| `empty_name`、`duplicate_name` | 填写名称、换一个名称 |
+| `last_account`、`protected_category` | 至少保留一个账户、保留兜底和转账分类 |
+| `in_use` | 从错误的 `ruleNames: string[]` 列出占用的启用中固定收支 |
+| `inactive_account`、`inactive_category` | 刷新并重选在用账户或匹配收支方向的分类 |
+| `invalid_amount`、`invalid_day` | 核对金额或周期内的日期 |
+| `invalid_link`、`not_found` | 刷新列表，检查关联对象是否同日且仍存在，或操作对象是否已变更 |
+
+## 对方案的意见
+
+- 旧规则既没起始日也没处理过时，调度器用最后修改时间起算。编辑和撤销都会改时间戳，所以只改内容时沿用调度器的撤销算法，把起点前一天作为已处理边界，保留首次询问。把起始日直接补成今天会丢漏期。
+- 两台设备分别改名和停用仍按已有整行同步规则，较新版本胜，同时间墓碑胜。旧备份中的较早记录不能盖掉较新的停用或恢复。两台设备离线各自新增同名不同 ID、各自停用不同的最后两个账户时，单机校验不能保证合并后仍唯一或至少有一个在用账户。方案未规定跨设备如何取舍，未自动合并 ID、改名或恢复。
+- 清演示沿用现有规则，改名保留，未改的演示期初和预算清零。停用或删除的版本保留原时间戳。同步码接入已有账本与给当前账本新开同步是两个入口，后一种操作按现有测试保留本机撤销。
+- 账目关联的权威字段仍为 `Transaction.linkedJournalId`。没有新增索引，记事侧提交完整列表时扫描账目，只更新关联有变化的行。
