@@ -64,6 +64,47 @@ async function cloudMeta(recoveryCode: string) {
 
 const fixtureAI: AIConfig = { baseUrl: 'https://first.example.test', model: 'text', apiKey: 'fixture-key', enabled: true }
 
+it.each<{ channel: string; initial: AIConfig; selection: Partial<AIConfig>; first: Partial<AIConfig>; second: Partial<AIConfig>; expectedId: string; expected: object; model: string }>([
+  {
+    channel: 'Magpie 切 Ollama', initial: { ...fixtureAI, mode: 'local', preset: 'magpie' },
+    selection: { preset: 'model' },
+    first: { offline: { baseUrl: 'http://localhost:11434/v1', model: 'first-ollama', apiKey: '', effort: 'medium' } },
+    second: { offline: { baseUrl: 'http://localhost:11435/v1', model: 'second-ollama', apiKey: 'ollama-fixture', effort: 'high' } },
+    expectedId: 'local_model', expected: { baseUrl: 'http://localhost:11435/v1', apiKey: 'ollama-fixture', effort: 'high' }, model: 'second-ollama'
+  },
+  {
+    channel: '自定义切智谱', initial: fixtureAI,
+    selection: { mode: 'zhipu', enabled: true },
+    first: { zhipu: { ...ZHIPU, apiKey: 'zhipu-first-fixture' } },
+    second: { zhipu: { model: 'second-glm', imageModel: 'second-vision', apiKey: 'zhipu-second-fixture' } },
+    expectedId: 'zhipu', expected: { apiKey: 'zhipu-second-fixture', imageModel: 'second-vision' }, model: 'second-glm'
+  },
+  {
+    channel: '本地规则切自定义', initial: { ...fixtureAI, mode: 'rules', enabled: false, baseUrl: '', model: '', apiKey: '' },
+    selection: { mode: 'custom', enabled: true },
+    first: { baseUrl: 'https://new.example.test', model: 'first-custom', apiKey: 'first-custom-fixture' },
+    second: { baseUrl: 'https://edited.example.test', model: 'second-custom', apiKey: 'second-custom-fixture', effort: 'high' },
+    expectedId: 'openai_compatible', expected: { baseUrl: 'https://edited.example.test', apiKey: 'second-custom-fixture', effort: 'high' }, model: 'second-custom'
+  }
+])('旧设置页切换通道后两次保存都会保留填写的参数（$channel）', async ({ initial, selection, first, second, expectedId, expected, model }) => {
+  const { repo } = device()
+  await repo.setMeta('aiConfig', normalizeAIConfig(initial))
+  const original = (await repo.getMeta<AIConfig>('aiConfig'))!
+  const switched = { ...original, ...selection }
+  await repo.setMeta('aiConfig', switched)
+  // 模拟旧页面组件的状态，切换和保存之后仍持有切换前的 activeProfileId。
+  const firstDraft = { ...switched, ...first }
+  await repo.setMeta('aiConfig', firstDraft)
+  expect.soft(getActiveAIProfile(await repo.getMeta<AIConfig>('aiConfig'))).toMatchObject({
+    id: expectedId, ...(first.offline ?? first.zhipu ?? first)
+  })
+  await repo.setMeta('aiConfig', { ...firstDraft, ...second })
+  const saved = (await repo.getMeta<AIConfig>('aiConfig'))!
+  expect.soft(getActiveAIProfile(saved)).toMatchObject({ id: expectedId, model, ...expected })
+  expect.soft(routeFor(saved)).toMatchObject({ model })
+  expect(saved.profiles?.filter(profile => profile.id !== expectedId)).toEqual(original.profiles?.filter(profile => profile.id !== expectedId))
+})
+
 it('同步带 profiles 的配置后，旧设置页仍能保存端点并切到本地规则', async () => {
   const a = device()
   const b = device()

@@ -99,7 +99,7 @@ function keysFromConfig(config: AIConfig, descriptions?: SyncedAIProfiles): ApiK
     && profiles.some(profile => profile.id === 'zhipu' && profile.providerKind === 'zhipu' && profile.baseUrl === zhipu.baseUrl)
   return {
     keys,
-    zhipuApiKey: zhipuMatches ? keys.zhipu : zhipu ? undefined : normalized.zhipu?.apiKey
+    zhipuApiKey: zhipuMatches ? keys.zhipu : undefined
   }
 }
 

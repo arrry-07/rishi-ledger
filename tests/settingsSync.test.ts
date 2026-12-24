@@ -5,9 +5,9 @@ import { normalizeLedger } from '../src/domain/sync/ledgerInput'
 import { mergeLedgers } from '../src/domain/sync/mergeEngine'
 import { decodeQrChunks, decodeQrChunksWithPassword, encodeQrChunks, encodeQrChunksWithPassword } from '../src/domain/sync/qrTransfer'
 import type { AppMetaRecord } from '../src/domain/types'
-import { restoreSyncedAI } from '../src/domain/sync/settingsSync'
+import { prepareLocalSettingsForCloud, restoreSyncedAI } from '../src/domain/sync/settingsSync'
 import { bindDirectoryAndSync } from '../src/domain/sync/fileSystemSync'
-import { routeFor, type AIConfig } from '../src/domain/nlp/aiAdapter'
+import { normalizeAIConfig, removeAIProfile, routeFor, setActiveAIProfile, ZHIPU, type AIConfig } from '../src/domain/nlp/aiAdapter'
 
 const encrypted: AppMetaRecord = { key: 'secret:aiKeys', value: { v: 1, cipher: 'vaultCipherFixture' }, updatedAt: 7 }
 const cleared: AppMetaRecord = { key: 'secret:aiKeys', value: { v: 1, cleared: true }, updatedAt: 7 }
@@ -17,6 +17,41 @@ const profiles: AppMetaRecord = { key: 'pref:aiProfiles', value: { activeProfile
   { id: 'first', providerKind: 'openai_compatible', name: '云端接口', baseUrl: 'https://example.test', model: 'text', apiKey: 'plaintext-fixture', updatedAt: 5 }
 ] }, updatedAt: 5 }
 const book = (...meta: AppMetaRecord[]) => ({ ...normalizeLedger({}), meta })
+const deletionFixture: AIConfig = {
+  mode: 'custom', enabled: true, baseUrl: 'https://delete.example.test', model: 'text',
+  apiKey: 'deleted-custom-fixture', zhipu: { ...ZHIPU, apiKey: 'deleted-zhipu-fixture' }
+}
+
+async function sealFixture(config: AIConfig) {
+  const { secretsVaultKey } = await deriveSyncCredentials(generateSyncCode())
+  const prepared = await prepareLocalSettingsForCloud(book(enabled, { key: 'aiConfig', value: config, updatedAt: 11 }), secretsVaultKey)
+  const vault = prepared.meta.find(row => row.key === 'secret:aiKeys')?.value as { cipher: string }
+  return decryptApiKeysVault(vault.cipher, secretsVaultKey)
+}
+
+it.each(['openai_compatible', 'zhipu', 'my-only-custom'])('删除激活项 %s 后没有复活项、幽灵项或残留 Key', async id => {
+  const initial = normalizeAIConfig(deletionFixture)
+  const custom = initial.profiles.find(profile => profile.id === 'openai_compatible')!
+  const config = id === 'my-only-custom'
+    ? normalizeAIConfig({ ...deletionFixture, profiles: [{ ...custom, id }], activeProfileId: id })
+    : setActiveAIProfile(initial, id)
+  const deleted = config.profiles.find(profile => profile.id === id)!
+  const remaining = config.profiles.filter(profile => profile.id !== id)
+  const removed = removeAIProfile(config, id)
+  expect.soft(removed.activeProfileId).toBe(remaining[0]?.id ?? null)
+  expect.soft(removed.profiles).toEqual(remaining)
+  expect.soft(JSON.stringify(removed)).not.toContain(deleted.apiKey)
+  expect(JSON.stringify(await sealFixture(removed))).not.toContain(deleted.apiKey)
+})
+
+it('删除非激活智谱后同步 Key，保险箱排除智谱已删除的旧 Key', async () => {
+  const removed = removeAIProfile(deletionFixture, 'zhipu')
+  expect.soft(removed.zhipu).toBeUndefined()
+  expect(removed.activeProfileId).toBe('openai_compatible')
+  const payload = await sealFixture({ ...removed, zhipu: deletionFixture.zhipu })
+  expect(payload.keys).not.toHaveProperty('zhipu')
+  expect(payload.zhipuApiKey).toBeUndefined()
+})
 
 it('设置按更新时间合并，同时间保存墓碑、优先关闭开关，忽略其他设备元数据', () => {
   const x = { key: 'pref:shibao', value: { visible: false, quiet: false }, updatedAt: 2 }

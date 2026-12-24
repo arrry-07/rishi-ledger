@@ -48,6 +48,25 @@ it('配置可复制、编辑、切换和删除，且独立选择图像模型及�
   expect(stripAIProfileSecrets(profile)).not.toHaveProperty('apiKey')
 })
 
+it('编辑非激活项也刷新旧通道槽位，纯切换保留更新后的配置', () => {
+  const initial = normalizeAIConfig(custom)
+  const edits = initial.profiles.filter(profile => profile.id !== 'rules').map(profile => ({
+    ...profile, model: `edited-${profile.id}`, apiKey: `fixture-${profile.id}`
+  }))
+  const updated = edits.reduce(upsertAIProfile, initial)
+  expect.soft(updated.zhipu).toMatchObject({ model: 'edited-zhipu', apiKey: 'fixture-zhipu' })
+  expect.soft(updated.local).toMatchObject({ model: 'edited-local_magpie', apiKey: 'fixture-local_magpie' })
+  expect.soft(updated.offline).toMatchObject({ model: 'edited-local_model', apiKey: 'fixture-local_model' })
+  expect.soft(updated).toMatchObject({ model: 'edited-openai_compatible', apiKey: 'fixture-openai_compatible' })
+  const switched = normalizeAIConfig({ ...updated, mode: 'zhipu', enabled: true })
+  expect(getActiveAIProfile(switched)).toEqual(edits.find(profile => profile.id === 'zhipu'))
+  const alternative = { ...edits.find(profile => profile.id === 'openai_compatible')!, id: 'other', apiKey: 'other-fixture' }
+  const withOther = upsertAIProfile(switched, alternative)
+  expect(withOther.apiKey).toBe('fixture-openai_compatible')
+  expect(setActiveAIProfile(withOther, 'other').apiKey).toBe('other-fixture')
+  expect(removeAIProfile(withOther, 'openai_compatible').apiKey).toBe('other-fixture')
+})
+
 describe('解析方式', () => {
   it('本机 Key 只去掉首尾空白，全空白按未填处理', async () => {
     const spy = mock(() => reply('ok'))
