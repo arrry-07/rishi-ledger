@@ -436,6 +436,7 @@ body:has([aria-modal='true'], .review) .toast:not(:has(button)) { display: none;
 }
 @supports (background: color-mix(in oklab, #000 50%, #fff)) {
   ::selection { background: color-mix(in oklab, var(--ac) 26%, var(--sf)); }
+  .seg button[aria-pressed='false'] { color: color-mix(in oklab, var(--ink) 72%, var(--mu)); }
   .btn.danger { border-color: color-mix(in oklab, var(--bad) 55%, var(--sf)); }
   @media (hover: hover) { .nav a:not([aria-current]):hover, .rail .foot > a:hover, .rail .foot > button:hover { background: color-mix(in oklab, var(--sf2) 70%, transparent); } }
   :is(.toast, .toast-out) button { background: color-mix(in oklab, var(--bg) 18%, transparent); }

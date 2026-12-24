@@ -1,5 +1,5 @@
 import posterNumber from '@fontsource-variable/newsreader/files/newsreader-latin-opsz-normal.woff2?url'
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useApp } from '../../app-context'
 import { Duo } from '../../components/icons'
 import { Button, Card, Meter, useSlip } from '../../components/kit'
@@ -8,13 +8,13 @@ import { Empty, PageHead, Rolling, Seg, Stepper } from '../../components/ui'
 import { repository } from '../../db/repository'
 import { calculateAccountBalances, netWorthCents } from '../../domain/money'
 import { polishReportClosing, type AIConfig } from '../../domain/nlp/aiAdapter'
-import { aggregateReport, markdownReport } from '../../domain/report/aggregator'
-import { POSTER_NUMBER, renderReportPoster } from '../../domain/report/posterRenderer'
+import { aggregateAnnualReport, aggregateReport, markdownAnnualReport, markdownReport, type AnnualReport } from '../../domain/report/aggregator'
+import { POSTER_NUMBER, renderAnnualReportPoster, renderReportPoster } from '../../domain/report/posterRenderer'
 import type { Transaction } from '../../domain/types'
 import { accountLook, type Badge } from '../../lib/categoryLook'
 import { cssVars } from '../../lib/css'
 import { addDays, dayLabel, daysBetween, daysInMonth, monthLabel, shiftMonth, todayISO, weekday } from '../../lib/date'
-import { downloadBlob, percent, qty, wholeYuan, yuan } from '../../lib/format'
+import { downloadBlob, listAmount, percent, qty, wholeYuan, yuan } from '../../lib/format'
 import { flow, net } from '../../lib/ledger'
 import { resolveSkin } from '../../lib/look'
 import { DailyChart, MonthsChart, type DayPoint } from './charts'
@@ -70,52 +70,141 @@ function Where({ current, previous, label, futureExpense }: { futureExpense: num
   </Card>
 }
 
-function Report({ month }: { month: string }) {
+const annualRate = new Intl.NumberFormat('zh-CN', { style: 'percent', maximumFractionDigits: 1 })
+const signedYuan = (cents: number) => (cents > 0 ? `+${yuan(cents)}` : yuan(cents))
+
+function AnnualDetail({ report }: { report: AnnualReport }) {
+  const maxCents = Math.max(1, ...report.monthlyTrend.map((item) => Math.max(item.incomeCents, item.expenseCents)))
+  const peak = report.highestExpenseMonth
+  const coverage = report.noSpendCoverage
+  return <div className="annual-detail">
+    <div className="annual-kpis" aria-label="年度汇总">
+      <div><span>全年收入</span><b className="num in">{yuan(report.incomeCents)}</b></div>
+      <div><span>全年支出</span><b className="num">{yuan(report.expenseCents)}</b></div>
+      <div><span>净结余</span><b className="num">{signedYuan(report.netCents)}</b></div>
+      <div><span>储蓄率</span><b className="num">{report.savingsRate == null ? '—' : annualRate.format(report.savingsRate)}</b></div>
+    </div>
+    <p className="annual-facts mu sm">
+      <span>消费最高月：<b>{peak ? `${peak.month} 月（${yuan(peak.expenseCents)}）` : '暂无支出'}</b></span>
+      <span>值得的花费：<b>{qty(report.worthyCount, '笔')}</b>（{annualRate.format(report.worthyShare)}）</span>
+      <span>无消费天数：<b>{coverage ? qty(report.noSpendDays, '天') : '暂无统计'}</b></span>
+    </p>
+    <div className="annual-trend">
+      <div className="annual-trend-head">
+        <h3>12 个月收支趋势</h3>
+        <span className="chart-legend sm"><span className="mleg"><i style={{ background: 'var(--in)' }} />收入</span><span className="mleg"><i style={{ background: 'var(--ac)' }} />支出</span></span>
+      </div>
+      <div className="annual-bars" role="img" aria-label={`${report.year} 年 12 个月收支趋势图`}>
+        {report.monthlyTrend.map((item) => {
+          const isPeak = peak?.month === item.month
+          const incPct = item.incomeCents > 0 ? Math.max(3, item.incomeCents / maxCents * 100) : 0
+          const expPct = item.expenseCents > 0 ? Math.max(3, item.expenseCents / maxCents * 100) : 0
+          return <div key={item.month} className={`annual-col${isPeak ? ' peak' : ''}`} title={`${item.month}月 · 收入 ${yuan(item.incomeCents)} · 支出 ${yuan(item.expenseCents)} · 结余 ${signedYuan(item.netCents)}`}>
+            <div className="annual-pair">
+              <i className="inc" style={{ height: `${incPct}%` }} />
+              <i className="exp" style={{ height: `${expPct}%` }} />
+            </div>
+            <span className="annual-m">{item.month}月</span>
+          </div>
+        })}
+      </div>
+      <div className="annual-tbl-wrap">
+        <table className="annual-tbl">
+          <thead>
+            <tr>
+              <th scope="col">月份</th>
+              <th scope="col">收入（元）</th>
+              <th scope="col">支出（元）</th>
+              <th scope="col">净结余（元）</th>
+            </tr>
+          </thead>
+          <tbody>
+            {report.monthlyTrend.map((item) => {
+              const isPeak = peak?.month === item.month
+              return <tr key={item.month} className={isPeak ? 'peak' : undefined}>
+                <td>{item.month} 月{isPeak && <span className="annual-peak">最高</span>}</td>
+                <td className="num in">{listAmount(item.incomeCents)}</td>
+                <td className="num">{listAmount(item.expenseCents)}</td>
+                <td className="num">{listAmount(item.netCents, true)}</td>
+              </tr>
+            })}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+}
+
+type ReportPeriod = 'week' | 'month' | 'year'
+
+function Report({ month, period, setPeriod }: { month: string; period: ReportPeriod; setPeriod: (period: ReportPeriod) => void }) {
   const { snapshot, look, toast } = useApp()
   const today = todayISO()
   const current = month === today.slice(0, 7)
-  const [period, setPeriod] = useState<'week' | 'month'>('month')
+  const year = Number(month.slice(0, 4))
   const [theme, setTheme] = useState<'paper' | 'charcoal'>(resolveSkin(look.skin) === 'night' ? 'charcoal' : 'paper')
+  const isYear = period === 'year'
   const to = current && period === 'week' ? today : `${month}-${String(daysInMonth(month)).padStart(2, '0')}`
   const from = period === 'week' ? addDays(to, -6) : `${month}-01`
-  const report = aggregateReport(snapshot.transactions, snapshot.journalEntries, snapshot.categories, from, to, period === 'week' ? '周报' : '月报')
+  const annual = useMemo(
+    () => (isYear ? aggregateAnnualReport(snapshot.transactions, snapshot.journalEntries, snapshot.categories, year) : null),
+    [isYear, snapshot.transactions, snapshot.journalEntries, snapshot.categories, year]
+  )
+  const report = useMemo(
+    () => annual ?? aggregateReport(snapshot.transactions, snapshot.journalEntries, snapshot.categories, from, to, period === 'week' ? '周报' : '月报'),
+    [annual, snapshot.transactions, snapshot.journalEntries, snapshot.categories, from, to, period]
+  )
   const [closing, setClosing] = useState(report.closing)
   const [busy, setBusy] = useState(false)
-  useEffect(() => setClosing(report.closing), [report.closing, from, to])
+  useEffect(() => setClosing(report.closing), [report.closing, from, to, isYear, year])
   const full = { ...report, closing }
   const polish = async () => {
     setBusy(true)
-    const result = await polishReportClosing({ periodLabel: `${dayLabel(from)}到${dayLabel(to)}`, incomeCents: report.incomeCents, expenseCents: report.expenseCents, netCents: report.netCents, highlights: report.highlights.slice(0, 5).map((item) => item.title) }, await repository.getMeta<AIConfig>('aiConfig'))
+    const result = await polishReportClosing({ periodLabel: isYear ? `${year}年` : `${dayLabel(from)}到${dayLabel(to)}`, incomeCents: report.incomeCents, expenseCents: report.expenseCents, netCents: report.netCents, highlights: report.highlights.slice(0, 5).map((item) => item.title) }, await repository.getMeta<AIConfig>('aiConfig'))
     setClosing(result.text); setBusy(false)
     toast(result.usedFallback ? '没有可用的大模型，换了一句本地结语' : '结语改好了')
   }
-  const copy = async () => { try { await navigator.clipboard.writeText(markdownReport(full)); toast('Markdown 已复制') } catch { toast('浏览器不让复制，换成导出图片试试') } }
+  const copy = async () => {
+    try {
+      const text = annual ? markdownAnnualReport({ ...annual, closing }) : markdownReport(full)
+      await navigator.clipboard.writeText(text)
+      toast(annual ? '年度 Markdown 已复制' : 'Markdown 已复制')
+    } catch { toast('浏览器不让复制，换成导出图片试试') }
+  }
   const poster = async () => {
     try {
-      const sample = `日拾${full.closing}${full.topCategories.map((item) => item.name).join('')}${full.highlights.map((item) => item.title).join('')}支出落在这些地方值得记住这一段的净结余`
+      const sample = `日拾${full.closing}${full.topCategories.map((item) => item.name).join('')}${full.highlights.map((item) => item.title).join('')}支出落在这些地方值得记住这一段的净结余年度报告储蓄率月度收支最高主要支出分类最大五笔值得的花费无消费天数有意义的事`
       // 海报改用常规文楷，不再载入粗体 CSS。数字字体带视觉尺寸且另起名字，导出时才载入，不顶替界面上的
       // 上次断网没下载下来的字体不会自己重试，换一个新的
       const loaded = [...document.fonts].find((font) => font.family.includes(POSTER_NUMBER))
       if (loaded?.status === 'error') document.fonts.delete(loaded)
       if (!loaded || loaded.status === 'error') document.fonts.add(new FontFace(POSTER_NUMBER, `url(${posterNumber})`, { weight: '200 800' }))
       const fonts = await Promise.allSettled(['400 42px "LXGW WenKai"', '400 17px "Noto Sans SC Variable"', `500 64px "${POSTER_NUMBER}"`].map((font) => document.fonts.load(font, `${sample}¥0123456789`)))
-      await downloadBlob(await renderReportPoster(full, { theme }), `日拾-${from}-${to}.png`)
+      if (annual) {
+        await downloadBlob(await renderAnnualReportPoster({ ...annual, closing }, { theme }), `日拾-${year}年度报告.png`)
+      } else {
+        await downloadBlob(await renderReportPoster(full, { theme }), `日拾-${from}-${to}.png`)
+      }
       // 断网时字体可能下载不到，图照样导出
-      toast(fonts.some((item) => item.status === 'rejected') ? '图片已导出，有的字体没下载下来，用了系统字体' : '图片已导出')
+      toast(fonts.some((item) => item.status === 'rejected') ? '图片已导出，有的字体没下载下来，用了系统字体' : (annual ? '年度海报已导出' : '图片已导出'))
     } catch (error) { toast(error instanceof Error ? error.message : '图片没有导出来') }
   }
-  return <section className="card wide rpt">
-    <div><h2>{period === 'week' ? '这七天' : `${Number(month.slice(5))}月`}，装订成一页</h2><p className="mu sm">{dayLabel(from)}到{dayLabel(to)}，{qty(report.transactionCount, '笔账')}，{qty(report.highlights.length, '件有意义的事')}</p><p className="quote">{closing}</p></div>
-    <div>
-      <div className="ctl" style={{ marginBottom: 10 }}><Seg label="报告范围" value={period} options={[['week', '近 7 天'], ['month', current ? '本月' : '整月']]} onChange={setPeriod} /><Seg label="图片底色" value={theme} options={[['paper', '浅色'], ['charcoal', '深色']]} onChange={setTheme} /></div>
-      <div className="ctl"><Button kind="ghost" disabled={busy} onClick={() => void polish()}>{busy ? '正在润色' : '润色结语'}</Button><Button kind="ghost" onClick={() => void copy()}>复制 Markdown</Button><Button kind="pri" onClick={() => void poster()}>导出图片</Button></div>
+  return <section className={`card wide rpt${isYear ? ' is-year' : ''}`}>
+    <div className="rpt-head">
+      <div><h2>{isYear ? `${year} 年，装订成一页` : `${period === 'week' ? '这七天' : `${Number(month.slice(5))}月`}，装订成一页`}</h2><p className="mu sm">{isYear ? `${year}-01-01 到 ${year}-12-31` : `${dayLabel(from)}到${dayLabel(to)}`}，{qty(report.transactionCount, '笔账')}，{qty(report.highlights.length, '件有意义的事')}</p><p className="quote">{closing}</p></div>
+      <div>
+        <div className="ctl" style={{ marginBottom: 10 }}><Seg label="报告范围" value={period} options={[['week', '近 7 天'], ['month', current ? '本月' : '整月'], ['year', '年度']]} onChange={setPeriod} /><Seg label="图片底色" value={theme} options={[['paper', '浅色'], ['charcoal', '深色']]} onChange={setTheme} /></div>
+        <div className="ctl"><Button kind="ghost" disabled={busy} onClick={() => void polish()}>{busy ? '正在润色' : '润色结语'}</Button><Button kind="ghost" onClick={() => void copy()}>复制 Markdown</Button><Button kind="pri" onClick={() => void poster()}>{isYear ? '导出年度海报' : '导出图片'}</Button></div>
+      </div>
     </div>
+    {annual && <AnnualDetail report={annual} />}
   </section>
 }
 
 export function InsightsPage({ month, setMonth }: { month: string; setMonth: (month: string) => void }) {
   const { snapshot, ix, go } = useApp()
   const [mode, setMode] = useState<'spend' | 'balance'>('spend')
+  const [period, setPeriod] = useState<ReportPeriod>('month')
   const page = useSlip<HTMLDivElement>(month)
   const today = todayISO()
   const isCurrent = month === today.slice(0, 7)
@@ -136,6 +225,7 @@ export function InsightsPage({ month, setMonth }: { month: string; setMonth: (mo
       <PageHead sub={monthLabel(month)} title="这个月还没有支出">{stepper}</PageHead>
       <Card><Empty title="这个月还没有支出"><p style={{ marginTop: 14 }}><Button kind="pri" onClick={() => go('today', 'cin')}>去记一笔</Button></p></Empty></Card>
       <Card title="近六个月的收入和支出"><MonthsChart data={months} current={month} /></Card>
+      <div style={{ marginTop: 'calc(14px * var(--gap))' }}><Report month={month} period={period} setPeriod={setPeriod} /></div>
     </div>
   }
 
@@ -221,7 +311,7 @@ export function InsightsPage({ month, setMonth }: { month: string; setMonth: (mo
         const over = used > budget
         return <div className="hb cat" key={item.id}><Duo name={badge.icon} color={badge.color} /><span>{item.name}</span><span className="v num">{wholeYuan(used)}<small>/ {wholeYuan(budget)}</small></span><Meter thin value={used / budget * 100} color={over ? 'var(--bad)' : badge.color} />{over && <span className="x bad">超了 {wholeYuan(used - budget)}</span>}</div>
       })}</div> : <p className="mu">还没有给分类定预算。<button type="button" className="link" onClick={() => go('settings', 'budget')}>去设置</button></p>}</Card>
-      <Report month={month} />
+      <Report month={month} period={period} setPeriod={setPeriod} />
     </div>
   </div>
 }

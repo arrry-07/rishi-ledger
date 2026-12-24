@@ -1,4 +1,4 @@
-import type { ReportSummary } from './aggregator'
+import type { AnnualReport, ReportSummary } from './aggregator'
 import { categoryLook } from '../../lib/categoryLook'
 import { formatCents } from '../money'
 
@@ -162,4 +162,123 @@ export function renderReportPoster(summary: ReportSummary, options: PosterOption
   y = Math.max(y + 24, 800)
   for (const word of words.slice(0, 3)) { context.fillText(word, 48, y); y += 28 }
   return new Promise((resolve, reject) => canvas.toBlob((blob) => blob ? resolve(blob) : reject(new Error('周报海报导出失败')), 'image/png'))
+}
+
+const ANNUAL_PALETTE = {
+  paper: { background: '#faf7f2', accent: '#b83825', ink: '#251f19', muted: '#66584e', line: '#ddd3c6', surface: '#f1e9de', income: '#427565' },
+  charcoal: { background: '#181715', accent: '#e56b55', ink: '#f2e7db', muted: '#c2b3a4', line: '#483e35', surface: '#29241f', income: '#86b6a2' }
+}
+
+function posterText(value: string, limit: number): string {
+  const characters = Array.from(value.replace(/\s+/g, ' ').trim())
+  return characters.length > limit ? `${characters.slice(0, limit - 1).join('')}…` : characters.join('')
+}
+
+export function renderAnnualReportPoster(report: AnnualReport, options: PosterOptions = { theme: 'paper' }): Promise<Blob> {
+  const scale = options.scale ?? 2
+  const width = 720
+  const height = 1160
+  const canvas = document.createElement('canvas')
+  canvas.width = width * scale
+  canvas.height = height * scale
+  const ctx = canvas.getContext('2d')
+  if (!ctx) return Promise.reject(new Error('当前浏览器不支持 Canvas'))
+  const palette = ANNUAL_PALETTE[options.theme]
+  const title = '"LXGW WenKai", "Noto Serif SC", Georgia, serif'
+  const number = `"${POSTER_NUMBER}", "Newsreader Variable", Georgia, serif`
+  const body = '"Noto Sans SC Variable", "Microsoft YaHei", system-ui, sans-serif'
+  const percent = new Intl.NumberFormat('zh-CN', { style: 'percent', maximumFractionDigits: 1 })
+
+  ctx.scale(scale, scale)
+  ctx.fillStyle = palette.background
+  ctx.fillRect(0, 0, width, height)
+  ctx.fillStyle = palette.accent
+  ctx.fillRect(48, 45, 44, 4)
+  ctx.fillStyle = palette.ink
+  ctx.font = `400 42px ${title}`
+  ctx.fillText(`日拾 · ${report.year} 年度报告`, 48, 102, 624)
+
+  ctx.fillStyle = palette.surface
+  fillRoundRect(ctx, 48, 134, 624, 166, 16)
+  ctx.fillStyle = palette.muted
+  ctx.font = `400 17px ${body}`
+  ctx.fillText('年度净结余', 72, 169)
+  ctx.fillStyle = palette.ink
+  ctx.font = `500 55px ${number}`
+  ctx.fillText(formatCents(report.netCents, true), 72, 225, 576)
+  const metrics = [
+    `收入 ${formatCents(report.incomeCents)}`,
+    `支出 ${formatCents(report.expenseCents)}`,
+    `储蓄率 ${report.savingsRate == null ? '—' : percent.format(report.savingsRate)}`
+  ]
+  ctx.font = `400 17px ${body}`
+  metrics.forEach((label, index) => ctx.fillText(label, 72 + index * 198, 269, 180))
+
+  ctx.font = `400 25px ${title}`
+  ctx.fillText('月度收支', 48, 350)
+  ctx.font = `400 16px ${body}`
+  ctx.fillStyle = palette.income
+  ctx.fillText('收入', 552, 350)
+  ctx.fillStyle = palette.accent
+  ctx.fillText('支出', 620, 350)
+  const maxCents = Math.max(1, ...report.monthlyTrend.map((item) => Math.max(item.incomeCents, item.expenseCents)))
+  ctx.fillStyle = palette.line
+  ctx.fillRect(48, 506, 624, 1)
+  for (const item of report.monthlyTrend) {
+    const x = 48 + (item.month - 1) * 52
+    const incomeHeight = 126 * item.incomeCents / maxCents
+    const expenseHeight = 126 * item.expenseCents / maxCents
+    ctx.fillStyle = palette.income
+    ctx.fillRect(x + 11, 506 - incomeHeight, 13, incomeHeight)
+    ctx.fillStyle = palette.accent
+    ctx.fillRect(x + 28, 506 - expenseHeight, 13, expenseHeight)
+    ctx.fillStyle = palette.muted
+    ctx.textAlign = 'center'
+    ctx.fillText(`${item.month}月`, x + 26, 530)
+  }
+  ctx.textAlign = 'left'
+  const peak = report.highestExpenseMonth
+  ctx.fillText(peak ? `${peak.month} 月支出最高 · ${formatCents(peak.expenseCents)}` : '全年无支出记录', 48, 562)
+
+  ctx.fillStyle = palette.line
+  ctx.fillRect(48, 583, 624, 1)
+  ctx.fillStyle = palette.ink
+  ctx.font = `400 24px ${title}`
+  ctx.fillText('主要支出分类', 48, 621)
+  ctx.fillText('最大五笔支出', 378, 621)
+  ctx.font = `400 16px ${body}`
+  const drawRows = (rows: Array<{ label: string; amount: string }>, x: number) => {
+    if (!rows.length) ctx.fillText('还没有支出', x, 654)
+    rows.forEach(({ label, amount }, index) => {
+      const y = 654 + index * 28
+      ctx.textAlign = 'left'
+      ctx.fillText(label, x, y, 158)
+      ctx.textAlign = 'right'
+      ctx.fillText(amount, x + 294, y, 130)
+    })
+    ctx.textAlign = 'left'
+  }
+  drawRows(report.topCategories.map((item) => ({ label: posterText(item.name, 9), amount: `${formatCents(item.cents)} · ${percent.format(item.share)}` })), 48)
+  drawRows(report.largestExpenses.map((item) => ({ label: posterText(item.note, 9) || item.date, amount: formatCents(item.amountCents) })), 378)
+
+  ctx.fillStyle = palette.line
+  ctx.fillRect(48, 816, 624, 1)
+  ctx.fillStyle = palette.ink
+  ctx.font = `400 17px ${body}`
+  ctx.fillText(`值得的花费 ${report.worthyCount} 笔 · 占支出笔数的 ${percent.format(report.worthyShare)}`, 48, 849)
+  const coverage = report.noSpendCoverage
+  ctx.fillText(coverage ? `无消费 ${report.noSpendDays} 天 · 统计范围 ${coverage.from} 至 ${coverage.to}` : '无消费天数 · 暂无可统计的交易日期', 48, 878)
+
+  ctx.font = `400 24px ${title}`
+  ctx.fillText('有意义的事', 48, 934)
+  ctx.font = `400 17px ${body}`
+  if (!report.highlights.length) ctx.fillText('还没有高光记事', 48, 968)
+  report.highlights.slice(0, 3).forEach((item, index) => {
+    ctx.fillText(`${item.date} · ${posterText(item.title, 24) || '记事'}`, 48, 968 + index * 28, 624)
+  })
+  ctx.fillStyle = palette.accent
+  ctx.font = `400 22px ${title}`
+  ctx.fillText(posterText(report.closing, 28), 48, 1104, 624)
+
+  return new Promise((resolve, reject) => canvas.toBlob((blob) => blob ? resolve(blob) : reject(new Error('年度报告海报导出失败')), 'image/png'))
 }

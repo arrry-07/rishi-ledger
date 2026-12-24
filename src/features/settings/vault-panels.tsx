@@ -8,6 +8,7 @@ import { LedgerRuleError, recentlyDeleted, repository, snapshotEpoch, snapshotSy
 import { parseAlipayCsv } from '../../domain/csv/alipayParser'
 import { deduplicateTransactions, type ImportedTransaction } from '../../domain/csv/deduplicator'
 import { parseWechatCsv } from '../../domain/csv/wechatParser'
+import { exportTransactionsCsv } from '../../domain/export/csvExporter'
 import { cloudSync } from '../../domain/sync/cloudSync'
 import { bindDirectoryAndSync, supportsDirectorySync } from '../../domain/sync/fileSystemSync'
 import { decodeQrChunksWithPassword, encodeQrChunksWithPassword, parseQrPayloads, qrDataUrl, type QrChunk } from '../../domain/sync/qrTransfer'
@@ -52,6 +53,22 @@ export function BackupPanel() {
       return
     }
     toast('JSON 已导出，不含图片')
+  }
+  const exportCsv = async () => {
+    try {
+      const expectedEpoch = snapshotEpoch(snapshot)
+      const fresh = await repository.snapshot()
+      if (snapshotEpoch(fresh) !== expectedEpoch) {
+        await refresh()
+        toast('账本已在别处更换，请刷新后重新导出')
+        return
+      }
+      const blob = exportTransactionsCsv(fresh.transactions, { categories: fresh.categories, accounts: fresh.accounts })
+      await downloadBlob(blob, `日拾账目-${todayISO()}.csv`)
+      toast('CSV 已导出，可用 Excel 或 WPS 打开')
+    } catch (error) {
+      toast(reason(error, 'CSV 没有导出来'))
+    }
   }
   const exportZip = async () => {
     const expectedEpoch = snapshotEpoch(snapshot)
@@ -123,6 +140,7 @@ export function BackupPanel() {
     <Card>
       <Row title="存一份完整的" hint={`账目、记事和照片都在里面。${typeof last === 'number' ? `上次备份：${dayLabel(toISO(new Date(last)))}` : '还没有备份过'}`}><Button kind="pri" onClick={() => void exportZip()}>下载 ZIP</Button></Row>
       <Row title="只要文字" hint="不含照片，文件小"><Button onClick={() => void exportJson()}>下载 JSON</Button></Row>
+      <Row title="导出 CSV 表格" hint="全部有效账目，带 UTF-8 BOM，Excel / WPS 直接打开"><Button onClick={() => void exportCsv()}>导出 CSV</Button></Row>
       <Row title="从备份恢复" hint="ZIP 或 JSON，按更新时间和现在的账本合并，删掉的不会回来"><FileButton accept=".json,.zip,application/json,application/zip" onFile={(file) => void restore(file)}>选择文件</FileButton></Row>
       <Row title="同步文件夹" hint={nativeAndroid ? '安卓应用不支持直接绑定系统文件夹，请改用「账号和同步」或上方「下载 ZIP」备份。' : '选一个网盘文件夹，两台电脑都指向它'}><Button disabled={!canDirectorySync} onClick={() => void sync()}>{canDirectorySync ? '选择文件夹' : nativeAndroid ? '安卓应用不支持' : '这个浏览器不支持'}</Button></Row>
       {message && <p className="msg" role="status">{message}</p>}
