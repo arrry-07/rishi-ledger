@@ -1,4 +1,26 @@
+import groovy.json.JsonSlurper
+
 apply plugin: 'com.android.application'
+
+def pkgFile = file('../../package.json')
+def pkgVersion = pkgFile.exists() ? (new JsonSlurper().parseText(pkgFile.text)?.version ?: '0.1.0') : '0.1.0'
+def resolvedVersionName = (project.findProperty('rishiVersionName') ?: System.getenv('RISHI_VERSION_NAME') ?: pkgVersion).toString().trim()
+def semverMatcher = (resolvedVersionName =~ /^v?(\d+)\.(\d+)\.(\d+)/)
+def computedVersionCode = semverMatcher.find()
+    ? (semverMatcher.group(1).toInteger() * 10000 + semverMatcher.group(2).toInteger() * 100 + semverMatcher.group(3).toInteger())
+    : 1
+def resolvedVersionCode = (project.findProperty('rishiVersionCode') ?: System.getenv('RISHI_VERSION_CODE') ?: computedVersionCode).toString().toInteger()
+
+def keystorePath = (project.findProperty('androidKeystorePath') ?: System.getenv('ANDROID_KEYSTORE_PATH') ?: '').toString().trim()
+def keystorePassword = (project.findProperty('androidKeystorePassword') ?: System.getenv('ANDROID_KEYSTORE_PASSWORD') ?: '').toString()
+def keyAliasName = (project.findProperty('androidKeyAlias') ?: System.getenv('ANDROID_KEY_ALIAS') ?: '').toString().trim()
+def keyPasswordValue = (project.findProperty('androidKeyPassword') ?: System.getenv('ANDROID_KEY_PASSWORD') ?: '').toString()
+def hasReleaseSigning = keystorePath && file(keystorePath).exists() && keystorePassword && keyAliasName && keyPasswordValue
+def requireReleaseSigning = (System.getenv('RISHI_REQUIRE_RELEASE_SIGNING') ?: '').equalsIgnoreCase('true')
+
+if (requireReleaseSigning && !hasReleaseSigning) {
+    throw new GradleException('Missing Android release signing configuration (ANDROID_KEYSTORE_PATH / PASSWORD / ALIAS / KEY_PASSWORD).')
+}
 
 android {
     namespace = "dev.rishi.ledger"
@@ -7,8 +29,8 @@ android {
         applicationId "dev.rishi.ledger"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 1
-        versionName "1.0"
+        versionCode resolvedVersionCode
+        versionName resolvedVersionName
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
@@ -16,8 +38,21 @@ android {
             ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
+    signingConfigs {
+        if (hasReleaseSigning) {
+            release {
+                storeFile file(keystorePath)
+                storePassword keystorePassword
+                keyAlias keyAliasName
+                keyPassword keyPasswordValue
+            }
+        }
+    }
     buildTypes {
         release {
+            if (hasReleaseSigning) {
+                signingConfig signingConfigs.release
+            }
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
         }

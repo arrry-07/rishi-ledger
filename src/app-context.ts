@@ -2,6 +2,7 @@ import { createContext, useContext } from 'react'
 import type { DueRule } from './domain/recurring/scheduler'
 import type { CloudSyncState } from './domain/sync/cloudSync'
 import type { JournalEntry, LedgerSnapshot, Transaction } from './domain/types'
+import type { UpdateCheckResult } from './lib/appUpdate'
 import type { LedgerIndex } from './lib/ledger'
 import type { Look } from './lib/look'
 
@@ -34,6 +35,13 @@ export interface AppContextValue {
   syncState: CloudSyncState
   /** 到期等用户决定的固定收支 */
   dueRules: DueRule[]
+  appVersion: string
+  appBuild: string | null
+  appUpdate: UpdateCheckResult | null
+  checkingUpdate: boolean
+  dismissedUpdateVersion: string | null
+  checkUpdate: (options?: { silent?: boolean }) => Promise<UpdateCheckResult>
+  dismissUpdate: (version: string) => void
 }
 
 export const AppContext = createContext<AppContextValue | null>(null)

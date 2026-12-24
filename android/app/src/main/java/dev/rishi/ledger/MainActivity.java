@@ -39,6 +39,7 @@ public class MainActivity extends BridgeActivity {
     @Override
     public void onCreate(Bundle savedInstanceState) {
         registerPlugin(SystemBarThemePlugin.class);
+        registerPlugin(ExternalBrowserPlugin.class);
         SharedPreferences prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
         lastStatusColor = prefs.getInt(KEY_STATUS_COLOR, DEFAULT_STATUS_COLOR);
         lastNavColor = prefs.getInt(KEY_NAV_COLOR, DEFAULT_NAV_COLOR);

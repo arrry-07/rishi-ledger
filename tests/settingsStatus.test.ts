@@ -17,10 +17,29 @@ const withMeta = (key: string, value: unknown): LedgerSnapshot => ({ ...demo, me
 const ownTx = (date: string): Transaction => ({ id: `own-${date}`, date, time: '08:00', type: 'expense', amountCents: 100, categoryId: 'cat-food', accountId: 'account-wechat', note: 'test', tags: [], worthy: false, source: 'manual', updatedAt: 1, deletedAt: null })
 
 describe('设置目录', () => {
-  it('十三项，地址不重复，每项都有当前状态', () => {
-    expect(SECTIONS.map((item) => item.id)).toEqual(['budget', 'accounts', 'repeat', 'read', 'backup', 'bin', 'sync', 'move', 'import', 'look', 'lock', 'keys', 'reset'])
+  it('十四项，地址不重复，每项都有当前状态', () => {
+    expect(SECTIONS.map((item) => item.id)).toEqual(['budget', 'accounts', 'repeat', 'read', 'backup', 'bin', 'sync', 'move', 'import', 'look', 'lock', 'keys', 'about', 'reset'])
     for (const item of SECTIONS) expect(status(item.id).text, item.name).not.toBe('')
     expect(sectionOf('没有这项')).toBeUndefined()
+  })
+  it('版本与更新：默认显示当前版本号，有新版本时显示提醒', () => {
+    expect(statusOf('about', { snapshot: demo, ix: buildIndex(demo), look, hasPin: false, syncState: off, appVersion: '0.1.0' })).toEqual({ text: 'v0.1.0' })
+    expect(statusOf('about', {
+      snapshot: demo,
+      ix: buildIndex(demo),
+      look,
+      hasPin: false,
+      syncState: off,
+      appVersion: '0.1.0',
+      appUpdate: {
+        status: 'update-available',
+        currentVersion: '0.1.0',
+        currentBuild: '100',
+        releasesUrl: 'https://github.com/arrry-07/rishi-ledger/releases',
+        checkedAt: 1,
+        latest: { tagName: 'v0.2.0', version: '0.2.0', name: '日拾 v0.2.0', body: '', htmlUrl: 'https://github.com/arrry-07/rishi-ledger/releases/tag/v0.2.0', publishedAt: null, prerelease: false, apk: null }
+      }
+    })).toEqual({ text: '有新版本 v0.2.0' })
   })
   it('备份：纯演示和首条不满 7 天不标红，满 7 天或超过 7 天没备份标红', () => {
     expect(status('backup')).toEqual({ text: '还没备份过', bad: false })

@@ -1,10 +1,19 @@
+import { readFileSync } from 'node:fs'
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 import { VitePWA } from 'vite-plugin-pwa'
 import { localApiProxy } from './vite.local-api'
 
+const pkg = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8')) as { version?: string }
+const appVersion = (process.env.VITE_APP_VERSION || pkg.version || '0.0.0').trim()
+const githubRepo = (process.env.VITE_GITHUB_REPO || 'arrry-07/rishi-ledger').trim()
+
 export default defineConfig({
+  define: {
+    __APP_VERSION__: JSON.stringify(appVersion),
+    __GITHUB_REPO__: JSON.stringify(githubRepo)
+  },
   // 新版接管时会清理旧预缓存。让仍在编辑的旧页面无需再下载上一版的 JS。
   build: { rollupOptions: { output: { inlineDynamicImports: true } } },
   plugins: [

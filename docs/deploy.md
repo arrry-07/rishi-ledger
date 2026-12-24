@@ -68,6 +68,20 @@ npx wrangler dev --local --ip 127.0.0.1 --port 49174 --inspector-port 49175 --pe
 | 更新后还是旧页面 | 联网并保存手头的内容后刷新。首次刷新可能刚触发下载，等新版接管后再刷新即可 |
 | 新版有问题 | Deployments 里找到上一个版本，选回滚 |
 
+## Android APK 与 GitHub Release 发布
+
+版本号以根目录 `package.json` 的 `version` 为唯一真源；`android/app/build.gradle` 会自动同步 `versionName` 并按 `major * 10000 + minor * 100 + patch` 计算 `versionCode`。
+
+1. 更新 `package.json` 中的 `version`（例如改为 `0.2.0`），提交并合并到 `master`。
+2. 推送匹配的语义化版本标签即可自动触发 `.github/workflows/release.yml`：
+   ```sh
+   git tag v0.2.0
+   git push origin v0.2.0
+   ```
+3. 工作流会依次执行：校验标签与 `package.json` 一致 → `npm run typecheck && npm test` → 构建生产端前端（读取仓库变量 `VITE_API_ORIGIN`）→ `npx cap sync android` → 使用 GitHub Secrets 中的正式签名密钥构建 `assembleRelease` → `apksigner` 验签并生成 `SHA256SUMS.txt` → 自动创建/更新 GitHub Release 并上传 `rishi-android-vX.Y.Z.apk` 与校验和文件。
+4. 仓库需配置以下 GitHub Secrets（勿提交密钥文件入库）：`ANDROID_KEYSTORE_BASE64`、`ANDROID_KEYSTORE_PASSWORD`、`ANDROID_KEY_ALIAS`、`ANDROID_KEY_PASSWORD`；可选配置 Repository Variable `VITE_API_ORIGIN`。
+5. 应用内检查更新位于「设置 → 版本与更新」：Android 客户端启动时会按 12 小时节流静默检查一次最新正式 Release，发现新版本后在今日页提醒卡与设置目录提示，点击可查看更新说明并跳转下载新版本 APK。
+
 ## 想让 AI 带着做
 
 把下面这段发给任意能看网页的 AI：

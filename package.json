@@ -1,7 +1,7 @@
 {
   "name": "rishi-ledger",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.2.0",
   "license": "MIT",
   "type": "module",
   "scripts": {
@@ -12,7 +12,9 @@
     "typecheck": "tsc -b",
     "test:e2e": "playwright test",
     "android:sync": "npm run build && npx cap sync android",
-    "android:apk": "npm run android:sync && cd android && gradlew assembleDebug"
+    "android:apk": "npm run android:sync && cd android && gradlew assembleDebug",
+    "android:apk:release": "npm run android:sync && cd android && gradlew assembleRelease",
+    "release:meta": "node scripts/release-meta.mjs"
   },
   "dependencies": {
     "@capacitor/app": "^8.1.3",

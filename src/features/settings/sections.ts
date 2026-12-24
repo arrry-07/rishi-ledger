@@ -7,12 +7,13 @@ import { recentlyDeleted } from '../../db/repository'
 import { netWorthCents } from '../../domain/money'
 import type { LedgerSnapshot } from '../../domain/types'
 import { backupAlert } from '../../lib/backup'
+import { BUILD_APP_VERSION, type UpdateCheckResult } from '../../lib/appUpdate'
 import { qty, wholeYuan } from '../../lib/format'
 import type { LedgerIndex } from '../../lib/ledger'
 import { SKINS, type Look } from '../../lib/look'
 import { isNativeAndroid } from '../../lib/nativeAndroid'
 
-export type SectionId = 'budget' | 'accounts' | 'repeat' | 'read' | 'backup' | 'bin' | 'sync' | 'move' | 'import' | 'look' | 'lock' | 'keys' | 'reset'
+export type SectionId = 'budget' | 'accounts' | 'repeat' | 'read' | 'backup' | 'bin' | 'sync' | 'move' | 'import' | 'look' | 'lock' | 'keys' | 'about' | 'reset'
 export interface Section { id: SectionId; name: string; hint: ReactNode; icon: IconName; color: string }
 
 /** 开着云同步时账目另有一份，照片没有。说法和今日页的备份提醒一致。 */
@@ -43,7 +44,8 @@ export const GROUPS: Array<{ name: string; items: Section[] }> = [
   { name: '外观和隐私', items: [
     { id: 'look', name: '外观', hint: '随时可以换，不影响数据。', icon: 'look', color: 'var(--i-plum)' },
     { id: 'lock', name: '隐私锁', hint: '离开页面再回来要输 PIN。PIN 只存在这台设备上，忘了没法找回，请先备份。', icon: 'lock', color: 'var(--i-plum)' },
-    { id: 'keys', name: '快捷键', hint: '打字的时候不会触发。按问号随时打开这张表。', icon: 'keys', color: 'var(--i-plum)' }
+    { id: 'keys', name: '快捷键', hint: '打字的时候不会触发。按问号随时打开这张表。', icon: 'keys', color: 'var(--i-plum)' },
+    { id: 'about', name: '版本与更新', hint: '查看当前版本，从 GitHub Releases 检查安卓客户端新版本。', icon: 'update', color: 'var(--i-plum)' }
   ] },
   { name: '', items: [
     { id: 'reset', name: '重新开始', hint: '', icon: 'reset', color: 'var(--bad)' }
@@ -55,12 +57,12 @@ export const sectionOf = (id: string | undefined): Section | undefined => SECTIO
 export const KEYS = [['写一段话', 'N'], ['记下', 'Ctrl ↵'], ['搜索和命令', 'Ctrl K 或 /'], ['切换页面', '1 到 6'], ['前后一天或一个月', '← →'], ['回到今天', 'T'], ['换风格', 'S'], ['关掉弹层', 'Esc'], ['打开这张表', '?']] as const
 
 export interface Status { text: string; bad?: boolean }
-interface Now { snapshot: LedgerSnapshot; ix: LedgerIndex; look: Look; hasPin: boolean; syncState: CloudSyncState; now?: number }
+interface Now { snapshot: LedgerSnapshot; ix: LedgerIndex; look: Look; hasPin: boolean; syncState: CloudSyncState; now?: number; appVersion?: string; appUpdate?: UpdateCheckResult | null }
 
 const MODE_NAMES = { zhipu: '智谱', rules: '本地规则', local: '本机接口', custom: '自己的 Key' }
 
 /** 目录每一行右边的当前状态。红色只给真出了问题的：没备份、同步出错。 */
-export function statusOf(id: SectionId, { snapshot, ix, look, hasPin, syncState, now }: Now): Status {
+export function statusOf(id: SectionId, { snapshot, ix, look, hasPin, syncState, now, appVersion, appUpdate }: Now): Status {
   switch (id) {
     case 'budget': return { text: ix.budgetCents ? `每月 ${wholeYuan(ix.budgetCents)}` : '没定' }
     case 'accounts': return { text: `${qty(ix.accounts.length, '个')}，共 ${wholeYuan(netWorthCents(snapshot.accounts, snapshot.transactions))}` }
@@ -78,6 +80,7 @@ export function statusOf(id: SectionId, { snapshot, ix, look, hasPin, syncState,
     case 'look': return { text: SKINS.find((item) => item.id === look.skin)?.name ?? '' }
     case 'lock': return { text: hasPin ? '开着' : '没开' }
     case 'keys': return { text: qty(KEYS.length, '个') }
+    case 'about': return appUpdate?.status === 'update-available' ? { text: `有新版本 v${appUpdate.latest.version}` } : { text: `v${appVersion ?? BUILD_APP_VERSION}` }
     case 'reset': return { text: `${qty(ix.tx.length, '笔账')}，${qty(ix.journals.length, '条记事')}` }
   }
 }
