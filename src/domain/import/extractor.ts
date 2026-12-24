@@ -1,5 +1,7 @@
 import { decodeLedgerFile, parseCsvRows, type DetectedEncoding } from '../csv/encoding'
 import { parseStandardBillRows, type CsvParseOptions } from '../csv/sharedParser'
+import { parseBankTemplate } from './bankTemplateParser'
+import { maskIdentifiers } from './localFields'
 import { archiveBudget, isOle, readDocx, readXlsx, unpackZip } from './ooxml'
 import { extractPdf } from './pdfLoader'
 import type { Extraction, FileFormat, ImportEngines, ImportFile } from './types'
@@ -32,8 +34,7 @@ function standardOptions(rows: string[][]): CsvParseOptions | undefined {
   }
 }
 
-const sensitive = /订单|单号|流水号|交易号|卡号|账号|帐号|身份证|证件|手机号码?|手机$|电话(?:号码)?$|联系方式|order(?:id|no|number)|card|phone|mobile|identity|idnumber|accountnumber/i
-export const maskIdentifiers = (text: string) => text.replace(/(?:\d[ -]?){10,}\d[xX]?/g, '***')
+const sensitive = /订单|单号|流水(?:号|编号)?|交易(?:号|编号|序号|参考号)|参考号|凭证号|卡号|账号|帐号|身份证|证件|手机号码?|手机$|电话(?:号码)?$|联系方式|order(?:id|no|number)|card|phone|mobile|identity|idnumber|accountnumber/i
 
 // 返回原列号，避免删列后错把卡号等敏感列当作金额。
 export function safeColumnIndexes(rows: string[][], entireTable = false) {
@@ -59,8 +60,14 @@ async function loadXls(): Promise<NonNullable<ImportEngines['xls']>> {
 export async function extractFile(file: ImportFile, engines: ImportEngines = {}): Promise<Extraction> {
   const result: Extraction = { candidates: [], tables: [], texts: [], images: [], warnings: [] }
   const budget = archiveBudget()
-  async function table(rows: string[][], encoding: DetectedEncoding = 'utf-8') {
+  async function table(rows: string[][], name: string, encoding: DetectedEncoding = 'utf-8') {
     if (!rows.length) throw new Error('账单表格为空。')
+    const bank = await parseBankTemplate(rows, { filename: name })
+    if (bank) {
+      for (const candidate of bank) result.candidates.push(candidate)
+      if (!bank.length) result.warnings.push('账单没有已完成且计入收支的交易。')
+      return
+    }
     const options = standardOptions(rows)
     if (!options) result.tables.push(rows)
     else result.candidates.push(...(await parseStandardBillRows(rows, encoding, options)).rows)
@@ -84,10 +91,10 @@ export async function extractFile(file: ImportFile, engines: ImportEngines = {})
         break
       }
       case 'xlsx':
-        for (const rows of readXlsx(bytes, budget)) await table(rows)
+        for (const rows of readXlsx(bytes, budget)) await table(rows, name)
         break
       case 'xls':
-        for (const rows of await (engines.xls ?? await loadXls()).readXls(bytes)) await table(rows)
+        for (const rows of await (engines.xls ?? await loadXls()).readXls(bytes)) await table(rows, name)
         break
       case 'docx':
         result.texts.push(readDocx(bytes, budget))
@@ -106,7 +113,7 @@ export async function extractFile(file: ImportFile, engines: ImportEngines = {})
       case 'tsv': {
         const { text, encoding } = decodeLedgerFile(bytes)
         const rows = format === 'csv' ? parseCsvRows(text) : text.split(/\r?\n/).map(line => line.split('\t').map(s => s.trim())).filter(row => row.some(Boolean))
-        await table(rows, encoding)
+        await table(rows, name, encoding)
         break
       }
       default:
@@ -115,7 +122,7 @@ export async function extractFile(file: ImportFile, engines: ImportEngines = {})
   }
   await process(file)
   if (!result.candidates.length && !result.tables.length && !result.texts.some(s => s.trim()) && !result.images.length) {
-    throw new Error('文件中没有可读取的账单内容。')
+    throw new Error(result.warnings.at(-1) ?? '文件中没有可读取的账单内容。')
   }
   return result
 }

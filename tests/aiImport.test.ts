@@ -138,4 +138,45 @@ describe('导入 AI 外发范围', () => {
     expect(result.candidates).toHaveLength(1)
     expect(result.warnings[0]).toContain('部分识别')
   })
+
+  it('无 Key 时表格、文本与商户分类均用本地规则，不发网络请求', async () => {
+    const fetch = fake(() => { throw new Error('离线流程发出了网络请求') })
+    const context = { date: '2026-12-25', categories: ['交通出行', '餐饮'] }
+    const result = await runAIImport(data({
+      tables: [[['交易日期', '发生额', '商户名称'], ['2026-12-20', '-6.00', '合成地铁']]],
+      texts: ['12月21日 咖啡 20元\n地铁5元'], images: [new Blob(['synthetic'])]
+    }), { config: EMPTY_CONFIG, context })
+    expect(result.candidates.map(row => [row.date, row.category, row.amountCents])).toEqual([
+      ['2026-12-20', '交通出行', 600], ['2026-12-21', '餐饮', 2000], ['2026-12-21', '交通出行', 500]
+    ])
+    expect(result.warnings[0]).toContain('无法读取图片')
+    expect((await classifyMerchants([tx('瑞幸咖啡')], { context })).candidates[0].category).toBe('餐饮')
+    expect(fetch).not.toHaveBeenCalled()
+  })
+
+  it('文本已识别批次保留，429 后只离线处理剩余材料', async () => {
+    vi.useFakeTimers()
+    const fetch = fake(text => text === '2026-12-20 咖啡 10元'
+      ? { transactions: [{ sourceSnippet: text, date: '2026-12-20', amount: 10 }] }
+      : Response.json({}, { status: 429 }))
+    const pending = runAIImport(data({ texts: ['2026-12-20 咖啡 10元', '2026-12-21 地铁 4元', '2026-12-22 午饭 20元'] }), {
+      ...options, context: { categories: ['餐饮', '交通出行'] }
+    })
+    await vi.advanceTimersByTimeAsync(1600)
+    const result = await pending
+    expect(fetch).toHaveBeenCalledTimes(3)
+    expect(result.candidates.map(row => [row.source, row.date, row.amountCents])).toEqual([
+      ['file_ai', '2026-12-20', 1000], ['file_local', '2026-12-21', 400], ['file_local', '2026-12-22', 2000]
+    ])
+    expect(result.warnings[0]).toContain('429')
+  })
+
+  it('网络失败时通用银行表头以本地金额解析，不重试外发整表', async () => {
+    const fetch = vi.fn(async () => { throw new TypeError('offline') })
+    vi.stubGlobal('fetch', fetch)
+    const { candidates, warnings } = await runAIImport(data({ tables: [[['交易日期', '借方金额', '贷方金额'], ['2026-12-20', '', '20.12']]] }), options)
+    expect(fetch).toHaveBeenCalledOnce()
+    expect(candidates[0]).toMatchObject({ source: 'file_local', type: 'income', amountCents: 2012 })
+    expect(warnings[0]).toContain('连不上接口')
+  })
 })
