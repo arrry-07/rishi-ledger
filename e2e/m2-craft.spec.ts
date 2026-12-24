@@ -52,12 +52,17 @@ test.describe('M2 Wave 2 交互、声震、拾宝与手势验收', () => {
     const stage = app.locator('[data-shibao="stage"]')
     const avatar = app.locator('[data-shibao="avatar"]')
     const bubble = app.locator('[data-shibao="bubble"]')
+    const closeBtn = app.locator('[data-shibao="bubble-close"]')
     await expect(stage).toBeVisible()
     await expect(avatar).toBeVisible()
-    await expect(bubble).toBeVisible()
+    // 首屏默认不常驻展开宽气泡，避免遮挡内容区金额与图表
+    await expect(bubble).toHaveCount(0)
+    await expect(avatar).toHaveAttribute('aria-expanded', 'false')
 
-    // 连点 2 次触发 combo2，第 3 次触发 combo3
+    // 轻点展开，连点 2 次触发 combo2，第 3 次触发 combo3
     await avatar.click()
+    await expect(bubble).toBeVisible()
+    await expect(avatar).toHaveAttribute('aria-expanded', 'true')
     await avatar.click()
     await expect(stage).toHaveAttribute('data-pose', 'combo2')
     await expect(bubble).toContainText(/两枚小印|笃笃/)
@@ -65,13 +70,32 @@ test.describe('M2 Wave 2 交互、声震、拾宝与手势验收', () => {
     await expect(stage).toHaveAttribute('data-pose', 'combo3')
     await expect(bubble).toContainText(/第三枚印|鼻尖/)
 
-    // 点气泡里的「安静」按钮切到安静模式
+    // 手动点击气泡关闭按钮可立即收起
+    await closeBtn.click()
+    await expect(bubble).toHaveCount(0)
+
+    // 再次轻点展开，超过连击窗口后再次轻点可收起
+    await avatar.click()
+    await expect(bubble).toBeVisible()
+    await app.waitForTimeout(1300)
+    await avatar.click()
+    await expect(bubble).toHaveCount(0)
+
+    // 主动展开后约 4.5s 自动收起
+    await avatar.click()
+    await expect(bubble).toBeVisible()
+    await expect(bubble).toHaveCount(0, { timeout: 6000 })
+
+    // 点气泡里的「安静」按钮切到安静模式（连击 2 次保证 bubble action 为 quiet）
+    await avatar.click()
+    await avatar.click()
+    await expect(bubble).toBeVisible()
     await bubble.locator('[data-shibao-action="quiet"]').click()
     await expect(app.locator('.toast')).toContainText('拾宝已切到安静模式')
     await expect(bubble).toHaveCount(0)
     await expect(avatar).toBeVisible()
 
-    // 去设置 → 外观核对安静模式已同步并关闭，再验证默认气泡动作跳转
+    // 去设置 → 外观核对安静模式已同步并关闭，气泡仍默认收起，轻点后展开动作跳转
     await go(app, 'settings', 'look')
     const quietSwitch = app.getByRole('switch', { name: '拾宝安静模式' })
     const visibleSwitch = app.getByRole('switch', { name: '显示拾宝' })
@@ -80,6 +104,8 @@ test.describe('M2 Wave 2 交互、声震、拾宝与手势验收', () => {
 
     await quietSwitch.click()
     await expect(quietSwitch).toHaveAttribute('aria-checked', 'false')
+    await expect(bubble).toHaveCount(0)
+    await avatar.click()
     await expect(bubble).toBeVisible()
 
     const actionBtn = bubble.locator('[data-shibao-action]')
@@ -207,20 +233,31 @@ test.describe('M2 Wave 2 交互、声震、拾宝与手势验收', () => {
     const actsBox = await boxOf(app.locator('.top .acts'))
     const tabBox = await boxOf(app.locator('.tab'))
     const recBox = await boxOf(app.locator('.tab .rec'))
-    const stageBox = await boxOf(app.locator('[data-shibao="stage"]'))
-    const avatarBox = await boxOf(app.locator('[data-shibao="avatar"]'))
-    const bubbleBox = await boxOf(app.locator('[data-shibao="bubble"]'))
+    const stage = app.locator('[data-shibao="stage"]')
+    const avatar = app.locator('[data-shibao="avatar"]')
+    const bubble = app.locator('[data-shibao="bubble"]')
+    const stageBox = await boxOf(stage)
+    const avatarBox = await boxOf(avatar)
 
     // 顶栏品牌与右侧操作组互不重叠且不超出 360px
     expect(brandBox.x + brandBox.width).toBeLessThanOrEqual(actsBox.x + 1)
     expect(actsBox.x + actsBox.width).toBeLessThanOrEqual(360)
 
-    // 拾宝和气泡完全在视口内，且不遮挡顶栏与悬浮底栏/记一笔主按钮
+    // 首屏气泡默认收起，拾宝与悬浮底栏之间保持 10px 以上呼吸间隙
+    await expect(bubble).toHaveCount(0)
     expect(stageBox.x).toBeGreaterThanOrEqual(0)
     expect(stageBox.x + stageBox.width).toBeLessThanOrEqual(360)
     expect(avatarBox.y).toBeGreaterThanOrEqual(topBox.y + topBox.height)
-    expect(avatarBox.y + avatarBox.height).toBeLessThanOrEqual(tabBox.y)
-    expect(bubbleBox.y + bubbleBox.height).toBeLessThanOrEqual(tabBox.y)
+    expect(tabBox.y - (avatarBox.y + avatarBox.height)).toBeGreaterThanOrEqual(10)
     expect(avatarBox.y + avatarBox.height).toBeLessThanOrEqual(recBox.y)
+
+    // 轻点展开后气泡同样在 360px 视口内且不遮挡悬浮底栏
+    await avatar.click()
+    await expect(bubble).toBeVisible()
+    const expandedStageBox = await boxOf(stage)
+    const bubbleBox = await boxOf(bubble)
+    expect(expandedStageBox.x).toBeGreaterThanOrEqual(0)
+    expect(expandedStageBox.x + expandedStageBox.width).toBeLessThanOrEqual(360)
+    expect(tabBox.y - (bubbleBox.y + bubbleBox.height)).toBeGreaterThanOrEqual(10)
   })
 })

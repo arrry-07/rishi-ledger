@@ -17,6 +17,7 @@ import { quiet } from './motion'
 
 const AVATAR_SIZE = 44
 const PAD = 12
+const BUBBLE_AUTO_CLOSE_MS = 4500
 const ACTION_LABELS: Record<ShibaoAction, string> = {
   openImport: '导入',
   openBudget: '看预算',
@@ -43,7 +44,7 @@ function safeBounds(): Bounds {
   const maxX = Math.max(minX, width - AVATAR_SIZE - PAD)
   const minY = topRect ? Math.ceil(topRect.bottom) + 8 : 16
   const maxY = tabRect
-    ? Math.max(minY, Math.floor(tabRect.top) - AVATAR_SIZE - 10)
+    ? Math.max(minY, Math.floor(tabRect.top) - AVATAR_SIZE - 12)
     : Math.max(minY, height - AVATAR_SIZE - 20)
   return { minX, maxX, minY, maxY, width }
 }
@@ -201,12 +202,18 @@ function ShibaoPixelSvg({ mood, prop, pose }: { mood: ShibaoMood; prop: ShibaoPr
 export function ShibaoCompanion({ snapshot }: { snapshot: ShibaoSnapshot }) {
   const { shibaoPrefs, setShibaoPrefs, open, go, toast } = useApp()
   const [state, setState] = useState<ShibaoState>(initialShibaoState)
+  const [bubbleOpen, setBubbleOpen] = useState(false)
   const [pos, setPos] = useState<{ x: number; y: number } | null>(null)
   const [dockSide, setDockSide] = useState<'left' | 'right'>('right')
   const stageRef = useRef<HTMLDivElement>(null)
   const avatarRef = useRef<HTMLButtonElement>(null)
   const posRef = useRef<{ x: number; y: number } | null>(null)
   posRef.current = pos
+  const stateRef = useRef(state)
+  stateRef.current = state
+  const bubbleOpenRef = useRef(bubbleOpen)
+  bubbleOpenRef.current = bubbleOpen
+  const bubbleTimerRef = useRef<number | null>(null)
   const lastSeq = useRef(0)
   const xDriver = useRef<SpringDriver | null>(null)
   const yDriver = useRef<SpringDriver | null>(null)
@@ -235,6 +242,45 @@ export function ShibaoCompanion({ snapshot }: { snapshot: ShibaoSnapshot }) {
     setState((current) => nextShibaoState(current, event, Date.now()))
   }, [])
 
+  const clearBubbleTimer = useCallback(() => {
+    if (bubbleTimerRef.current !== null) {
+      window.clearTimeout(bubbleTimerRef.current)
+      bubbleTimerRef.current = null
+    }
+  }, [])
+
+  const hideBubble = useCallback(() => {
+    clearBubbleTimer()
+    bubbleOpenRef.current = false
+    setBubbleOpen(false)
+  }, [clearBubbleTimer])
+
+  const openBubble = useCallback((autoClose = true) => {
+    clearBubbleTimer()
+    bubbleOpenRef.current = true
+    setBubbleOpen(true)
+    if (autoClose) {
+      bubbleTimerRef.current = window.setTimeout(() => {
+        bubbleTimerRef.current = null
+        bubbleOpenRef.current = false
+        setBubbleOpen(false)
+      }, BUBBLE_AUTO_CLOSE_MS)
+    }
+  }, [clearBubbleTimer])
+
+  const handleTap = useCallback(() => {
+    if (!shibaoPrefs.visible || shibaoPrefs.quiet) return
+    const now = Date.now()
+    // 连击窗口内保持展开并累计连击；静止展开后再次轻点则收起气泡
+    if (bubbleOpenRef.current && now >= stateRef.current.comboUntil) {
+      hideBubble()
+      setState(initialShibaoState)
+      return
+    }
+    openBubble(true)
+    dispatch('tap')
+  }, [dispatch, hideBubble, openBubble, shibaoPrefs.quiet, shibaoPrefs.visible])
+
   // 仅在 sequence 递增时触发一次对应声震反馈
   useEffect(() => {
     if (state.sequence > lastSeq.current) {
@@ -255,12 +301,13 @@ export function ShibaoCompanion({ snapshot }: { snapshot: ShibaoSnapshot }) {
     return () => window.clearTimeout(timer)
   }, [state.poseUntil, state.comboUntil])
 
-  // 隐藏或切入安静模式时复位姿态
+  // 隐藏或切入安静模式时复位姿态并收起气泡
   useEffect(() => {
     if (!shibaoPrefs.visible || shibaoPrefs.quiet) {
       setState(initialShibaoState)
+      hideBubble()
     }
-  }, [shibaoPrefs.visible, shibaoPrefs.quiet])
+  }, [hideBubble, shibaoPrefs.visible, shibaoPrefs.quiet])
 
   const stopSprings = useCallback(() => {
     xDriver.current?.stop()
@@ -281,9 +328,10 @@ export function ShibaoCompanion({ snapshot }: { snapshot: ShibaoSnapshot }) {
     return () => {
       window.removeEventListener('resize', onResize)
       stopSprings()
+      clearBubbleTimer()
       if (dragRef.current) window.clearTimeout(dragRef.current.holdTimer)
     }
-  }, [stopSprings])
+  }, [clearBubbleTimer, stopSprings])
 
   const applyPos = (next: { x: number; y: number }) => {
     posRef.current = next
@@ -302,6 +350,7 @@ export function ShibaoCompanion({ snapshot }: { snapshot: ShibaoSnapshot }) {
       const drag = dragRef.current
       if (!drag || drag.grabbed) return
       drag.petted = true
+      if (!shibaoPrefs.quiet) openBubble(true)
       dispatch('petting')
     }, 420)
     dragRef.current = {
@@ -334,6 +383,7 @@ export function ShibaoCompanion({ snapshot }: { snapshot: ShibaoSnapshot }) {
       if (drag.edgeBlocked) return
       if (dist >= 24 || Math.abs(dy) >= 16) {
         drag.grabbed = true
+        if (!shibaoPrefs.quiet) openBubble(false)
         dispatch('grabbed')
         try { event.currentTarget.setPointerCapture(event.pointerId) } catch { /* synthetic event */ }
       } else {
@@ -376,6 +426,7 @@ export function ShibaoCompanion({ snapshot }: { snapshot: ShibaoSnapshot }) {
       const snapX = cur.x + AVATAR_SIZE / 2 < b.width / 2 ? b.minX : b.maxX
       const snapY = clamp(cur.y, b.minY, b.maxY)
       setDockSide(snapX === b.minX ? 'left' : 'right')
+      if (!shibaoPrefs.quiet) openBubble(true)
       dispatch('landing')
       if (cancelled || quiet()) {
         applyPos({ x: snapX, y: snapY })
@@ -402,14 +453,16 @@ export function ShibaoCompanion({ snapshot }: { snapshot: ShibaoSnapshot }) {
     const dx = event.clientX - drag.startX
     const dy = event.clientY - drag.startY
     if (Math.abs(dx) >= 12 && Math.abs(dy) < 16) {
+      if (!shibaoPrefs.quiet) openBubble(true)
       dispatch('petting')
     } else {
-      dispatch('tap')
+      handleTap()
     }
   }
 
   const handleAction = (action: ShibaoAction) => {
     void triggerFeedback('tap')
+    hideBubble()
     if (action === 'openImport') open({ kind: 'import' })
     else if (action === 'openBudget') go('settings', 'budget')
     else if (action === 'openSavings') go('savings')
@@ -443,7 +496,7 @@ export function ShibaoCompanion({ snapshot }: { snapshot: ShibaoSnapshot }) {
       data-pose={derived.pose ?? ''}
       data-no-page-swipe="true"
     >
-      {derived.bubble && (
+      {bubbleOpen && derived.bubble && (
         <div className="shibao-bubble" data-shibao="bubble">
           <span className="shibao-text">{derived.bubble.text}</span>
           {derived.bubble.action && (
@@ -456,6 +509,17 @@ export function ShibaoCompanion({ snapshot }: { snapshot: ShibaoSnapshot }) {
               {ACTION_LABELS[derived.bubble.action]}
             </button>
           )}
+          <button
+            type="button"
+            className="shibao-close"
+            data-shibao="bubble-close"
+            aria-label="收起气泡"
+            onClick={hideBubble}
+          >
+            <svg viewBox="0 0 12 12" width="10" height="10" aria-hidden="true">
+              <path d="M2.5 2.5l7 7M9.5 2.5l-7 7" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+            </svg>
+          </button>
         </div>
       )}
       <button
@@ -464,6 +528,7 @@ export function ShibaoCompanion({ snapshot }: { snapshot: ShibaoSnapshot }) {
         className={`shibao-avatar ${derived.pose ? `pose-${derived.pose}` : ''}`}
         data-shibao="avatar"
         aria-label="拾宝桌宠"
+        aria-expanded={bubbleOpen}
         title="轻点拾宝，长按摸摸，拖动可挪到角落"
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
@@ -471,7 +536,7 @@ export function ShibaoCompanion({ snapshot }: { snapshot: ShibaoSnapshot }) {
         onPointerCancel={(event) => finishPointer(event, true)}
         onClick={() => {
           if (performance.now() < pointerHandled.current) return
-          dispatch('tap')
+          handleTap()
         }}
       >
         <ShibaoPixelSvg mood={derived.mood} prop={derived.prop} pose={derived.pose} />
