@@ -75,6 +75,14 @@ test('洞察页年度视图展示汇总、12 个月趋势，支持 Markdown 复�
   expect(download.suggestedFilename()).toBe('日拾-2026年度报告.png')
   const png = await readDownload(download)
   expect(png.subarray(0, 4).toString('hex')).toBe('89504e47')
+
+  // 切换到无收支月份（2026-11? 演示账本 11 月有记录，切到 2026-10 及 2025-12）仍保留年度视角
+  await app.getByRole('button', { name: '前一月' }).click()
+  await app.getByRole('button', { name: '前一月' }).click()
+  await expect(app.locator('.rpt h2')).toContainText('2026 年')
+  for (let i = 0; i < 10; i++) await app.getByRole('button', { name: '前一月' }).click()
+  await expect(app.locator('.vh .sub')).toContainText('2025年')
+  await expect(app.locator('.rpt h2')).toContainText('2025 年')
 })
 
 test('回顾页多条件高级筛选实时汇总、排序并导出筛选结果 CSV', async ({ app }) => {
@@ -123,17 +131,77 @@ test('回顾页多条件高级筛选实时汇总、排序并导出筛选结果 C
   await expect(app.locator('.tl')).toBeVisible()
 })
 
-test('360px 下年度报告和高级筛选无横向溢出', async ({ app }) => {
+test('金额筛选脏输入与超安全整数时阻断导出并支持重置', async ({ app }) => {
+  await record(app, '今天小额基准 10.30 元 微信')
+  await record(app, '今天小额越界 10.31 元 微信')
+  await go(app, 'review')
+  await app.getByRole('button', { name: '高级筛选' }).click()
+  const panel = app.locator('#review-adv-panel')
+  const exportBtn = app.getByRole('button', { name: '导出筛选结果 CSV' })
+  const resetBtn = panel.getByRole('button', { name: '重置条件' })
+
+  await panel.getByLabel('账目关键词').fill('小额')
+  await panel.getByLabel('最高金额').fill('10.30')
+  await expect(app.locator('.adv-results .tx')).toHaveCount(1)
+  await expect(app.locator('.adv-results .tx').first()).toContainText('小额基准')
+  await expect(exportBtn).toBeEnabled()
+
+  // 改为表达式脏输入：必须报错、禁用导出、不放宽上下界误展示 10.31
+  await panel.getByLabel('最高金额').fill('10.1+0.2')
+  await expect(panel).toContainText('请填合法的非负金额')
+  await expect(app.locator('.adv-sum')).toContainText('金额条件无效')
+  await expect(app.locator('.adv-results')).toHaveCount(0)
+  await expect(exportBtn).toBeDisabled()
+  await expect(resetBtn).toBeEnabled()
+
+  // 超安全整数溢出：同样报错并阻断导出
+  await panel.getByLabel('最高金额').fill('99999999999999999')
+  await expect(panel).toContainText('请填合法的非负金额')
+  await expect(exportBtn).toBeDisabled()
+  await expect(resetBtn).toBeEnabled()
+
+  await resetBtn.click()
+  await expect(panel.getByLabel('最高金额')).toHaveValue('')
+  await expect(app.locator('.adv-sum')).toContainText('共筛选')
+  await expect(exportBtn).toBeEnabled()
+})
+
+test('360px 下年度报告和高级筛选无横向溢出，热区 >=44px 且大额 KPI 不越界', async ({ app }) => {
   await app.setViewportSize({ width: 360, height: 844 })
+  await record(app, '今天大额入账 1234569.09 元')
   await go(app, 'insights')
   await app.locator('.rpt').getByRole('button', { name: '年度' }).click()
   await expect(app.locator('.annual-tbl')).toBeVisible()
   await checkNoOverflow(app, 'insights-annual-360')
 
+  const segHeights = await app.locator('.rpt .seg button').evaluateAll((nodes) =>
+    nodes.map((node) => Math.round(node.getBoundingClientRect().height))
+  )
+  expect(segHeights.length).toBeGreaterThanOrEqual(5)
+  expect(Math.min(...segHeights), 'rpt seg button heights').toBeGreaterThanOrEqual(44)
+
   await go(app, 'review')
   await app.getByRole('button', { name: '高级筛选' }).click()
   await expect(app.locator('#review-adv-panel')).toBeVisible()
   await checkNoOverflow(app, 'review-adv-360')
+
+  const chipHeights = await app.locator('#review-adv-panel .adv-chips button').evaluateAll((nodes) =>
+    nodes.map((node) => Math.round(node.getBoundingClientRect().height))
+  )
+  expect(chipHeights.length).toBeGreaterThan(0)
+  expect(Math.min(...chipHeights), 'adv chip heights').toBeGreaterThanOrEqual(44)
+
+  // 检查大额 ¥1,234,569.09 完全落在所在 KPI 卡片内
+  await app.locator('#review-adv-panel').getByLabel('账目关键词').fill('大额入账')
+  await expect(app.locator('.adv-kpis')).toContainText('1,234,569.09')
+  const kpiOverflow = await app.locator('.adv-kpis > div').evaluateAll((cards) =>
+    cards.filter((card) => {
+      const box = card.getBoundingClientRect()
+      const value = card.querySelector('b')?.getBoundingClientRect()
+      return !value || value.right > box.right - 0.5 || value.left < box.left + 0.5
+    }).map((card) => card.textContent)
+  )
+  expect(kpiOverflow, 'adv-kpis value bounds').toEqual([])
 })
 
 test.describe('M4 双主题原图（390x844）', () => {

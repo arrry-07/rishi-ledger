@@ -55,21 +55,20 @@ export function BackupPanel() {
     toast('JSON 已导出，不含图片')
   }
   const exportCsv = async () => {
-    const expectedEpoch = snapshotEpoch(snapshot)
-    const fresh = await repository.snapshot()
-    if (snapshotEpoch(fresh) !== expectedEpoch) {
-      await refresh()
-      toast('账本已在别处更换，请刷新后重新导出')
-      return
-    }
     try {
+      const expectedEpoch = snapshotEpoch(snapshot)
+      const fresh = await repository.snapshot()
+      if (snapshotEpoch(fresh) !== expectedEpoch) {
+        await refresh()
+        toast('账本已在别处更换，请刷新后重新导出')
+        return
+      }
       const blob = exportTransactionsCsv(fresh.transactions, { categories: fresh.categories, accounts: fresh.accounts })
       await downloadBlob(blob, `日拾账目-${todayISO()}.csv`)
+      toast('CSV 已导出，可用 Excel 或 WPS 打开')
     } catch (error) {
       toast(reason(error, 'CSV 没有导出来'))
-      return
     }
-    toast('CSV 已导出，可用 Excel 或 WPS 打开')
   }
   const exportZip = async () => {
     const expectedEpoch = snapshotEpoch(snapshot)

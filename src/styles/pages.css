@@ -157,9 +157,10 @@
 .adv-toggle.is-on { background: var(--wash); color: var(--deep); border-color: rgba(var(--ac-rgb), .28); }
 [data-look='swiss'] .adv-toggle.is-on { background: var(--ink); color: var(--bg); border-color: var(--ink); }
 .adv-panel { display: grid; gap: 12px; margin-bottom: 12px; }
+.adv-panel select { padding: 0 32px 0 12px; }
 .adv-group { display: grid; gap: 6px; }
 .adv-label { font-size: var(--t-sm); color: var(--mu); }
-.adv-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.adv-chips { display: flex; flex-wrap: wrap; gap: 8px; }
 .adv-chips button { min-height: 34px; padding: 0 12px; border-radius: 999px; border: 1px solid var(--ln); background: var(--sf2); font-size: var(--t-md); color: var(--ink); transition: background .15s, border-color .15s, opacity .12s; }
 [data-look='swiss'] .adv-chips button { border-radius: var(--r-ctl); border-color: var(--edge); }
 .adv-chips button[aria-pressed='true'] { background: var(--wash); color: var(--deep); border-color: rgba(var(--ac-rgb), .3); font-weight: 600; }
@@ -292,13 +293,15 @@
   .searchbox { margin-bottom: 8px; }
   .search-row { margin-bottom: 8px; gap: 6px; }
   .search-row .searchbox { margin-bottom: 0; }
+  .rpt .seg button { min-height: 44px; padding: 0 12px; }
   .adv-toggle { min-height: 38px; padding: 0 11px; flex: none; }
-  .adv-chips button { position: relative; min-height: 36px; padding: 0 11px; font-size: var(--t-sm); }
-  .adv-chips button::after { content: ''; position: absolute; inset: -4px 0; }
+  .adv-chips { gap: 8px; }
+  .adv-chips button { min-height: 44px; padding: 0 12px; font-size: var(--t-sm); }
   .adv-results { padding: 0 10px; }
-  .adv-kpis { gap: 6px; }
-  .adv-kpis > div { padding: 7px 8px; }
-  .adv-kpis b { font-size: clamp(.92rem, 4.1vw, 1.08rem); }
+  .adv-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .adv-kpis > div:last-child { grid-column: 1 / -1; }
+  .adv-kpis > div { padding: 8px 10px; }
+  .adv-kpis b { font-size: clamp(.98rem, 4.4vw, 1.15rem); overflow-wrap: anywhere; }
   .annual-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
   .annual-kpis b { font-size: clamp(1rem, 4.6vw, 1.25rem); }
   .annual-bars { gap: 2px; padding: 8px 4px 6px; }

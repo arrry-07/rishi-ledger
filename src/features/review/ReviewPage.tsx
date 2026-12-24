@@ -7,7 +7,6 @@ import { JournalRow, TxRow } from '../../components/records'
 import { Empty, Field, PageHead } from '../../components/ui'
 import { exportTransactionsCsv } from '../../domain/export/csvExporter'
 import { filterTransactions, summarizeFilteredTransactions, type TransactionFilter } from '../../domain/filter/transactionFilter'
-import { toCents } from '../../domain/money'
 import { findHistoricalEcho } from '../../domain/report/echoes'
 import type { FlowType, JournalEntry, Transaction } from '../../domain/types'
 import { cssVars } from '../../lib/css'
@@ -58,7 +57,12 @@ function parseFilterCents(text: string): { cents: number | null; invalid: boolea
   const raw = text.trim().replace(/[¥￥,\s]/g, '')
   if (!raw) return { cents: null, invalid: false }
   if (!/^\d+(?:\.\d{1,2})?$/.test(raw)) return { cents: null, invalid: true }
-  return { cents: toCents(raw), invalid: false }
+  const [intPart, fracPart = ''] = raw.split('.')
+  const digits = `${intPart}${fracPart.padEnd(2, '0')}`.replace(/^0+(?=\d)/, '')
+  if (BigInt(digits) > BigInt(Number.MAX_SAFE_INTEGER)) return { cents: null, invalid: true }
+  const cents = Number(digits)
+  if (!Number.isSafeInteger(cents)) return { cents: null, invalid: true }
+  return { cents, invalid: false }
 }
 
 function toggleInList<T>(list: T[], value: T): T[] {
@@ -152,16 +156,18 @@ export function ReviewPage() {
   const listedAdvTags = advAllTags ? txTags : txTags.filter((tag, index) => index < FEW_TAGS || adv.tags.includes(tag))
   const minParsed = parseFilterCents(adv.minText)
   const maxParsed = parseFilterCents(adv.maxText)
+  const hasInvalidAmount = minParsed.invalid || maxParsed.invalid
   const activeCount = [
     adv.from, adv.to, adv.keyword.trim(),
     adv.types.length > 0, adv.categoryIds.length > 0, adv.accountIds.length > 0,
     minParsed.cents != null, maxParsed.cents != null, adv.tags.length > 0,
     adv.worthyOnly, adv.hasPhotosOnly
   ].filter(Boolean).length
-  const hasFilter = activeCount > 0 || adv.sortBy !== 'date_desc'
+  const hasFilter = activeCount > 0 || adv.sortBy !== 'date_desc' || hasInvalidAmount
+  const canReset = hasFilter || Boolean(adv.minText.trim()) || Boolean(adv.maxText.trim()) || hasInvalidAmount
   const showFiltered = advOpen || hasFilter
   const filteredTx = useMemo(() => {
-    if (!showFiltered) return []
+    if (!showFiltered || hasInvalidAmount) return []
     const criteria: TransactionFilter = {
       from: adv.from || undefined,
       to: adv.to || undefined,
@@ -177,13 +183,13 @@ export function ReviewPage() {
       sortBy: adv.sortBy
     }
     return filterTransactions(snapshot.transactions, criteria, { accounts: snapshot.accounts, categories: snapshot.categories })
-  }, [showFiltered, snapshot.transactions, snapshot.accounts, snapshot.categories, adv, minParsed.cents, maxParsed.cents])
+  }, [showFiltered, hasInvalidAmount, snapshot.transactions, snapshot.accounts, snapshot.categories, adv, minParsed.cents, maxParsed.cents])
   const filteredSummary = useMemo(() => summarizeFilteredTransactions(filteredTx), [filteredTx])
   const filteredGallery = useMemo(() => filteredTx.flatMap((item) => item.assetIds ?? []).filter((id) => ix.asset(id)), [filteredTx, ix])
   const updateAdv = (patch: Partial<AdvState>) => { setAdv((current) => ({ ...current, ...patch })); setAdvLimit(ADV_PAGE) }
   const resetAdv = () => { setAdv(EMPTY_ADV); setAdvLimit(ADV_PAGE) }
   const exportFiltered = async () => {
-    if (!filteredTx.length) return
+    if (hasInvalidAmount || !filteredTx.length) return
     try {
       const blob = exportTransactionsCsv(filteredTx, { categories: snapshot.categories, accounts: snapshot.accounts })
       await downloadBlob(blob, `日拾筛选账目-${todayISO()}.csv`)
@@ -210,8 +216,8 @@ export function ReviewPage() {
           <div className="fgrid">
             <Field label="开始日期"><input type="date" aria-label="开始日期" value={adv.from} onChange={(event) => updateAdv({ from: event.target.value })} /></Field>
             <Field label="结束日期"><input type="date" aria-label="结束日期" value={adv.to} onChange={(event) => updateAdv({ to: event.target.value })} /></Field>
-            <Field label="最低金额（元）" error={minParsed.invalid ? '请填非负数字' : undefined}><input type="text" className="num" inputMode="decimal" aria-label="最低金额" placeholder="不限" value={adv.minText} onChange={(event) => updateAdv({ minText: event.target.value })} /></Field>
-            <Field label="最高金额（元）" error={maxParsed.invalid ? '请填非负数字' : undefined}><input type="text" className="num" inputMode="decimal" aria-label="最高金额" placeholder="不限" value={adv.maxText} onChange={(event) => updateAdv({ maxText: event.target.value })} /></Field>
+            <Field label="最低金额（元）" error={minParsed.invalid ? '请填合法的非负金额' : undefined} errorId="adv-min-err"><input type="text" className="num" inputMode="decimal" aria-label="最低金额" aria-invalid={minParsed.invalid || undefined} aria-describedby={minParsed.invalid ? 'adv-min-err' : undefined} placeholder="不限" value={adv.minText} onChange={(event) => updateAdv({ minText: event.target.value })} /></Field>
+            <Field label="最高金额（元）" error={maxParsed.invalid ? '请填合法的非负金额' : undefined} errorId="adv-max-err"><input type="text" className="num" inputMode="decimal" aria-label="最高金额" aria-invalid={maxParsed.invalid || undefined} aria-describedby={maxParsed.invalid ? 'adv-max-err' : undefined} placeholder="不限" value={adv.maxText} onChange={(event) => updateAdv({ maxText: event.target.value })} /></Field>
             <Field label="账目关键词" full><input type="search" aria-label="账目关键词" placeholder="备注、分类、账户或标签" value={adv.keyword} onChange={(event) => updateAdv({ keyword: event.target.value })} /></Field>
             <Field label="排序方式" full><select aria-label="排序方式" value={adv.sortBy} onChange={(event) => updateAdv({ sortBy: event.target.value as AdvState['sortBy'] })}>{SORT_OPTIONS.map(([id, text]) => <option key={id} value={id}>{text}</option>)}</select></Field>
           </div>
@@ -239,7 +245,7 @@ export function ReviewPage() {
             <label className="check"><input type="checkbox" checked={adv.hasPhotosOnly} onChange={(event) => updateAdv({ hasPhotosOnly: event.target.checked })} />仅看有图账目</label>
           </div>
           <div className="adv-foot">
-            <Button kind="ghost" small disabled={!hasFilter} onClick={resetAdv}>重置条件</Button>
+            <Button kind="ghost" small disabled={!canReset} onClick={resetAdv}>重置条件</Button>
             <span className="sp" />
             <Button kind="ghost" small onClick={() => setAdvOpen(false)}>收起面板</Button>
           </div>
@@ -247,20 +253,22 @@ export function ReviewPage() {
         {showFiltered ? <div className="adv-out">
           <section className="card adv-sum" aria-label="筛选汇总">
             <div className="adv-sum-head">
-              <b>共筛选 {qty(filteredSummary.count, '笔')}</b>
+              <b>{hasInvalidAmount ? '金额条件无效' : `共筛选 ${qty(filteredSummary.count, '笔')}`}</b>
               <div className="acts">
-                {!advOpen && hasFilter && <Button small onClick={resetAdv}>回到时间线</Button>}
-                <Button kind="pri" small disabled={!filteredTx.length} onClick={() => void exportFiltered()}>导出筛选结果 CSV</Button>
+                {!advOpen && canReset && <Button small onClick={resetAdv}>回到时间线</Button>}
+                <Button kind="pri" small disabled={hasInvalidAmount || !filteredTx.length} onClick={() => void exportFiltered()}>导出筛选结果 CSV</Button>
               </div>
             </div>
-            <div className="adv-kpis">
-              <div><span>收入</span><b className="num in">{yuan(filteredSummary.incomeCents)}</b></div>
-              <div><span>支出</span><b className="num">{yuan(filteredSummary.expenseCents)}</b></div>
-              <div><span>净额</span><b className="num">{signedYuan(filteredSummary.netCents)}</b></div>
-            </div>
-            {filteredSummary.transferCents > 0 && <p className="foot-note">另含转账 {yuan(filteredSummary.transferCents)}（不计入收支净额）</p>}
+            {hasInvalidAmount ? <p className="ferr" role="alert">请填非负数字（最多两位小数，且不超过安全金额上限），已暂停筛选与导出。</p> : <>
+              <div className="adv-kpis">
+                <div><span>收入</span><b className="num in">{yuan(filteredSummary.incomeCents)}</b></div>
+                <div><span>支出</span><b className="num">{yuan(filteredSummary.expenseCents)}</b></div>
+                <div><span>净额</span><b className="num">{signedYuan(filteredSummary.netCents)}</b></div>
+              </div>
+              {filteredSummary.transferCents > 0 && <p className="foot-note">另含转账 {yuan(filteredSummary.transferCents)}（不计入收支净额）</p>}
+            </>}
           </section>
-          {filteredTx.length ? <section className="card list adv-results" aria-label="筛选结果">
+          {hasInvalidAmount ? <div className="card"><Empty title="请修正金额条件">修正或点击「重置条件」后恢复筛选结果。</Empty></div> : filteredTx.length ? <section className="card list adv-results" aria-label="筛选结果">
             <div className="rows">{filteredTx.slice(0, advLimit).map((item) => <TxRow key={item.id} item={item} dated photos gallery={filteredGallery} />)}</div>
             {filteredTx.length > advLimit && <div className="rva" style={{ justifyContent: 'center' }}><Button onClick={() => setAdvLimit(advLimit + ADV_PAGE)}>再看 {qty(Math.min(ADV_PAGE, filteredTx.length - advLimit), '笔')}</Button></div>}
           </section> : <div className="card"><Empty title="没有符合条件的账目">放宽日期、金额或筛选条件再试试。</Empty></div>}

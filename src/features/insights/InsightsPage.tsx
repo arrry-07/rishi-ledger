@@ -135,12 +135,13 @@ function AnnualDetail({ report }: { report: AnnualReport }) {
   </div>
 }
 
-function Report({ month }: { month: string }) {
+type ReportPeriod = 'week' | 'month' | 'year'
+
+function Report({ month, period, setPeriod }: { month: string; period: ReportPeriod; setPeriod: (period: ReportPeriod) => void }) {
   const { snapshot, look, toast } = useApp()
   const today = todayISO()
   const current = month === today.slice(0, 7)
   const year = Number(month.slice(0, 4))
-  const [period, setPeriod] = useState<'week' | 'month' | 'year'>('month')
   const [theme, setTheme] = useState<'paper' | 'charcoal'>(resolveSkin(look.skin) === 'night' ? 'charcoal' : 'paper')
   const isYear = period === 'year'
   const to = current && period === 'week' ? today : `${month}-${String(daysInMonth(month)).padStart(2, '0')}`
@@ -203,6 +204,7 @@ function Report({ month }: { month: string }) {
 export function InsightsPage({ month, setMonth }: { month: string; setMonth: (month: string) => void }) {
   const { snapshot, ix, go } = useApp()
   const [mode, setMode] = useState<'spend' | 'balance'>('spend')
+  const [period, setPeriod] = useState<ReportPeriod>('month')
   const page = useSlip<HTMLDivElement>(month)
   const today = todayISO()
   const isCurrent = month === today.slice(0, 7)
@@ -223,6 +225,7 @@ export function InsightsPage({ month, setMonth }: { month: string; setMonth: (mo
       <PageHead sub={monthLabel(month)} title="这个月还没有支出">{stepper}</PageHead>
       <Card><Empty title="这个月还没有支出"><p style={{ marginTop: 14 }}><Button kind="pri" onClick={() => go('today', 'cin')}>去记一笔</Button></p></Empty></Card>
       <Card title="近六个月的收入和支出"><MonthsChart data={months} current={month} /></Card>
+      <div style={{ marginTop: 'calc(14px * var(--gap))' }}><Report month={month} period={period} setPeriod={setPeriod} /></div>
     </div>
   }
 
@@ -308,7 +311,7 @@ export function InsightsPage({ month, setMonth }: { month: string; setMonth: (mo
         const over = used > budget
         return <div className="hb cat" key={item.id}><Duo name={badge.icon} color={badge.color} /><span>{item.name}</span><span className="v num">{wholeYuan(used)}<small>/ {wholeYuan(budget)}</small></span><Meter thin value={used / budget * 100} color={over ? 'var(--bad)' : badge.color} />{over && <span className="x bad">超了 {wholeYuan(used - budget)}</span>}</div>
       })}</div> : <p className="mu">还没有给分类定预算。<button type="button" className="link" onClick={() => go('settings', 'budget')}>去设置</button></p>}</Card>
-      <Report month={month} />
+      <Report month={month} period={period} setPeriod={setPeriod} />
     </div>
   </div>
 }
