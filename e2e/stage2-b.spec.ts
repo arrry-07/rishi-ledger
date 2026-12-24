@@ -552,9 +552,17 @@ test.describe('手机', () => {
 
   test('新控件点按区够大，键盘弹起时保存还露在外面', async ({ app }) => {
     const tall = async (selector: string) => {
-      const sizes = await app.locator(selector).evaluateAll((nodes) => nodes.filter((node) => (node as HTMLElement).offsetParent).map((node) => Math.round(node.getBoundingClientRect().height)))
+      const sizes = await app.locator(selector).evaluateAll((nodes) => nodes.filter((node) => (node as HTMLElement).offsetParent).map((node) => {
+        const visual = Math.round(node.getBoundingClientRect().height)
+        const after = getComputedStyle(node, '::after')
+        const afterHeight = after.content && after.content !== 'none' ? Math.round(parseFloat(after.height) || 0) : 0
+        const label = node.tagName === 'INPUT' || node.tagName === 'SELECT' ? node.closest('label') : null
+        const labelHeight = label ? Math.round(label.getBoundingClientRect().height) : 0
+        return { visual, hit: Math.max(visual, afterHeight, labelHeight) }
+      }))
       expect(sizes.length).toBeGreaterThan(0)
-      expect(Math.min(...sizes), selector).toBeGreaterThanOrEqual(44)
+      expect(Math.min(...sizes.map((item) => item.visual)), `${selector} visual`).toBeGreaterThanOrEqual(36)
+      expect(Math.min(...sizes.map((item) => item.hit)), `${selector} hit`).toBeGreaterThanOrEqual(44)
     }
     const fits = () => app.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)
 

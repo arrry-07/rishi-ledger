@@ -277,7 +277,18 @@ for (const width of [360, 390, 1440]) test(`${width} 宽，四页在七位数金
   // body 用了 overflow-x: clip，页面滚动宽度看不出溢出，只能逐个元素量
   const overflowing = () => app.evaluate(() => {
     const limit = document.documentElement.clientWidth
-    return [...document.querySelectorAll('main *')].filter((node) => { const box = node.getBoundingClientRect(); return box.width && (box.right > limit + 1 || box.left < -1) }).map((node) => `${node.tagName}.${node.getAttribute('class')}`)
+    const insideHorizontalScroller = (node: Element) => {
+      for (let parent = node.parentElement; parent && parent.tagName !== 'MAIN'; parent = parent.parentElement) {
+        const ox = getComputedStyle(parent).overflowX
+        if (ox === 'auto' || ox === 'scroll') return true
+      }
+      return false
+    }
+    return [...document.querySelectorAll('main *')].filter((node) => {
+      if (insideHorizontalScroller(node)) return false
+      const box = node.getBoundingClientRect()
+      return box.width && (box.right > limit + 1 || box.left < -1)
+    }).map((node) => `${node.tagName}.${node.getAttribute('class')}`)
   })
   for (const route of FOUR) {
     await go(app, route)

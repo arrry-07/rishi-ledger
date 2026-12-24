@@ -10,7 +10,22 @@ export const NOW = new Date('2026-12-20T12:00:00+08:00')
  * 页面报错，或者向本站以外的地址发请求，用例都算失败。
  * 模拟接口故意返回的错误除外，浏览器会把它记进控制台。
  */
-export const test = base.extend<{ app: Page }>({
+async function setupFreshPage(page: Page, baseURL: string | undefined, browserName: string): Promise<string[]> {
+  const problems: string[] = []
+  // 用例故意给坏字体时，Firefox 会往控制台报字体错误，别的浏览器不报
+  const badFont = (text: string) => browserName === 'firefox' && text.includes('downloadable font: rejected by sanitizer')
+  page.on('pageerror', (error) => problems.push(`页面异常：${error}`))
+  page.on('console', (message) => { if (message.type() === 'error' && !badFont(message.text()) && !message.location().url.includes('/local-api/') && !message.location().url.includes('/api/ai/chat') && !message.location().url.includes('/api/ledger') && !message.location().url.includes('/api/account')) problems.push(`控制台报错：${message.text()} ${message.location().url}`) })
+  page.on('dialog', (dialog) => void dialog.accept())
+  await mockNoAccount(page)
+  await page.route((url) => url.protocol.startsWith('http') && url.origin !== baseURL, (route) => { problems.push(`访问了外部地址：${route.request().url()}`); return route.abort() })
+  await page.clock.install({ time: NOW })
+  await page.goto('/')
+  await expect(page.locator('#cin')).toBeVisible()
+  return problems
+}
+
+export const test = base.extend<{ app: Page; emptyApp: Page }>({
   // WebKit 的隐私环境不让 IndexedDB 存图片，换成用完就删的临时磁盘环境，和真实 Safari 一样
   context: async ({ context, playwright, browserName, baseURL, viewport, locale, timezoneId, serviceWorkers, hasTouch, isMobile, contextOptions }, use) => {
     if (browserName !== 'webkit') return use(context)
@@ -18,18 +33,22 @@ export const test = base.extend<{ app: Page }>({
     await use(disk)
     await disk.close()
   },
+  emptyApp: async ({ page, baseURL, browserName }, use) => {
+    const problems = await setupFreshPage(page, baseURL, browserName)
+    await use(page)
+    expect(problems).toEqual([])
+  },
   app: async ({ page, baseURL, browserName }, use) => {
-    const problems: string[] = []
-    // 用例故意给坏字体时，Firefox 会往控制台报字体错误，别的浏览器不报
-    const badFont = (text: string) => browserName === 'firefox' && text.includes('downloadable font: rejected by sanitizer')
-    page.on('pageerror', (error) => problems.push(`页面异常：${error}`))
-    page.on('console', (message) => { if (message.type() === 'error' && !badFont(message.text()) && !message.location().url.includes('/local-api/') && !message.location().url.includes('/api/ai/chat') && !message.location().url.includes('/api/ledger') && !message.location().url.includes('/api/account')) problems.push(`控制台报错：${message.text()} ${message.location().url}`) })
-    page.on('dialog', (dialog) => void dialog.accept())
-    await mockNoAccount(page)
-    await page.route((url) => url.protocol.startsWith('http') && url.origin !== baseURL, (route) => { problems.push(`访问了外部地址：${route.request().url()}`); return route.abort() })
-    await page.clock.install({ time: NOW })
+    const problems = await setupFreshPage(page, baseURL, browserName)
+    // 真实启动默认空账本；需要预置数据的存量用例通过真实「载入演示」入口准备数据，再刷新清掉本次撤销与提示条。
+    await page.evaluate(() => { location.hash = '#settings/reset' })
+    await expect(page.locator('#set-reset')).toBeVisible()
+    await page.locator('#set-reset').getByRole('button', { name: '载入' }).click()
+    await page.getByRole('dialog').getByRole('button', { name: '载入演示' }).click()
+    await expect(page.locator('.toast')).toContainText('演示账本已载入')
     await page.goto('/')
     await expect(page.locator('#cin')).toBeVisible()
+    await expect(page.locator('.demo')).toBeVisible()
     await use(page)
     expect(problems).toEqual([])
   }

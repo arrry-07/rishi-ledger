@@ -339,6 +339,10 @@ body:has([aria-modal='true'], .review) .toast:not(:has(button)) { display: none;
   .seg button { min-height: 32px; padding: 0 11px; font-size: var(--t-sm); }
   .check { min-height: 36px; }
   .tool, .ib, .star { min-width: 38px; height: 38px; }
+  .btn, .tool, .ib, .star, .check { position: relative; }
+  .btn::after, .check::after { content: ''; position: absolute; inset: -5px 0; }
+  .btn.small::after { inset: -7px 0; }
+  .tool::after, .ib::after, .star::after { content: ''; position: absolute; inset: -3px; }
   .pill { height: 36px; padding: 0 8px; font-size: var(--t-sm); }
   .link { min-height: 36px; margin: -6px -4px; }
   .empty { padding: 18px 8px; }
