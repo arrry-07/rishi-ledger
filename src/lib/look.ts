@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
+import { syncAndroidSystemBars } from './nativeAndroid'
 
 export type Skin = 'paper' | 'swiss' | 'night' | 'auto'
 export interface Look { skin: Skin; accent: number; rs: number; fs: number; gap: number; slim: boolean }
@@ -53,9 +54,13 @@ function apply(look: Look): void {
   if (color) { root.dataset.accent = String(look.accent); root.style.setProperty('--pick', color) }
   else { delete root.dataset.accent; root.style.removeProperty('--pick') }
   for (const key of ['rs', 'fs', 'gap'] as const) root.style.setProperty(`--${key}`, String(look[key]))
+  const styles = getComputedStyle(root)
+  const bg = styles.getPropertyValue('--bg').trim()
+  const sf = styles.getPropertyValue('--sf').trim()
   // 和 looks.css 里的 color-scheme 一致
   document.querySelector('meta[name="color-scheme"]')?.setAttribute('content', skin === 'night' ? 'dark' : 'only light')
-  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', getComputedStyle(root).getPropertyValue('--bg').trim())
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', bg)
+  void syncAndroidSystemBars(skin, bg, sf)
 }
 
 /** 在首次渲染前调用，避免夜读用户先看到一闪的浅色。 */

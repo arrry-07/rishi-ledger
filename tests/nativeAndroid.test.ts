@@ -6,12 +6,16 @@ const mockWriteFile = vi.fn(async () => ({ uri: 'file:///data/user/0/dev.rishi.l
 const mockShare = vi.fn(async () => ({ activityType: 'com.android.documentsui' }))
 const mockMinimizeApp = vi.fn(async () => undefined)
 const mockAddListener = vi.fn(async () => ({ remove: vi.fn(async () => undefined) }))
+const mockSystemBarApply = vi.fn(async () => undefined)
 
 vi.mock('@capacitor/core', () => ({
   Capacitor: {
     isNativePlatform: () => mockIsNativePlatform(),
     getPlatform: () => mockGetPlatform()
-  }
+  },
+  registerPlugin: () => ({
+    apply: (...args: unknown[]) => mockSystemBarApply(...args)
+  })
 }))
 vi.mock('@capacitor/filesystem', () => ({
   Directory: { Cache: 'CACHE' },
@@ -32,7 +36,9 @@ import {
   blobToBase64,
   handleAndroidBackButton,
   isNativeAndroid,
-  sanitizeExportFilename
+  resolveAndroidSystemBarTheme,
+  sanitizeExportFilename,
+  syncAndroidSystemBars
 } from '../src/lib/nativeAndroid'
 
 afterEach(() => {
@@ -42,6 +48,7 @@ afterEach(() => {
   mockShare.mockClear()
   mockMinimizeApp.mockClear()
   mockAddListener.mockClear()
+  mockSystemBarApply.mockClear()
   vi.unstubAllGlobals()
 })
 
@@ -176,5 +183,42 @@ describe('nativeAndroid', () => {
       minimizeApp
     })
     expect(navigateFallback).toHaveBeenCalledWith('#today')
+  })
+
+  it('三套皮肤正确解析状态栏与导航条配色及暗色标记', () => {
+    expect(resolveAndroidSystemBarTheme('paper')).toEqual({
+      statusBarColor: '#f4f0e8',
+      navigationBarColor: '#fdfbf7',
+      dark: false
+    })
+    expect(resolveAndroidSystemBarTheme('swiss')).toEqual({
+      statusBarColor: '#ffffff',
+      navigationBarColor: '#ffffff',
+      dark: false
+    })
+    expect(resolveAndroidSystemBarTheme('night')).toEqual({
+      statusBarColor: '#171510',
+      navigationBarColor: '#211e18',
+      dark: true
+    })
+    expect(resolveAndroidSystemBarTheme('swiss', '#FFF', 'invalid')).toEqual({
+      statusBarColor: '#ffffff',
+      navigationBarColor: '#ffffff',
+      dark: false
+    })
+  })
+
+  it('仅在安卓原生壳内调用 SystemBarTheme.apply 联动状态栏与导航条', async () => {
+    await syncAndroidSystemBars('night', '#171510', '#211e18')
+    expect(mockSystemBarApply).not.toHaveBeenCalled()
+
+    mockIsNativePlatform.mockReturnValue(true)
+    mockGetPlatform.mockReturnValue('android')
+    await syncAndroidSystemBars('night', '#171510', '#211e18')
+    expect(mockSystemBarApply).toHaveBeenCalledWith({
+      statusBarColor: '#171510',
+      navigationBarColor: '#211e18',
+      dark: true
+    })
   })
 })

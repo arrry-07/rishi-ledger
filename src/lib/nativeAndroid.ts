@@ -1,8 +1,63 @@
 import { App } from '@capacitor/app'
-import { Capacitor, type PluginListenerHandle } from '@capacitor/core'
+import { Capacitor, registerPlugin, type PluginListenerHandle } from '@capacitor/core'
 import { Directory, Filesystem } from '@capacitor/filesystem'
 import { Share } from '@capacitor/share'
 import { readPlace } from './route'
+
+export type ResolvedSkin = 'paper' | 'swiss' | 'night'
+
+export interface AndroidSystemBarTheme {
+  statusBarColor: string
+  navigationBarColor: string
+  dark: boolean
+}
+
+interface SystemBarThemePlugin {
+  apply(options: AndroidSystemBarTheme): Promise<void>
+}
+
+const SystemBarTheme = registerPlugin<SystemBarThemePlugin>('SystemBarTheme')
+
+const DEFAULT_BAR_THEMES: Record<ResolvedSkin, AndroidSystemBarTheme> = {
+  paper: { statusBarColor: '#f4f0e8', navigationBarColor: '#fdfbf7', dark: false },
+  swiss: { statusBarColor: '#ffffff', navigationBarColor: '#ffffff', dark: false },
+  night: { statusBarColor: '#171510', navigationBarColor: '#211e18', dark: true }
+}
+
+function normalizeHexColor(value: string | undefined, fallback: string): string {
+  const trimmed = value?.trim() ?? ''
+  if (/^#[0-9a-f]{6}$/i.test(trimmed)) return trimmed.toLowerCase()
+  if (/^#[0-9a-f]{3}$/i.test(trimmed)) {
+    return `#${trimmed[1]}${trimmed[1]}${trimmed[2]}${trimmed[2]}${trimmed[3]}${trimmed[3]}`.toLowerCase()
+  }
+  return fallback
+}
+
+export function resolveAndroidSystemBarTheme(
+  skin: ResolvedSkin,
+  bgColor?: string,
+  surfaceColor?: string
+): AndroidSystemBarTheme {
+  const fallback = DEFAULT_BAR_THEMES[skin]
+  return {
+    statusBarColor: normalizeHexColor(bgColor, fallback.statusBarColor),
+    navigationBarColor: normalizeHexColor(surfaceColor, fallback.navigationBarColor),
+    dark: skin === 'night'
+  }
+}
+
+/** 同步安卓状态栏与底部导航条配色及亮/暗图标样式；网页端直接跳过。 */
+export function syncAndroidSystemBars(
+  skin: ResolvedSkin,
+  bgColor?: string,
+  surfaceColor?: string
+): Promise<void> {
+  if (!isNativeAndroid()) return Promise.resolve()
+  const theme = resolveAndroidSystemBarTheme(skin, bgColor, surfaceColor)
+  return SystemBarTheme.apply(theme).catch((error) => {
+    console.warn('[rishi] syncAndroidSystemBars failed', error)
+  })
+}
 
 /** 仅在 Capacitor 安卓原生壳内为 true，网页版与测试环境均为 false。 */
 export function isNativeAndroid(): boolean {
