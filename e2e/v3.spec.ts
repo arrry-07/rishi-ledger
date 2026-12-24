@@ -377,7 +377,7 @@ test('旧的强调色「靛」按默认蓝显示，设置里不再列出', async
   await go(app, 'settings', 'look')
   await expect(app.getByRole('radio', { name: '强调色：默认' })).toBeChecked()
   await expect(app.getByRole('radio', { name: /强调色/ })).toHaveCount(5)
-  expect(await app.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--ac').trim())).toBe('#2d62ba')
+  expect(await app.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--ac').trim())).toBe('#b83825')
   await app.getByRole('radio', { name: '强调色：柿' }).check()
   await app.reload()
   await expect(app.getByRole('radio', { name: '强调色：柿' })).toBeChecked()

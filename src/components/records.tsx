@@ -5,6 +5,7 @@ import { LedgerRuleError, repository, snapshotEpoch } from '../db/repository'
 import { inputCents, toCents } from '../domain/money'
 import type { JournalEntry, MediaAsset, Transaction } from '../domain/types'
 import { dayLabel } from '../lib/date'
+import { cssVars } from '../lib/css'
 import { listAmount, splitTags } from '../lib/format'
 import { linkedTransactions, MOODS, pickable } from '../lib/ledger'
 import { filesToAssets } from '../lib/photos'
@@ -20,7 +21,8 @@ export function TxRow({ item, fresh, photos, gallery, dated }: { item: Transacti
   const badge = ix.badge(item.categoryId, move ? 'transfer' : undefined)
   const where = [dated && dayLabel(item.date), move ? `${account} 转到 ${ix.account(item.targetAccountId ?? '')?.name ?? '其他账户'}` : `${ix.category(item.categoryId)?.name ?? '其他'}，${account}`, item.time].filter(Boolean).join('，')
   return <div>
-    <button type="button" className={`tx ${fresh ? 'fresh' : ''}`} onClick={() => open({ kind: 'tx', record: item })} title="编辑这笔">
+    <button type="button" className={`tx has-bar ${fresh ? 'fresh' : ''}`} style={cssVars({ '--bar': badge.color })} onClick={() => open({ kind: 'tx', record: item })} title="编辑这笔">
+      <i className="sem-bar" aria-hidden="true" />
       <Tile name={badge.icon} color={badge.color} />
       <span><span className="nt">{item.note}</span><span className="meta">{item.worthy && <Icon name="star" />}{where}{item.tags.map((tag) => ` #${tag}`)}</span></span>
       <span className={`amt ${item.type === 'income' ? 'in' : move ? 'mu' : ''}`}>{listAmount(Math.abs(item.amountCents), item.type === 'income')}</span>
@@ -49,7 +51,8 @@ export function JournalRow({ item, fresh, large, gallery, linked = [] }: { item:
   const body = item.body.trim()
   // 自动生成的标题就是正文开头，不重复显示
   const repeated = body === item.title || (item.title.endsWith('…') && body.startsWith(item.title.slice(0, -1)))
-  return <article className={`jr ${fresh ? 'fresh' : ''}`}>
+  return <article className={`jr has-bar ${item.highlight ? 'hi' : ''} ${fresh ? 'fresh' : ''}`}>
+    <i className="sem-bar" aria-hidden="true" />
     <button type="button" className="ttl" title="编辑这条记事" onClick={() => open({ kind: 'journal', record: item })}>{repeated ? body : item.title}</button>
     <Star on={item.highlight} label={item.highlight ? '取消「有意义」' : '标为有意义'} onClick={() => void toggle()} />
     {!repeated && body && <p className="bd">{body}</p>}

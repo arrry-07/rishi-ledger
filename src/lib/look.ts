@@ -5,9 +5,9 @@ export type Skin = 'paper' | 'swiss' | 'night' | 'auto'
 export interface Look { skin: Skin; accent: number; rs: number; fs: number; gap: number; slim: boolean }
 
 export const SKINS: Array<{ id: Skin; name: string; hint: string }> = [
-  { id: 'paper', name: '纸本', hint: '暖纸、蓝墨' },
+  { id: 'paper', name: '纸本', hint: '暖纸、朱印' },
   { id: 'swiss', name: '瑞士', hint: '黑白、无衬线' },
-  { id: 'night', name: '夜读', hint: '深色、低亮度' },
+  { id: 'night', name: '夜读', hint: '暖炭、朱砂' },
   { id: 'auto', name: '跟随系统', hint: '白天纸本，夜里夜读' }
 ]
 export interface Accent { name: string; light: string; dark: string; retired?: boolean }
@@ -45,9 +45,9 @@ const systemDark = () => matchMedia('(prefers-color-scheme: dark)')
 export function resolveSkin(skin: Skin): Exclude<Skin, 'auto'> { return skin === 'auto' ? (systemDark().matches ? 'night' : 'paper') : skin }
 
 const SKIN_BASE: Record<Exclude<Skin, 'auto'>, { ink: string; sf: string }> = {
-  paper: { ink: '#1b1813', sf: '#fdfbf7' },
+  paper: { ink: '#221f1c', sf: '#ffffff' },
   swiss: { ink: '#000000', sf: '#ffffff' },
-  night: { ink: '#f3eddf', sf: '#211e18' }
+  night: { ink: '#f2eee7', sf: '#1f1e1b' }
 }
 const HEX6 = /^#[0-9a-f]{6}$/i
 const parseHex = (hex: string): [number, number, number] => [parseInt(hex.slice(1, 3), 16), parseInt(hex.slice(3, 5), 16), parseInt(hex.slice(5, 7), 16)]

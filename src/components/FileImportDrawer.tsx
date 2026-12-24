@@ -349,7 +349,7 @@ export function FileImportDrawer({ initialImages, onClose }: { initialImages?: B
           <p>当前未配置可用的 AI 接口，暂时无法识别非标表格、PDF 或文档。标准微信 / 支付宝 XLSX、CSV 仍可离线直接导入。</p>
           <Button small onClick={() => { handleClose(); go('settings', 'read') }}>去设置识别方式</Button>
         </div>}
-        {aiBusy && <div className="fimp-warn" role="status"><span>正在通过 AI 识别，请稍候…</span><Button small onClick={cancelRequest}>取消识别</Button></div>}
+        {aiBusy && <div className="fimp-warn ai-busy" role="status"><span className="ai-track" aria-hidden="true"><i /></span><span>正在通过 AI 识别，请稍候…</span><Button small onClick={cancelRequest}>取消识别</Button></div>}
         <div className="fimp-actions">
           <Button disabled={aiBusy || extracting} onClick={() => fileInput.current?.click()}>重新选文件</Button>
           {extraction.candidates.length > 0 && <Button disabled={aiBusy} onClick={() => enterReview(extraction.candidates, extraction.warnings)}>仅审核本地已解析的 {qty(extraction.candidates.length, '笔')}</Button>}

@@ -2,9 +2,9 @@ import type { Page } from '@playwright/test'
 import { expect, go, test } from './app'
 
 // only light 的计算值，三个引擎都序列化成 light only
-const PAPER = { look: 'paper', meta: 'only light', theme: '#f4f0e8', scheme: 'light only', bg: 'rgb(244, 240, 232)', ink: 'rgb(27, 24, 19)' }
+const PAPER = { look: 'paper', meta: 'only light', theme: '#faf7f2', scheme: 'light only', bg: 'rgb(250, 247, 242)', ink: 'rgb(34, 31, 28)' }
 const SWISS = { look: 'swiss', meta: 'only light', theme: '#ffffff', scheme: 'light only', bg: 'rgb(255, 255, 255)', ink: 'rgb(0, 0, 0)' }
-const NIGHT = { look: 'night', meta: 'dark', theme: '#171510', scheme: 'dark', bg: 'rgb(23, 21, 16)', ink: 'rgb(243, 237, 223)' }
+const NIGHT = { look: 'night', meta: 'dark', theme: '#181715', scheme: 'dark', bg: 'rgb(24, 23, 21)', ink: 'rgb(242, 238, 231)' }
 
 const shown = (page: Page) => page.evaluate(() => {
   const meta = (name: string) => document.querySelector<HTMLMetaElement>(`meta[name="${name}"]`)?.content

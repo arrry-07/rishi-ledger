@@ -447,6 +447,7 @@ export default function App() {
           {route === 'savings' && <SavingsPage />}
           {route === 'settings' && <SettingsPage section={place.section} />}
         </main>
+        <div className="tab-fade" aria-hidden="true" />
         <nav ref={bottom} className="tab" aria-label="底部导航">{tab('today')}{tab('calendar')}<Button kind="pri" className="rec" aria-label="记一笔" onClick={write}><Icon name="plus" /></Button>{tab('insights')}{tab('review')}</nav>
       </div>
       {layers.map((layer, index) => {

@@ -123,7 +123,7 @@
 .looks label { position: relative; cursor: pointer; font-size: var(--t-md); font-weight: 500; }
 .looks small { display: block; font-weight: 400; color: var(--mu); font-size: var(--t-sm); }
 .looks input[type='radio'], .dots input[type='radio'] { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
-.sample { display: grid; height: 88px; border-radius: var(--r-ctl); border: 1px solid var(--edge); overflow: hidden; margin-bottom: 8px; }
+.sample { display: grid; height: 88px; border-radius: var(--r-ctl); border: 1px solid var(--edge); overflow: hidden; margin-bottom: 8px; box-shadow: var(--lift); }
 .sample > span { grid-area: 1 / 1; display: grid; grid-template-columns: 22% 1fr; background: var(--bg); }
 .sample > span + span { clip-path: polygon(58% 0, 100% 0, 100% 100%, 34% 100%); }
 .sample > span::before { content: ''; background: linear-gradient(var(--ac) 0 0) 6px 10px / 55% 5px no-repeat, linear-gradient(var(--edge) 0 0) 6px 22px / 55% 4px no-repeat, linear-gradient(var(--edge) 0 0) 6px 32px / 55% 4px no-repeat; }
