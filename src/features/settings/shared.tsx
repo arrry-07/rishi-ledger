@@ -17,7 +17,7 @@ export async function saveZip(options?: { snapshot?: LedgerSnapshot; expectedEpo
   if (options?.expectedEpoch !== undefined && actualEpoch !== options.expectedEpoch) {
     throw new LedgerRuleError('stale_epoch')
   }
-  downloadBlob(await exportLedgerZip(latest), `日拾备份-${todayISO()}.zip`)
+  await downloadBlob(await exportLedgerZip(latest), `日拾备份-${todayISO()}.zip`)
   return repository.setMeta('lastBackupAt', Date.now(), { expectedEpoch: actualEpoch, recordUndo: false })
 }
 

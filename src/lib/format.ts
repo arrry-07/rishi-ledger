@@ -1,4 +1,5 @@
 import { formatCents } from '../domain/money'
+import { isNativeAndroid, shareBlobOnAndroid } from './nativeAndroid'
 
 const LIST = new Intl.NumberFormat('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 
@@ -24,7 +25,8 @@ export function percent(part: number, total: number): number { return total ? Ma
 
 export function uid(prefix: string): string { return `${prefix}-${crypto.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`}` }
 
-export function downloadBlob(blob: Blob, filename: string): void {
+export function downloadBlob(blob: Blob, filename: string): void | Promise<void> {
+  if (isNativeAndroid()) return shareBlobOnAndroid(blob, filename)
   const url = URL.createObjectURL(blob)
   const anchor = document.createElement('a')
   anchor.href = url

@@ -99,7 +99,7 @@ function Report({ month }: { month: string }) {
       if (loaded?.status === 'error') document.fonts.delete(loaded)
       if (!loaded || loaded.status === 'error') document.fonts.add(new FontFace(POSTER_NUMBER, `url(${posterNumber})`, { weight: '200 800' }))
       const fonts = await Promise.allSettled(['400 42px "LXGW WenKai"', '400 17px "Noto Sans SC Variable"', `500 64px "${POSTER_NUMBER}"`].map((font) => document.fonts.load(font, `${sample}¥0123456789`)))
-      downloadBlob(await renderReportPoster(full, { theme }), `日拾-${from}-${to}.png`)
+      await downloadBlob(await renderReportPoster(full, { theme }), `日拾-${from}-${to}.png`)
       // 断网时字体可能下载不到，图照样导出
       toast(fonts.some((item) => item.status === 'rejected') ? '图片已导出，有的字体没下载下来，用了系统字体' : '图片已导出')
     } catch (error) { toast(error instanceof Error ? error.message : '图片没有导出来') }

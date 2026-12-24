@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<network-security-config>
+    <!-- 线上默认禁止明文流量，仅在 src/debug/res/xml/network_security_config.xml 中为 127.0.0.1 / localhost 放行本地联调 -->
+    <base-config cleartextTrafficPermitted="false" />
+</network-security-config>
