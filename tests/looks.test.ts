@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from 'node:fs'
 import { describe, expect, it, vi } from 'vitest'
 import { CATEGORY_LOOKS, categoryLook } from '../src/lib/categoryLook'
-import { ACCENTS, accentIndex, applySavedLook } from '../src/lib/look'
+import { ACCENTS, accentIndex, applySavedLook, hexRgb, mixHex } from '../src/lib/look'
 import { createDemoLedger } from '../src/db/demoSeed'
 
 const css = readFileSync('src/styles/looks.css', 'utf8')
@@ -56,6 +56,63 @@ describe('强调色', () => {
   })
   it('2 到 5 的颜色没有变', () => {
     expect(ACCENTS.slice(2).map((item) => [item.light, item.dark])).toEqual([['#2f5d55', '#8fc2b5'], ['#946200', '#dcb165'], ['#8e3456', '#e29ab4'], ['#1e1e1e', '#e8e2d4']])
+  })
+  it('选自定义强调色时写入兜底 --pick-rgb/--pick-deep/--pick-wash，切回默认时全部移除', () => {
+    const props = new Map<string, string>()
+    const removed: string[] = []
+    const dataset: Record<string, string> = {}
+    const root = {
+      dataset,
+      style: {
+        setProperty: (key: string, value: string) => { props.set(key, value) },
+        removeProperty: (key: string) => { props.delete(key); removed.push(key) }
+      }
+    }
+    vi.stubGlobal('matchMedia', () => ({ matches: false }))
+    vi.stubGlobal('getComputedStyle', () => ({ getPropertyValue: (name: string) => ({ '--bg': '#f4f0e8', '--sf': '#fdfbf7', '--ink': '#1b1813' }[name] ?? '') }))
+    vi.stubGlobal('document', { documentElement: root, querySelector: () => ({ setAttribute() {} }) })
+    vi.stubGlobal('localStorage', { getItem: () => JSON.stringify({ skin: 'paper', accent: 3 }) })
+    applySavedLook()
+    expect(dataset.accent).toBe('3')
+    expect(props.get('--pick')).toBe('#946200')
+    expect(props.get('--pick-rgb')).toBe(hexRgb('#946200'))
+    expect(props.get('--pick-deep')).toBe(mixHex('#946200', '#1b1813', .82))
+    expect(props.get('--pick-wash')).toBe(mixHex('#946200', '#fdfbf7', .14))
+    vi.stubGlobal('localStorage', { getItem: () => JSON.stringify({ skin: 'paper', accent: 0 }) })
+    applySavedLook()
+    expect(dataset.accent).toBeUndefined()
+    expect(removed).toEqual(expect.arrayContaining(['--pick', '--pick-rgb', '--pick-deep', '--pick-wash']))
+    vi.unstubAllGlobals()
+  })
+})
+
+describe('Chromium ≤110 color-mix 兼容兜底', () => {
+  it('三套主题均补齐 RGB 通道与 Toast 兜底变量', () => {
+    const required = ['--mu-rgb:', '--ctl-rgb:', '--sf2-rgb:', '--ac0-rgb:', '--bad-rgb:', '--chart-rgb:', '--chart2-rgb:', '--toast-btn:', '--toast-line:']
+    for (const name of ['paper', 'swiss', 'night']) {
+      const block = css.slice(css.indexOf(`[data-look='${name}'] {`)).split('\n}')[0]
+      for (const token of required) expect(block, `${name} 缺少 ${token}`).toContain(token)
+    }
+  })
+  it('src 下所有 color-mix() 均被 @supports 包裹，避免旧版 WebView 退化透明', () => {
+    const bare: string[] = []
+    for (const file of readdirSync('src', { recursive: true, encoding: 'utf8' }).filter((name) => /\.(css|tsx?)$/.test(name))) {
+      const text = readFileSync(`src/${file}`, 'utf8')
+      let inSupports = 0
+      let depth = 0
+      for (const [index, line] of text.split(/\r?\n/).entries()) {
+        if (/@supports\b.*color-mix/.test(line)) inSupports = depth + 1
+        if (line.includes('color-mix(') && !/@supports\b/.test(line) && inSupports === 0) bare.push(`${file}:${index + 1}`)
+        for (const ch of line) {
+          if (ch === '{') depth += 1
+          else if (ch === '}') {
+            if (depth === inSupports) inSupports = 0
+            depth -= 1
+          }
+        }
+      }
+    }
+    expect(bare).toEqual([])
   })
 })
 

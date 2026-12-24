@@ -94,7 +94,7 @@ export function Toast({
   return <div ref={ref} className="toast" role="status" style={feedback ? { flexDirection: 'column', alignItems: 'stretch', gap: 8 } : undefined}>
     {feedback ? <>
       <span>{feedback.message}</span>
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 14, paddingTop: 8, borderTop: '1px solid color-mix(in oklab, var(--bg) 18%, transparent)', fontSize: '.92em' }}>
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 14, paddingTop: 8, borderTop: '1px solid var(--toast-line)', fontSize: '.92em' }}>
         <span style={{ opacity: .88 }}>{notice.message}</span>
         {action && <button type="button" onClick={() => onUndo(action)}>撤销</button>}
       </div>

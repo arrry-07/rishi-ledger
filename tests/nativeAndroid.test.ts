@@ -31,6 +31,8 @@ vi.mock('@capacitor/app', () => ({
   }
 }))
 
+import { createDemoLedger } from '../src/db/demoSeed'
+import { backupAlert } from '../src/lib/backup'
 import { downloadBlob } from '../src/lib/format'
 import {
   blobToBase64,
@@ -220,5 +222,34 @@ describe('nativeAndroid', () => {
       navigationBarColor: '#211e18',
       dark: true
     })
+  })
+
+  it('未备份提醒在网页端保留浏览器文案，在安卓原生壳改称这台设备', () => {
+    const base = createDemoLedger()
+    const snapshot = {
+      ...base,
+      meta: [],
+      transactions: [{ ...base.transactions[0], id: 'own-1', date: '2026-12-01' }],
+      journalEntries: []
+    }
+    const now = Date.parse('2026-12-24T12:00:00+08:00')
+    expect(backupAlert(snapshot, now, false).message).toBe('还没有备份过，数据只在这个浏览器里。')
+    mockIsNativePlatform.mockReturnValue(true)
+    mockGetPlatform.mockReturnValue('android')
+    expect(backupAlert(snapshot, now, false).message).toBe('还没有备份过，数据只在这台设备上。')
+  })
+
+  it('弹层初始聚焦：网页端聚焦 [data-autofocus]，安卓原生壳只聚焦容器防吞首次返回键', async () => {
+    vi.stubGlobal('document', { documentElement: { dataset: {} } })
+    vi.stubGlobal('window', { addEventListener: vi.fn(), clearTimeout: vi.fn(), setTimeout: vi.fn() })
+    vi.stubGlobal('history', { state: null })
+    const { resolveLayerFocusTarget } = await import('../src/components/ui')
+    const input = { tagName: 'INPUT' } as unknown as HTMLElement
+    const container = { querySelector: vi.fn(() => input) } as unknown as HTMLElement
+
+    expect(resolveLayerFocusTarget(container)).toBe(input)
+    mockIsNativePlatform.mockReturnValue(true)
+    mockGetPlatform.mockReturnValue('android')
+    expect(resolveLayerFocusTarget(container)).toBe(container)
   })
 })

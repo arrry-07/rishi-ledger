@@ -10,13 +10,19 @@ import { backupAlert } from '../../lib/backup'
 import { qty, wholeYuan } from '../../lib/format'
 import type { LedgerIndex } from '../../lib/ledger'
 import { SKINS, type Look } from '../../lib/look'
+import { isNativeAndroid } from '../../lib/nativeAndroid'
 
 export type SectionId = 'budget' | 'accounts' | 'repeat' | 'read' | 'backup' | 'bin' | 'sync' | 'move' | 'import' | 'look' | 'lock' | 'keys' | 'reset'
 export interface Section { id: SectionId; name: string; hint: ReactNode; icon: IconName; color: string }
 
 /** 开着云同步时账目另有一份，照片没有。说法和今日页的备份提醒一致。 */
 function BackupHint() {
-  return useApp().syncState.enabled ? '账目会同步到云端；云同步不带照片，照片只在这台设备上。' : '账本只在这个浏览器里，清除网站数据会一起删掉。'
+  const nativeAndroid = isNativeAndroid()
+  return useApp().syncState.enabled
+    ? '账目会同步到云端；云同步不带照片，照片只在这台设备上。'
+    : nativeAndroid
+      ? '账本只在这台设备上，清除应用数据会一起删掉。'
+      : '账本只在这个浏览器里，清除网站数据会一起删掉。'
 }
 
 /** 设置目录：分组、顺序、图标。颜色按组走：记账赭、数据黛青、外观和隐私酱紫。id 就是地址 #settings/<id>，改了旧链接会失效。 */

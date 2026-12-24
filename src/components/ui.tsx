@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 're
 import { useApp } from '../app-context'
 import { MOODS } from '../lib/ledger'
 import { yuan } from '../lib/format'
+import { isNativeAndroid } from '../lib/nativeAndroid'
 import { Icon, Moon } from './icons'
 import { Button, FootBar, pop, quiet, useExit, useGlide } from './kit'
 
@@ -117,6 +118,11 @@ export function closeTopLayer(): boolean {
   return true
 }
 
+/** 安卓原生壳内打开弹层不自动聚焦输入框，避免激活 IME 吞掉首次硬件返回键或弹出软键盘遮挡。 */
+export function resolveLayerFocusTarget(node: HTMLElement): HTMLElement {
+  return isNativeAndroid() ? node : (node.querySelector<HTMLElement>('[data-autofocus]') ?? node)
+}
+
 export function useLayer(onClose: () => void, onKey?: (event: KeyboardEvent) => void) {
   const ref = useRef<HTMLDivElement>(null)
   const idRef = useRef<{ close: () => void } | null>(null)
@@ -140,7 +146,7 @@ export function useLayer(onClose: () => void, onKey?: (event: KeyboardEvent) => 
     const overflow = document.body.style.overflow
     document.body.style.overflow = 'hidden'
     const node = ref.current
-    if (node && !node.contains(document.activeElement)) (node.querySelector<HTMLElement>('[data-autofocus]') ?? node).focus({ preventScroll: true })
+    if (node && !node.contains(document.activeElement)) resolveLayerFocusTarget(node).focus({ preventScroll: true })
     const listener = (event: KeyboardEvent) => {
       if (layerLocked || layers.at(-1) !== id) return
       if (event.key === 'Escape') { event.preventDefault(); event.stopImmediatePropagation(); handlers.current.onClose(); return }

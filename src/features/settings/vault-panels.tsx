@@ -372,6 +372,7 @@ export function ResetPanel() {
       throw error
     }
   }
+  const nativeAndroid = isNativeAndroid()
   const summary = `${qty(ix.tx.length, '笔账')}、${qty(ix.journals.length, '条记事')}、${qty(ix.assets.length, '张图片')}`
   const modal = confirming?.kind === 'demo' ? {
     title: '载入演示账本？',
@@ -380,7 +381,7 @@ export function ResetPanel() {
     onConfirm: () => { if (!exporting) void run(() => demo(confirming)) }
   } : confirming?.kind === 'here' ? {
     title: `清空这台上的 ${qty(ix.tx.length, '笔账')}、${qty(ix.journals.length, '条记事')}？`,
-    body: <p className="mu">{syncState.enabled ? `会清空这台上的 ${summary}，并断开云同步。云端和其他设备不受影响。` : `会清空这个浏览器里的 ${summary}。`}15 秒内可以撤销，建议先导出 ZIP；未入账草稿不在 ZIP 和撤销范围内。</p>,
+    body: <p className="mu">{syncState.enabled ? `会清空这台上的 ${summary}，并断开云同步。云端和其他设备不受影响。` : `会清空${nativeAndroid ? '这台设备' : '这个浏览器'}里的 ${summary}。`}15 秒内可以撤销，建议先导出 ZIP；未入账草稿不在 ZIP 和撤销范围内。</p>,
     confirmLabel: '清空这台',
     onConfirm: () => { if (!exporting) void run(() => clearHere(confirming)) }
   } : confirming?.kind === 'both' ? {
@@ -393,7 +394,7 @@ export function ResetPanel() {
     <p className="aside">{isDemo ? '账本里有演示数据，连同你自己记的，' : ''}一共有 {summary}。</p>
     <Card><Row title="看演示账本" hint={`载入 ${qty(30, '天')}的示例，会换掉现在的内容。15 秒内可以撤销，想留着就先备份`}><Button disabled={busy} onClick={() => openConfirm('demo')}>载入</Button></Row></Card>
     <Card title="清空全部">
-      <Row title="只清这台" hint="这个浏览器里的都删掉。开着云同步时会先断开，云端和其他设备不受影响"><Button kind="danger" disabled={busy} onClick={() => openConfirm('here')}>清空这台…</Button></Row>
+      <Row title="只清这台" hint={nativeAndroid ? '这台设备上的都删掉。开着云同步时会先断开，云端和其他设备不受影响' : '这个浏览器里的都删掉。开着云同步时会先断开，云端和其他设备不受影响'}><Button kind="danger" disabled={busy} onClick={() => openConfirm('here')}>清空这台…</Button></Row>
       <Row title="云端也一起清" hint={syncState.enabled ? '其他设备同步后也会清空，旧数据不会复活' : '开了云同步才能选。其他设备同步后也会清空'}><Button kind="danger" disabled={busy || !syncState.enabled} onClick={() => openConfirm('both')}>全部清空…</Button></Row>
     </Card>
     <p className="aside">点了之后都会再问一次。</p>

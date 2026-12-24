@@ -17,8 +17,12 @@
 .head input.dline:focus { border-color: var(--ac); outline: none; }
 .head .moods { grid-column: 3; justify-self: end; }
 .moods { display: flex; align-items: center; font-size: var(--t-sm); color: var(--mu); background: var(--sf); border: 1px solid var(--ln); border-radius: 99px; padding: 1px 10px; }
+[data-look='swiss'] .moods { border-radius: var(--r-ctl); border-color: var(--edge); }
 .moods span { margin: 0 3px; white-space: nowrap; }
-.moods button { width: 32px; height: 36px; display: grid; place-items: center; border-radius: 50%; color: color-mix(in oklab, var(--mu) 62%, var(--sf)); transition: transform .12s; }
+.moods button { width: 32px; height: 36px; display: grid; place-items: center; border-radius: 50%; color: var(--ctl); transition: transform .12s; }
+@supports (color: color-mix(in oklab, #000 50%, #fff)) {
+  .moods button { color: color-mix(in oklab, var(--mu) 62%, var(--sf)); }
+}
 .moods button:active { transform: scale(.88); }
 .moods button[aria-pressed='true'] { color: var(--ac); }
 .moods svg { width: 19px; height: 19px; border-radius: 50%; }
@@ -91,4 +95,8 @@
 }
 @media (max-width: 600px) {
   .sidecol { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 400px) {
+  .demo { gap: 6px; font-size: var(--t-sm); padding: 4px 6px 4px 12px; }
+  .demo button { padding: 0 6px; }
 }
