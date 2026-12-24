@@ -3,6 +3,7 @@ import { day } from '../nlp/aiAdapter'
 import { MAX_CLOUD_PAYLOAD_BYTES } from '../sync/cloudCrypto'
 import type { Category, FlowType, Transaction } from '../types'
 import { markDuplicates } from './dedup'
+import { classifyMerchantLocally } from './merchantRules'
 import type { CommitPayload, ImportCandidate, ReviewBucket, ReviewLedger, ReviewRow, ReviewSession } from './types'
 
 function matchesFlow(category: Category, type: FlowType) {
@@ -14,7 +15,8 @@ export function createReviewSession(candidates: ImportCandidate[], ledger: Revie
   const accounts = ledger.accounts.filter(account => !account.deletedAt)
   const categories = ledger.categories.filter(category => !category.deletedAt)
   const account = (name?: string) => accounts.find(item => item.name.trim() === name?.trim())?.id
-  const rows = candidates.map((candidate, index): ReviewRow => {
+  const rows = candidates.map((input, index): ReviewRow => {
+    const candidate = input.source === 'file_ai' ? input : classifyMerchantLocally(input, { categoryRows: categories })
     const { date, time, amountCents, type, note } = candidate
     const available = categories.filter(c => matchesFlow(c, type))
     const fallback = type === 'income' ? '其他收入' : '其他'
@@ -68,6 +70,8 @@ export function editReviewRow(session: ReviewSession, id: string, changes: Edit)
   const rows = session.rows.map(row => {
     if (row.id !== id || row.duplicateKind === 'hard') return row
     const edited = { ...row, ...changes }
+    // 异步商户分类以候选对象定位，手改分类或方向后旧结果应失效。
+    if (edited.categoryId !== row.categoryId || edited.type !== row.type) edited.candidate = { ...row.candidate }
     if (edited.type !== 'transfer') edited.targetAccountId = undefined
     return edited
   })
@@ -85,7 +89,8 @@ export function recategorizeSameName(session: ReviewSession, id: string, categor
   const merchant = (row: ReviewRow) => (row.candidate.counterparty || row.note).trim()
   const name = merchant(source)
   return { ...session, rows: session.rows.map(row =>
-    name && row.duplicateKind !== 'hard' && row.type === source.type && merchant(row) === name ? { ...row, categoryId } : row) }
+    name && row.duplicateKind !== 'hard' && row.type === source.type && merchant(row) === name && row.categoryId !== categoryId
+      ? { ...row, categoryId, candidate: { ...row.candidate } } : row) }
 }
 
 export function setBatchAccount(session: ReviewSession, accountId: string): ReviewSession {

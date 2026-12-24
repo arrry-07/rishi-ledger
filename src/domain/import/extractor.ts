@@ -1,5 +1,7 @@
 import { decodeLedgerFile, parseCsvRows, type DetectedEncoding } from '../csv/encoding'
 import { parseStandardBillRows, type CsvParseOptions } from '../csv/sharedParser'
+import { parseBankTemplate } from './bankTemplateParser'
+import { maskIdentifiers } from './localFields'
 import { archiveBudget, isOle, readDocx, readXlsx, unpackZip } from './ooxml'
 import { extractPdf } from './pdfLoader'
 import type { Extraction, FileFormat, ImportEngines, ImportFile } from './types'
@@ -13,27 +15,41 @@ export function classifyFile(name: string, type = ''): FileFormat | undefined {
   return formats.find(format => format === ext) ?? (Object.hasOwn(images, ext) || type.startsWith('image/') ? 'image' : undefined)
 }
 
-function standardOptions(rows: string[][]): CsvParseOptions | undefined {
+function standardOptions(rows: string[][]): { options: CsvParseOptions; identified: boolean } | undefined {
   const start = rows.slice(0, 30).findIndex(row => row.some(cell => cell.replace(/\s/g, '') === '交易时间'))
   if (start < 0) return
   const title = rows.slice(0, start).flat().join('')
   const header = rows[start].map(cell => cell.replace(/\s/g, ''))
   const common = { date: ['交易时间'], time: ['交易时间'], type: ['收/支', '收支'], counterparty: ['交易对方'] }
-  if (/微信支付|微信账单/.test(title) || header.includes('交易单号') || header.includes('当前状态')
-    || (header.includes('交易类型') && header.includes('商品') && header.includes('交易对方'))) {
-    return { account: '微信', platform: 'wechat', source: 'csv_wechat', columns: {
-      ...common, amount: ['金额(元)', '金额'], note: ['商品', '商品说明'], orderNo: ['交易单号'], status: ['当前状态', '状态']
-    } }
+  const hasStandardColumns = common.type.some(cell => header.includes(cell)) && (header.includes('金额') || header.includes('金额(元)'))
+  const wechatTitle = /微信支付|微信账单/.test(title)
+  const alipayTitle = /支付宝/.test(title)
+  const wechatHeader = hasStandardColumns && ((header.includes('交易单号') && header.includes('当前状态'))
+    || (header.includes('交易对方') && header.includes('商品')))
+  const alipayMarkers = ['交易订单号', '交易号', '对方账号', '交易分类']
+  const alipayHeader = hasStandardColumns && (alipayMarkers.filter(cell => header.includes(cell)).length >= 2
+    || (header.includes('交易对方') && header.includes('商品说明') && alipayMarkers.some(cell => header.includes(cell))))
+  const wechatHint = header.includes('交易单号') || header.includes('当前状态')
+    || (header.includes('交易类型') && header.includes('商品') && header.includes('交易对方'))
+  if (wechatTitle || (!alipayTitle && !alipayHeader && wechatHint)) {
+    return {
+      identified: wechatTitle || wechatHeader,
+      options: { account: '微信', platform: 'wechat', source: 'csv_wechat', columns: {
+        ...common, amount: ['金额(元)', '金额'], note: ['商品', '商品说明'], orderNo: ['交易单号'], status: ['当前状态', '状态']
+      } }
+    }
   }
-  if (/支付宝/.test(title) || header.some(cell => ['交易订单号', '交易号', '对方账号', '交易分类', '商品说明'].includes(cell))) {
-    return { account: '支付宝', platform: 'alipay', source: 'csv_alipay', columns: {
-      ...common, amount: ['金额'], note: ['商品说明', '备注'], orderNo: ['交易号', '交易订单号', '订单号'], status: ['交易状态', '状态']
-    } }
+  if (alipayTitle || header.includes('商品说明') || alipayMarkers.some(cell => header.includes(cell))) {
+    return {
+      identified: alipayTitle || alipayHeader,
+      options: { account: '支付宝', platform: 'alipay', source: 'csv_alipay', columns: {
+        ...common, amount: ['金额'], note: ['商品说明', '备注'], orderNo: ['交易号', '交易订单号', '订单号'], status: ['交易状态', '状态']
+      } }
+    }
   }
 }
 
-const sensitive = /订单|单号|流水号|交易号|卡号|账号|帐号|身份证|证件|手机号码?|手机$|电话(?:号码)?$|联系方式|order(?:id|no|number)|card|phone|mobile|identity|idnumber|accountnumber/i
-export const maskIdentifiers = (text: string) => text.replace(/(?:\d[ -]?){10,}\d[xX]?/g, '***')
+const sensitive = /订单|单号|流水(?:号|编号)?|交易(?:号|编号|序号|参考号)|参考号|凭证号|卡号|账号|帐号|身份证|证件|手机号码?|手机$|电话(?:号码)?$|联系方式|order(?:id|no|number)|card|phone|mobile|identity|idnumber|accountnumber/i
 
 // 返回原列号，避免删列后错把卡号等敏感列当作金额。
 export function safeColumnIndexes(rows: string[][], entireTable = false) {
@@ -59,11 +75,18 @@ async function loadXls(): Promise<NonNullable<ImportEngines['xls']>> {
 export async function extractFile(file: ImportFile, engines: ImportEngines = {}): Promise<Extraction> {
   const result: Extraction = { candidates: [], tables: [], texts: [], images: [], warnings: [] }
   const budget = archiveBudget()
-  async function table(rows: string[][], encoding: DetectedEncoding = 'utf-8') {
+  async function table(rows: string[][], name: string, encoding: DetectedEncoding = 'utf-8') {
     if (!rows.length) throw new Error('账单表格为空。')
-    const options = standardOptions(rows)
-    if (!options) result.tables.push(rows)
-    else result.candidates.push(...(await parseStandardBillRows(rows, encoding, options)).rows)
+    const standard = standardOptions(rows)
+    // 交易单号等通用列不足以覆盖明确的银行或平台表格。
+    const bank = standard?.identified ? undefined : await parseBankTemplate(rows, { filename: name })
+    if (bank) {
+      for (const candidate of bank) result.candidates.push(candidate)
+      if (!bank.length) result.warnings.push('账单没有已完成且计入收支的交易。')
+      return
+    }
+    if (!standard) result.tables.push(rows)
+    else result.candidates.push(...(await parseStandardBillRows(rows, encoding, standard.options)).rows)
   }
 
   async function process({ name, type, bytes }: ImportFile, nested = false) {
@@ -84,10 +107,10 @@ export async function extractFile(file: ImportFile, engines: ImportEngines = {})
         break
       }
       case 'xlsx':
-        for (const rows of readXlsx(bytes, budget)) await table(rows)
+        for (const rows of readXlsx(bytes, budget)) await table(rows, name)
         break
       case 'xls':
-        for (const rows of await (engines.xls ?? await loadXls()).readXls(bytes)) await table(rows)
+        for (const rows of await (engines.xls ?? await loadXls()).readXls(bytes)) await table(rows, name)
         break
       case 'docx':
         result.texts.push(readDocx(bytes, budget))
@@ -106,7 +129,7 @@ export async function extractFile(file: ImportFile, engines: ImportEngines = {})
       case 'tsv': {
         const { text, encoding } = decodeLedgerFile(bytes)
         const rows = format === 'csv' ? parseCsvRows(text) : text.split(/\r?\n/).map(line => line.split('\t').map(s => s.trim())).filter(row => row.some(Boolean))
-        await table(rows, encoding)
+        await table(rows, name, encoding)
         break
       }
       default:
@@ -115,7 +138,7 @@ export async function extractFile(file: ImportFile, engines: ImportEngines = {})
   }
   await process(file)
   if (!result.candidates.length && !result.tables.length && !result.texts.some(s => s.trim()) && !result.images.length) {
-    throw new Error('文件中没有可读取的账单内容。')
+    throw new Error(result.warnings.at(-1) ?? '文件中没有可读取的账单内容。')
   }
   return result
 }

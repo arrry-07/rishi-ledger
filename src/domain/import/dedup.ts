@@ -5,6 +5,7 @@ import type { ReviewRow } from './types'
 type Comparable = Pick<Transaction, 'date' | 'amountCents' | 'type' | 'accountId' | 'note'>
 
 function keys(row: Comparable) {
+  if (!row.date || !Number.isSafeInteger(row.amountCents) || row.amountCents <= 0) return []
   const prefix = [row.date, row.amountCents, row.type].join('|')
   const words = row.note.toLowerCase().match(/[\p{L}\d]+/gu) ?? []
   const result = row.accountId ? [prefix + '|a|' + row.accountId] : []
