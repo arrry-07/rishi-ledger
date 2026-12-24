@@ -90,12 +90,16 @@ function keysFromConfig(config: AIConfig, descriptions?: SyncedAIProfiles): ApiK
   const normalized = normalizeAIConfig(config)
   const local = new Map(normalized.profiles.map(profile => [profile.id, profile]))
   const profiles = descriptions?.profiles ?? normalized.profiles
+  const keys = Object.fromEntries(profiles.map(profile => {
+    const saved = local.get(profile.id)
+    return [profile.id, saved?.providerKind === profile.providerKind && saved.baseUrl === profile.baseUrl ? saved.apiKey : '']
+  }))
+  const zhipu = local.get('zhipu')
+  const zhipuMatches = zhipu?.providerKind === 'zhipu'
+    && profiles.some(profile => profile.id === 'zhipu' && profile.providerKind === 'zhipu' && profile.baseUrl === zhipu.baseUrl)
   return {
-    keys: Object.fromEntries(profiles.map(profile => {
-      const saved = local.get(profile.id)
-      return [profile.id, saved?.providerKind === profile.providerKind && saved.baseUrl === profile.baseUrl ? saved.apiKey : '']
-    })),
-    zhipuApiKey: normalized.zhipu?.apiKey ?? normalized.profiles.find(profile => profile.id === 'zhipu' && profile.providerKind === 'zhipu')?.apiKey
+    keys,
+    zhipuApiKey: zhipuMatches ? keys.zhipu : zhipu ? undefined : normalized.zhipu?.apiKey
   }
 }
 
@@ -129,18 +133,29 @@ export async function sealLocalApiKeys(snapshot: LedgerSnapshot, key: CryptoKey)
 
 /** 将当前胜出的设置投影到本机 AI 配置。未同步的 Key 只保留给相同连接。 */
 export async function restoreSyncedAI(
-  snapshot: LedgerSnapshot, key: CryptoKey, remote: Pick<LedgerSnapshot, 'meta'>
+  snapshot: LedgerSnapshot, key: CryptoKey, remote: Pick<LedgerSnapshot, 'meta'>, before?: Pick<LedgerSnapshot, 'meta'>
 ): Promise<void> {
-  const vault = meta<ApiKeysVault>(snapshot, API_KEYS_VAULT_KEY)
-  const enabled = getSyncApiKeysOption(snapshot)
+  let vault = meta<ApiKeysVault>(snapshot, API_KEYS_VAULT_KEY)
+  const option = meta<SyncOptions>(snapshot, SYNC_OPTIONS_KEY)
+  const enabled = option?.value.syncApiKeys === true
+  // 只有比清除更新的显式开启，才允许旧设备的密文取代墓碑。
+  for (const side of before ? [before, remote] : [remote]) {
+    const clear = meta<ApiKeysVault>(side, API_KEYS_VAULT_KEY)
+    if (clear?.value.cleared && (!enabled || clear.updatedAt >= option.updatedAt)
+        && (!vault?.value.cleared || clear.updatedAt > vault.updatedAt)) {
+      writeMeta(snapshot, clear)
+      vault = clear
+    }
+  }
   if (!enabled && vault?.value.cipher) snapshot.meta = snapshot.meta.filter(row => row.key !== API_KEYS_VAULT_KEY)
+  const cipher = enabled ? vault?.value.cipher : undefined
+  const payload = cipher ? await decryptApiKeysVault(cipher, key) : undefined
   const pref = meta<SyncedAIProfiles>(snapshot, AI_PROFILES_KEY)
   if (!pref) return
   const old = meta<AIConfig>(snapshot, 'aiConfig')
   const previous = normalizeAIConfig(old?.value)
-  const cipher = enabled ? vault?.value.cipher : undefined
-  const payload = cipher ? await decryptApiKeysVault(cipher, key) : undefined
   if (old && !payload && JSON.stringify(aiProfilesPref(old.value)) === JSON.stringify(pref.value)) return
+  const newerLocalKeys = old && vault && old.updatedAt > vault.updatedAt && before && getSyncApiKeysOption(before)
   const local = new Map(previous.profiles.map(profile => [profile.id, profile]))
   // 设置与保险箱分别做 LWW。Key 只能迁移到产生该密文时的连接。
   const remoteCipher = meta<ApiKeysVault>(remote, API_KEYS_VAULT_KEY)?.value.cipher
@@ -156,26 +171,21 @@ export async function restoreSyncedAI(
     const synced = !payload || !syncConnection ? undefined
       : Object.hasOwn(payload.keys, profile.id) ? payload.keys[profile.id]
       : profile.id === 'zhipu' && profile.providerKind === 'zhipu' ? payload.zhipuApiKey : undefined
-    return { ...profile, apiKey: synced ?? (sameConnection ? saved.apiKey : '') }
+    const localKey = sameConnection ? saved.apiKey : ''
+    return { ...profile, apiKey: sameConnection && newerLocalKeys ? localKey : synced ?? localKey }
   })
   const legacy = (kind: string) => profiles.find(profile => profile.id === kind && profile.providerKind === kind)
   const custom = legacy('openai_compatible')
   const zhipu = legacy('zhipu')
-  const zhipuApiKey = payload?.zhipuApiKey
   const config = setActiveAIProfile({
     baseUrl: custom?.baseUrl ?? '', model: custom?.model ?? '', apiKey: custom?.apiKey ?? '', effort: custom?.effort,
-    enabled: false,
+    mode: 'rules', enabled: false,
     local: legacy('local_magpie'),
     offline: legacy('local_model'),
-    zhipu: zhipu || zhipuApiKey !== undefined ? {
-      model: zhipu?.model ?? previous.zhipu?.model ?? '',
-      imageModel: zhipu?.imageModel ?? previous.zhipu?.imageModel ?? '',
-      apiKey: zhipuApiKey ?? zhipu?.apiKey ?? ''
-    } : old?.value.zhipu,
+    zhipu: zhipu ? { model: zhipu.model, imageModel: zhipu.imageModel ?? '', apiKey: zhipu.apiKey } : undefined,
     profiles,
-    activeProfileId: pref.value.activeProfileId
+    activeProfileId: null
   }, pref.value.activeProfileId)
-  if (zhipuApiKey !== undefined && config.zhipu) config.zhipu = { ...config.zhipu, apiKey: zhipuApiKey }
   let updatedAt = Math.max(pref.updatedAt, old?.updatedAt ?? 0, payload && vault ? vault.updatedAt : 0)
   if (payload && vault) {
     const resultingKeys = keysFromConfig(config)

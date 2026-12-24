@@ -6,12 +6,12 @@ import { FolioDB } from '../src/db/schema'
 import { LedgerRepository, UndoStack } from '../src/db/repository'
 import { AccountClient, AccountError } from '../src/domain/sync/account'
 import { CloudSyncClient } from '../src/domain/sync/cloudSync'
-import { decryptLedgerSnapshot, deriveSyncCredentials, generateSyncCode, prepareCloudSnapshot } from '../src/domain/sync/cloudCrypto'
+import { decryptApiKeysVault, decryptLedgerSnapshot, deriveSyncCredentials, generateSyncCode, prepareCloudSnapshot } from '../src/domain/sync/cloudCrypto'
 import { exportLedgerZip, importLedgerZip, serializeLedger } from '../src/domain/sync/archiveZip'
 import { encodeQrChunks, decodeQrChunks, encodeQrChunksWithPassword, decodeQrChunksWithPassword } from '../src/domain/sync/qrTransfer'
 import { handleRequest } from '../worker/index'
 import { createSqliteD1 } from './sqliteD1'
-import { getActiveAIProfile, type AIConfig } from '../src/domain/nlp/aiAdapter'
+import { getActiveAIProfile, normalizeAIConfig, routeFor, upsertAIProfile, ZHIPU, type AIConfig } from '../src/domain/nlp/aiAdapter'
 import { getSyncApiKeysOption } from '../src/domain/sync/settingsSync'
 
 const setup = 'local-only-test'
@@ -61,6 +61,89 @@ async function cloudMeta(recoveryCode: string) {
   const remote = await decryptLedgerSnapshot(new Uint8Array(await response.arrayBuffer()), credentials.encryptionKey)
   return remote.meta ?? []
 }
+
+const fixtureAI: AIConfig = { baseUrl: 'https://first.example.test', model: 'text', apiKey: 'fixture-key', enabled: true }
+
+it('同步带 profiles 的配置后，旧设置页仍能保存端点并切到本地规则', async () => {
+  const a = device()
+  const b = device()
+  await a.repo.setMeta('aiConfig', fixtureAI)
+  await a.repo.setSyncApiKeysOption(true)
+  await a.client.register(user, password, setup)
+  await b.client.login(user, password)
+  const synced = (await b.repo.getMeta<AIConfig>('aiConfig'))!
+  expect(synced.activeProfileId).toBe('openai_compatible')
+  expect(routeFor(synced)?.model).toBe('text')
+  const edited: AIConfig = {
+    ...synced, baseUrl: 'https://edited.example.test', model: 'new-model', apiKey: 'edited-fixture', effort: 'high'
+  }
+  expect.soft(routeFor(edited)).toMatchObject({ url: 'https://edited.example.test/v1/chat/completions', model: 'new-model', effort: 'high' })
+  await b.repo.setMeta('aiConfig', edited)
+  const saved = (await b.repo.getMeta<AIConfig>('aiConfig'))!
+  expect.soft(getActiveAIProfile(saved)).toMatchObject({ baseUrl: edited.baseUrl, model: edited.model, apiKey: edited.apiKey })
+  const rules: AIConfig = { ...saved, mode: 'rules', enabled: false }
+  expect.soft(routeFor(rules)).toBeUndefined()
+  await b.repo.setMeta('aiConfig', rules)
+  expect.soft(routeFor(await b.repo.getMeta<AIConfig>('aiConfig'))).toBeUndefined()
+  expect(await b.repo.getMeta('pref:aiProfiles')).toMatchObject({ activeProfileId: 'rules' })
+})
+
+it('离线设备更新配置后重连，仍保留其他设备已上传的 Key 清除墓碑', async () => {
+  const a = device()
+  const b = device()
+  await a.repo.setMeta('aiConfig', fixtureAI)
+  await a.repo.setSyncApiKeysOption(true)
+  const { recoveryCode } = await a.client.register(user, password, setup)
+  const initialVault = (await cloudMeta(recoveryCode)).find(row => row.key === 'secret:aiKeys')!
+  const sameMillisecond = vi.spyOn(Date, 'now').mockReturnValue(initialVault.updatedAt)
+  await a.repo.setMeta('aiConfig', { ...fixtureAI, apiKey: 'same-tick-fixture' })
+  sameMillisecond.mockRestore()
+  expect((await a.sync.syncNow()).phase).toBe('idle')
+  await b.client.login(user, password)
+  const initial = (await b.repo.getMeta<AIConfig>('aiConfig'))!
+  const first = getActiveAIProfile(initial)!
+  expect(first.apiKey).toBe('same-tick-fixture')
+  await b.repo.setMeta('aiConfig', upsertAIProfile(initial, { ...first, apiKey: 'rotated-fixture' }))
+  expect((await b.sync.syncNow()).phase).toBe('idle')
+  await a.sync.syncNow()
+  expect(getActiveAIProfile(await a.repo.getMeta<AIConfig>('aiConfig'))?.apiKey).toBe('rotated-fixture')
+  await a.repo.setSyncApiKeysOption(false, { clearRemote: true })
+  await a.sync.syncNow()
+  const tombstone = (await cloudMeta(recoveryCode)).find(row => row.key === 'secret:aiKeys')!
+  expect(tombstone.value).toEqual({ v: 1, cleared: true })
+
+  const saved = (await b.repo.getMeta<AIConfig>('aiConfig'))!
+  const active = getActiveAIProfile(saved)!
+  const clock = vi.spyOn(Date, 'now').mockReturnValue(tombstone.updatedAt + 10)
+  await b.repo.setMeta('aiConfig', upsertAIProfile(saved, { ...active, model: 'offline-edit', apiKey: 'offline-fixture', updatedAt: tombstone.updatedAt + 10 }))
+  clock.mockRestore()
+  expect((await b.sync.syncNow()).phase).toBe('idle')
+  expect(await b.repo.getMeta('secret:aiKeys')).toEqual(tombstone.value)
+  const remote = await cloudMeta(recoveryCode)
+  expect(remote.find(row => row.key === 'secret:aiKeys')).toEqual(tombstone)
+  expect(remote.find(row => row.key === 'pref:aiProfiles')?.value).toMatchObject({
+    profiles: expect.arrayContaining([expect.objectContaining({ id: active.id, model: 'offline-edit' })])
+  })
+})
+
+it('非激活智谱配置的新 Key 优先于旧兼容字段，并可跨设备恢复', async () => {
+  const a = device()
+  const b = device()
+  const initial = normalizeAIConfig({ ...fixtureAI, zhipu: ZHIPU })
+  const zhipu = initial.profiles.find(profile => profile.id === 'zhipu')!
+  const { recoveryCode } = await a.client.register(user, password, setup)
+  await a.repo.setMeta('aiConfig', upsertAIProfile(initial, { ...zhipu, apiKey: 'new-zhipu-fixture' }))
+  await a.repo.setSyncApiKeysOption(true)
+  expect((await a.sync.syncNow()).phase).toBe('idle')
+  const vault = (await cloudMeta(recoveryCode)).find(row => row.key === 'secret:aiKeys')?.value as { cipher: string }
+  const { secretsVaultKey } = await deriveSyncCredentials(recoveryCode)
+  const payload = await decryptApiKeysVault(vault.cipher, secretsVaultKey)
+  expect.soft(payload.zhipuApiKey).toBe('new-zhipu-fixture')
+  expect(payload.keys.zhipu).toBe('new-zhipu-fixture')
+  await b.client.login(user, password)
+  const restored = await b.repo.getMeta<AIConfig>('aiConfig')
+  expect(restored).toMatchObject({ activeProfileId: 'openai_compatible', zhipu: { apiKey: 'new-zhipu-fixture' } })
+})
 
 it('同步全部偏好，新设备继承 Key 开关，默认关闭和显式清除均不上传密文', async () => {
   const a = device()

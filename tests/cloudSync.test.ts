@@ -3,7 +3,7 @@ import { createSqliteD1 } from './sqliteD1'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { LedgerRepository, UndoStack } from '../src/db/repository'
 import { FolioDB } from '../src/db/schema'
-import { decryptLedgerSnapshot, deriveSyncCredentials, generateSyncCode, MAX_CLOUD_PAYLOAD_BYTES } from '../src/domain/sync/cloudCrypto'
+import { decryptLedgerSnapshot, deriveSyncCredentials, encryptLedgerSnapshot, generateSyncCode, MAX_CLOUD_PAYLOAD_BYTES } from '../src/domain/sync/cloudCrypto'
 import { CLOCK_SKEW_WARN_MS, CloudSyncClient, parseRevisionEtag } from '../src/domain/sync/cloudSync'
 import type { LedgerSnapshot, MediaAsset, SavingsGoal, Transaction } from '../src/domain/types'
 import { buildIndex } from '../src/lib/ledger'
@@ -906,6 +906,31 @@ describe('CloudSyncClient', () => {
     await a.sync.syncNow()
     await b.sync.syncNow()
     expect(liveTxIds(await b.repo.snapshot())).toEqual(['after'])
+  })
+
+  it('离线全清联网补清未见的旧账，远端拾宝偏好和保险箱仍可正常同步', async () => {
+    const server = createServer()
+    let online = true
+    const a = createDevice(server.fetch, { isOnline: () => online, debounceMs: 60_000 })
+    const b = createDevice(server.fetch, { debounceMs: 60_000 })
+    const opened = await a.sync.enableNew(SETUP_CODE)
+    await b.sync.connectExisting(opened.syncCode!)
+    const shibao = { visible: false, quiet: true }
+    await b.repo.putTransaction(makeTx('older', '旧账', 1))
+    await b.repo.setMeta('pref:shibao', shibao)
+    await b.repo.setMeta('aiConfig', { enabled: true, baseUrl: 'https://fixture.example.test', model: 'text', apiKey: 'fixture' })
+    await b.repo.setSyncApiKeysOption(true)
+    expect((await b.sync.syncNow()).phase).toBe('idle')
+    online = false
+    expect((await a.sync.clearLocalAndCloud()).phase).toBe('offline')
+    online = true
+    expect.soft(await a.sync.syncNow()).toMatchObject({ phase: 'idle', error: null })
+    expect.soft(await a.repo.getMeta('pref:shibao')).toEqual(shibao)
+    expect.soft(await a.repo.getMeta('secret:aiKeys')).toMatchObject({ v: 1, cipher: expect.any(String) })
+    const { encryptionKey } = await deriveSyncCredentials(opened.syncCode!)
+    await expect(encryptLedgerSnapshot(await a.repo.snapshot(), encryptionKey)).resolves.toBeInstanceOf(Uint8Array)
+    await b.sync.syncNow()
+    expect(liveTxIds(await b.repo.snapshot())).toEqual([])
   })
 
   it('两标签同库并发上传遇到版本冲突，最终各笔只保留一份', async () => {

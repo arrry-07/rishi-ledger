@@ -1,11 +1,16 @@
 import type { LedgerSnapshot } from '../types'
 import { LedgerRuleError } from '../ledgerRules'
-import { LedgerSizeError, MAX_LEDGER_BYTES, normalizeLedger } from './ledgerInput'
+import { LedgerSizeError, MAX_LEDGER_BYTES, normalizeLedger, SYNC_OPTIONS_KEY } from './ledgerInput'
 import { withoutSecrets } from './archiveZip'
 import { mergeLedgers } from './mergeEngine'
 
 export function supportsDirectorySync(): boolean {
   return typeof window !== 'undefined' && 'showDirectoryPicker' in window
+}
+
+function directorySnapshot<T extends Partial<LedgerSnapshot>>(snapshot: T): T {
+  const clean = withoutSecrets(snapshot)
+  return { ...clean, meta: clean.meta?.filter(row => row.key !== SYNC_OPTIONS_KEY) }
 }
 
 export async function bindDirectoryAndSync(
@@ -26,12 +31,14 @@ export async function bindDirectoryAndSync(
   await checkEpoch()
   const handle = await directory.getFileHandle('ledger.json', { create: true })
   const file = await handle.getFile()
-  let merged: LedgerSnapshot = { ...withoutSecrets(snapshot), assets: [] }
+  let merged: LedgerSnapshot = { ...directorySnapshot(snapshot), assets: [] }
   if (file.size) {
     if (file.size > MAX_LEDGER_BYTES) throw new LedgerSizeError()
     const remote = JSON.parse(await file.text())
-    if (!Array.isArray(remote?.transactions)) throw new Error('文件夹里的账本格式不正确，没有写入')
-    merged = mergeLedgers(merged, normalizeLedger(remote)).snapshot
+    if (!Array.isArray(remote?.transactions) || (remote.meta !== undefined && !Array.isArray(remote.meta))) {
+      throw new Error('文件夹里的账本格式不正确，没有写入')
+    }
+    merged = mergeLedgers(merged, normalizeLedger(directorySnapshot(remote))).snapshot
   }
   const data = JSON.stringify(merged)
   if (new Blob([data]).size > MAX_LEDGER_BYTES) throw new LedgerSizeError()

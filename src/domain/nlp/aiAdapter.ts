@@ -80,28 +80,63 @@ function legacyProfileId(config: AIConfig | undefined, mode = modeOf(config)): A
   return mode
 }
 
-export function normalizeAIConfig(raw: AIConfig | undefined): NormalizedAIConfig {
-  if (raw?.profiles) {
-    const active = getActiveAIProfile(raw)
-    const activeProfileId = raw.activeProfileId === null ? null : active?.id ?? raw.profiles[0]?.id ?? null
-    return { ...raw, profiles: raw.profiles, activeProfileId }
+const legacyNames: Record<AIProviderKind, string> = {
+  zhipu: '智谱', openai_compatible: '自己的接口', local_magpie: 'Magpie', local_model: '本地模型', rules: '本地规则'
+}
+
+function legacyProfile(config: AIConfig, providerKind: AIProviderKind): AIProfile {
+  let endpoint: Endpoint
+  switch (providerKind) {
+    case 'zhipu': endpoint = { baseUrl: ZHIPU_URL, ...ZHIPU, ...config.zhipu }; break
+    case 'local_magpie': endpoint = { ...MAGPIE, ...config.local }; break
+    case 'local_model': endpoint = { ...OFFLINE, ...config.offline }; break
+    case 'rules': endpoint = OFFLINE; break
+    case 'openai_compatible': endpoint = config; break
   }
-  const base = raw ?? EMPTY_CONFIG
-  const legacy = (providerKind: AIProviderKind, name: string, endpoint: Endpoint, imageModel?: string): AIProfile => ({
-    id: providerKind, providerKind, name, baseUrl: endpoint.baseUrl ?? '', model: endpoint.model ?? '', apiKey: endpoint.apiKey ?? '',
-    effort: endpoint.effort, imageModel, updatedAt: 0
-  })
   return {
-    ...base,
-    profiles: [
-      legacy('zhipu', '智谱', { baseUrl: ZHIPU_URL, ...ZHIPU, ...raw?.zhipu }, raw?.zhipu?.imageModel ?? ZHIPU.imageModel),
-      legacy('openai_compatible', '自己的接口', base),
-      legacy('local_magpie', 'Magpie', { ...MAGPIE, ...raw?.local }),
-      legacy('local_model', '本地模型', { ...OFFLINE, ...raw?.offline }),
-      legacy('rules', '本地规则', OFFLINE)
-    ],
-    activeProfileId: legacyProfileId(raw)
+    id: providerKind, providerKind, name: legacyNames[providerKind],
+    baseUrl: endpoint.baseUrl ?? '', model: endpoint.model ?? '', apiKey: endpoint.apiKey ?? '', effort: endpoint.effort,
+    imageModel: providerKind === 'zhipu' ? config.zhipu?.imageModel ?? ZHIPU.imageModel : undefined,
+    updatedAt: 0
   }
+}
+
+export function normalizeAIConfig(raw: AIConfig | undefined): NormalizedAIConfig {
+  const base = raw ?? EMPTY_CONFIG
+  if (!raw?.profiles) {
+    const profiles = (Object.keys(legacyNames) as AIProviderKind[]).map(kind => legacyProfile(base, kind))
+    const activeProfileId = legacyProfileId(raw)
+    return mirrorProfile({ ...base, profiles, activeProfileId }, profiles.find(profile => profile.id === activeProfileId))
+  }
+  const profiles = raw.profiles
+  const active = raw.activeProfileId === null ? undefined : getActiveAIProfile(raw) ?? profiles[0]
+  const mirrored = mirrorProfile({ ...raw, profiles, activeProfileId: active?.id ?? null }, active)
+  const modeChanged = raw.mode !== undefined && raw.mode !== mirrored.mode
+  const enabledChanged = raw.enabled !== mirrored.enabled
+  const presetChanged = mirrored.mode === 'local' && (raw.mode === 'local' || raw.preset !== undefined)
+    && (raw.preset ?? 'magpie') !== mirrored.preset
+  if (modeChanged || enabledChanged || presetChanged) {
+    const mode = modeChanged ? modeOf(raw) : enabledChanged ? (raw.enabled ? modeOf(raw) : 'rules') : 'local'
+    const kind = legacyProfileId(raw, mode)
+    const legacy = legacyProfile(raw, kind)
+    const candidates = profiles.filter(profile => profile.providerKind === kind)
+    const selected = candidates.find(profile => profile.baseUrl === legacy.baseUrl && profile.model === legacy.model && profile.apiKey === legacy.apiKey)
+      ?? candidates.find(profile => profile.id === kind) ?? candidates[0]
+    if (selected) return mirrorProfile({ ...mirrored, activeProfileId: selected.id }, selected)
+    let id = legacy.id
+    for (let suffix = 2; profiles.some(profile => profile.id === id); suffix += 1) id = `${legacy.id}-${suffix}`
+    const added = { ...legacy, id }
+    return mirrorProfile({ ...mirrored, profiles: [...profiles, added], activeProfileId: id }, added)
+  }
+  if (!active || raw.mode === undefined || active.providerKind === 'rules') return mirrored
+  const fromLegacy = legacyProfile(raw, active.providerKind)
+  // 只吸收旧设置页当前通道的修改，保留其他 profile，以及智谱在 profile 中的端点描述。
+  const updated = active.providerKind === 'zhipu'
+    ? { ...active, model: fromLegacy.model, apiKey: fromLegacy.apiKey, imageModel: fromLegacy.imageModel }
+    : { ...active, baseUrl: fromLegacy.baseUrl, model: fromLegacy.model, apiKey: fromLegacy.apiKey, effort: fromLegacy.effort }
+  if (updated.baseUrl === active.baseUrl && updated.model === active.model && updated.apiKey === active.apiKey
+      && updated.effort === active.effort && updated.imageModel === active.imageModel) return mirrored
+  return mirrorProfile({ ...mirrored, profiles: profiles.map(profile => profile === active ? updated : profile) }, updated)
 }
 
 function mirrorProfile<T extends AIConfig>(config: T, profile: AIProfile | undefined): T {
@@ -165,6 +200,7 @@ interface Route { url: string; headers: Record<string, string>; model: string; t
 /** image：读图用图片模型，其余用文字模型（目前只有智谱分两个）。 */
 export function routeFor(config: AIConfig | undefined, mode?: ParseMode, image = false): Route | undefined {
   if (mode === undefined) {
+    if (config?.profiles) config = normalizeAIConfig(config)
     const active = getActiveAIProfile(config)
     if (active && config) {
       const mirrored = mirrorProfile(config, active)

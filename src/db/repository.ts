@@ -9,8 +9,8 @@ import { SCHEMA_VERSION, type FolioDB } from './schema'
 import { beforeDate, editedRule, recurringFields, type RuleEdit } from '../domain/recurring/scheduler'
 import { AI_PROFILES_KEY, API_KEYS_VAULT_KEY, isLedgerMetaKey, isSettingsMetaKey, normalizeLedger, normalizeSettingsMeta, SYNC_OPTIONS_KEY, withLegacyLists, type ApiKeysVault, type SyncOptions } from '../domain/sync/ledgerInput'
 import { mergeGoalDeposits, mergeLedgers } from '../domain/sync/mergeEngine'
-import { aiProfilesPref, applySyncedPrefsToLocal, prepareLocalSettingsForCloud, restoreSyncedAI } from '../domain/sync/settingsSync'
-import type { AIConfig } from '../domain/nlp/aiAdapter'
+import { aiProfilesPref, applySyncedPrefsToLocal, getSyncApiKeysOption, prepareLocalSettingsForCloud, restoreSyncedAI, sealLocalApiKeys, seedLocalSettings } from '../domain/sync/settingsSync'
+import { normalizeAIConfig, type AIConfig } from '../domain/nlp/aiAdapter'
 import type { Account, AppMetaRecord, Category, JournalEntry, LedgerSnapshot, MediaAsset, RecurringRule, SavingsDeposit, SavingsGoal, SyncFields, Transaction } from '../domain/types'
 
 export function recentlyDeleted(item: SyncFields, now = Date.now()): boolean {
@@ -244,7 +244,7 @@ function clearUnseenRows(local: LedgerSnapshot, remote: LedgerSnapshot, pending:
   }
   const known = new Set(local.meta.map((row) => row.key))
   for (const row of remote.meta) {
-    if (!known.has(row.key) && row.updatedAt <= cutoff) {
+    if (isLedgerMetaKey(row.key) && !known.has(row.key) && row.updatedAt <= cutoff) {
       local.meta.push({ ...row, value: clearedMetaValue(row.key), updatedAt: cutoff + 1 })
       undo.meta.push(row)
     }
@@ -899,15 +899,15 @@ export class LedgerRepository {
       const key = options?.secretsVaultKey
       if (replaceSettings && key) {
         local.meta = local.meta.filter(row => row.key !== 'aiConfig' && !isSettingsMetaKey(row.key))
+      } else if (key && incoming) {
+        seedLocalSettings(local)
       } else if (key) {
         // 首次创建使用同一次上传的密文，其后只加密期间发生的新增改动。
-        if (!incoming) {
-          const tombstone = local.meta.find(row => row.key === API_KEYS_VAULT_KEY && (row.value as ApiKeysVault).cleared
-            && row.updatedAt >= (options?.uploadedVault?.updatedAt ?? 0))
-          local.meta = local.meta.filter(row => row.key !== API_KEYS_VAULT_KEY)
-          const vault = tombstone ?? options?.uploadedVault
-          if (vault) local.meta.push(vault)
-        }
+        const tombstone = local.meta.find(row => row.key === API_KEYS_VAULT_KEY && (row.value as ApiKeysVault).cleared
+          && row.updatedAt >= (options?.uploadedVault?.updatedAt ?? 0))
+        local.meta = local.meta.filter(row => row.key !== API_KEYS_VAULT_KEY)
+        const vault = tombstone ?? options?.uploadedVault
+        if (vault) local.meta.push(vault)
         local.meta = (await Dexie.waitFor(prepareLocalSettingsForCloud(local, key))).meta
       }
       let merged = local
@@ -919,7 +919,10 @@ export class LedgerRepository {
           { key: 'demoMode', value: 'cleared', updatedAt: nextStamp() }
         ] }
       } else if (incoming) merged = mergeLedgers(local, incoming).snapshot
-      if (incoming && key) await Dexie.waitFor(restoreSyncedAI(merged, key, incoming))
+      if (incoming && key) {
+        await Dexie.waitFor(restoreSyncedAI(merged, key, incoming, local))
+        if (getSyncApiKeysOption(merged)) await Dexie.waitFor(sealLocalApiKeys(merged, key))
+      }
       if (merged !== latest) await this.writeAllTables(merged)
       else {
         await this.database.meta.bulkDelete([PENDING_CLEAR, CLEAR_UNDO])
@@ -976,9 +979,12 @@ export class LedgerRepository {
         const pending = local.meta.find((row) => row.key === PENDING_CLEAR)
         if (pending) clearUnseenRows(local, incoming, pending)
       }
-      if (options.secretsVaultKey) local = await Dexie.waitFor(prepareLocalSettingsForCloud(local, options.secretsVaultKey))
+      if (options.secretsVaultKey) seedLocalSettings(local)
       const merged = mergeLedgers(local, incoming).snapshot
-      if (options.secretsVaultKey) await Dexie.waitFor(restoreSyncedAI(merged, options.secretsVaultKey, incoming))
+      if (options.secretsVaultKey) {
+        await Dexie.waitFor(restoreSyncedAI(merged, options.secretsVaultKey, incoming, local))
+        if (getSyncApiKeysOption(merged)) await Dexie.waitFor(sealLocalApiKeys(merged, options.secretsVaultKey))
+      }
       await this.writeAllTables(merged)
       return { merged, epoch }
     })
@@ -1704,12 +1710,15 @@ export class LedgerRepository {
       const epoch = await this.readEpochInTx()
       if (expectedEpoch !== undefined && epoch !== expectedEpoch) return
       const existing = await this.database.meta.get(key)
+      const rawAI = key === 'aiConfig' ? value as AIConfig | undefined : undefined
       const previousProfiles = key === 'aiConfig' ? await this.database.meta.get(AI_PROFILES_KEY) : undefined
-      const stamp = nextStamp(existing?.updatedAt, previousProfiles?.updatedAt)
-      const row = { key, value, updatedAt: stamp }
+      const vault = key === 'aiConfig' ? await this.database.meta.get(API_KEYS_VAULT_KEY) : undefined
+      const stamp = nextStamp(existing?.updatedAt, previousProfiles?.updatedAt, vault?.updatedAt)
+      const aiConfig = key === 'aiConfig' ? normalizeAIConfig(rawAI) : undefined
+      const row = { key, value: rawAI?.profiles ? aiConfig : value, updatedAt: stamp }
       await this.database.meta.put(isSettingsMetaKey(key) ? normalizeSettingsMeta(row) : row)
-      if (key === 'aiConfig') {
-        const profiles = aiProfilesPref(value as AIConfig)
+      if (aiConfig) {
+        const profiles = aiProfilesPref(aiConfig)
         if (!sameJson(previousProfiles?.value, profiles)) {
           await this.database.meta.put({ key: AI_PROFILES_KEY, value: profiles, updatedAt: stamp })
         }
@@ -1729,7 +1738,8 @@ export class LedgerRepository {
         const changed = await this.database.transaction('rw', this.database.meta, async () => {
           if (await this.readEpochInTx() !== epoch) return false
           const latest = await this.database.meta.get(key)
-          const undoStamp = nextStamp(latest?.updatedAt, writeStamp, previous?.updatedAt)
+          const vault = key === 'aiConfig' ? await this.database.meta.get(API_KEYS_VAULT_KEY) : undefined
+          const undoStamp = nextStamp(latest?.updatedAt, writeStamp, previous?.updatedAt, vault?.updatedAt)
           if (previous) await this.database.meta.put({ ...previous, updatedAt: undoStamp })
           else if (isSyncedMetaKey(key)) await this.database.meta.put({ key, value: clearedMetaValue(key), updatedAt: undoStamp })
           else await this.database.meta.delete(key)

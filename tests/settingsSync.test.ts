@@ -1,4 +1,4 @@
-import { expect, it } from 'vitest'
+import { expect, it, vi } from 'vitest'
 import { exportLedgerZip, importLedgerZip, serializeLedger } from '../src/domain/sync/archiveZip'
 import { decryptApiKeysVault, deriveSyncCredentials, encryptApiKeysVault, generateSyncCode, prepareCloudSnapshot } from '../src/domain/sync/cloudCrypto'
 import { normalizeLedger } from '../src/domain/sync/ledgerInput'
@@ -6,6 +6,8 @@ import { mergeLedgers } from '../src/domain/sync/mergeEngine'
 import { decodeQrChunks, decodeQrChunksWithPassword, encodeQrChunks, encodeQrChunksWithPassword } from '../src/domain/sync/qrTransfer'
 import type { AppMetaRecord } from '../src/domain/types'
 import { restoreSyncedAI } from '../src/domain/sync/settingsSync'
+import { bindDirectoryAndSync } from '../src/domain/sync/fileSystemSync'
+import { routeFor, type AIConfig } from '../src/domain/nlp/aiAdapter'
 
 const encrypted: AppMetaRecord = { key: 'secret:aiKeys', value: { v: 1, cipher: 'vaultCipherFixture' }, updatedAt: 7 }
 const cleared: AppMetaRecord = { key: 'secret:aiKeys', value: { v: 1, cleared: true }, updatedAt: 7 }
@@ -55,6 +57,47 @@ it('独立 LWW 选中旧保险箱和新端点时，不把旧端点 Key 绑定给
   })
   const nextVault = merged.meta.find(row => row.key === 'secret:aiKeys')?.value as { cipher: string }
   expect(await decryptApiKeysVault(nextVault.cipher, secretsVaultKey)).toMatchObject({ keys: { first: '' } })
+})
+
+it('智谱描述的端点发生变化时，旧保险箱的兼容 Key 也不会注入', async () => {
+  const { secretsVaultKey } = await deriveSyncCredentials(generateSyncCode())
+  const descriptor = { id: 'zhipu', name: '智谱', providerKind: 'zhipu', baseUrl: '/old', model: 'glm', updatedAt: 5 }
+  const remotePref = { ...profiles, value: { activeProfileId: 'zhipu', profiles: [descriptor] } }
+  const cipher = await encryptApiKeysVault({ keys: {}, zhipuApiKey: 'old-zhipu-fixture' }, secretsVaultKey)
+  const remote = normalizeLedger(book(remotePref, { ...encrypted, value: { v: 1, cipher } }, enabled))
+  const local = normalizeLedger(book({
+    ...remotePref, updatedAt: 9, value: { activeProfileId: 'zhipu', profiles: [{ ...descriptor, baseUrl: '/new', updatedAt: 9 }] }
+  }))
+  const merged = mergeLedgers(local, remote).snapshot
+  await restoreSyncedAI(merged, secretsVaultKey, remote)
+  const restored = merged.meta.find(row => row.key === 'aiConfig')?.value as AIConfig
+  expect(restored.zhipu?.apiKey).toBe('')
+  expect(routeFor(restored, 'zhipu')).toBeUndefined()
+})
+
+it('保险箱缺少配置描述时仍验证密文完整性', async () => {
+  const { secretsVaultKey } = await deriveSyncCredentials(generateSyncCode())
+  const valid = await encryptApiKeysVault({ keys: {} }, secretsVaultKey)
+  const bytes = Buffer.from(valid, 'base64url')
+  bytes[bytes.length - 1] ^= 1
+  const snapshot = book(enabled, { ...encrypted, value: { v: 1, cipher: bytes.toString('base64url') } })
+  await expect(restoreSyncedAI(snapshot, secretsVaultKey, snapshot)).rejects.toMatchObject({ code: 'vault_decrypt_failed' })
+})
+
+it('目录直绑清除传入文件的保险箱和 Key 同步开关，并保留普通设置', async () => {
+  const shibao = { key: 'pref:shibao', value: { visible: true, quiet: false }, updatedAt: 2 }
+  const content = new Blob([JSON.stringify(book(encrypted, enabled, shibao))])
+  const write = vi.fn(async (_data: string) => {})
+  vi.stubGlobal('window', { showDirectoryPicker: async () => ({
+    getFileHandle: async () => ({ getFile: async () => content, createWritable: async () => ({ write, close: async () => {} }) })
+  }) })
+  try {
+    const result = await bindDirectoryAndSync(book(enabled))
+    expect.soft(result.snapshot.meta).toEqual([shibao])
+    expect(JSON.parse(write.mock.calls[0][0]).meta).toEqual([shibao])
+  } finally {
+    vi.unstubAllGlobals()
+  }
 })
 
 it('JSON、ZIP、普通及口令二维码均排除保险箱、明文 Key 和本机通知队列', async () => {
