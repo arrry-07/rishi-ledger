@@ -111,7 +111,7 @@
 .footbar .msg { margin: 0 0 8px; }
 .drw:has(.footbar) { padding-bottom: 0; scroll-padding-bottom: 110px; }
 @media (max-width: 600px) {
-  .footbar { margin-inline: -18px; padding-inline: 18px; }
+  .footbar { margin: 12px -16px 0; padding: 10px 16px calc(12px + env(safe-area-inset-bottom, 0px)); }
   .drw:has(.footbar) { max-height: min(88dvh, 100%); }
 }
 
@@ -146,6 +146,38 @@
   .jr .ttl { min-height: 44px; }
   .mini { min-height: 44px; }
   .say:not(.bare) :is(.review, .review-out) footer { position: static; border-radius: 0 0 var(--r-say) var(--r-say); }
+}
+@media (max-width: 600px) {
+  .say { padding: 10px 12px 8px; }
+  .paper > * { font-size: var(--t-name); line-height: 1.6; min-height: 3.1rem; }
+  [data-look='swiss'] .paper > * { font-size: var(--t-name); line-height: 1.6; }
+  .paper textarea { font-size: var(--t-name); }
+  .bar { margin: 2px -4px 0; }
+  .list { padding: 2px 14px 10px; }
+  .list > h2 { padding: 8px 0 6px; font-size: var(--t-h2); }
+  .list > h2 > .num { font-size: var(--t-num); }
+  .tx { grid-template-columns: 30px minmax(0, 1fr) auto; gap: 0 10px; padding: calc(7px * var(--gap)) 0; }
+  .tx::before, .fresh::after { inset: 0 -8px; }
+  .tx .nt { line-height: 1.35; }
+  .jr { grid-template-columns: minmax(0, 1fr) 36px; padding: calc(9px * var(--gap)) 0; }
+  .jr .ttl { min-height: 36px; font-size: var(--t-h2); }
+  .mini { min-height: 34px; }
+  :is(.review, .review-out) { margin: 8px -12px 0; padding: 10px 12px 4px; }
+  :is(.review, .review-out) .review-tools { padding: 8px 0; gap: 8px; }
+  :is(.review, .review-out) footer { margin: 0 -12px -4px; padding: 8px 12px 10px; }
+  .line { grid-template-columns: 30px minmax(0, 1fr) 36px 36px; column-gap: 8px; padding: calc(7px * var(--gap)) 0; }
+  .line .star, .line .x { width: 36px; height: 36px; }
+  .line .ed { height: 36px; font-size: var(--t-base); }
+  .line .ed.name { font-size: var(--t-name); }
+  .line .ed.amt { width: calc(var(--n) * 1.15em + 8px); min-width: 2.6em; font-size: var(--t-num); }
+  @supports (field-sizing: content) {
+    .line .ed.amt { width: auto; min-width: 0; }
+  }
+  .line .what > .ed:first-child ~ * { margin-top: -6px; }
+  .warn button, .quiet, .whenpick { min-height: 36px; }
+  @supports (-webkit-touch-callout: none) {
+    .paper > *, [data-look='swiss'] .paper > *, .paper textarea, .line .ed { font-size: max(16px, var(--t-name)); }
+  }
 }
 @supports (background: color-mix(in oklab, #000 50%, #fff)) {
   .mirror mark { background: color-mix(in oklab, var(--ac) 17%, transparent); }
