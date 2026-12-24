@@ -95,7 +95,10 @@ function inferCategory(note: string, type: ImportedTransaction['type']): string 
 
 export async function parseCsvWithOptions(input: string | ArrayBuffer | Uint8Array, options: CsvParseOptions): Promise<{ rows: ImportedTransaction[]; encoding: 'utf-8' | 'gb18030' }> {
   const decoded = decodeLedgerFile(input)
-  const rows = parseCsvRows(decoded.text)
+  return parseStandardBillRows(parseCsvRows(decoded.text), decoded.encoding, options)
+}
+
+export async function parseStandardBillRows(rows: string[][], encoding: 'utf-8' | 'gb18030', options: CsvParseOptions) {
   const headerIndex = findHeaderIndex(rows, [...options.columns.date, ...options.columns.amount, ...options.columns.type])
   if (!rows.length) throw new Error('文件为空，请选择账单 CSV 文件。')
   if (headerIndex < 0) throw new Error('找不到账单表头，请选择微信或支付宝导出的 CSV 文件，需包含交易时间、收支和金额。')
@@ -166,5 +169,5 @@ export async function parseCsvWithOptions(input: string | ArrayBuffer | Uint8Arr
   }
   const output = await Promise.all(pending)
   if (!output.length) throw new Error('没有可导入的交易，请检查金额和交易状态，已关闭或撤销的交易会跳过。')
-  return { rows: output, encoding: decoded.encoding }
+  return { rows: output, encoding }
 }

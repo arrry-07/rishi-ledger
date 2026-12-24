@@ -1,6 +1,6 @@
 export type FlowType = 'income' | 'expense' | 'transfer'
 export type AccountKind = 'wechat' | 'alipay' | 'bank' | 'cash' | 'other'
-export type RecordSource = 'manual' | 'nlp_local' | 'nlp_ai' | 'csv_wechat' | 'csv_alipay' | 'recurring'
+export type RecordSource = 'manual' | 'nlp_local' | 'nlp_ai' | 'csv_wechat' | 'csv_alipay' | 'recurring' | 'file_local' | 'file_ai'
 
 export interface SyncFields {
   id: string

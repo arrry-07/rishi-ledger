@@ -1,0 +1,121 @@
+import { decodeLedgerFile, parseCsvRows, type DetectedEncoding } from '../csv/encoding'
+import { parseStandardBillRows, type CsvParseOptions } from '../csv/sharedParser'
+import { archiveBudget, isOle, readDocx, readXlsx, unpackZip } from './ooxml'
+import { extractPdf } from './pdfLoader'
+import type { Extraction, FileFormat, ImportEngines, ImportFile } from './types'
+
+const formats: FileFormat[] = ['xlsx', 'xls', 'csv', 'tsv', 'zip', 'pdf', 'docx', 'txt', 'md', 'json']
+const images: Record<string, string> = { jpg: 'jpeg', jpeg: 'jpeg', png: 'png', webp: 'webp', gif: 'gif', heic: 'heic', bmp: 'bmp', avif: 'avif' }
+const extension = (name: string) => name.split('.').at(-1)!.toLowerCase()
+
+export function classifyFile(name: string, type = ''): FileFormat | undefined {
+  const ext = extension(name)
+  return formats.find(format => format === ext) ?? (Object.hasOwn(images, ext) || type.startsWith('image/') ? 'image' : undefined)
+}
+
+function standardOptions(rows: string[][]): CsvParseOptions | undefined {
+  const start = rows.slice(0, 30).findIndex(row => row.some(cell => cell.replace(/\s/g, '') === '交易时间'))
+  if (start < 0) return
+  const title = rows.slice(0, start).flat().join('')
+  const header = rows[start].map(cell => cell.replace(/\s/g, ''))
+  const common = { date: ['交易时间'], time: ['交易时间'], type: ['收/支', '收支'], counterparty: ['交易对方'] }
+  if (/微信支付|微信账单/.test(title) || header.includes('交易单号') || header.includes('当前状态')
+    || (header.includes('交易类型') && header.includes('商品') && header.includes('交易对方'))) {
+    return { account: '微信', platform: 'wechat', source: 'csv_wechat', columns: {
+      ...common, amount: ['金额(元)', '金额'], note: ['商品', '商品说明'], orderNo: ['交易单号'], status: ['当前状态', '状态']
+    } }
+  }
+  if (/支付宝/.test(title) || header.some(cell => ['交易订单号', '交易号', '对方账号', '交易分类', '商品说明'].includes(cell))) {
+    return { account: '支付宝', platform: 'alipay', source: 'csv_alipay', columns: {
+      ...common, amount: ['金额'], note: ['商品说明', '备注'], orderNo: ['交易号', '交易订单号', '订单号'], status: ['交易状态', '状态']
+    } }
+  }
+}
+
+const sensitive = /订单|单号|流水号|交易号|卡号|账号|帐号|身份证|证件|手机号码?|手机$|电话(?:号码)?$|联系方式|order(?:id|no|number)|card|phone|mobile|identity|idnumber|accountnumber/i
+export const maskIdentifiers = (text: string) => text.replace(/(?:\d[ -]?){10,}\d[xX]?/g, '***')
+
+// 返回原列号，避免删列后错把卡号等敏感列当作金额。
+export function safeColumnIndexes(rows: string[][], entireTable = false) {
+  const head = rows.slice(0, 5)
+  const width = Math.max(0, ...head.map(row => row.length))
+  const inspect = entireTable ? rows : head
+  return Array.from({ length: width }, (_, i) => i).filter(i =>
+    !inspect.some(row => sensitive.test((row[i] ?? '').replace(/[\s_-]/g, ''))))
+}
+
+export function redactTableSample(rows: string[][]) {
+  const indexes = safeColumnIndexes(rows)
+  return rows.slice(0, 5).map(row => indexes.map(i => maskIdentifiers(row[i] ?? '')))
+}
+
+async function loadXls(): Promise<NonNullable<ImportEngines['xls']>> {
+  const url = new URL('vendor/xls-engine/xls-reader.mjs', document.baseURI).href
+  return import(/* @vite-ignore */ url).catch(() => {
+    throw new Error('旧版 XLS 读取组件不可用，请用 Excel 另存为 XLSX 后再导入。')
+  })
+}
+
+export async function extractFile(file: ImportFile, engines: ImportEngines = {}): Promise<Extraction> {
+  const result: Extraction = { candidates: [], tables: [], texts: [], images: [], warnings: [] }
+  const budget = archiveBudget()
+  async function table(rows: string[][], encoding: DetectedEncoding = 'utf-8') {
+    if (!rows.length) throw new Error('账单表格为空。')
+    const options = standardOptions(rows)
+    if (!options) result.tables.push(rows)
+    else result.candidates.push(...(await parseStandardBillRows(rows, encoding, options)).rows)
+  }
+
+  async function process({ name, type, bytes }: ImportFile, nested = false) {
+    const format = classifyFile(name, type)
+    if (!format) throw new Error('不支持这种文件格式，请选择账单、文档或图片。')
+    if (!bytes.length) throw new Error('导入文件为空。')
+    if (isOle(bytes) && (format !== 'xls' || new TextDecoder('utf-16le').decode(bytes).includes('EncryptedPackage'))) {
+      throw new Error('检测到 OLE2 加密包，请先解密再导入。')
+    }
+    switch (format) {
+      case 'zip': {
+        if (nested) throw new Error('不支持多层 ZIP，请先解压内层文件。')
+        for (const [path, data] of Object.entries(unpackZip(bytes, budget))) {
+          if (path.startsWith('__MACOSX/') || /(^|\/)[.~]/.test(path)) continue
+          if (!classifyFile(path)) { result.warnings.push('已跳过压缩包中不支持的文件。'); continue }
+          await process({ name: path, bytes: data }, true)
+        }
+        break
+      }
+      case 'xlsx':
+        for (const rows of readXlsx(bytes, budget)) await table(rows)
+        break
+      case 'xls':
+        for (const rows of await (engines.xls ?? await loadXls()).readXls(bytes)) await table(rows)
+        break
+      case 'docx':
+        result.texts.push(readDocx(bytes, budget))
+        break
+      case 'pdf': {
+        const pdf = await extractPdf(bytes, { maxPages: 50, maxImageSide: 1600 }, engines.pdf)
+        result.texts.push(...pdf.textPages.map(page => page.text))
+        result.images.push(...pdf.scannedPageImages.map(page => page.blob))
+        if (pdf.truncated) result.warnings.push('PDF 共 ' + pdf.totalPages + ' 页，本次只读取了部分页面。')
+        break
+      }
+      case 'image':
+        result.images.push(new Blob([bytes.slice()], { type: type || 'image/' + images[extension(name)] }))
+        break
+      case 'csv':
+      case 'tsv': {
+        const { text, encoding } = decodeLedgerFile(bytes)
+        const rows = format === 'csv' ? parseCsvRows(text) : text.split(/\r?\n/).map(line => line.split('\t').map(s => s.trim())).filter(row => row.some(Boolean))
+        await table(rows, encoding)
+        break
+      }
+      default:
+        result.texts.push(decodeLedgerFile(bytes).text)
+    }
+  }
+  await process(file)
+  if (!result.candidates.length && !result.tables.length && !result.texts.some(s => s.trim()) && !result.images.length) {
+    throw new Error('文件中没有可读取的账单内容。')
+  }
+  return result
+}
