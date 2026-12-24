@@ -2,7 +2,7 @@ import { sha256Hex } from '../src/domain/sync/accountProtocol'
 import { handleAccount } from './account'
 import type { D1Database, ExecutionContext, ExportedHandler, Fetcher } from '@cloudflare/workers-types'
 import { relayAI } from './aiRelay'
-import { baseHeaders, type HeadersArg, jsonResponse, parseBearerToken, readBoundedBody } from './http'
+import { baseHeaders, type HeadersArg, jsonResponse, nativeOrigin, parseBearerToken, readBoundedBody, withNativeCors } from './http'
 
 export const MAX_LEDGER_BYTES = 1_800_000
 
@@ -158,9 +158,26 @@ export async function handleRequest(request: Request, env: Env, send?: typeof fe
     return env.ASSETS.fetch(request as unknown as Parameters<Fetcher['fetch']>[0]) as unknown as Promise<Response>
   }
 
-  // 智谱转发不碰账本，也不要账本令牌
-  if (url.pathname === '/api/ai/chat') return relayAI(request, send)
+  const origin = nativeOrigin(request)
+  const preflight = request.method === 'OPTIONS' && request.headers.has('Origin')
+  let response: Response
+  if (preflight) {
+    response = emptyResponse(204)
+  } else if (url.pathname === '/api/ai/chat') {
+    // 转发器与 Vite 共用，只接受同源请求。仅为已通过白名单的原生请求创建内部同源副本。
+    if (origin) {
+      const headers = new Headers(request.headers)
+      headers.set('Origin', url.origin)
+      request = new Request(request, { headers })
+    }
+    response = await relayAI(request, send)
+  } else {
+    response = await handleAccountOrLedger(request, url, env)
+  }
+  return origin ? withNativeCors(response, origin, preflight) : response
+}
 
+async function handleAccountOrLedger(request: Request, url: URL, env: Env): Promise<Response> {
   try {
     if (url.pathname === '/api/account' || url.pathname.startsWith('/api/account/')) {
       return await handleAccount(request, url.pathname, env.DB)

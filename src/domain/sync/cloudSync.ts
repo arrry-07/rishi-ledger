@@ -1,4 +1,5 @@
 import Dexie from 'dexie'
+import { apiUrl } from '../../lib/apiBase'
 import { sha256Hex } from './accountProtocol'
 import { AccountError, type LoginChoice } from './accountTypes'
 import { withoutUnchangedDemo } from '../../db/demoSeed'
@@ -182,7 +183,7 @@ export class CloudSyncClient {
   constructor(options: CloudSyncClientOptions = {}) {
     this.repo = options.repository ?? defaultRepository
     this.fetchFn = options.fetch ?? ((input, init) => globalThis.fetch(input, init))
-    this.endpoint = options.endpoint ?? '/api/ledger'
+    this.endpoint = options.endpoint ?? apiUrl('/api/ledger')
     this.now = options.now ?? (() => Date.now())
     this.isOnline = options.isOnline ?? (() => (typeof navigator === 'undefined' || typeof navigator.onLine !== 'boolean' ? true : navigator.onLine))
     this.debounceMs = options.debounceMs ?? DEFAULT_DEBOUNCE_MS

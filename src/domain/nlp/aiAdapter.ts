@@ -1,3 +1,4 @@
+import { apiUrl } from '../../lib/apiBase'
 import { toJpeg } from '../media/imageCompressor'
 import { defaultAccount } from './accounts'
 import { findAmounts, normalizeText } from './amount'
@@ -41,8 +42,8 @@ export const OFFLINE: Endpoint = { baseUrl: '', model: '', apiKey: '', effort: '
 export const OFFLINE_EFFORTS = [['', '不指定'], ['none', '关'], ['low', '低'], ['medium', '中'], ['high', '高']] as const
 /** 免费的 glm-4.7-flash 读文字，glm-4.6v-flash 读图。 */
 export const ZHIPU: ZhipuConfig = { apiKey: '', model: 'glm-4.7-flash', imageModel: 'glm-4.6v-flash' }
-/** 智谱不让浏览器直连（CORS），页面只请求同源这个地址，由服务端转发。 */
-const ZHIPU_URL = '/api/ai/chat'
+/** 网页和原生壳都经 Worker 转发，避免直连智谱时被 CORS 拦截。 */
+const ZHIPU_URL = apiUrl('/api/ai/chat')
 export const EMPTY_CONFIG: AIConfig = { baseUrl: '', model: '', apiKey: '', enabled: false, mode: 'zhipu', preset: 'magpie', local: MAGPIE, offline: OFFLINE, zhipu: ZHIPU }
 
 /** 还没保存过配置时默认用智谱；已保存的选择不改。 */

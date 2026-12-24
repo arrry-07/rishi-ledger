@@ -1,4 +1,24 @@
 const BEARER_PATTERN = /^Bearer +([a-z0-9._~+/-]+=*)$/i
+const NATIVE_ORIGINS = new Set(['https://localhost', 'http://localhost', 'capacitor://localhost'])
+
+export function nativeOrigin(request: Request): string | null {
+  const origin = request.headers.get('Origin')
+  return origin && NATIVE_ORIGINS.has(origin) ? origin : null
+}
+
+export function withNativeCors(response: Response, origin: string, preflight: boolean): Response {
+  const { headers } = response
+  headers.set('Access-Control-Allow-Origin', origin)
+  headers.append('Vary', 'Origin')
+  if (preflight) {
+    headers.set('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS')
+    headers.set('Access-Control-Allow-Headers', 'Authorization, Content-Type, If-Match, If-None-Match, X-Setup-Code')
+    headers.set('Access-Control-Max-Age', '86400')
+  } else {
+    headers.set('Access-Control-Expose-Headers', 'ETag, X-Server-Time, Retry-After')
+  }
+  return response
+}
 
 // vite.local-api 的 node 项目没有全局 HeadersInit，从构造函数取类型两边都通用
 export type HeadersArg = ConstructorParameters<typeof Headers>[0]

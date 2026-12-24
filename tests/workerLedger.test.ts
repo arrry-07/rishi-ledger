@@ -51,6 +51,74 @@ describe('Cloudflare Worker /api/ledger', () => {
     env = { DB: sqlite.db, ASSETS: { fetch: assetsFetch } as unknown as Fetcher, SETUP_CODE }
   })
 
+  it.each([
+    ['https://localhost', '/api/ledger', 'PUT'],
+    ['http://localhost', '/api/account/login', 'POST'],
+    ['capacitor://localhost', '/api/ai/chat', 'POST']
+  ])('原生来源 %s 的 %s 预检无需凭据', async (Origin, path, method) => {
+    const res = await handleRequest(apiRequest('OPTIONS', path, {
+      headers: { Origin, 'Access-Control-Request-Method': method }
+    }), env)
+    expect(res.status).toBe(204)
+    expect(res.body).toBeNull()
+    expect(res.headers.get('Access-Control-Allow-Origin')).toBe(Origin)
+    expect(res.headers.get('Access-Control-Allow-Methods')).toBe('GET, POST, PUT, DELETE, OPTIONS')
+    expect(res.headers.get('Access-Control-Allow-Headers')).toBe('Authorization, Content-Type, If-Match, If-None-Match, X-Setup-Code')
+    expect(res.headers.get('Access-Control-Max-Age')).toBe('86400')
+    expect(res.headers.get('Vary')).toBe('Origin')
+  })
+
+  it.each(['https://evil.example', 'https://localhost.evil.example', 'https://localhost:443', 'null'])(
+    '不向 %s 开放预检或实际响应，也不转发 AI 请求', async Origin => {
+      const send = vi.fn()
+      const preflight = await handleRequest(apiRequest('OPTIONS', '/api/ai/chat', {
+        headers: { Origin, 'Access-Control-Request-Method': 'POST' }
+      }), env, send)
+      const post = await handleRequest(apiRequest('POST', '/api/ai/chat', {
+        token: TOKEN_A, headers: { Origin, 'Content-Type': 'application/json' }, body: '{}'
+      }), env, send)
+      expect(preflight.status).toBe(204)
+      expect(post.status).toBe(403)
+      expect(preflight.headers.has('Access-Control-Allow-Origin')).toBe(false)
+      expect(post.headers.has('Access-Control-Allow-Origin')).toBe(false)
+      expect(send).not.toHaveBeenCalled()
+    }
+  )
+
+  it('原生账本请求可读取版本和时间，空响应和错误响应同样开放', async () => {
+    const headers = { Origin: 'https://localhost' }
+    const call = (method: string, options = {}) =>
+      handleRequest(apiRequest(method, '/api/ledger', { headers, token: TOKEN_A, ...options }), env)
+    const created = await call('PUT', { ifNoneMatch: '*', setupCode: SETUP_CODE, body: 'cipher' })
+    const read = await call('GET')
+    const cached = await call('GET', { ifNoneMatch: '"1"' })
+    const removed = await call('DELETE')
+    const missing = await call('GET')
+    expect([created, read, cached, removed, missing].map(r => r.status)).toEqual([201, 200, 304, 204, 404])
+    expect(await read.text()).toBe('cipher')
+    expect(cached.headers.get('ETag')).toBe('"1"')
+    for (const res of [created, read, cached, removed, missing]) {
+      expect(res.headers.get('Access-Control-Allow-Origin')).toBe(headers.Origin)
+      expect(res.headers.get('Access-Control-Expose-Headers')).toBe('ETag, X-Server-Time, Retry-After')
+      expect(res.headers.get('Vary')).toBe('Origin')
+      expect(res.headers.has('X-Server-Time')).toBe(true)
+    }
+  })
+
+  it('原生 AI 请求可通过同源转发器并读取响应', async () => {
+    const send = vi.fn(async () => new Response('ok'))
+    const req = apiRequest('POST', '/api/ai/chat', {
+      token: TOKEN_A, headers: { Origin: 'https://localhost', 'Content-Type': 'application/json' }, body: '{}'
+    })
+    const res = await handleRequest(req, env, send)
+    expect(res.status).toBe(200)
+    expect(send).toHaveBeenCalledOnce()
+    expect(await res.text()).toBe('ok')
+    expect(res.headers.get('Access-Control-Allow-Origin')).toBe('https://localhost')
+    expect(res.headers.get('Access-Control-Expose-Headers')).toBe('ETag, X-Server-Time, Retry-After')
+    expect(res.headers.get('Vary')).toBe('Origin')
+  })
+
   it('缺少或格式错误的 Authorization 返回 401，且不回显令牌', async () => {
     const cases = [
       undefined,
@@ -278,8 +346,12 @@ describe('Cloudflare Worker /api/ledger', () => {
       })
     } as unknown as D1Database
 
-    const res = await handleRequest(apiRequest('GET', '/api/ledger', { token: TOKEN_A }), { ...env, DB: brokenDb })
+    const res = await handleRequest(apiRequest('GET', '/api/ledger', {
+      token: TOKEN_A, headers: { Origin: 'http://localhost' }
+    }), { ...env, DB: brokenDb })
     expect(res.status).toBe(500)
+    expect(res.headers.get('Access-Control-Allow-Origin')).toBe('http://localhost')
+    expect(res.headers.get('Access-Control-Expose-Headers')).toBe('ETag, X-Server-Time, Retry-After')
     const text = await res.text()
     expect(text).toBe(JSON.stringify({ error: 'internal_error' }))
     expect(text).not.toContain(TOKEN_A)
@@ -348,7 +420,7 @@ describe('Cloudflare Worker /api/ledger', () => {
     expect((await handleRequest(req, { ...env, SETUP_CODE: '  ' })).status).toBe(503)
   })
 
-  it('API 根路径也不能落到静态站，HEAD 和 OPTIONS 不开放跨域', async () => {
+  it('API 根路径也不能落到静态站，无 Origin 的 HEAD 和 OPTIONS 仍返回 405', async () => {
     expect((await handleRequest(apiRequest('GET', '/api?x=1'), env)).status).toBe(404)
     expect(assetsFetch).not.toHaveBeenCalled()
     for (const method of ['HEAD', 'OPTIONS']) {
