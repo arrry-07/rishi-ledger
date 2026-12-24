@@ -3,8 +3,10 @@ import type { DueRule } from './domain/recurring/scheduler'
 import type { CloudSyncState } from './domain/sync/cloudSync'
 import type { JournalEntry, LedgerSnapshot, Transaction } from './domain/types'
 import type { UpdateCheckResult } from './lib/appUpdate'
+import type { FeedbackPrefs } from './lib/feedback'
 import type { LedgerIndex } from './lib/ledger'
 import type { Look } from './lib/look'
+import type { ShibaoPrefs } from './lib/shibaoState'
 
 export const ROUTES = ['today', 'calendar', 'insights', 'review', 'savings', 'settings'] as const
 export type Route = (typeof ROUTES)[number]
@@ -23,6 +25,11 @@ export interface AppContextValue {
   ix: LedgerIndex
   look: Look
   setLook: (patch: Partial<Look>) => void
+  feedbackPrefs: FeedbackPrefs
+  setFeedbackPrefs: (patch: Partial<FeedbackPrefs>) => void
+  shibaoPrefs: ShibaoPrefs
+  setShibaoPrefs: (patch: Partial<ShibaoPrefs>) => void
+  setBusyActivity: (patch: { recognizing?: boolean; importing?: boolean }) => void
   refresh: () => Promise<void>
   feedback?: string
   toast: (message: string, undoable?: boolean) => void

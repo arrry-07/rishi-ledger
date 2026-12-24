@@ -189,8 +189,8 @@ describe('nativeAndroid', () => {
 
   it('三套皮肤正确解析状态栏与导航条配色及暗色标记', () => {
     expect(resolveAndroidSystemBarTheme('paper')).toEqual({
-      statusBarColor: '#f4f0e8',
-      navigationBarColor: '#fdfbf7',
+      statusBarColor: '#faf7f2',
+      navigationBarColor: '#ffffff',
       dark: false
     })
     expect(resolveAndroidSystemBarTheme('swiss')).toEqual({
@@ -199,8 +199,8 @@ describe('nativeAndroid', () => {
       dark: false
     })
     expect(resolveAndroidSystemBarTheme('night')).toEqual({
-      statusBarColor: '#171510',
-      navigationBarColor: '#211e18',
+      statusBarColor: '#181715',
+      navigationBarColor: '#1f1e1b',
       dark: true
     })
     expect(resolveAndroidSystemBarTheme('swiss', '#FFF', 'invalid')).toEqual({
@@ -211,15 +211,15 @@ describe('nativeAndroid', () => {
   })
 
   it('仅在安卓原生壳内调用 SystemBarTheme.apply 联动状态栏与导航条', async () => {
-    await syncAndroidSystemBars('night', '#171510', '#211e18')
+    await syncAndroidSystemBars('night', '#181715', '#1f1e1b')
     expect(mockSystemBarApply).not.toHaveBeenCalled()
 
     mockIsNativePlatform.mockReturnValue(true)
     mockGetPlatform.mockReturnValue('android')
-    await syncAndroidSystemBars('night', '#171510', '#211e18')
+    await syncAndroidSystemBars('night', '#181715', '#1f1e1b')
     expect(mockSystemBarApply).toHaveBeenCalledWith({
-      statusBarColor: '#171510',
-      navigationBarColor: '#211e18',
+      statusBarColor: '#181715',
+      navigationBarColor: '#1f1e1b',
       dark: true
     })
   })

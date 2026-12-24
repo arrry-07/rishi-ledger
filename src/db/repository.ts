@@ -1363,6 +1363,9 @@ export class LedgerRepository {
       undo: async () => {
         const changed = await this.database.transaction('rw', [transactions, journalEntries, assets, meta], async () => {
           if (await this.readEpochInTx() !== epoch) return false
+          const currentRecord = await table.get(record.id as never)
+          // 同步或别处改过内容时不覆盖；连续撤销会重写时间戳，不能只比时间。
+          if (!currentRecord || !sameJson({ ...currentRecord, updatedAt: record.updatedAt }, record)) return false
           // 关联以外的字段可能已在另一台设备改过。
           for (const link of links) {
             const row = await transactions.get(link.id)
@@ -1370,11 +1373,10 @@ export class LedgerRepository {
               await transactions.update(row.id, { linkedJournalId: link.previous, updatedAt: nextStamp(row.updatedAt, link.updatedAt) })
             }
           }
-          const currentRecord = await table.get(record.id as never)
           const currentAssets = (await this.database.assets.bulkGet(touched)).filter((item): item is MediaAsset => Boolean(item))
           const currentById = new Map(currentAssets.map((item) => [item.id, item]))
           const stamp = nextStamp(
-            currentRecord?.updatedAt,
+            currentRecord.updatedAt,
             record.updatedAt,
             previous?.updatedAt,
             removedStamp,
@@ -1382,7 +1384,7 @@ export class LedgerRepository {
             ...added.map((item) => item.updatedAt)
           )
           if (previous) await table.put({ ...previous, updatedAt: stamp })
-          else await table.put({ ...(currentRecord ?? record), deletedAt: stamp, updatedAt: stamp })
+          else await table.put({ ...currentRecord, deletedAt: stamp, updatedAt: stamp })
           await this.database.assets.bulkPut([
             ...before.map((item) => ({ ...item, updatedAt: stamp })),
             ...freshAdded.map((item) => ({ ...(currentById.get(item.id) ?? item), deletedAt: stamp, updatedAt: stamp }))

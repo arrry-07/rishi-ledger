@@ -7,8 +7,13 @@ import { repository } from '../../db/repository'
 import { hashPin, lockChannel, verifyPin, type PinRecord } from '../../domain/security/pinLock'
 import { cssVars } from '../../lib/css'
 import { todayISO } from '../../lib/date'
+import { triggerFeedback } from '../../lib/feedback'
 import { ACCENTS, resolveSkin, SKINS, type Skin } from '../../lib/look'
 import { KEYS } from './sections'
+
+function Switch({ label, checked, onChange }: { label: string; checked: boolean; onChange: (next: boolean) => void }) {
+  return <button type="button" role="switch" aria-label={label} aria-checked={checked} className={`sw ${checked ? 'on' : ''}`} onClick={() => onChange(!checked)}><i aria-hidden="true" /></button>
+}
 
 /** 主题小样：直接套 data-look，颜色跟着 looks.css 走。跟随系统是两套各占一半。 */
 function Sample({ skin }: { skin: Skin }) {
@@ -17,8 +22,16 @@ function Sample({ skin }: { skin: Skin }) {
 }
 
 export function LookPanel() {
-  const { look, setLook } = useApp()
+  const { look, setLook, feedbackPrefs, setFeedbackPrefs, shibaoPrefs, setShibaoPrefs } = useApp()
   const night = resolveSkin(look.skin) === 'night'
+  const toggleSound = (soundEnabled: boolean) => {
+    setFeedbackPrefs({ soundEnabled })
+    void triggerFeedback('tap', { preview: true })
+  }
+  const toggleHaptics = (hapticsEnabled: boolean) => {
+    setFeedbackPrefs({ hapticsEnabled })
+    void triggerFeedback('tap', { preview: true })
+  }
   return <>
     <Card title="风格"><div className="looks" role="radiogroup" aria-label="风格">{SKINS.map((item) => <label key={item.id}><input type="radio" name="skin" aria-label={item.name} checked={look.skin === item.id} onChange={() => setLook({ skin: item.id })} /><Sample skin={item.id} />{item.name}<small>{item.hint}</small></label>)}</div></Card>
     <Card>
@@ -26,6 +39,14 @@ export function LookPanel() {
       <Row title="圆角" htmlFor="rs"><input id="rs" type="range" min="0" max="1.6" step="0.1" value={look.rs} onChange={(event) => setLook({ rs: Number(event.target.value) })} /></Row>
       <Row title="字号" htmlFor="fs"><input id="fs" type="range" min="0.9" max="1.15" step="0.05" value={look.fs} onChange={(event) => setLook({ fs: Number(event.target.value) })} /></Row>
       <Row title="疏密"><Seg label="疏密" value={look.gap < 1 ? 'tight' : 'loose'} options={[['loose', '舒展'], ['tight', '紧凑']]} onChange={(value) => setLook({ gap: value === 'tight' ? 0.8 : 1 })} /></Row>
+    </Card>
+    <Card title="交互与拾宝">
+      <div className="sw-grid">
+        <div className="sw-item"><div><b>声音反馈</b><small>记账、星标、存入与同步轻声提示</small></div><Switch label="声音反馈" checked={feedbackPrefs.soundEnabled} onChange={toggleSound} /></div>
+        <div className="sw-item"><div><b>震动反馈</b><small>滑动过阈值与交互时的轻触震动</small></div><Switch label="震动反馈" checked={feedbackPrefs.hapticsEnabled} onChange={toggleHaptics} /></div>
+        <div className="sw-item"><div><b>显示拾宝</b><small>角落放置像素印章小兽，提醒预算与导入</small></div><Switch label="显示拾宝" checked={shibaoPrefs.visible} onChange={(visible) => setShibaoPrefs({ visible })} /></div>
+        <div className="sw-item"><div><b>拾宝安静模式</b><small>保留拾宝身影，收起气泡与互动动效</small></div><Switch label="拾宝安静模式" checked={shibaoPrefs.quiet} onChange={(quiet) => setShibaoPrefs({ quiet })} /></div>
+      </div>
     </Card>
   </>
 }

@@ -1735,4 +1735,43 @@ describe('LedgerRepository 同步边界', () => {
     expect((await database.drafts.get(key))).toBeUndefined()
     expect((await repo.snapshot()).transactions.map((item) => item.id)).toEqual(['tx-after-clear'])
   })
+
+  it('切换值得后若已合并新金额或备注，撤销拒绝覆盖且不抬高时间戳（无冲突仍可撤销）', async () => {
+    await repo.putTransaction(makeTx('tx-worthy-higher', '原午饭', 100))
+    await repo.saveTransaction({ id: 'tx-worthy-higher', changes: { worthy: true } })
+    const higherAction = stack.peek()
+    const writtenHigher = (await database.transactions.get('tx-worthy-higher'))!
+    const mergedHigher: Transaction = {
+      ...writtenHigher,
+      amountCents: 2800,
+      note: '已合并午饭',
+      updatedAt: writtenHigher.updatedAt + 100
+    }
+    await repo.mergeSnapshot({ ...empty(), transactions: [mergedHigher] }, { recordUndo: false })
+    expect(await stack.undo(higherAction!)).toBe(false)
+    const afterHigher = (await database.transactions.get('tx-worthy-higher'))!
+    expect(afterHigher).toMatchObject({ amountCents: 2800, note: '已合并午饭', worthy: true, updatedAt: mergedHigher.updatedAt })
+
+    await repo.putTransaction(makeTx('tx-worthy-same', '原晚饭', 200))
+    await repo.saveTransaction({ id: 'tx-worthy-same', changes: { worthy: true } })
+    const sameAction = stack.peek()
+    const writtenSame = (await database.transactions.get('tx-worthy-same'))!
+    const mergedSame: Transaction = {
+      ...writtenSame,
+      amountCents: 3600,
+      note: '同代新备注',
+      updatedAt: writtenSame.updatedAt
+    }
+    await database.transactions.put(mergedSame)
+    expect(await stack.undo(sameAction!)).toBe(false)
+    const afterSame = (await database.transactions.get('tx-worthy-same'))!
+    expect(afterSame).toMatchObject({ amountCents: 3600, note: '同代新备注', worthy: true, updatedAt: writtenSame.updatedAt })
+
+    await repo.putTransaction(makeTx('tx-worthy-clean', '无冲突账目', 300))
+    await repo.saveTransaction({ id: 'tx-worthy-clean', changes: { worthy: true } })
+    const cleanAction = stack.peek()
+    expect(await stack.undo(cleanAction!)).toBe(true)
+    const afterClean = (await database.transactions.get('tx-worthy-clean'))!
+    expect(afterClean.worthy).toBe(false)
+  })
 })

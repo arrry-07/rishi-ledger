@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useApp } from '../app-context'
 import { repository, snapshotEpoch, LedgerRuleError } from '../db/repository'
 import {
@@ -23,6 +23,7 @@ import {
 import { inputCents, toCents } from '../domain/money'
 import { isReady, type AIConfig } from '../domain/nlp/aiAdapter'
 import type { FlowType } from '../domain/types'
+import { triggerFeedback } from '../lib/feedback'
 import { listAmount, qty, yuan } from '../lib/format'
 import { accountFor, pickable } from '../lib/ledger'
 import { Icon, Tile } from './icons'
@@ -57,7 +58,7 @@ function mergeExtraction(target: Extraction, next: Extraction): Extraction {
 }
 
 export function FileImportDrawer({ initialImages, onClose }: { initialImages?: Blob[]; onClose: () => void }) {
-  const { snapshot, ix, refresh, toast, go } = useApp()
+  const { snapshot, ix, refresh, toast, go, setBusyActivity } = useApp()
   const config = snapshot.meta.find((item) => item.key === 'aiConfig')?.value as AIConfig | undefined
   const aiReady = isReady(config)
   const fileInput = useRef<HTMLInputElement>(null)
@@ -81,6 +82,11 @@ export function FileImportDrawer({ initialImages, onClose }: { initialImages?: B
   const [batchAccountId, setBatchAccountId] = useState('')
   const [amountTexts, setAmountTexts] = useState<Record<string, string>>({})
   const [changedCategoryIds, setChangedCategoryIds] = useState<Record<string, true>>({})
+
+  useEffect(() => {
+    setBusyActivity({ importing: extracting || aiBusy || classifying || saving })
+    return () => setBusyActivity({ importing: false })
+  }, [extracting, aiBusy, classifying, saving, setBusyActivity])
 
   const nlpContext = useMemo(() => ({
     accounts: ix.accounts.map((item) => item.name),
@@ -253,6 +259,7 @@ export function FileImportDrawer({ initialImages, onClose }: { initialImages?: B
     try {
       const count = await repository.putBatch(payload.transactions, [], payload.importBatchId, [], undefined, { expectedEpoch })
       await refresh()
+      if (count > 0) void triggerFeedback('stamp')
       onClose()
       toast(`导入了 ${qty(count, '笔')}，重复的已跳过`, count > 0)
     } catch (caught) {
@@ -349,7 +356,7 @@ export function FileImportDrawer({ initialImages, onClose }: { initialImages?: B
           <p>当前未配置可用的 AI 接口，暂时无法识别非标表格、PDF 或文档。标准微信 / 支付宝 XLSX、CSV 仍可离线直接导入。</p>
           <Button small onClick={() => { handleClose(); go('settings', 'read') }}>去设置识别方式</Button>
         </div>}
-        {aiBusy && <div className="fimp-warn" role="status"><span>正在通过 AI 识别，请稍候…</span><Button small onClick={cancelRequest}>取消识别</Button></div>}
+        {aiBusy && <div className="fimp-warn ai-busy" role="status"><span className="ai-track" aria-hidden="true"><i /></span><span>正在通过 AI 识别，请稍候…</span><Button small onClick={cancelRequest}>取消识别</Button></div>}
         <div className="fimp-actions">
           <Button disabled={aiBusy || extracting} onClick={() => fileInput.current?.click()}>重新选文件</Button>
           {extraction.candidates.length > 0 && <Button disabled={aiBusy} onClick={() => enterReview(extraction.candidates, extraction.warnings)}>仅审核本地已解析的 {qty(extraction.candidates.length, '笔')}</Button>}

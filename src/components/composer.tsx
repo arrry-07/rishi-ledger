@@ -1,4 +1,4 @@
-import { useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { useApp } from '../app-context'
 import { LedgerRuleError, repository, undoStack } from '../db/repository'
 import { isReady, modeOf, parseWithAIFallback, readImages, type AIConfig, type ParseMode } from '../domain/nlp/aiAdapter'
@@ -11,6 +11,7 @@ import type { MediaAsset, Transaction } from '../domain/types'
 import { cssVars } from '../lib/css'
 import { dayLabel, nowHM, rangeLabel, todayISO } from '../lib/date'
 import { countRecords, handAdded, liveDraft, needsCheck, toDraft, toRecords, transferPair, wantsPhotoNote, withoutRow, type Draft, type DraftJournal, type DraftTx } from '../lib/draft'
+import { triggerFeedback } from '../lib/feedback'
 import { qty, uid, yuan } from '../lib/format'
 import { accountFor, categoryFor, pickable } from '../lib/ledger'
 import { filesToAssets } from '../lib/photos'
@@ -54,7 +55,7 @@ export function hasPendingEntry(value: unknown): boolean {
 
 /** 记一笔的全部状态：今日页和「补一条」抽屉共用。 */
 export function useComposer(initial: string, onSaved: (saved: Saved) => void, drawer = false) {
-  const { snapshot, ix, refresh, toast } = useApp()
+  const { snapshot, ix, refresh, toast, setBusyActivity } = useApp()
   const [busy, setBusy] = useState(false)
   const [listening, setListening] = useState(false)
   const [answer, setAnswer] = useState<{ query: QueryDSL; result: QueryResult; notices?: string[] } | null>(null)
@@ -216,6 +217,7 @@ export function useComposer(initial: string, onSaved: (saved: Saved) => void, dr
     }
     afterCommit(remaining)
     await refresh()
+    void triggerFeedback('stamp')
     onSaved({ date: draft.date, ids: [...transactions, ...journals].map((item) => item.id) })
     toast(`记下了${transactions.length ? ` ${qty(transactions.length, '笔账')}` : ''}${transactions.length && journals.length ? '、' : journals.length ? ' ' : ''}${journals.length ? qty(journals.length, '条记事') : ''}`, true)
   }, '没有保存成功，刚填的还在，再试一次；一直不行就看看手机空间')
@@ -247,6 +249,7 @@ export function useComposer(initial: string, onSaved: (saved: Saved) => void, dr
       }
       afterCommit(remaining)
       await refresh()
+      void triggerFeedback('stamp')
       onSaved({ date, ids: [id] })
       toast(`记下了 ${qty(1, '笔账')}`, true)
     }, '没有保存成功，刚填的还在，再试一次；一直不行就看看手机空间')
@@ -270,6 +273,10 @@ export function useComposer(initial: string, onSaved: (saved: Saved) => void, dr
   const reading = sameAsRead && !imageRead?.error
   const imageError = sameAsRead ? imageRead?.error : undefined
   const imageDropped = Boolean(imageRead && !imageRead.error && !sameAsRead)
+  useEffect(() => {
+    setBusyActivity({ recognizing: busy || reading })
+    return () => setBusyActivity({ recognizing: false })
+  }, [busy, reading, setBusyActivity])
 
   const setDate = (next: string) => local.change({ date: next, draft: draft ? { ...draft, date: next } : null })
   return { ready: local.ready, dirty: local.dirty && hasPendingEntry(local.value), reset, clearDraft, saving, cancel, setDate, date, mode, setMode, input, setInput, busy, listening, listen, live, draft, setDraft, answer, setAnswer, photos, setPhotos, addFiles, recognize, commit, manual, setManual, saveManual, parseMode, canRead, readPhotos, reading, imageError, imageDropped }
@@ -369,7 +376,7 @@ export function ComposerCard({ c, bare, placeholder }: { c: Composer; bare?: boo
   return <section className={`say composer ${bare ? 'bare' : 'card'}`} aria-label="记一笔" inert={c.saving} onKeyDown={onKey}>
     {manual ? <Manual c={c} bare={bare} amountError={manualError} amountErrorId={amountErrId} /> : <div className="paper"><Mirror text={c.input || placeholder} highlight={Boolean(c.input)} /><textarea id={id} data-autofocus aria-label="写一段话" rows={2} value={c.input} onChange={(event) => c.setInput(event.target.value)} placeholder={placeholder} /></div>}
     <Photos c={c} />
-    {(c.busy || c.reading) && <div className="hintline" role="status"><span>{c.reading ? '正在读图片，要等一会儿' : '正在识别'}</span><Button small onClick={c.cancel}>取消识别</Button>{c.live && <Button small onClick={() => void c.recognize(true)}>先用本地结果</Button>}</div>}
+    {(c.busy || c.reading) && <div className="hintline ai-busy" role="status"><span className="ai-track" aria-hidden="true"><i /></span><span>{c.reading ? '正在读图片，要等一会儿' : '正在识别'}</span><Button small onClick={c.cancel}>取消识别</Button>{c.live && <Button small onClick={() => void c.recognize(true)}>先用本地结果</Button>}</div>}
     {sends && <p className="hintline">点「{asking ? '查账' : '记下'}」会把这段话发给{RECEIVER[c.parseMode]}{asking ? '' : '识别，列出来再确认一次'}。</p>}
     <div className="bar">
       <PhotoInput className="tool" onFiles={(files) => void c.addFiles(files)}><Icon name="photo" /><span>加图</span></PhotoInput>

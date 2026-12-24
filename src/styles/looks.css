@@ -17,31 +17,37 @@
 :root,
 [data-look='paper'] {
   color-scheme: only light;
-  --bg: #f4f0e8;
-  --sf: #fdfbf7;
-  --sf2: #ece6da;
-  --ln: #e2dacb;
-  --edge: #cfc5b2;
-  --ctl: #8c816d;
-  --ink: #1b1813;
-  --mu: #5c5548;
-  --ac0: #2d62ba;
+  --bg: #faf7f2;
+  --sf: #ffffff;
+  --sf-hi: #fffffb;
+  --sf2: #f2ece3;
+  --ln: #e6dfd5;
+  --edge: #dcd2c4;
+  --ctl: #877c6e;
+  --ink: #221f1c;
+  --mu: #5c564e;
+  --ac0: #b83825;
   --acx: #ffffff;
-  --deep: #234f9a;
-  --wash: #dfe8f8;
+  --deep: #962b1c;
+  --wash: #f8ebe7;
   --in: #1f6a43;
   --bad: #b3261e;
-  --chart: #2d62ba;
-  --chart2: #a3bce6;
-  --mu-rgb: 92, 85, 72;
-  --ctl-rgb: 140, 129, 109;
-  --sf2-rgb: 236, 230, 218;
-  --ac0-rgb: 45, 98, 186;
+  --chart: #346094;
+  --chart2: #b2c8e2;
+  --bg-rgb: 250, 247, 242;
+  --mu-rgb: 92, 86, 78;
+  --ctl-rgb: 135, 124, 110;
+  --sf2-rgb: 242, 236, 227;
+  --ac0-rgb: 184, 56, 37;
   --bad-rgb: 179, 38, 30;
-  --chart-rgb: 45, 98, 186;
-  --chart2-rgb: 163, 188, 230;
-  --toast-btn: rgba(244, 240, 232, .18);
-  --toast-line: rgba(244, 240, 232, .18);
+  --chart-rgb: 52, 96, 148;
+  --chart2-rgb: 178, 200, 226;
+  --toast-btn: rgba(250, 247, 242, .18);
+  --toast-line: rgba(250, 247, 242, .18);
+  --nav-glass: rgba(255, 255, 251, .90);
+  --nav-border: rgba(220, 210, 196, .88);
+  --nav-highlight: rgba(255, 255, 255, .86);
+  --nav-shadow: 0 10px 26px -8px rgba(45, 34, 20, .15), 0 2px 6px rgba(45, 34, 20, .06);
   --c-food: #af7242;
   --c-social: #8e4864;
   --c-digital: #6b73b4;
@@ -64,9 +70,9 @@
   --rad-say: 18px;
   --rad-bar: 99px;
   --r-pop: calc(18px * var(--rs));
-  --lift: 0 1px 2px rgba(60, 45, 20, .05);
-  --float: 0 1px 2px rgba(60, 45, 20, .06), 0 8px 24px -14px rgba(60, 45, 20, .28);
-  --shadow-pop: 0 30px 70px -30px rgba(0, 0, 0, .45);
+  --lift: 0 1px 2px rgba(48, 36, 22, .04), 0 3px 10px -6px rgba(48, 36, 22, .08);
+  --float: 0 2px 6px rgba(48, 36, 22, .05), 0 12px 28px -14px rgba(48, 36, 22, .22);
+  --shadow-pop: 0 28px 66px -26px rgba(34, 26, 18, .38);
 }
 
 /* 瑞士：界面只有黑白灰，颜色只出现在分类和图表里 */
@@ -74,6 +80,7 @@
   color-scheme: only light;
   --bg: #ffffff;
   --sf: #ffffff;
+  --sf-hi: #ffffff;
   --sf2: #efefef;
   --ln: #d6d6d6;
   --edge: #8a8a8a;
@@ -88,6 +95,7 @@
   --bad: #cc1b13;
   --chart: #1f5fd0;
   --chart2: #a9c1f2;
+  --bg-rgb: 255, 255, 255;
   --mu-rgb: 64, 64, 64;
   --ctl-rgb: 111, 111, 111;
   --sf2-rgb: 239, 239, 239;
@@ -97,6 +105,10 @@
   --chart2-rgb: 169, 193, 242;
   --toast-btn: rgba(255, 255, 255, .18);
   --toast-line: rgba(255, 255, 255, .18);
+  --nav-glass: rgba(255, 255, 255, .96);
+  --nav-border: #000000;
+  --nav-highlight: transparent;
+  --nav-shadow: none;
   --c-food: #6f3f0a;
   --c-social: #db4494;
   --c-digital: #694edf;
@@ -126,31 +138,37 @@
 
 [data-look='night'] {
   color-scheme: dark;
-  --bg: #171510;
-  --sf: #211e18;
-  --sf2: #2e2a22;
-  --ln: #37322a;
-  --edge: #524a3d;
-  --ctl: #827866;
-  --ink: #f3eddf;
-  --mu: #b8ae9b;
-  --ac0: #86acea;
-  --acx: #101a2b;
-  --deep: #a3c0f0;
-  --wash: #26344c;
+  --bg: #181715;
+  --sf: #1f1e1b;
+  --sf-hi: #262420;
+  --sf2: #2b2925;
+  --ln: #312e29;
+  --edge: #423e37;
+  --ctl: #847c70;
+  --ink: #f2eee7;
+  --mu: #b5aea3;
+  --ac0: #e56b55;
+  --acx: #1a1513;
+  --deep: #f29482;
+  --wash: #35231f;
   --in: #93d0a4;
   --bad: #f28b7a;
-  --chart: #86acea;
-  --chart2: #46699f;
-  --mu-rgb: 184, 174, 155;
-  --ctl-rgb: 130, 120, 102;
-  --sf2-rgb: 46, 42, 34;
-  --ac0-rgb: 134, 172, 234;
+  --chart: #7ca8d4;
+  --chart2: #426487;
+  --bg-rgb: 24, 23, 21;
+  --mu-rgb: 181, 174, 163;
+  --ctl-rgb: 132, 124, 112;
+  --sf2-rgb: 43, 41, 37;
+  --ac0-rgb: 229, 107, 85;
   --bad-rgb: 242, 139, 122;
-  --chart-rgb: 134, 172, 234;
-  --chart2-rgb: 70, 105, 159;
-  --toast-btn: rgba(23, 21, 16, .18);
-  --toast-line: rgba(23, 21, 16, .18);
+  --chart-rgb: 124, 168, 212;
+  --chart2-rgb: 66, 100, 135;
+  --toast-btn: rgba(24, 23, 21, .18);
+  --toast-line: rgba(24, 23, 21, .18);
+  --nav-glass: rgba(34, 32, 28, .90);
+  --nav-border: rgba(66, 62, 55, .86);
+  --nav-highlight: rgba(255, 246, 232, .11);
+  --nav-shadow: 0 12px 30px -6px rgba(0, 0, 0, .58), 0 2px 8px rgba(0, 0, 0, .34);
   --c-food: #ab6f3e;
   --c-social: #a8467a;
   --c-digital: #7178ba;
@@ -165,9 +183,9 @@
   --heat: .7;
   --rad-bar: 99px;
   --r-pop: calc(18px * var(--rs));
-  --lift: none;
-  --float: 0 10px 30px -16px rgba(0, 0, 0, .7);
-  --shadow-pop: 0 30px 70px -30px rgba(0, 0, 0, .75);
+  --lift: 0 1px 0 rgba(255, 246, 232, .03), 0 2px 10px -4px rgba(0, 0, 0, .42);
+  --float: 0 2px 8px rgba(0, 0, 0, .34), 0 12px 30px -14px rgba(0, 0, 0, .72);
+  --shadow-pop: 0 30px 70px -26px rgba(0, 0, 0, .80);
 }
 
 /* 由基础变量算出来的一层：每个 data-look 元素各算各的，设置里的小样才不会串色 */

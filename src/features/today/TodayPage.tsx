@@ -4,6 +4,7 @@ import { ComposerCard, hasPendingEntry, QueryAnswer, useComposer } from '../../c
 import { Duo, Icon } from '../../components/icons'
 import { Button, Card, Grow, Ink, Meter, Rows, Tool, useSlip } from '../../components/kit'
 import { JournalRow, TxRow } from '../../components/records'
+import { useHorizontalSwipe } from '../../components/SwipeRow'
 import { ConfirmDrawer, MoodPicker, Rolling } from '../../components/ui'
 import { useSaveLock } from '../../components/useLocalDraft'
 import { db } from '../../db/database'
@@ -126,6 +127,10 @@ export function TodayPage({ date, setDate }: { date: string; setDate: (date: str
     return () => { alive = false }
   }, [date, snapshot, toast])
   const page = useSlip<HTMLDivElement>(date)
+  const swipe = useHorizontalSwipe({
+    onPrev: () => setDate(addDays(date, -1)),
+    onNext: () => setDate(addDays(date, 1))
+  })
   const back = useRef<HTMLButtonElement>(null)
   /** 从页面下方或「回到今天」换日期：回到页首，焦点落在箭头上，接着按就能继续翻。 */
   const turn = (next: string) => { setDate(next); window.scrollTo(0, 0); back.current?.focus({ preventScroll: true }) }
@@ -183,7 +188,7 @@ export function TodayPage({ date, setDate }: { date: string; setDate: (date: str
       toast(reason(error, 'ZIP 没有导出来'))
     } finally { setExporting(false) }
   }
-  return <div className="view today" ref={page}>
+  return <div className="view today" ref={page} {...swipe}>
     <div className="feed">
       {demo && <p className="demo"><span>这是演示数据，不是你的账。</span><button type="button" onClick={clear}>清空，从零开始</button></p>}
       <header className="head">

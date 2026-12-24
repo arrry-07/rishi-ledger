@@ -1,11 +1,24 @@
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type ComponentProps, type ReactNode, type RefObject } from 'react'
+import { sampleSpringKeyframes, type SpringPreset } from '../lib/spring'
 
 /**
- * 全站共用动效，由 kit.tsx 一起导出。进 180–240ms、退 120–160ms，只动 transform、opacity、clip-path，
+ * 全站共用动效，由 kit.tsx 一起导出。弹性交互走 spring.ts 采样关键帧，只动 transform、opacity、clip-path，
  * 展开收起动 grid 行高。规则见 docs/DESIGN_SPEC.md。
  */
 const EASE = 'cubic-bezier(.2, .7, .2, 1)'
 const IN = 220
+
+const springCache = new Map<string, { values: number[]; duration: number }>()
+function cachedSpring(preset: SpringPreset, from: number, to: number, velocity = 0) {
+  const key = `${preset}:${from}:${to}:${velocity}`
+  let hit = springCache.get(key)
+  if (!hit) {
+    hit = sampleSpringKeyframes(preset, { from, to, velocity })
+    springCache.set(key, hit)
+  }
+  return hit
+}
+const clamp01 = (value: number) => Math.min(1, Math.max(0, value))
 
 export const still = () => matchMedia('(prefers-reduced-motion: reduce)').matches
 
@@ -36,7 +49,13 @@ export function play(node: Element | null | undefined, frames: Keyframe[], { nam
 }
 
 /** 选中时轻弹一下：星标、心情。 */
-export const pop = (node: Element | null | undefined) => play(node, [{ transform: 'none' }, { transform: 'scale(1.28)', offset: .4 }, { transform: 'none' }], { name: 'pop', easing: 'ease-in-out' })
+export const pop = (node: Element | null | undefined) => {
+  const { values, duration } = cachedSpring('pop', 1, 1, 10.5)
+  const frames: Keyframe[] = values.map((scale, index) => ({
+    transform: index === 0 || index === values.length - 1 ? 'none' : `scale(${scale.toFixed(4)})`
+  }))
+  return play(node, frames, { name: 'pop', duration, easing: 'linear' })
+}
 
 /** 换日期、换月时内容按方向轻移。只动 data-slip 标出来的部分，箭头留在原地，连点才点得准。 */
 export function useSlip<T extends HTMLElement>(key: string): RefObject<T | null> {
@@ -47,7 +66,12 @@ export function useSlip<T extends HTMLElement>(key: string): RefObject<T | null>
     last.current = key
     if (from === key) return
     const by = key > from ? 18 : -18
-    for (const node of ref.current?.querySelectorAll('[data-slip]') ?? []) play(node, [{ transform: `translateX(${by}px)`, opacity: 0 }, { transform: 'none', opacity: 1 }], { name: 'slip', duration: 200 })
+    const { values, duration } = cachedSpring('snappy', 1, 0)
+    const frames: Keyframe[] = values.map((progress, index) => ({
+      transform: index === values.length - 1 ? 'none' : `translateX(${(by * progress).toFixed(2)}px)`,
+      opacity: index === values.length - 1 ? 1 : Number(clamp01(1 - progress).toFixed(3))
+    }))
+    for (const node of ref.current?.querySelectorAll('[data-slip]') ?? []) play(node, frames, { name: 'slip', duration, easing: 'linear' })
   }, [key])
   return ref
 }
@@ -59,7 +83,7 @@ interface Box { left: number; top: number; width: number; height: number }
  */
 export function useGlide<T extends HTMLElement>(): RefObject<T | null> {
   const ref = useRef<T>(null)
-  const last = useRef<{ node: HTMLElement; run?: Animation; from?: Box }>(undefined)
+  const last = useRef<{ node: HTMLElement; run?: Animation; from?: Box; values?: number[] }>(undefined)
   useLayoutEffect(() => {
     const node = ref.current?.querySelector<HTMLElement>('[aria-pressed="true"], [aria-current]')
     const before = last.current
@@ -69,12 +93,25 @@ export function useGlide<T extends HTMLElement>(): RefObject<T | null> {
     const to = node.getBoundingClientRect()
     const rest = before.node.getBoundingClientRect()
     if (!to.width || !rest.width) return
-    // 上一段还没走完，就从它现在的位置出发
+    // 上一段还没走完，就从它现在的弹簧采样位置出发
     const done = before.run?.playState === 'running' ? before.run.effect?.getComputedTiming().progress ?? 1 : 1
-    const at = (key: keyof Box) => rest[key] + (1 - done) * ((before.from?.[key] ?? 0))
+    const remain = before.values?.length
+      ? before.values[Math.min(before.values.length - 1, Math.round(clamp01(done) * (before.values.length - 1)))]
+      : 1 - done
+    const at = (key: keyof Box) => rest[key] + remain * ((before.from?.[key] ?? 0))
     const from: Box = { left: at('left') - to.left, top: at('top') - to.top, width: at('width') - to.width, height: at('height') - to.height }
-    const run = node.animate([{ transform: `translate(${from.left}px, ${from.top}px) scale(${1 + from.width / to.width}, ${1 + from.height / to.height})` }, { transform: 'none' }], { id: 'glide', duration: IN, easing: EASE, pseudoElement: '::before' })
-    last.current = { node, run, from }
+    const { values, duration } = cachedSpring('snappy', 1, 0)
+    const frames: Keyframe[] = values.map((progress, index) => {
+      if (index === values.length - 1) return { transform: 'none' }
+      const scaleProgress = Math.max(0, progress)
+      const sx = 1 + (from.width / to.width) * scaleProgress
+      const sy = 1 + (from.height / to.height) * scaleProgress
+      return {
+        transform: `translate(${(from.left * progress).toFixed(2)}px, ${(from.top * progress).toFixed(2)}px) scale(${sx.toFixed(4)}, ${sy.toFixed(4)})`
+      }
+    })
+    const run = node.animate(frames, { id: 'glide', duration, easing: 'linear', pseudoElement: '::before' })
+    last.current = { node, run, from, values }
   })
   return ref
 }
@@ -153,7 +190,14 @@ export function Rows({ scope, stagger, children, ...rest }: ComponentProps<'div'
   useLayoutEffect(() => { list.scope = scope }, [list, scope])
   useLayoutEffect(() => {
     list.ready = true
-    if (stagger) [...ref.current?.children ?? []].slice(0, 6).forEach((node, index) => play(node, [{ opacity: 0, transform: 'translateY(6px)' }, { opacity: 1, transform: 'none' }], { name: 'stagger', delay: index * 40 }))
+    if (stagger) {
+      const { values, duration } = cachedSpring('interactive', 1, 0)
+      const frames: Keyframe[] = values.map((progress, index) => ({
+        opacity: index === values.length - 1 ? 1 : Number(clamp01(1 - progress).toFixed(3)),
+        transform: index === values.length - 1 ? 'none' : `translateY(${(6 * progress).toFixed(2)}px)`
+      }))
+      ;[...ref.current?.children ?? []].slice(0, 6).forEach((node, index) => play(node, frames, { name: 'stagger', duration, delay: index * 40, easing: 'linear' }))
+    }
     return () => { list.ready = false }
   }, [list])
   return <ListContext value={list}><div ref={ref} {...rest}>{children}</div></ListContext>
@@ -169,7 +213,12 @@ export function Grow({ id, children }: { id: string; children: ReactNode }) {
     const live = () => list.ready && list.scope === list.next
     for (const item of node.parentElement?.children ?? []) if ((item as HTMLElement).dataset.leaving === id) item.remove()
     if (live()) {
-      const run = play(node, [{ gridTemplateRows: '0fr', opacity: 0 }, { gridTemplateRows: '1fr', opacity: 1 }], { name: 'grow' })
+      const { values, duration } = cachedSpring('critical', 0, 1)
+      const frames: Keyframe[] = values.map((progress, index) => ({
+        gridTemplateRows: index === values.length - 1 ? '1fr' : `${Math.max(0, progress).toFixed(4)}fr`,
+        opacity: index === values.length - 1 ? 1 : Number(clamp01(progress).toFixed(3))
+      }))
+      const run = play(node, frames, { name: 'grow', duration, easing: 'linear' })
       if (run) { node.classList.add('moving'); run.onfinish = run.oncancel = () => { if (!node.getAnimations().some((item) => item.id === 'grow' && item.playState !== 'finished')) node.classList.remove('moving') } }
     }
     return () => {
