@@ -6,7 +6,7 @@ import { Button, quiet, Tool, useGlide } from './components/kit'
 import { Lightbox } from './components/photos'
 import { JournalEditor, TxEditor } from './components/records'
 import { Toast } from './components/toast'
-import { hasLayer, layerHistoryPending, navigate, Seg, setLayerLocked } from './components/ui'
+import { closeTopLayer, hasLayer, layerHistoryPending, navigate, Seg, setLayerLocked } from './components/ui'
 import { invalidateLocalDrafts } from './components/useLocalDraft'
 import { repository, snapshotEpoch, undoStack, type UndoAction } from './db/repository'
 import { planRecurring, recurringToTransaction } from './domain/recurring/scheduler'
@@ -27,6 +27,7 @@ import { addDays, shiftMonth, todayISO } from './lib/date'
 import { qty } from './lib/format'
 import { buildIndex } from './lib/ledger'
 import { resolveSkin, SKINS, useLook, type Look } from './lib/look'
+import { registerAndroidBackButton } from './lib/nativeAndroid'
 import { dismissed, enqueueNotice, expireNotice, expireNoticeFeedback, feedbackMessage, type Notice } from './lib/notice'
 import { readPlace } from './lib/route'
 import { NARROW, settleDetail } from './lib/settingsHistory'
@@ -62,6 +63,8 @@ export default function App() {
   const [palette, setPalette] = useState(false)
   const [notice, setNotice] = useState<Notice | null>(null)
   const [locked, setLocked] = useState<boolean | null>(null)
+  const lockedRef = useRef(false)
+  lockedRef.current = Boolean(locked)
   const [lockVersion, setLockVersion] = useState(0)
   const [mountKey, setMountKey] = useState(0)
   const [lockReadFailed, setLockReadFailed] = useState(false)
@@ -256,9 +259,14 @@ export default function App() {
     const dismiss = () => setNotice(dismissed)
     window.addEventListener('hashchange', listener)
     window.addEventListener('folio-layer-open', dismiss)
+    const unregBack = registerAndroidBackButton({
+      closeTopLayer,
+      isLocked: () => lockedRef.current
+    })
     return () => {
       window.removeEventListener('hashchange', listener)
       window.removeEventListener('folio-layer-open', dismiss)
+      unregBack()
     }
   }, [])
 

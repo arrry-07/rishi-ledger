@@ -4,6 +4,7 @@ import { Button, Card, Pick, Row } from '../../components/kit'
 import { Seg } from '../../components/ui'
 import { repository } from '../../db/repository'
 import { DEEPSEEK_EFFORTS, EMPTY_CONFIG, localPoint, MAGPIE, modeOf, OFFLINE, OFFLINE_EFFORTS, testAIConnection, ZHIPU, zhipuPoint, type AIConfig, type Endpoint, type LocalPreset, type ParseMode } from '../../domain/nlp/aiAdapter'
+import { isNativeAndroid } from '../../lib/nativeAndroid'
 
 const ZHIPU_KEYS_URL = 'https://bigmodel.cn/usercenter/proj-mgmt/apikeys'
 const MODES: ReadonlyArray<readonly [ParseMode, string, string]> = [
@@ -79,11 +80,15 @@ export function ReadPanel() {
     setMessage({ zhipu: next.zhipu!.apiKey.trim() ? '已保存。之后先问智谱，没回应就用本地规则。' : '已保存。还没填智谱 API Key，先用本地规则。', rules: '已保存，只用本地规则。', local: '已保存。之后先问本机接口，没回应就用本地规则。', custom: '已保存。之后先问你填的接口，没回应就用本地规则。' }[mode])
   }
   const test = async () => { setMessage(offline ? '正在测试，第一次要等模型载入' : '正在测试'); setMessage((await testAIConnection(config, mode)).message) }
-  const showLocal = (typeof location !== 'undefined' && ['localhost', '127.0.0.1'].includes(location.hostname)) || mode === 'local'
+  const nativeAndroid = isNativeAndroid()
+  const showLocal = (!nativeAndroid && typeof location !== 'undefined' && ['localhost', '127.0.0.1'].includes(location.hostname)) || mode === 'local'
   const modes = showLocal ? MODES : MODES.filter(([id]) => id !== 'local')
+  const localUnavailable = nativeAndroid && mode === 'local'
   return <>
     <Card><Pick name="read-mode" label="识别方式" value={mode} options={modes} onChange={(value) => void switchMode(value)} /></Card>
+    {nativeAndroid && mode !== 'local' && <p className="aside">「本机接口」只在电脑运行网页时转发本机模型，安卓应用里不可用；手机上请使用「智谱」「本地规则」或「自己的 Key」。</p>}
     <Card>
+      {localUnavailable && <p className="msg bad" role="alert">「本机接口」只在电脑运行网页时转发本机模型，安卓应用里不可用。请改选「智谱」「本地规则」或「自己的 Key」。</p>}
       {mode === 'zhipu' && <>
         <Row wide title="智谱 Key" hint="只存在这台设备上，不进备份和同步，其他设备要各填一次" htmlFor="ai-zhipu-key"><input id="ai-zhipu-key" type="password" autoComplete="off" placeholder="粘贴到这里" value={zhipu.apiKey} onChange={(event) => setZhipu({ apiKey: event.target.value })} /><a className="btn" href={ZHIPU_KEYS_URL} target="_blank" rel="noreferrer">去申请</a></Row>
         <details open={models} onToggle={(event) => setModels(event.currentTarget.open)}><summary>换模型</summary>
@@ -99,7 +104,7 @@ export function ReadPanel() {
         <Row wide title="Key" hint="只存在这台设备上，不进备份和同步" htmlFor="ai-key"><input id="ai-key" type="password" autoComplete="off" placeholder={mode === 'local' ? '可以不填' : '粘贴到这里'} value={point.apiKey} onChange={(event) => set({ apiKey: event.target.value })} /></Row>
         {mode === 'local' && <Row wide title="思考强度" hint={offline ? '模型不支持就选「不指定」' : '越高越慢，默认「中」'}><Seg label="思考强度" value={point.effort ?? ''} options={offline ? OFFLINE_EFFORTS : DEEPSEEK_EFFORTS} onChange={(effort) => set({ effort })} /></Row>}
       </>}
-      <div className="do-row">{fieldsDirty && <span className="mu sm unsaved">有改动还没保存</span>}<Button kind="pri" disabled={!fieldsDirty} onClick={() => void save()}>保存</Button>{mode !== 'rules' && <Button onClick={() => void test()}>测试连接</Button>}{mode === 'zhipu' && <Button onClick={() => { setZhipu({ model: ZHIPU.model, imageModel: ZHIPU.imageModel }); setModels(true); setMessage('已换回默认模型，点「保存」生效。') }}>恢复默认模型</Button>}{mode === 'local' && <Button onClick={() => put(offline ? { offline: OFFLINE } : { local: MAGPIE })}>{offline ? '清空' : '恢复默认'}</Button>}</div>
+      <div className="do-row">{fieldsDirty && <span className="mu sm unsaved">有改动还没保存</span>}<Button kind="pri" disabled={!fieldsDirty || localUnavailable} onClick={() => void save()}>保存</Button>{mode !== 'rules' && <Button disabled={localUnavailable} onClick={() => void test()}>测试连接</Button>}{mode === 'zhipu' && <Button onClick={() => { setZhipu({ model: ZHIPU.model, imageModel: ZHIPU.imageModel }); setModels(true); setMessage('已换回默认模型，点「保存」生效。') }}>恢复默认模型</Button>}{mode === 'local' && <Button onClick={() => put(offline ? { offline: OFFLINE } : { local: MAGPIE })}>{offline ? '清空' : '恢复默认'}</Button>}</div>
       {message && <p className="msg" role="status">{message}</p>}
       {!message && mode === 'zhipu' && !zhipu.apiKey.trim() && <p className="msg" role="status">还没填智谱 API Key，先用本地规则。</p>}
     </Card>

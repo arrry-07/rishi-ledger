@@ -16,6 +16,7 @@ import { checkBackupSize } from '../../lib/backup'
 import { dayLabel, todayISO, toISO } from '../../lib/date'
 import { downloadBlob, listAmount, qty, uid, yuan } from '../../lib/format'
 import { accountFor, categoryFor, pickable } from '../../lib/ledger'
+import { isNativeAndroid } from '../../lib/nativeAndroid'
 import { Camera, FileButton, reason, saveZip } from './shared'
 
 const archive = () => import('../../domain/sync/archiveZip')
@@ -39,7 +40,12 @@ export function BackupPanel() {
       toast('账本已在别处更换，请刷新后重新导出')
       return
     }
-    downloadBlob((await archive()).exportLedgerJson(fresh), `日拾备份-${todayISO()}.json`)
+    try {
+      await downloadBlob((await archive()).exportLedgerJson(fresh), `日拾备份-${todayISO()}.json`)
+    } catch (error) {
+      toast(reason(error, 'JSON 没有导出来'))
+      return
+    }
     if (!await backedUp(expectedEpoch)) {
       await refresh()
       toast('账本已在别处更换，请刷新后重新导出')
@@ -111,12 +117,14 @@ export function BackupPanel() {
       if (!(error instanceof DOMException && error.name === 'AbortError')) setMessage(reason(error, '目录同步没有完成'))
     }
   }
+  const nativeAndroid = isNativeAndroid()
+  const canDirectorySync = !nativeAndroid && supportsDirectorySync()
   return <>
     <Card>
       <Row title="存一份完整的" hint={`账目、记事和照片都在里面。${typeof last === 'number' ? `上次备份：${dayLabel(toISO(new Date(last)))}` : '还没有备份过'}`}><Button kind="pri" onClick={() => void exportZip()}>下载 ZIP</Button></Row>
       <Row title="只要文字" hint="不含照片，文件小"><Button onClick={() => void exportJson()}>下载 JSON</Button></Row>
       <Row title="从备份恢复" hint="ZIP 或 JSON，按更新时间和现在的账本合并，删掉的不会回来"><FileButton accept=".json,.zip,application/json,application/zip" onFile={(file) => void restore(file)}>选择文件</FileButton></Row>
-      <Row title="同步文件夹" hint="选一个网盘文件夹，两台电脑都指向它"><Button disabled={!supportsDirectorySync()} onClick={() => void sync()}>{supportsDirectorySync() ? '选择文件夹' : '这个浏览器不支持'}</Button></Row>
+      <Row title="同步文件夹" hint={nativeAndroid ? '安卓应用不支持直接绑定系统文件夹，请改用「账号和同步」或上方「下载 ZIP」备份。' : '选一个网盘文件夹，两台电脑都指向它'}><Button disabled={!canDirectorySync} onClick={() => void sync()}>{canDirectorySync ? '选择文件夹' : nativeAndroid ? '安卓应用不支持' : '这个浏览器不支持'}</Button></Row>
       {message && <p className="msg" role="status">{message}</p>}
     </Card>
   </>

@@ -26,6 +26,19 @@ beforeEach(async () => {
 })
 afterEach(() => vi.restoreAllMocks())
 
+it('原生账号 POST 在成功和失败时均可读取响应头', async () => {
+  const headers = { Origin: 'capacitor://localhost' }
+  const registered = await call('account/register', 'one', account, 'POST', headers)
+  const denied = await call('account/login', undefined, wrong, 'POST', headers)
+  expect(registered.status).toBe(201)
+  expect(denied.status).toBe(401)
+  for (const res of [registered, denied]) {
+    expect(res.headers.get('Access-Control-Allow-Origin')).toBe(headers.Origin)
+    expect(res.headers.get('Access-Control-Expose-Headers')).toBe('ETag, X-Server-Time, Retry-After')
+    expect(res.headers.get('Vary')).toBe('Origin')
+  }
+})
+
 it('只允许已有账本绑定，规范化用户名，原样重发成功，不能覆盖同账本的凭据', async () => {
   expect((await call('account', 'one')).status).toBe(404)
   expect((await call('account/register', undefined, account)).status).toBe(401)

@@ -111,6 +111,11 @@ if (depth()) unwind(0)
 export function hasLayer(): boolean { return layers.length > 0 }
 let layerLocked = false
 export function setLayerLocked(locked: boolean): void { layerLocked = locked }
+export function closeTopLayer(): boolean {
+  if (layerLocked || !layers.length) return false
+  layers.at(-1)?.close()
+  return true
+}
 
 export function useLayer(onClose: () => void, onKey?: (event: KeyboardEvent) => void) {
   const ref = useRef<HTMLDivElement>(null)

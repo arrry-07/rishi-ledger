@@ -25,3 +25,12 @@ docs/*交接文档*.md
 # Playwright 报告
 test-results/
 playwright-report/
+
+# Android / Gradle 与 Wrangler 本地缓存/产物
+.wrangler/
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+*.apk
+*.aab

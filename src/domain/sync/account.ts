@@ -1,3 +1,4 @@
+import { apiUrl } from '../../lib/apiBase'
 import { decodeBase64Url, decodeEnvelope, MAGIC, normalizedUsername, toBase64Url } from './accountProtocol'
 import { deriveSyncCredentials, normalizeSyncCode } from './cloudCrypto'
 import { cloudSync, type CloudSyncClient, type CloudSyncState } from './cloudSync'
@@ -71,7 +72,7 @@ export class AccountClient {
     if (data) headers.set('Content-Type', 'application/json')
     let response: Response
     try {
-      response = await this.send('/api/account' + action, {
+      response = await this.send(apiUrl('/api/account' + action), {
         method: data ? 'POST' : 'GET', headers, body: JSON.stringify(data), redirect: 'error'
       })
     } catch (error) {
