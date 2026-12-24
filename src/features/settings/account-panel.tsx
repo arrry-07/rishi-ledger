@@ -27,13 +27,14 @@ const MESSAGES: Record<Exclude<AccountErrorCode, 'locked'>, string> = {
   corrupt_envelope: '账号里存的钥匙读不出来。点「忘记密码」用恢复码重设一次。',
   ledger_missing: '云端找不到这本账了，可能已经删掉。本机的账还在，可以重新注册。',
   offline: '连不上服务器。检查网络后再试。',
+  api_unavailable: '当前页面没有可用的账号接口。请使用线上地址或正式安装包。',
   server_error: '服务器出错了，过几分钟再试。',
   sync_failed: '同步没成功。本机的账还在，稍后再试。'
 }
 
 function explain(error: unknown): string {
   if (!(error instanceof AccountError)) return '没成功。本机的账还在，过一会儿再试。'
-  if (error.code !== 'locked') return MESSAGES[error.code]
+  if (error.code !== 'locked') return MESSAGES[error.code] + (error.detail ? `（${error.detail}）` : '')
   const minutes = Math.ceil(error.retryAfter! / 60)
   return `试错次数太多，这个用户名暂时锁住了。还要等 ${minutes} 分钟，急用就点「忘记密码」重设。`
 }
@@ -84,8 +85,12 @@ export function useAccount() {
   const code = syncState.enabled ? syncState.syncCode : null
   /** 字符串是已登录，null 是这本账还没设账号，undefined 是还不知道（在查或查不到） */
   const username = who && who.code === code ? who.name : undefined
-  // 查不到时，等下一次同步成功再查一遍
-  const retry = Boolean(lookupError) && syncState.phase === 'idle'
+  // 只在下一次同步完成后补查。不能因刚写入查询错误就再触发一轮请求。
+  const previousPhase = useRef(syncState.phase)
+  useEffect(() => {
+    if (lookupError && previousPhase.current === 'syncing' && syncState.phase === 'idle') setAttempt(n => n + 1)
+    previousPhase.current = syncState.phase
+  }, [lookupError, syncState.phase])
   useEffect(() => {
     if (!code || busy) return
     let alive = true
@@ -95,7 +100,7 @@ export function useAccount() {
       (failure: unknown) => { if (alive && flowEpoch === epoch) setLookupError(failure instanceof AccountError && failure.code === 'offline' ? '现在连不上服务器，查不到用户名。账目照常记，连上后会再查。' : `暂时查不到用户名。${explain(failure)}`) }
     )
     return () => { alive = false }
-  }, [code, busy, retry, attempt])
+  }, [code, busy, attempt])
 
   const set = (patch: Partial<typeof EMPTY>) => setFields((current) => ({ ...current, ...patch }))
   const clear = () => { setFields(EMPTY); setError(''); setMode('login') }
@@ -136,7 +141,7 @@ export function useAccount() {
       if (had || !now.enabled || !now.syncCode) return setError(explain(failure))
       // 账本建好了、账号没建成：换到补设账号的表单，填过的内容留着
       setFlow({ who: { code: now.syncCode, name: null } })
-      setError(`同步已经开好，账号还没建成。${explain(failure)}改好用户名再试就行，不用再填开启口令。`)
+      setError(`同步已经开好，账号还没建成。不用再填开启口令。${explain(failure)}`)
       void refresh()
     })
   }

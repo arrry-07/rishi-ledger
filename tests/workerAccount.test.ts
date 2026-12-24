@@ -106,12 +106,50 @@ it('错误密码和未知用户名一致，并发失败计满十次锁定，不�
   const attempts = await Promise.all(Array.from({ length: 12 }, () => login(wrong)))
   expect(attempts.filter(r => r.status === 401)).toHaveLength(9)
   expect(attempts.filter(r => r.status === 429)).toHaveLength(3)
-  expect((await login()).headers.get('Retry-After')).toBe('900')
+  const locked = await login()
+  expect(locked.headers.get('Retry-After')).toBe('900')
+  expect(await locked.json()).toEqual({ error: 'locked', retryAfter: 900 })
   now += 899999
-  expect((await login()).headers.get('Retry-After')).toBe('1')
+  const last = await login()
+  expect(last.headers.get('Retry-After')).toBe('1')
+  expect(await last.json()).toEqual({ error: 'locked', retryAfter: 1 })
   now++
   expect((await login(wrong)).status).toBe(401)
   expect((await login()).status).toBe(200)
+})
+
+it('登录更新缺失 meta 时不放行，也不抛 500', async () => {
+  await register('one')
+  const batch = server.db.batch.bind(server.db)
+  vi.spyOn(server.db, 'batch').mockImplementationOnce(async statements => {
+    const results = await batch(statements)
+    Reflect.deleteProperty(results[0], 'meta')
+    return results
+  })
+  expect((await login()).status).toBe(401)
+})
+
+it('重编码只看流字节数，未编码仍严格核对长度', async () => {
+  const request = (encoding: string, length: string, data = credentials) =>
+    call('account/login', undefined, data, 'POST', { 'Content-Encoding': encoding, 'Content-Length': length })
+  await register('one')
+  expect((await request('identity', '1')).status).toBe(400)
+  expect((await request('IDENTITY', '4097')).status).toBe(413)
+  expect((await request('br', '1')).status).toBe(200)
+  expect((await request('gzip', '4097')).status).toBe(200)
+  const pad = 4096 - Buffer.byteLength(JSON.stringify(credentials))
+  const padded = (n: number) => ({ ...credentials, username: credentials.username + ' '.repeat(n) })
+  expect((await request('gzip', '1', padded(pad))).status).toBe(200)
+  expect((await request('gzip', '1', padded(pad + 1))).status).toBe(413)
+})
+
+it('账号异常日志不带查询串、错误正文或请求内容', async () => {
+  const log = vi.spyOn(console, 'error').mockImplementation(() => {})
+  vi.spyOn(server.db, 'prepare').mockImplementationOnce(() => { throw new TypeError('private') })
+  const res = await call('account/login?query=private', undefined, credentials)
+  expect(res.status).toBe(500)
+  expect(await res.json()).toEqual({ error: 'internal_error' })
+  expect(log.mock.calls).toEqual([['[rishi-api]', '/api/account/login', 'TypeError']])
 })
 
 it('只有对应账本令牌能重设，锁定时可恢复，新密码立即可用', async () => {

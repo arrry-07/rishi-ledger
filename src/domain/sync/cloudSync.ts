@@ -1,5 +1,5 @@
 import Dexie from 'dexie'
-import { apiUrl } from '../../lib/apiBase'
+import { apiUrl, isHtmlResponse } from '../../lib/apiBase'
 import { sha256Hex } from './accountProtocol'
 import { AccountError, type LoginChoice } from './accountTypes'
 import { withoutUnchangedDemo } from '../../db/demoSeed'
@@ -141,7 +141,7 @@ function errorMessageForStatus(status: number, context: 'create' | 'fetch' | 'up
 }
 
 class SyncHttpError extends Error {
-  constructor(readonly status: number, message: string) {
+  constructor(readonly status: number, message: string, readonly apiUnavailable = false) {
     super(message)
     this.name = 'SyncHttpError'
   }
@@ -350,7 +350,7 @@ export class CloudSyncClient {
   }
 
   /** 生成新的 32 字节随机同步码，清理演示数据并首次创建云端账本。 */
-  async enableNew(setupCode: string, callerEpoch?: string): Promise<CloudSyncState & { httpStatus?: number; connectionChanged?: boolean }> {
+  async enableNew(setupCode: string, callerEpoch?: string): Promise<CloudSyncState & { httpStatus?: number; connectionChanged?: boolean; apiUnavailable?: boolean }> {
     const trimmedSetup = setupCode.trim()
     if (!trimmedSetup) {
       return this.setState({ phase: 'error', statusText: '请先填写开启口令', error: '请先填写开启口令' })
@@ -383,6 +383,10 @@ export class CloudSyncClient {
         body: body as BodyInit
       })
       this.updateClockSkew(response)
+      // 注册第一步是建账本。静态站点可能把首页当作 PUT 成功返回，不能据此保存同步码。
+      if (response.status === 404 || isHtmlResponse(response, response.status === 200 ? await response.text() : '')) {
+        throw new SyncHttpError(response.status, '当前地址没有可用的云同步接口', true)
+      }
       if (!response.ok) {
         throw new SyncHttpError(response.status, errorMessageForStatus(response.status, 'create'))
       }
@@ -420,7 +424,7 @@ export class CloudSyncClient {
       }
       const message = error instanceof Error ? error.message : '开启云同步失败'
       const state = this.setState({ phase: 'error', statusText: message, error: message })
-      return error instanceof SyncHttpError ? { ...state, httpStatus: error.status } : state
+      return error instanceof SyncHttpError ? { ...state, httpStatus: error.status, apiUnavailable: error.apiUnavailable } : state
     }
   }
 
@@ -488,6 +492,7 @@ export class CloudSyncClient {
       headers: this.authHeaders(credentials.accessToken)
     })
     this.updateClockSkew(response)
+    if (login && isHtmlResponse(response)) throw new AccountError('api_unavailable')
     if (!response.ok) {
       throw new SyncHttpError(response.status, errorMessageForStatus(response.status, 'fetch'))
     }

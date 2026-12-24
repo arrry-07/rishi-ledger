@@ -317,9 +317,18 @@ it('另一标签页断开后，旧页不能使用残留的同步码绑定账号'
   expect(server.raw.prepare('SELECT * FROM accounts').all()).toHaveLength(0)
 })
 
-it('服务端锁定的等待时间交给界面显示，响应错误不回显密码', async () => {
-  const a = device(async () => Response.json({ error: 'locked' }, { status: 429, headers: { 'Retry-After': '45' } }))
-  await expect(a.client.login(user, password)).rejects.toMatchObject({ code: 'locked', retryAfter: 45 })
+const now = Date.UTC(2026, 11, 25)
+it.each([
+  ['45', 80, 45], [new Date(now + 12_000).toUTCString(), 80, 12],
+  [new Date(now - 1000).toUTCString(), 80, 80], [undefined, 80, 80], ['bad', 34, 34],
+  [undefined, undefined, 900], [undefined, -1, 900], [undefined, 0.5, 900],
+  ...['0', '-1', '1.5', '1e2', 'abc', '9007199254740992'].map(value => [value, undefined, 900] as const)
+] as const)('锁定等待时间按响应头 %s、正文 %s、默认值依次取用', async (header, retryAfter, expected) => {
+  vi.spyOn(Date, 'now').mockReturnValue(now)
+  const a = device(async () => Response.json({ error: 'locked', retryAfter }, {
+    status: 429, headers: header ? { 'Retry-After': header } : {}
+  }))
+  await expect(a.client.login(user, password)).rejects.toMatchObject({ code: 'locked', retryAfter: expected })
 })
 
 function observe(sync: CloudSyncClient) {
@@ -399,13 +408,67 @@ it('账号接入断网、解密或写入失败都通知恢复原状态', async (
 })
 
 it.each([
-  [200, '<html>error</html>'], [200, 'null'], [200, '{}'], [200, '{"wrappedCode":0}'],
+  [200, 'null'], [200, '{}'], [200, '{"wrappedCode":0}'],
   [401, '{"error":"unauthorized"}'], [403, '{"error":"forbidden"}'], [409, 'not JSON'],
-  [429, '{"error":"rate_limited"}', '30'], [429, '{"error":"locked"}'],
-  ...['0', '-1', '1.5', '1e2', 'abc', '9007199254740992'].map(value => [429, '{"error":"locked"}', value] as const)
+  [429, '{"error":"rate_limited"}', '30']
 ] as const)('登录异常响应 %i %s %s 统一返回 server_error', async (status, body, retry?: string) => {
   const a = device(async () => new Response(body, { status, headers: retry ? { 'Retry-After': retry } : {} }))
-  await expect(a.client.login(user, password)).rejects.toMatchObject({ code: 'server_error' })
+  await expect(a.client.login(user, password)).rejects.toMatchObject({ code: 'server_error', detail: expect.stringContaining('HTTP ' + status) })
+})
+
+it.each([
+  [200, '<html>error</html>'], [404, ''], [404, '{"error":{"message":"接口不存在"}}'], [404, '{"error":"not_found"}']
+] as const)('登录遇到静态网页或缺少接口 %i %s', async (status, body) => {
+  const a = device(async () => new Response(body, { status }))
+  await expect(a.client.login(user, password)).rejects.toMatchObject({ code: 'api_unavailable' })
+})
+
+it.each([200, 404])('首次注册建账本遇到网页或开发服务 %i 不得启用同步', async status => {
+  const a = device(async () => status === 404 ? Response.json({ error: { message: '接口不存在' } }, { status })
+    : new Response('homepage', { headers: { 'Content-Type': 'text/html' } }))
+  await expect(a.client.register(user, password, setup)).rejects.toMatchObject({ code: 'api_unavailable' })
+  expect(a.sync.getState().enabled).toBe(false)
+})
+
+it('注册建账本 500 保留状态码，不向界面暴露响应正文', async () => {
+  const a = device(async () => new Response('private', { status: 500 }))
+  await expect(a.client.register(user, password, setup)).rejects.toMatchObject({ code: 'server_error', detail: 'HTTP 500' })
+  expect(a.sync.getState().enabled).toBe(false)
+})
+
+it('登录后账本接口返回网页不误报解密失败', async () => {
+  await registered()
+  const b = device(async (input, init) => String(input).endsWith('/ledger')
+    ? new Response('homepage', { headers: { 'Content-Type': 'text/html' } }) : send(input, init))
+  await expect(b.client.login(user, password)).rejects.toMatchObject({ code: 'api_unavailable' })
+  expect(b.sync.getState().enabled).toBe(false)
+})
+
+it('仅登录和查询在网关暂时不可用时退避 800ms 重试一次', async () => {
+  const a = device()
+  const code = (await a.sync.enableNew(setup)).syncCode!
+  const gateway = (status: number) => new Response('private', { status })
+  const send = vi.fn<typeof fetch>().mockResolvedValueOnce(gateway(502)).mockResolvedValueOnce(Response.json({ username: user }))
+  const client = new AccountClient(a.sync, send)
+  const timer = vi.spyOn(globalThis, 'setTimeout')
+  expect(await client.currentUsername()).toBe(user)
+  expect(timer).toHaveBeenCalledWith(expect.any(Function), 800)
+  expect(send).toHaveBeenCalledTimes(2)
+  send.mockClear().mockResolvedValueOnce(gateway(503)).mockResolvedValueOnce(gateway(504))
+  await expect(client.login(user, password)).rejects.toMatchObject({ code: 'server_error', detail: 'HTTP 504 non_json_response' })
+  expect(send).toHaveBeenCalledTimes(2)
+  send.mockClear().mockImplementation(async () => gateway(504))
+  await expect(client.register(user, password)).rejects.toMatchObject({ code: 'server_error' })
+  await expect(client.resetPassword(user, code, password)).rejects.toMatchObject({ code: 'server_error' })
+  expect(send).toHaveBeenCalledTimes(2)
+})
+
+it.each([
+  ['internal_error', 'HTTP 500 internal_error'], ['private_value', 'HTTP 500'], [password, 'HTTP 500']
+])('诊断仅允许固定错误码（%#）', async (error, detail) => {
+  const send = vi.fn(async () => Response.json({ error, message: password }, { status: 500 }))
+  await expect(device(send).client.login(user, password)).rejects.toMatchObject({ code: 'server_error', detail })
+  expect(send).toHaveBeenCalledTimes(1)
 })
 
 it('账号查询、注册和重设缺少用户名或返回非预期错误码时拒绝', async () => {

@@ -331,7 +331,7 @@ describe('Cloudflare Worker /api/ledger', () => {
     expect(resRecreate.headers.get('ETag')).toBe('"1"')
   })
 
-  it('异常与错误响应绝不打印日志或泄露令牌、密钥、密文与内部报错', async () => {
+  it('内部异常只记录路由和异常类型，不泄露令牌、密钥、密文与内部报错', async () => {
     const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {})
     const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
     const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
@@ -359,7 +359,7 @@ describe('Cloudflare Worker /api/ledger', () => {
     expect(text).not.toContain(sensitivePayload)
     expect(logSpy).not.toHaveBeenCalled()
     expect(warnSpy).not.toHaveBeenCalled()
-    expect(errSpy).not.toHaveBeenCalled()
+    expect(errSpy.mock.calls).toEqual([['[rishi-api]', '/api/ledger', 'Error']])
 
     vi.restoreAllMocks()
   })

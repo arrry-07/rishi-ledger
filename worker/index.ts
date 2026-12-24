@@ -200,7 +200,8 @@ async function handleAccountOrLedger(request: Request, url: URL, env: Env): Prom
     if (method === 'GET') return await handleGet(request, env, ledgerId)
     if (method === 'PUT') return await handlePut(request, env, ledgerId)
     return await handleDelete(request, env, ledgerId)
-  } catch {
+  } catch (err) {
+    console.error('[rishi-api]', url.pathname, err instanceof Error ? err.name : 'unknown')
     return jsonResponse(500, { error: 'internal_error' })
   }
 }

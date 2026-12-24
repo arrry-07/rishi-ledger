@@ -1,7 +1,7 @@
-import { apiUrl } from '../../lib/apiBase'
+import { apiUrl, isHtmlResponse } from '../../lib/apiBase'
 import { decodeBase64Url, decodeEnvelope, MAGIC, normalizedUsername, toBase64Url } from './accountProtocol'
 import { deriveSyncCredentials, normalizeSyncCode } from './cloudCrypto'
-import { cloudSync, type CloudSyncClient, type CloudSyncState } from './cloudSync'
+import { cloudSync, type CloudSyncClient } from './cloudSync'
 import { AccountError, ChoiceRequired, type LoginChoice, type LoginResult } from './accountTypes'
 export { AccountError, type AccountErrorCode, type LoginChoice, type LoginResult } from './accountTypes'
 
@@ -54,13 +54,37 @@ async function unseal({ username, wrapKey }: Keys, value: unknown) {
   }
 }
 
-function connectionCode(state: CloudSyncState & { httpStatus?: number; connectionChanged?: boolean }) {
+function connectionCode(state: Awaited<ReturnType<CloudSyncClient['enableNew']>>) {
   if (state.connectionChanged) throw new AccountError('connection_changed')
+  if (state.apiUnavailable) throw new AccountError('api_unavailable')
   if (state.httpStatus === 403) throw new AccountError('invalid_setup_code')
   if (state.httpStatus === 503) throw new AccountError('setup_code_unconfigured')
+  if (state.httpStatus && state.httpStatus >= 500) throw serverError(state.httpStatus)
   if (state.phase === 'offline') throw new AccountError('offline')
   if (!state.syncCode || state.error) throw new AccountError('sync_failed')
   return state.syncCode
+}
+
+function lockSeconds(header: string | null, fallback: unknown): number {
+  if (header) {
+    // Date.parse 还接受小数和年份等非 HTTP 日期，不能直接拿它解析任意头。
+    const seconds = /^\d+$/.test(header) ? Number(header)
+      : /^[A-Za-z]{3}, \d{2} [A-Za-z]{3} \d{4} \d{2}:\d{2}:\d{2} GMT$/i.test(header)
+        ? Math.ceil((Date.parse(header) - Date.now()) / 1000) : NaN
+    if (Number.isSafeInteger(seconds) && seconds > 0) return seconds
+  }
+  return typeof fallback === 'number' && Number.isSafeInteger(fallback) && fallback > 0 ? fallback : 900
+}
+
+// 只允许固定的协议码进入界面。响应中的 error 也可能是代理回显的用户输入。
+const diagnostics = new Set([
+  'internal_error', 'invalid_content_length', 'invalid_body', 'empty_body', 'payload_too_large',
+  'method_not_allowed', 'unauthorized', 'forbidden', 'rate_limited', 'non_json_response', 'invalid_response'
+])
+
+function serverError(status: number, reason?: unknown) {
+  const suffix = typeof reason === 'string' && diagnostics.has(reason) ? ' ' + reason : ''
+  return new AccountError('server_error', undefined, 'HTTP ' + status + suffix)
 }
 
 export class AccountClient {
@@ -70,40 +94,50 @@ export class AccountClient {
     const headers = new Headers()
     if (code) headers.set('Authorization', 'Bearer ' + (await deriveSyncCredentials(code)).accessToken)
     if (data) headers.set('Content-Type', 'application/json')
+    const send = () => this.send(apiUrl('/api/account' + action), {
+      method: data ? 'POST' : 'GET', headers, body: JSON.stringify(data), redirect: 'error'
+    })
     let response: Response
+    let text: string
     try {
-      response = await this.send(apiUrl('/api/account' + action), {
-        method: data ? 'POST' : 'GET', headers, body: JSON.stringify(data), redirect: 'error'
-      })
+      response = await send()
+      if ((action === '' || action === '/login') && [502, 503, 504].includes(response.status)) {
+        await response.body?.cancel()
+        await new Promise(resolve => setTimeout(resolve, 800))
+        response = await send()
+      }
+      text = await response.text()
     } catch (error) {
       if (error instanceof TypeError) throw new AccountError('offline')
       throw error
     }
+    const { status } = response
+    if (isHtmlResponse(response, text)) throw new AccountError('api_unavailable')
     let body
     try {
-      body = await response.json()
-    } catch {
-      throw new AccountError('server_error')
+      body = JSON.parse(text)
+    } catch (error) {
+      if (!(error instanceof SyntaxError)) throw error
+      if (status === 404) throw new AccountError('api_unavailable')
+      throw serverError(status, 'non_json_response')
     }
     if (response.ok) {
       if (action === '/login') {
-        if (typeof body?.wrappedCode !== 'string' || !body.wrappedCode) throw new AccountError('server_error')
+        if (typeof body?.wrappedCode !== 'string' || !body.wrappedCode) throw serverError(status, 'invalid_response')
         return body.wrappedCode
       }
       const username = normalizedUsername(body?.username)
-      if (!username) throw new AccountError('server_error')
+      if (!username) throw serverError(status, 'invalid_response')
       return username
     }
 
-    const { status } = response
     const error = body?.error
     if (!action && status === 404 && error === 'not_found') return null
+    if (status === 404 && (typeof error !== 'string' || error === 'not_found')) throw new AccountError('api_unavailable')
     if (action === '/login') {
       if (status === 401 && error === 'invalid_credentials') throw new AccountError('invalid_credentials')
       if (status === 429 && error === 'locked') {
-        const raw = response.headers.get('Retry-After') ?? ''
-        const seconds = Number(raw)
-        if (/^[0-9]+$/.test(raw) && Number.isSafeInteger(seconds) && seconds > 0) throw new AccountError('locked', seconds)
+        throw new AccountError('locked', lockSeconds(response.headers.get('Retry-After'), body.retryAfter))
       }
     }
     if (action === '/password' && status === 403 && error === 'forbidden') throw new AccountError('invalid_recovery_code')
@@ -111,7 +145,7 @@ export class AccountClient {
       if (status === 403 && error === 'forbidden') throw new AccountError('ledger_missing')
       if (status === 409 && (error === 'username_taken' || error === 'ledger_has_account')) throw new AccountError(error)
     }
-    throw new AccountError('server_error')
+    throw serverError(status, error)
   }
 
   async currentUsername(): Promise<string | null> {

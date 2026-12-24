@@ -49,9 +49,10 @@ export function parseBearerToken(header: string | null): string | null {
 
 export type BodyFailure = { status: 400 | 413; code: 'invalid_content_length' | 'payload_too_large' | 'empty_body' | 'invalid_body' }
 
-/** 先看 Content-Length，再边读边数；调用方按 code 决定错误长什么样。 */
+/** 代理重编码后长度头可能与实际流不一致。所有请求都按实际读取的字节数限流。 */
 export async function readBoundedBody(request: Request, limit: number): Promise<{ ok: true; bytes: Uint8Array } | ({ ok: false } & BodyFailure)> {
-  const contentLength = request.headers.get('Content-Length')
+  const encoding = request.headers.get('Content-Encoding')?.trim().toLowerCase()
+  const contentLength = encoding && encoding !== 'identity' ? null : request.headers.get('Content-Length')
   if (contentLength !== null) {
     if (!/^\d+$/.test(contentLength)) return { ok: false, status: 400, code: 'invalid_content_length' }
     if (Number(contentLength) > limit) return { ok: false, status: 413, code: 'payload_too_large' }
