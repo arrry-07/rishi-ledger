@@ -33,6 +33,8 @@
 .det .body { display: grid; gap: calc(14px * var(--gap)); }
 .det .aside { font-size: var(--t-md); color: var(--mu); padding: 0 4px; }
 .det .msg { margin: 0 0 12px; }
+.det .msg.bad { color: var(--bad); }
+.release-notes { margin: 4px 0 12px; padding: 12px 14px; border-radius: var(--r-ctl); background: var(--sf2); font: var(--t-md)/1.6 var(--body); color: var(--ink); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 280px; overflow: auto; }
 
 .srow { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 16px; align-items: center; padding: calc(12px * var(--gap)) 0; }
 .srow + .srow, .det .card > h2 + .srow, .srow + details, .pick + .srow, .srow + .form, .srow + .code, .srow + .qr { border-top: 1px solid var(--ln); }

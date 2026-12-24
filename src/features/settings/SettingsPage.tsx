@@ -4,6 +4,7 @@ import { Icon, Tile } from '../../components/icons'
 import { play } from '../../components/kit'
 import { hasLayer, layerHistoryPending } from '../../components/ui'
 import { backToIndex, NARROW } from '../../lib/settingsHistory'
+import { AboutPanel } from './about-panel'
 import { AccountsPanel, BudgetPanel, RepeatPanel } from './ledger-panels'
 import { KeysPanel, LockPanel, LookPanel } from './look-panels'
 import { ReadPanel } from './read-panel'
@@ -14,7 +15,7 @@ import { BackupPanel, BinPanel, ImportPanel, MovePanel, ResetPanel } from './vau
 const PANELS: Record<SectionId, ComponentType> = {
   budget: BudgetPanel, accounts: AccountsPanel, repeat: RepeatPanel, read: ReadPanel,
   backup: BackupPanel, bin: BinPanel, sync: SyncPanel, move: MovePanel, import: ImportPanel,
-  look: LookPanel, lock: LockPanel, keys: KeysPanel, reset: ResetPanel
+  look: LookPanel, lock: LockPanel, keys: KeysPanel, about: AboutPanel, reset: ResetPanel
 }
 
 function useNarrow() {

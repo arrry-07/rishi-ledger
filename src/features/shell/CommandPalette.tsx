@@ -24,6 +24,7 @@ const SETTING_KEYWORDS: Record<SectionId, string> = {
   look: '外观 主题 风格 纸本 瑞士 夜读',
   lock: '隐私锁 PIN 锁屏',
   keys: '快捷键',
+  about: '版本 更新 检查更新 下载 APK GitHub Release 关于',
   reset: '重新开始 清空 演示'
 }
 

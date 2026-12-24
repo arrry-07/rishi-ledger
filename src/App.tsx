@@ -22,6 +22,7 @@ import { resetAccountFlow } from './features/settings/account-panel'
 import { CommandPalette } from './features/shell/CommandPalette'
 import { LockScreen } from './features/shell/LockScreen'
 import { TodayPage } from './features/today/TodayPage'
+import { BUILD_APP_VERSION, checkForAppUpdate, dismissUpdateVersion, getDismissedUpdateVersion, getInstalledAppVersion, recordUpdateCheck, shouldAutoCheckUpdate, type UpdateCheckResult } from './lib/appUpdate'
 import { backupAlert } from './lib/backup'
 import { addDays, shiftMonth, todayISO } from './lib/date'
 import { qty } from './lib/format'
@@ -72,6 +73,12 @@ export default function App() {
   const rail = useGlide<HTMLElement>()
   const bottom = useGlide<HTMLElement>()
   const [syncState, setSyncState] = useState<CloudSyncState>(() => cloudSync.getState())
+  const [appVersion, setAppVersion] = useState(BUILD_APP_VERSION)
+  const [appBuild, setAppBuild] = useState<string | null>(null)
+  const [appUpdate, setAppUpdate] = useState<UpdateCheckResult | null>(null)
+  const [checkingUpdate, setCheckingUpdate] = useState(false)
+  const [dismissedUpdateVersion, setDismissedUpdateVersion] = useState<string | null>(() => getDismissedUpdateVersion())
+  const checkingUpdateRef = useRef(false)
   /** 哪天和云端对过账 */
   const [syncedOn, setSyncedOn] = useState('')
   const noticeId = useRef(0)
@@ -325,8 +332,63 @@ export default function App() {
     }
   }, [pin])
 
+  const checkUpdate = useCallback(async ({ silent = false }: { silent?: boolean } = {}): Promise<UpdateCheckResult> => {
+    if (checkingUpdateRef.current) {
+      return appUpdate ?? { status: 'no-release', currentVersion: appVersion, currentBuild: appBuild, releasesUrl: '', checkedAt: Date.now() }
+    }
+    checkingUpdateRef.current = true
+    setCheckingUpdate(true)
+    try {
+      const result = await checkForAppUpdate({ currentVersion: appVersion, currentBuild: appBuild })
+      setAppUpdate(result)
+      recordUpdateCheck(result.checkedAt)
+      if (!silent) {
+        if (result.status === 'update-available') toast(`发现新版本 v${result.latest.version}`)
+        else if (result.status === 'up-to-date') toast(`当前已是最新版本（v${result.currentVersion}）`)
+        else if (result.status === 'no-release') toast('暂时还没有发布新版本')
+        else toast(result.message)
+      }
+      return result
+    } finally {
+      checkingUpdateRef.current = false
+      setCheckingUpdate(false)
+    }
+  }, [appBuild, appUpdate, appVersion, toast])
+
+  const dismissUpdate = useCallback((version: string) => {
+    dismissUpdateVersion(version)
+    setDismissedUpdateVersion(getDismissedUpdateVersion())
+  }, [])
+
+  useEffect(() => {
+    let alive = true
+    let timer = 0
+    void getInstalledAppVersion().then(({ version, build }) => {
+      if (!alive) return
+      setAppVersion(version)
+      setAppBuild(build)
+      if (!isNativeAndroid() || !shouldAutoCheckUpdate()) return
+      timer = window.setTimeout(() => {
+        if (!alive || checkingUpdateRef.current) return
+        checkingUpdateRef.current = true
+        setCheckingUpdate(true)
+        void checkForAppUpdate({ currentVersion: version, currentBuild: build }).then((result) => {
+          if (!alive) return
+          if (result.status === 'update-available' || result.status === 'up-to-date') {
+            setAppUpdate(result)
+            recordUpdateCheck(result.checkedAt)
+          }
+        }).finally(() => {
+          checkingUpdateRef.current = false
+          if (alive) setCheckingUpdate(false)
+        })
+      }, 1500)
+    })
+    return () => { alive = false; window.clearTimeout(timer) }
+  }, [])
+
   const ix = useMemo(() => snapshot && buildIndex(snapshot), [snapshot])
-  const context = useMemo<AppContextValue | null>(() => snapshot && ix && { snapshot, ix, look, setLook, refresh, toast, feedback: feedbackMessage(notice), go, openDay, open, lock, hasPin: Boolean(pin), syncState, dueRules: recurring.ask }, [snapshot, ix, look, setLook, refresh, toast, go, openDay, open, lock, pin, syncState, recurring, notice])
+  const context = useMemo<AppContextValue | null>(() => snapshot && ix && { snapshot, ix, look, setLook, refresh, toast, feedback: feedbackMessage(notice), go, openDay, open, lock, hasPin: Boolean(pin), syncState, dueRules: recurring.ask, appVersion, appBuild, appUpdate, checkingUpdate, dismissedUpdateVersion, checkUpdate, dismissUpdate }, [snapshot, ix, look, setLook, refresh, toast, go, openDay, open, lock, pin, syncState, recurring, notice, appVersion, appBuild, appUpdate, checkingUpdate, dismissedUpdateVersion, checkUpdate, dismissUpdate])
 
   useEffect(() => {
     const listener = (event: KeyboardEvent) => {
