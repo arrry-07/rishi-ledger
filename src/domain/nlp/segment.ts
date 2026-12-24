@@ -19,6 +19,7 @@ const HALF = /一半/
 const SPLIT = /平摊|各\s*\d|每人/
 const PRICE_MOD = /原价|满\d+减/
 const SKIP_BUY = /没买|没舍得|忍住/
+const BARE_SPLIT = /^(?:[\s了的只就也都]|(?:[一二两三四五六七八九十\d]+个?人)?(?:平摊|均摊)|每人|各|[出付分摊]|一半)*$/
 const BUYING = /买|吃|喝|点了|下单/
 
 export const CHECK_UNSURE = '这个数字不确定是不是金额'
@@ -158,16 +159,21 @@ export function splitParts(text: string, accounts?: string[]): Part[] {
     }
     list.forEach((piece, index) => {
       const own = pieceBills[index]
+      if (!HALF.test(piece) && !SKIP_BUY.test(piece) && !SPLIT.test(piece) && !PRICE_MOD.test(piece)) return
+      const prev = pieceBills.slice(0, index).flat()
+      const next = pieceBills.slice(index + 1).flat()
+      const neighbor = prev.at(-1) ?? next[0]
       if (HALF.test(piece) || SKIP_BUY.test(piece)) {
-        if (own.length) markCheck(own)
-        else {
-          const prev = pieceBills.slice(0, index).flat().at(-1)
-          if (prev) markCheck([prev])
-        }
+        if (own.length) {
+          markCheck(own)
+          if (HALF.test(piece) && own.length === 1 && BARE_SPLIT.test(own[0].note) && neighbor) markCheck([neighbor])
+        } else if (neighbor) markCheck([neighbor])
       }
       if (SPLIT.test(piece)) {
-        if (own.length) markCheck(own)
-        else markCheck(pieceBills.slice(0, index).flat())
+        if (own.length) {
+          markCheck(own)
+          if (own.length === 1 && BARE_SPLIT.test(own[0].note) && neighbor) markCheck([neighbor])
+        } else markCheck(prev.length ? prev : next)
       }
       if (PRICE_MOD.test(piece)) markCheck([...(pieceBills[index - 1] ?? []), ...own, ...(pieceBills[index + 1] ?? [])])
     })

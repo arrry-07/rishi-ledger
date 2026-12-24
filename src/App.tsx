@@ -7,7 +7,8 @@ import { Lightbox } from './components/photos'
 import { JournalEditor, TxEditor } from './components/records'
 import { Toast } from './components/toast'
 import { hasLayer, layerHistoryPending, navigate, Seg, setLayerLocked } from './components/ui'
-import { repository, undoStack, type UndoAction } from './db/repository'
+import { invalidateLocalDrafts } from './components/useLocalDraft'
+import { repository, snapshotEpoch, undoStack, type UndoAction } from './db/repository'
 import { planRecurring, recurringToTransaction } from './domain/recurring/scheduler'
 import { lockChannel, type PinRecord } from './domain/security/pinLock'
 import { cloudSync, CLOUD_SYNC_META_KEY, type CloudSyncConfig, type CloudSyncState } from './domain/sync/cloudSync'
@@ -17,6 +18,7 @@ import { InsightsPage } from './features/insights/InsightsPage'
 import { ReviewPage } from './features/review/ReviewPage'
 import { SavingsPage } from './features/savings/SavingsPage'
 import { SettingsPage } from './features/settings/SettingsPage'
+import { resetAccountFlow } from './features/settings/account-panel'
 import { CommandPalette } from './features/shell/CommandPalette'
 import { LockScreen } from './features/shell/LockScreen'
 import { TodayPage } from './features/today/TodayPage'
@@ -25,7 +27,7 @@ import { addDays, shiftMonth, todayISO } from './lib/date'
 import { qty } from './lib/format'
 import { buildIndex } from './lib/ledger'
 import { resolveSkin, SKINS, useLook, type Look } from './lib/look'
-import { dismissed, type Notice } from './lib/notice'
+import { dismissed, enqueueNotice, expireNotice, expireNoticeFeedback, feedbackMessage, type Notice } from './lib/notice'
 import { readPlace } from './lib/route'
 import { NARROW, settleDetail } from './lib/settingsHistory'
 
@@ -61,6 +63,7 @@ export default function App() {
   const [notice, setNotice] = useState<Notice | null>(null)
   const [locked, setLocked] = useState<boolean | null>(null)
   const [lockVersion, setLockVersion] = useState(0)
+  const [mountKey, setMountKey] = useState(0)
   const [lockReadFailed, setLockReadFailed] = useState(false)
   const [failure, setFailure] = useState('')
   const rail = useGlide<HTMLElement>()
@@ -68,13 +71,21 @@ export default function App() {
   const [syncState, setSyncState] = useState<CloudSyncState>(() => cloudSync.getState())
   /** 哪天和云端对过账 */
   const [syncedOn, setSyncedOn] = useState('')
+  const noticeId = useRef(0)
+  const wipeEpoch = useRef(0)
+  const knownWipeEpoch = useRef<number | null>(null)
 
-  const refresh = useCallback(async () => setSnapshot(await repository.snapshot()), [])
-  const toast = useCallback((message: string, undoable = false, automatic = false) => {
-    const next = { id: Date.now(), message, action: undoable ? undoStack.peek() : undefined }
-    setNotice((current) => automatic && current?.action?.scope === 'ledger' ? { ...current, after: next } : next)
+  const refresh = useCallback(async () => {
+    const epoch = wipeEpoch.current
+    const next = await repository.snapshot()
+    if (wipeEpoch.current === epoch) setSnapshot(next)
   }, [])
-  const expire = useCallback(() => setNotice((current) => current?.after ?? null), [])
+  const toast = useCallback((message: string, undoable = false, automatic = false) => {
+    const next: Notice = { id: ++noticeId.current, message, action: undoable ? undoStack.peek() : undefined }
+    setNotice((current) => enqueueNotice(current, next, automatic))
+  }, [])
+  const expire = useCallback((feedbackLeft?: number) => setNotice((current) => expireNotice(current, feedbackLeft)), [])
+  const expireFeedback = useCallback((id: number) => setNotice((current) => expireNoticeFeedback(current, id)), [])
 
   useEffect(() => {
     let prevPhase = cloudSync.getState().phase
@@ -84,8 +95,9 @@ export default function App() {
       const done = prevPhase === 'syncing' && next.phase === 'idle'
       const left = prevPhase !== 'disabled' && next.phase === 'disabled'
       if (done || left || (next.revision !== null && next.revision !== prevRev)) {
+        const epoch = wipeEpoch.current
         // 先读到合并后的账本，再放行补记
-        void refresh().then(() => { if (done) setSyncedOn(todayISO()) })
+        void refresh().then(() => { if (done && wipeEpoch.current === epoch) setSyncedOn(todayISO()) })
       }
       prevPhase = next.phase
       prevRev = next.revision
@@ -97,18 +109,76 @@ export default function App() {
   useEffect(() => {
     repository.seedDemo()
       .then(() => repository.ensureBasics())
+      .then(async () => { knownWipeEpoch.current = await repository.getLocalWipeEpoch() })
       .then(refresh)
       .then(() => cloudSync.init())
       .then(() => { if (cloudSync.getState().enabled) return refresh() })
       .catch((error: unknown) => setFailure(error instanceof Error ? error.message : '未知原因'))
   }, [refresh])
 
+  // 设过 PIN 的话，刷新或重新打开页面也要先解锁
+  const initialized = useRef(false)
+  const everUnlocked = useRef(false)
+  const wasLocked = useRef(false)
+  const savedScroll = useRef(0)
+  const posted = useRef(new Set<string>())
+  const resetForWipe = useCallback(() => {
+    wipeEpoch.current += 1
+    everUnlocked.current = false
+    savedScroll.current = 0
+    posted.current.clear()
+    invalidateLocalDrafts()
+    resetAccountFlow()
+    undoStack.clear()
+    const now = todayISO()
+    flushSync(() => {
+      setLocked(true)
+      setMountKey((key) => key + 1)
+      setLayers([])
+      setPalette(false)
+      setNotice(null)
+      setJump(undefined)
+      setSyncedOn('')
+      setLockReadFailed(false)
+      setDate(now)
+      setCalendarMonth(now.slice(0, 7))
+      setInsightMonth(now.slice(0, 7))
+    })
+  }, [])
+  const handleRemoteWipe = useCallback(async (epoch: number) => {
+    knownWipeEpoch.current = epoch
+    resetForWipe()
+    cloudSync.forgetLocalConnection()
+    window.location.reload()
+  }, [resetForWipe])
+  const checkMissedWipe = useCallback(async (): Promise<boolean> => {
+    const latest = await repository.getLocalWipeEpoch()
+    if (knownWipeEpoch.current !== null && latest > knownWipeEpoch.current) {
+      await handleRemoteWipe(latest)
+      return true
+    }
+    return false
+  }, [handleRemoteWipe])
   const pin = snapshot?.meta.find((item) => item.key === 'pinAuth')?.value as PinRecord | undefined
   useEffect(() => {
     const lockFromOtherTab = ({ data }: MessageEvent) => {
-      // 别的标签页关掉了隐私锁：数据库里确实没有了才放开这一页
+      // 忘 PIN 清本机：确认本机 PIN 已清或代次递增后立即卸载旧树、重置内存并重载，和普通关闭 PIN 区分
+      if (data === 'wipe') {
+        void Promise.all([repository.getMeta<PinRecord | null>('pinAuth'), repository.getLocalWipeEpoch()]).then(async ([record, latest]) => {
+          if (record && (knownWipeEpoch.current === null || latest <= knownWipeEpoch.current)) return
+          await handleRemoteWipe(latest)
+        }).catch(() => {})
+        return
+      }
+      // 别的标签页关掉了隐私锁：数据库里确实没有了才放开这一页；若代次已递增按忘 PIN 清本机处理
       if (data === 'off') {
-        void repository.getMeta<PinRecord | null>('pinAuth').then(async (record) => { if (!record) { await refresh(); setLocked(false); setLockReadFailed(false) } }).catch(() => {})
+        void repository.getMeta<PinRecord | null>('pinAuth').then(async (record) => {
+          if (record) return
+          if (await checkMissedWipe()) return
+          await refresh()
+          setLocked(false)
+          setLockReadFailed(false)
+        }).catch(() => {})
         return
       }
       setLocked(true)
@@ -117,12 +187,7 @@ export default function App() {
     }
     lockChannel?.addEventListener('message', lockFromOtherTab)
     return () => lockChannel?.removeEventListener('message', lockFromOtherTab)
-  }, [refresh])
-  // 设过 PIN 的话，刷新或重新打开页面也要先解锁
-  const initialized = useRef(false)
-  const everUnlocked = useRef(false)
-  const wasLocked = useRef(false)
-  const savedScroll = useRef(0)
+  }, [refresh, handleRemoteWipe, checkMissedWipe])
   useEffect(() => {
     if (snapshot && !initialized.current) {
       initialized.current = true
@@ -155,16 +220,21 @@ export default function App() {
   const recurring = useMemo(() => planRecurring(snapshot?.recurringRules ?? [], today, cloud), [snapshot, today, cloud])
 
   // 到期的固定收支自动入账，每一期每次打开只处理一次
-  const posted = useRef(new Set<string>())
   useEffect(() => {
     const jobs = recurring.post.flatMap(({ rule, dates }) => dates.map((day) => ({ rule, day, key: `${rule.id}:${day}` }))).filter(({ key }) => !posted.current.has(key))
     if (!jobs.length) return
     jobs.forEach(({ key }) => posted.current.add(key))
+    const epoch = wipeEpoch.current
     void (async () => {
       let count = 0
       // 同一条规则要从早到晚记，不能并行
-      for (const { rule, day } of jobs) if (await repository.postRecurringRule(rule, recurringToTransaction(rule, day), day)) count += 1
+      for (const { rule, day } of jobs) {
+        if (wipeEpoch.current !== epoch) return
+        if (await repository.postRecurringRule(rule, recurringToTransaction(rule, day), day)) count += 1
+      }
+      if (wipeEpoch.current !== epoch) return
       await refresh()
+      if (wipeEpoch.current !== epoch) return
       if (count) toast(`${qty(count, '条')}固定收支已自动入账`, count === 1, true)
     })()
   }, [recurring, refresh, toast])
@@ -231,7 +301,15 @@ export default function App() {
     setLook({ skin: next.id })
     toast(look.skin === 'auto' ? `风格：${next.name}，不再跟随系统` : `风格：${next.name}`)
   }, [look.skin, setLook, toast])
-  const undo = async (action: UndoAction) => { setNotice(null); const done = await undoStack.undo(action); await refresh(); toast(done ? '已撤销' : '没撤销成，这条内容后来又变过') }
+  const undo = async (action: UndoAction) => {
+    const epoch = wipeEpoch.current
+    setNotice(null)
+    const done = await undoStack.undo(action)
+    if (wipeEpoch.current !== epoch) return
+    await refresh()
+    if (wipeEpoch.current !== epoch) return
+    toast(done ? '已撤销' : '没撤销成，这条内容后来又变过')
+  }
   const lock = useCallback(() => {
     if (pin) {
       setLocked(true)
@@ -240,7 +318,7 @@ export default function App() {
   }, [pin])
 
   const ix = useMemo(() => snapshot && buildIndex(snapshot), [snapshot])
-  const context = useMemo<AppContextValue | null>(() => snapshot && ix && { snapshot, ix, look, setLook, refresh, toast, feedback: notice?.action ? undefined : notice?.message, go, openDay, open, lock, hasPin: Boolean(pin), syncState, dueRules: recurring.ask }, [snapshot, ix, look, setLook, refresh, toast, go, openDay, open, lock, pin, syncState, recurring, notice])
+  const context = useMemo<AppContextValue | null>(() => snapshot && ix && { snapshot, ix, look, setLook, refresh, toast, feedback: feedbackMessage(notice), go, openDay, open, lock, hasPin: Boolean(pin), syncState, dueRules: recurring.ask }, [snapshot, ix, look, setLook, refresh, toast, go, openDay, open, lock, pin, syncState, recurring, notice])
 
   useEffect(() => {
     const listener = (event: KeyboardEvent) => {
@@ -278,7 +356,7 @@ export default function App() {
   const backup = backupAlert(context.snapshot, Date.now(), syncState.enabled)
   const keepMounted = !locked || everUnlocked.current
   return <AppContext.Provider value={context}>
-    {keepMounted && <div hidden={Boolean(locked)} inert={locked ? true : undefined}>
+    {keepMounted && <div key={`app-${mountKey}`} hidden={Boolean(locked)} inert={locked ? true : undefined}>
       <div className={`app ${look.slim ? 'slim' : ''}`}>
         <aside className="rail" aria-label="侧栏">
           <div className="brand"><Logo /><span className="word">日拾</span><Tool label={slim} onClick={() => setLook({ slim: !look.slim })}><Icon name="rail" /></Tool></div>
@@ -314,9 +392,13 @@ export default function App() {
         if (last) void undo(last)
         else toast('没有可以撤销的操作')
       }} onClose={() => setPalette(false)} write={write} />}
-      {notice && <Toast key={notice.id} notice={notice} onExpire={expire} onUndo={(action) => void undo(action)} />}
+      {notice && <Toast key={`toast-${notice.id}`} notice={notice} onExpire={expire} onFeedbackExpire={expireFeedback} onUndo={(action) => void undo(action)} />}
     </div>}
-    {locked && <LockScreen key={lockVersion} readFailed={lockReadFailed} refresh={refresh} onUnlock={() => {
+    {locked && <LockScreen key={`lock-${lockVersion}`} epoch={snapshotEpoch(context.snapshot)} readFailed={lockReadFailed} refresh={refresh} onBeforeWipe={resetForWipe} onCheckWipe={checkMissedWipe} onWiped={async () => {
+      knownWipeEpoch.current = await repository.getLocalWipeEpoch()
+      setLockReadFailed(false)
+      setLocked(false)
+    }} onUnlock={() => {
       setLockReadFailed(false)
       setLocked(false)
     }} />}

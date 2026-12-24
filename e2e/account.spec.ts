@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import type { Browser, Locator, Page } from '@playwright/test'
-import { expect, go, mockAccounts, mockCloudLedger, NOW, openSyncCode, record, test } from './app'
+import { confirm, expect, go, mockAccounts, mockCloudLedger, NOW, openSyncCode, record, test } from './app'
 
 const PASSWORD = 'correct-horse-battery'
 const NEW_PASSWORD = 'another-long-password'
@@ -314,6 +314,71 @@ test.describe('两份账', () => {
   })
 })
 
+for (const action of ['清空并撤销', '继续编辑', '入账'] as const) {
+  test(`另一页替换账本后，旧页${action}不能污染新账本`, async ({ app, browser, baseURL }) => {
+    const { ledger, account } = await cloud(app)
+    await seedAccount(browser, baseURL!, ledger.store, account.accounts, 'xiaoming')
+    await record(app, '咖啡 18 元')
+    // 同一个浏览器的两个标签页共享 IndexedDB，旧页始终停在编辑界面。
+    const stale = await app.context().newPage()
+    await cloud(stale, ledger.store, account.accounts)
+    await stale.clock.install({ time: NOW })
+    await stale.goto('/')
+    const oldText = action === '入账' ? '旧账本晚饭 78 元' : '旧账本的私人草稿'
+    await stale.fill('#cin', oldText)
+    const submit = confirm(stale)
+    const clear = stale.locator('.composer').getByText('清空草稿', { exact: true })
+    await expect(action === '入账' ? submit : clear).toBeVisible()
+
+    const card = await panel(app)
+    await login(card, 'xiaoming')
+    await card.getByRole('button', { name: '用云端的替换这台' }).click()
+    await card.getByRole('button', { name: '确认替换' }).click()
+    await expect(card.getByRole('button', { name: '立即同步', exact: true })).toBeVisible()
+    await go(app, 'today')
+    await expect(app.locator('#cin')).toBeEditable()
+    await expect(app.locator('#cin')).toHaveValue('')
+    await app.fill('#cin', '新账本的私人草稿')
+    await expect(app.locator('#cin')).toHaveValue('新账本的私人草稿')
+    // WebKit 的 IndexedDB 落盘较慢，等草稿事务提交后再 reload，避免强刷中止写入。
+    await expect.poll(() => app.evaluate(() => new Promise<string>((resolve) => {
+      const req = indexedDB.open('folio-db')
+      req.onsuccess = () => {
+        const tx = req.result.transaction('drafts', 'readonly')
+        const get = tx.objectStore('drafts').getAll()
+        get.onsuccess = () => {
+          const rows = (get.result ?? []) as Array<{ value?: { input?: string } }>
+          resolve(rows.find((row) => row.value?.input)?.value?.input ?? '')
+          req.result.close()
+        }
+        get.onerror = () => { resolve(''); req.result.close() }
+      }
+      req.onerror = () => resolve('')
+    }))).toBe('新账本的私人草稿')
+    await app.reload()
+    await expect(app.locator('#cin')).toHaveValue('新账本的私人草稿')
+
+    // 若旧页面已主动刷新，不要误操作新账本的按钮。
+    if (await stale.locator('#cin').inputValue() === oldText) {
+      if (action === '入账') {
+        await submit.click()
+      } else if (action === '继续编辑') {
+        await stale.fill('#cin', '旧页继续输入的私人内容')
+        await expect(stale.locator('#cin')).not.toHaveValue('旧页继续输入的私人内容')
+      } else {
+        await clear.click()
+        const undo = stale.locator('.toast').getByRole('button', { name: '撤销' })
+        if (await undo.isVisible()) await undo.click()
+      }
+    }
+    await expect(stale.locator('#cin')).toHaveValue('新账本的私人草稿')
+    await app.reload()
+    await expect(app.locator('#cin')).toHaveValue('新账本的私人草稿')
+    await expect(app.locator('.day')).not.toContainText('旧账本晚饭')
+    await stale.close()
+  })
+}
+
 test('换账本时本机只有草稿：也要选，且只能替换', async ({ app, browser, baseURL }) => {
   const { ledger, account } = await cloud(app)
   await seedAccount(browser, baseURL!, ledger.store, account.accounts, 'xiaoming')
@@ -357,4 +422,236 @@ test('离线查不到用户名时照实说，不当成没登录；连上后补�
   account.state.offline = false
   await card.getByRole('button', { name: '立即同步' }).click()
   await expect(card.locator('.who')).toHaveText('xiaoming')
+})
+
+test('断开原同步后另一页生成新同步码，旧页草稿入账不能串入新账本', async ({ app }) => {
+  const { ledger, account } = await cloud(app)
+  const card = await panel(app)
+  await register(card, 'first')
+  await card.getByRole('button', { name: '我已经存好' }).click()
+  await card.getByRole('button', { name: '退出' }).click()
+
+  const stale = await app.context().newPage()
+  await cloud(stale, ledger.store, account.accounts)
+  await stale.clock.install({ time: NOW })
+  await stale.goto('/')
+  await stale.fill('#cin', '旧账本晚饭 55 元')
+  await expect(confirm(stale)).toBeVisible()
+
+  await openSyncCode(card)
+  await card.locator('#cloud-setup').fill('demo-setup')
+  await card.getByRole('button', { name: '生成同步码并开启' }).click()
+  await expect(card.getByRole('button', { name: '立即同步', exact: true })).toBeVisible()
+  await go(app, 'today')
+  await app.fill('#cin', '新同步码草稿')
+
+  await confirm(stale).click()
+  await expect(stale.locator('#cin')).toHaveValue('新同步码草稿')
+  await app.reload()
+  await expect(app.locator('#cin')).toHaveValue('新同步码草稿')
+  await expect(app.locator('.day')).not.toContainText('旧账本晚饭')
+  await stale.close()
+})
+
+test('另一页替换账本后，旧页已打开的整本清空确认框不能清掉新账本', async ({ app, browser, baseURL }) => {
+  const { ledger, account } = await cloud(app)
+  await seedAccount(browser, baseURL!, ledger.store, account.accounts, 'xiaoming')
+
+  const stale = await app.context().newPage()
+  await cloud(stale, ledger.store, account.accounts)
+  await stale.clock.install({ time: NOW })
+  await stale.goto('/')
+  await stale.getByRole('button', { name: '清空，从零开始' }).click()
+  const dialog = stale.getByRole('dialog')
+  await expect(dialog).toBeVisible()
+
+  const card = await panel(app)
+  await login(card, 'xiaoming')
+  await expect(card.getByRole('button', { name: '立即同步', exact: true })).toBeVisible()
+  await go(app, 'today')
+  await app.fill('#cin', '新账本待写草稿')
+
+  await dialog.getByRole('button', { name: '清空这台' }).click()
+  await expect(stale.locator('.toast')).toContainText('账本已在别处更换')
+  await app.reload()
+  await expect(app.locator('.day')).toContainText('午餐')
+  await expect(app.locator('#cin')).toHaveValue('新账本待写草稿')
+  await panel(app)
+  await expect(card.getByRole('button', { name: '立即同步', exact: true })).toBeVisible()
+  await stale.close()
+})
+
+test('另一页替换账本后，旧锁屏停在忘 PIN 最终确认不得清掉新账本', async ({ app, browser, baseURL }) => {
+  const { ledger, account } = await cloud(app)
+  await seedAccount(browser, baseURL!, ledger.store, account.accounts, 'xiaoming')
+  await go(app, 'settings', 'lock')
+  await app.locator('#pin').fill('2468')
+  await app.getByLabel('再输一次 PIN').fill('2468')
+  await app.getByRole('button', { name: '保存 PIN' }).click()
+  await expect(app.locator('.toast')).toContainText('隐私锁已设好')
+
+  const stale = await app.context().newPage()
+  await cloud(stale, ledger.store, account.accounts)
+  await stale.clock.install({ time: NOW })
+  await stale.goto('/')
+  const lock = stale.locator('.lock')
+  await expect(lock).toBeVisible()
+  await lock.getByRole('button', { name: '忘了 PIN' }).click()
+  await lock.getByRole('button', { name: '清掉这台的账本' }).click()
+  await expect(lock.getByRole('button', { name: '确认清掉' })).toBeVisible()
+
+  const card = await panel(app)
+  await login(card, 'xiaoming')
+  await expect(card.getByRole('button', { name: '立即同步', exact: true })).toBeVisible()
+  await go(app, 'today')
+  await app.fill('#cin', '新账本锁屏草稿')
+
+  await lock.getByRole('button', { name: '确认清掉' }).click()
+  await expect(stale.locator('.lock')).toBeVisible()
+  await app.reload()
+  await app.locator('.lock input').fill('2468')
+  await app.getByRole('button', { name: '解锁' }).click()
+  await expect(app.locator('.day')).toContainText('午餐')
+  await expect(app.locator('#cin')).toHaveValue('新账本锁屏草稿')
+  await panel(app)
+  await expect(card.getByRole('button', { name: '立即同步', exact: true })).toBeVisible()
+  await stale.close()
+})
+
+test('纯本机首开同步后旧清空框不能清掉新连接，断开后旧全清框不能假报成功', async ({ app }) => {
+  const { ledger, account } = await cloud(app)
+  await record(app, '首开前本机账 33 元')
+
+  const stale = await app.context().newPage()
+  await cloud(stale, ledger.store, account.accounts)
+  await stale.clock.install({ time: NOW })
+  await stale.goto('/')
+  await go(stale, 'settings', 'reset')
+  await stale.getByRole('button', { name: '清空这台…' }).click()
+  await expect(stale.getByRole('dialog')).toBeVisible()
+
+  const card = await panel(app)
+  await openSyncCode(card)
+  await card.locator('#cloud-setup').fill('demo-setup')
+  await card.getByRole('button', { name: '生成同步码并开启' }).click()
+  await expect(card.getByRole('button', { name: '立即同步', exact: true })).toBeVisible()
+
+  await stale.getByRole('dialog').getByRole('button', { name: '清空这台' }).click()
+  await expect(stale.locator('.toast')).toContainText('账本已在别处更换')
+  await panel(app)
+  await expect(card.getByRole('button', { name: '立即同步', exact: true })).toBeVisible()
+
+  // 再测另一页断开后旧页点击「全部清空」确认框：
+  await stale.reload()
+  await go(stale, 'settings', 'reset')
+  await stale.getByRole('button', { name: '全部清空…' }).click()
+  await expect(stale.getByRole('dialog')).toBeVisible()
+
+  await card.getByRole('button', { name: '断开', exact: true }).click()
+  await expect(card.getByRole('button', { name: '立即同步', exact: true })).toHaveCount(0)
+
+  await stale.getByRole('dialog').getByRole('button', { name: '全部清空' }).click()
+  await expect(stale.locator('.toast')).toContainText('账本已在别处更换')
+  await expect(stale.locator('.toast')).not.toContainText('本地已清空')
+  await go(app, 'today')
+  await expect(app.locator('.day')).toContainText('首开前本机账')
+  await stale.close()
+})
+
+test('另一页替换账本后，旧清空确认框点击先导出 ZIP 必须拒绝而不下载新账本', async ({ app, browser, baseURL }) => {
+  const { ledger, account } = await cloud(app)
+  await seedAccount(browser, baseURL!, ledger.store, account.accounts, 'xiaoming')
+
+  const stale = await app.context().newPage()
+  await cloud(stale, ledger.store, account.accounts)
+  await stale.clock.install({ time: NOW })
+  await stale.goto('/')
+  await stale.getByRole('button', { name: '清空，从零开始' }).click()
+  const dialog = stale.getByRole('dialog')
+  await expect(dialog).toBeVisible()
+
+  const card = await panel(app)
+  await login(card, 'xiaoming')
+  await expect(card.getByRole('button', { name: '立即同步', exact: true })).toBeVisible()
+
+  let downloaded = false
+  stale.on('download', () => { downloaded = true })
+  await dialog.getByRole('button', { name: '先导出 ZIP' }).click()
+  await expect(stale.locator('.toast')).toContainText('账本已在别处更换')
+  expect(downloaded).toBe(false)
+  await stale.close()
+})
+
+test('账号选择导出被拒后清除旧 choice，切页回来不会沿用新代次导出', async ({ app, browser, baseURL }) => {
+  const { ledger, account } = await cloud(app)
+  await seedAccount(browser, baseURL!, ledger.store, account.accounts, 'xiaoming')
+  await record(app, '原账本记账 19 元')
+
+  const stale = await app.context().newPage()
+  await cloud(stale, ledger.store, account.accounts)
+  await stale.clock.install({ time: NOW })
+  await stale.goto('/')
+  const staleCard = await panel(stale)
+  await login(staleCard, 'xiaoming')
+  await staleCard.getByRole('button', { name: '用云端的替换这台' }).click()
+  await expect(staleCard.getByRole('button', { name: '导出 ZIP' })).toBeVisible()
+
+  const card = await panel(app)
+  await login(card, 'xiaoming')
+  await card.getByRole('button', { name: '用云端的替换这台' }).click()
+  await card.getByRole('button', { name: '确认替换' }).click()
+  await expect(card.getByRole('button', { name: '立即同步', exact: true })).toBeVisible()
+
+  let downloaded = false
+  stale.on('download', () => { downloaded = true })
+  await staleCard.getByRole('button', { name: '导出 ZIP' }).click()
+  await expect(stale.locator('.toast')).toContainText('账本已在别处更换')
+  expect(downloaded).toBe(false)
+  await go(stale, 'today')
+  await panel(stale)
+  await expect(staleCard.getByRole('button', { name: '用云端的替换这台' })).toHaveCount(0)
+  await stale.close()
+})
+
+test('另一页换账本并关闭 PIN 刷新后，旧删除云端确认框点击先导出 ZIP 仍被拒绝', async ({ app, browser, baseURL }) => {
+  const { ledger, account } = await cloud(app)
+  await seedAccount(browser, baseURL!, ledger.store, account.accounts, 'xiaoming')
+  await record(app, '原号流水 15 元')
+  await go(app, 'settings', 'lock')
+  await app.locator('#pin').fill('2468')
+  await app.getByLabel('再输一次 PIN').fill('2468')
+  await app.getByRole('button', { name: '保存 PIN' }).click()
+  await expect(app.locator('.toast')).toContainText('隐私锁已设好')
+  const card = await panel(app)
+  await register(card, 'first')
+  await card.getByRole('button', { name: '我已经存好' }).click()
+
+  const stale = await app.context().newPage()
+  await cloud(stale, ledger.store, account.accounts)
+  await stale.clock.install({ time: NOW })
+  await stale.goto('/')
+  await stale.locator('.lock input').fill('2468')
+  await stale.getByRole('button', { name: '解锁' }).click()
+  const staleCard = await panel(stale)
+  await staleCard.getByRole('button', { name: '删除…' }).click()
+  const dialog = stale.getByRole('dialog')
+  await expect(dialog).toBeVisible()
+
+  // 另一页退出后替换成 xiaoming 并关闭 PIN（触发 off 广播让旧页刷新 snapshot 但保留原抽屉）。
+  await card.getByRole('button', { name: '退出' }).click()
+  await login(card, 'xiaoming')
+  await card.getByRole('button', { name: '用云端的替换这台' }).click()
+  await card.getByRole('button', { name: '确认替换' }).click()
+  await expect(card.getByRole('button', { name: '立即同步', exact: true })).toBeVisible()
+  await go(app, 'settings', 'lock')
+  await app.getByLabel('现在的 PIN').fill('2468')
+  await app.getByRole('button', { name: '关闭隐私锁' }).click()
+  await expect(app.locator('.toast')).toContainText('隐私锁已关掉')
+
+  let downloaded = false
+  stale.on('download', () => { downloaded = true })
+  await dialog.getByRole('button', { name: '先导出 ZIP' }).click()
+  await expect(stale.locator('.toast')).toContainText('账本已在别处更换')
+  expect(downloaded).toBe(false)
+  await stale.close()
 })

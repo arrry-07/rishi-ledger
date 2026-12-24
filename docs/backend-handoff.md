@@ -2,6 +2,13 @@
 
 同步码和[账号登录](#最简登录客户端交接)均已上线，入口在「设置 → 账号和同步」。现有生产库已建 `accounts`，无需重复执行迁移。未完成的实测见[长期规划](ROADMAP.md#32-做了但没有实测)。
 
+## 2026-12-23 界面审查上线（PR #25）
+
+[PR #25](https://github.com/arrry-07/rishi-ledger/pull/25) 将界面审查全部 13 个改动包（87 项，分三批提交 `f6704d6`、`fec081c`、`2a9a313`）合入 `master`（[`918d4be`](https://github.com/arrry-07/rishi-ledger/commit/918d4be)），同步移除已被 [ROADMAP.md](ROADMAP.md) 取代的旧 `docs/IMPLEMENTATION_PLAN.md`。本次无 D1 迁移、无 Worker 接口或云端密文格式改动。
+
+- **CI 与自动部署**：PR #25 CI（run `51371509134`）与合并后 `master` CI（run `51373551171`）均全绿，类型检查 0 错、单测 815 通过 / 2 跳过、浏览器回归全过；`Workers Builds: rishi-ledger`（run `158725514752`）自动构建部署成功。构建移除了粗体文楷字体文件，并重导 4 张主屏 PNG 图标。
+- **线上只读验证**：首页返回 200（`theme-color=#f4f0e8`，主 JS/CSS 哈希与本地产物一致），`/icons/rishi.svg` 与 `/icons/icon-192.png` 返回 200，未登录 `/api/account` 返回 401，`/api/account/login` 返回 405；临时浏览器核验无横向溢出且刷新后记账持久化正常。未实测真机、iPhone Safari、真实智谱 Key、真实摄像头扫码、真实微信/支付宝账单及真实生产账号跨设备写入同步。
+
 ## 2026-12-23 登录版上线与 CI 修复
 
 [PR #23](https://github.com/arrry-07/rishi-ledger/pull/23) 合入路线图。[PR #24](https://github.com/arrry-07/rishi-ledger/pull/24) 将登录版和阶段 2 第一批功能合入 `master`（[`01c9d5b`](https://github.com/arrry-07/rishi-ledger/commit/01c9d5b)），随后 [`ca3e650`](https://github.com/arrry-07/rishi-ledger/commit/ca3e650) 仅修复两条浏览器测试的等待条件。
@@ -162,7 +169,13 @@ D1 单行上限 2,000,000 字节（2026-12-20 查证）。先压缩再加密，�
 - `LoginResult.status === 'connected'` 时显示 `username`，刷新本机快照。恢复码取现有 `cloudSync.getState().syncCode`，不要另存。
 - `status === 'choice_required'` 时尚未写本机。仅当 `canMerge` 才能给出 `await result.proceed('merge')`。替换前明确提醒先导出 ZIP，包含只在本机的照片，确认后调用 `await result.proceed('replace')`。两者均返回 `LoginResult`。取消时直接丢弃结果，勿持久化回调。替换后同步刷新页面草稿和账目。
 - 用 `instanceof AccountError` 及 `code` 分流，完整联合类型见同模块导出的 `AccountErrorCode`。例如 `locked` 的 `retryAfter` 是秒数，`another_ledger` 提示先退出，`connection_changed` 提示刷新，`merge_forbidden` 不允许合并。不要凭报错文本判断，也不要记录密码、恢复码或接口请求体。
-- 本机归属只存于 IndexedDB 的 `lastLedgerId`，断开保留，清本机删除。用账号或同步码接入已有账本时，在写事务内核对归属。切换账本或替换成功后清掉当前撤销栈，包括清空本机留下的撤销按钮。仅给本机账本新开同步时保留原撤销，清理演示数据的情况除外。
+- IndexedDB 的 `lastLedgerId` 记录上次连接的云端账本，断开保留，清本机删除。用账号或同步码接入已有账本时，在写事务内核对归属。切换账本或替换成功后清掉当前撤销栈，包括清空本机留下的撤销按钮。仅给本机账本新开同步时保留原撤销，清理演示数据的情况除外。
+
+### 跨标签页的草稿隔离
+
+同一个浏览器的标签页共享 IndexedDB。读取草稿时必须同时取得本机账本的 `localEpoch`。保存、清空、撤销、入账或编辑记录时，在写事务内比对读取时的值，避免旧页面操作另一份账本的同日草稿。清空时才获取归属会把旧内容错误地归到新账本。
+
+回归时先在 A 页打开草稿，再用 B 页替换账本并保存同日新草稿。分别在 A 页尝试清空并撤销、继续编辑、直接入账。每次刷新 B 页后，新草稿必须仍在，旧流水不能写进来。另测先清空再换账本的顺序，见 [双页回归](../e2e/account.spec.ts) 和 [仓库事务测试](../tests/repository.test.ts)。
 
 ## 验收
 

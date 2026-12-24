@@ -634,7 +634,8 @@ describe('CloudSyncClient', () => {
           await repo.softDeleteTransaction(id)
           expected.delete(id)
         } else {
-          await repo.saveTransaction({ id, changes: { note: String(step) }, draftKey: id })
+          const { epoch } = await repo.readDraft(id)
+          await repo.saveTransaction({ id, changes: { note: String(step) }, draftKey: id, expectedEpoch: epoch })
           expected.set(id, String(step))
         }
         undo[side].push(() => expected.set(id, old))
@@ -707,6 +708,164 @@ describe('CloudSyncClient', () => {
     expect((await repo.getMeta<{ syncCode: string }>('cloudSync'))?.syncCode === next.syncCode).toBe(true)
     await tab.deleteCloudAndDisconnect()
     expect((await reader.sync.syncNow()).phase).toBe('idle')
+  })
+
+  it('断开后生成新同步码拒绝旧页的草稿清空、回写和入账，同账本重连保留代次', async () => {
+    const a = createDevice(createServer().fetch)
+    const oldTab = new LedgerRepository(a.database, new UndoStack())
+    const first = await a.sync.enableNew(SETUP_CODE)
+    const expectedEpoch = await oldTab.localEpoch()
+    await oldTab.saveDraft('today', '旧草稿', expectedEpoch)
+    await a.sync.disconnect()
+    await a.sync.connectExisting(first.syncCode!)
+    expect(await a.repo.localEpoch()).toBe(expectedEpoch)
+    await a.sync.disconnect()
+    await a.repo.putTransaction(makeTx('prior', '换码前', 1))
+    expect(a.stack.peekRecord()).toBeDefined()
+    const next = await a.sync.enableNew(SETUP_CODE)
+    expect(next.enabled).toBe(true)
+    expect(next.syncCode).not.toBe(first.syncCode)
+    const epoch = await a.repo.localEpoch()
+    expect(epoch).not.toBe(expectedEpoch)
+    expect(a.stack.peek()).toBeUndefined()
+    await a.repo.saveDraft('today', '新草稿', epoch)
+    expect(await oldTab.clearDraft('today', expectedEpoch)).toBe(false)
+    expect(await oldTab.saveDraft('today', '迟到回写', expectedEpoch)).toBe(false)
+    await expect(oldTab.putBatch([makeTx('late', '旧入账', 2)], [], 'late', [], { key: 'today', expectedEpoch }))
+      .rejects.toMatchObject({ code: 'stale_epoch' })
+    expect(await a.repo.readDraft('today')).toEqual({ value: '新草稿', epoch })
+    expect(liveTxIds(await a.repo.snapshot())).toEqual(['prior'])
+  })
+
+  it('本机清空后首次生成同步码，旧页整本撤销不能把私人流水传入新云账本', async () => {
+    const server = createServer()
+    const a = createDevice(server.fetch)
+    const oldStack = new UndoStack()
+    const oldTab = new LedgerRepository(a.database, oldStack)
+    await oldTab.putTransaction(makeTx('private', '旧账', 1))
+    await oldTab.clearLedger()
+    const undo = oldStack.peek()!
+    const next = await a.sync.enableNew(SETUP_CODE)
+    expect(next.enabled).toBe(true)
+    expect(await oldStack.undo(undo)).toBe(false)
+    await a.repo.putTransaction(makeTx('new', '新账', 2))
+    await a.sync.syncNow()
+    const reader = createDevice(server.fetch)
+    await reader.sync.connectExisting(next.syncCode!)
+    expect(liveTxIds(await reader.repo.snapshot())).toEqual(['new'])
+  })
+
+  it.each(['clearLocalAndDisconnect', 'seedDemoAndDisconnect'] as const)('%s 保留纯本机确认时的空同步码，未传时按本页连接校验', async method => {
+    const a = createDevice(createServer().fetch)
+    await a.repo.putTransaction(makeTx('local', '本机账', 1))
+    const expectedEpoch = await a.repo.localEpoch()
+    await a.sync.enableNew(SETUP_CODE)
+    expect(await a.repo.localEpoch()).toBe(expectedEpoch)
+    const before = await a.repo.snapshot()
+    await expect(a.sync[method]({ expectedEpoch, expectedSyncCode: null })).rejects.toMatchObject({ code: 'stale_epoch' })
+    expect(a.sync.getState().enabled).toBe(true)
+    a.sync.forgetLocalConnection()
+    await expect(a.sync[method]({ expectedEpoch })).rejects.toMatchObject({ code: 'stale_epoch' })
+    expect(await a.repo.snapshot()).toEqual(before)
+  })
+
+  it('seedDemoAndDisconnect 在演示账本提交后仅断开本页，不误删另一页同码重连', async () => {
+    const a = createDevice(createServer().fetch)
+    const { syncCode } = await a.sync.enableNew(SETUP_CODE)
+    const other = new LedgerRepository(a.database, new UndoStack())
+    const saved = { syncCode, enabled: true, revision: 2 }
+    const seedDemo = a.repo.seedDemo.bind(a.repo)
+    // 在写事务提交和本页断开之间插入其他页的重连。
+    vi.spyOn(a.repo, 'seedDemo').mockImplementationOnce((force, options) => seedDemo(force, {
+      ...options,
+      disconnectSync: async () => {
+        expect(await other.getMeta('demoMode')).toBe('loaded')
+        expect(await other.getMeta('cloudSync')).toBeUndefined()
+        await other.commitCloudConnection({ key: 'cloudSync', value: saved, updatedAt: 2 })
+        await options?.disconnectSync?.()
+      }
+    }))
+    await a.sync.seedDemoAndDisconnect({ expectedEpoch: await a.repo.localEpoch(), expectedSyncCode: syncCode })
+    expect(a.sync.getState().enabled).toBe(false)
+    expect(await other.getMeta('cloudSync')).toEqual(saved)
+  })
+
+  it('迟到的忘 PIN 通知只断开本页内存，保留另一页同码重连', async () => {
+    const a = createDevice(createServer().fetch)
+    const { syncCode } = await a.sync.enableNew(SETUP_CODE)
+    const other = new LedgerRepository(a.database, new UndoStack())
+    await other.resetLocalForForgottenPin()
+    const saved = { syncCode, enabled: true, revision: 2 }
+    await other.commitCloudConnection({ key: 'cloudSync', value: saved, updatedAt: 2 })
+    expect(a.sync.forgetLocalConnection()).toMatchObject({ enabled: false, syncCode: null })
+    expect(await other.getMeta('cloudSync')).toEqual(saved)
+  })
+
+  it.each(['clearLocalAndDisconnect', 'clearLocalAndCloud'] as const)('%s 拒绝旧确认，不预拉取或断开新连接', async method => {
+    const fetch = vi.fn(createServer().fetch)
+    const a = createDevice(fetch, { debounceMs: 60000 })
+    const expectedEpoch = await a.repo.localEpoch()
+    await a.repo.clearLedger()
+    await a.sync.enableNew(SETUP_CODE)
+    await a.repo.putTransaction(makeTx('new', '新账', 1))
+    const before = await a.repo.snapshot()
+    const undo = a.stack.peek()
+    fetch.mockClear()
+    await expect(a.sync[method]({ expectedEpoch })).rejects.toMatchObject({ name: 'LedgerRuleError', code: 'stale_epoch' })
+    expect(fetch).not.toHaveBeenCalled()
+    expect(a.sync.getState().enabled).toBe(true)
+    expect(await a.repo.snapshot()).toEqual(before)
+    expect(a.stack.peek()).toBe(undo)
+  })
+
+  it.each(['本页断开', '另一页断开', '确认码不符', '预拉取中断开', '清空事务前断开'])('云端清空遇到%s，拒绝并保留本机流水', async step => {
+    const server = createServer()
+    const fetch = vi.fn(server.fetch)
+    const a = createDevice(fetch)
+    await a.repo.putTransaction(makeTx('local', '本机账', 1))
+    const { syncCode } = await a.sync.enableNew(SETUP_CODE)
+    const other = new LedgerRepository(a.database, new UndoStack())
+    const expectedEpoch = await a.repo.localEpoch()
+    const disconnect = () => other.updateCloudConnection(syncCode!)
+    fetch.mockClear()
+    if (step === '本页断开') await a.sync.disconnect()
+    if (step === '另一页断开') await disconnect()
+    if (step === '预拉取中断开') {
+      fetch.mockImplementationOnce(async (input, init) => {
+        await disconnect()
+        return server.fetch(input, init)
+      })
+    }
+    if (step === '清空事务前断开') {
+      const clear = a.repo.clearLedger.bind(a.repo)
+      vi.spyOn(a.repo, 'clearLedger').mockImplementationOnce(async options => {
+        await disconnect()
+        await clear(options)
+      })
+    }
+    const expectedSyncCode = step === '确认码不符' ? null : syncCode
+    await expect(a.sync.clearLocalAndCloud({ expectedEpoch, expectedSyncCode }))
+      .rejects.toMatchObject({ name: 'LedgerRuleError', code: 'stale_epoch' })
+    expect(fetch).toHaveBeenCalledTimes(step === '预拉取中断开' || step === '清空事务前断开' ? 1 : 0)
+    if (step !== '清空事务前断开') expect(a.sync.getState().enabled).toBe(false)
+    expect(liveTxIds(await a.repo.snapshot())).toEqual(['local'])
+    expect(await other.localEpoch()).toBe(expectedEpoch)
+  })
+
+  it('云端清空预拉取期间另一页换代，即使同步码不变也拒绝继续清空', async () => {
+    const server = createServer()
+    const fetch = vi.fn(server.fetch)
+    const a = createDevice(fetch)
+    await a.sync.enableNew(SETUP_CODE)
+    const expectedEpoch = await a.repo.localEpoch()
+    const other = new LedgerRepository(a.database, new UndoStack())
+    fetch.mockImplementationOnce(async (input, init) => {
+      await other.clearLedger({ mode: 'tombstone' })
+      await other.putTransaction(makeTx('new', '新账', Date.now()))
+      return server.fetch(input, init)
+    })
+    await expect(a.sync.clearLocalAndCloud({ expectedEpoch })).rejects.toMatchObject({ code: 'stale_epoch' })
+    expect(liveTxIds(await a.repo.snapshot())).toEqual(['new'])
   })
 
   it('清空本机并断开后撤销只还原账本，刷新也保持断开', async () => {
@@ -876,5 +1035,85 @@ describe('CloudSyncClient', () => {
       expect.soft(await device.repo.getMeta(day)).toEqual(note)
       expect.soft(await device.repo.getMeta('monthlyBudgetCents')).toBe(120000)
     }
+  })
+
+  it('忘 PIN 重置后，另一标签迟到的 enableNew PUT、connectExisting GET 与 syncNow GET/PUT 均不得重新接入或写回', async () => {
+    const server = createServer()
+
+    // 1. 迟到的 enableNew PUT
+    let wipeDuringPut = false
+    const a1 = createDevice(async (input, init) => {
+      const res = await server.fetch(input, init)
+      if (wipeDuringPut && init?.method === 'PUT') {
+        wipeDuringPut = false
+        await tabB1.resetLocalForForgottenPin()
+      }
+      return res
+    }, { debounceMs: 60000 })
+    const tabB1 = new LedgerRepository(a1.database, new UndoStack())
+    await a1.repo.putTransaction(makeTx('old-local', '旧本地账', 100))
+    wipeDuringPut = true
+    const enabledLate = await a1.sync.enableNew(SETUP_CODE)
+    expect(enabledLate.enabled).toBe(false)
+    expect(await a1.repo.getMeta('cloudSync')).toBeUndefined()
+    expect(await a1.repo.getMeta('lastLedgerId')).toBeUndefined()
+    expect(liveTxIds(await a1.repo.snapshot())).toEqual([])
+
+    // 2. 迟到的 connectExisting GET（同步码首次接入）
+    const remoteSource = createDevice(server.fetch, { debounceMs: 60000 })
+    await remoteSource.repo.putTransaction(makeTx('remote-1', '远端账', 200))
+    const remoteCode = (await remoteSource.sync.enableNew(SETUP_CODE)).syncCode!
+    let wipeDuringJoin = false
+    const a2 = createDevice(async (input, init) => {
+      const res = await server.fetch(input, init)
+      if (wipeDuringJoin && init?.method === 'GET') {
+        wipeDuringJoin = false
+        await tabB2.resetLocalForForgottenPin()
+      }
+      return res
+    }, { debounceMs: 60000 })
+    const tabB2 = new LedgerRepository(a2.database, new UndoStack())
+    wipeDuringJoin = true
+    const joinLate = await a2.sync.connectExisting(remoteCode)
+    expect(joinLate.enabled).toBe(false)
+    expect(await a2.repo.getMeta('cloudSync')).toBeUndefined()
+    expect(await a2.repo.getMeta('lastLedgerId')).toBeUndefined()
+    expect(liveTxIds(await a2.repo.snapshot())).toEqual([])
+
+    // 3. 已开启同步后，迟到的 syncNow GET 与 syncNow PUT 均不能写回连接或旧数据
+    let wipeOnMethod: 'GET' | 'PUT' | null = null
+    const a3 = createDevice(async (input, init) => {
+      const res = await server.fetch(input, init)
+      if (wipeOnMethod && init?.method === wipeOnMethod) {
+        wipeOnMethod = null
+        await tabB3.resetLocalForForgottenPin()
+      }
+      return res
+    }, { debounceMs: 60000 })
+    const tabB3 = new LedgerRepository(a3.database, new UndoStack())
+    await a3.repo.putTransaction(makeTx('tx-sync-1', '同步旧账', 300))
+    await a3.sync.enableNew(SETUP_CODE)
+    wipeOnMethod = 'GET'
+    const getLate = await a3.sync.syncNow()
+    expect(getLate.enabled).toBe(false)
+    expect(await a3.repo.getMeta('cloudSync')).toBeUndefined()
+    expect(liveTxIds(await a3.repo.snapshot())).toEqual([])
+
+    // 重新开启后再测 PUT 期间忘 PIN 重置
+    await a3.repo.putTransaction(makeTx('tx-sync-2', '同步旧账二', 400))
+    await a3.sync.enableNew(SETUP_CODE)
+    await a3.repo.putTransaction(makeTx('tx-sync-3', '待上传账', 500))
+    wipeOnMethod = 'PUT'
+    const putLate = await a3.sync.syncNow()
+    expect(putLate.enabled).toBe(false)
+    expect(await a3.repo.getMeta('cloudSync')).toBeUndefined()
+    expect(liveTxIds(await a3.repo.snapshot())).toEqual([])
+
+    // 4. 同页无参调用 resetLocalForForgottenPin 也会通过 onReset 立即清理 cloudSync 内存态
+    await a3.sync.enableNew(SETUP_CODE)
+    expect(a3.sync.getState().enabled).toBe(true)
+    await a3.repo.resetLocalForForgottenPin()
+    expect(a3.sync.getState().enabled).toBe(false)
+    expect(a3.sync.getState().phase).toBe('disabled')
   })
 })

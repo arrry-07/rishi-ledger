@@ -56,10 +56,12 @@ export function MoneyInput({ id, label, cents, onSave, placeholder, grouped, pre
     setTyping(false)
     if (text === initial) { setError(''); return }
     const raw = text.trim()
-    const clean = raw.replace(/[¥￥,\s]/g, '')
-    if (clean === '' || /^0*(\.0*)?$/.test(clean)) { setError(''); onSave(0); return }
-    if (!/^\d+(?:\.\d{1,2})?$/.test(clean)) { setError('只能填数字，例如 3650'); return }
-    const next = toCents(raw)
+    if (raw === '') { setError(''); onSave(0); return }
+    const body = raw.replace(/^[¥￥]\s*/, '')
+    if (!/^(?:\d+|[1-9]\d{0,2}(?:,\d{3})+)(?:\.\d{1,2})?$/.test(body)) { setError('只能填数字，例如 3650'); return }
+    const clean = body.replaceAll(',', '')
+    if (/^0+(?:\.0{1,2})?$/.test(clean)) { setError(''); onSave(0); return }
+    const next = toCents(clean)
     if (next <= 0) { setError('只能填数字，例如 3650'); return }
     setError('')
     onSave(next)

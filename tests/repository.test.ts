@@ -1,10 +1,11 @@
 import 'fake-indexeddb/auto'
 import Dexie from 'dexie'
-import { exportLedgerZip, importLedgerZip, serializeLedger } from '../src/domain/sync/archiveZip'
+import { exportLedgerZip, importLedgerZip, serializeLedger, withoutSecrets } from '../src/domain/sync/archiveZip'
 import { decodeQrChunks, encodeQrChunks } from '../src/domain/sync/qrTransfer'
 import { prepareCloudSnapshot } from '../src/domain/sync/cloudCrypto'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { LedgerRepository, UndoStack } from '../src/db/repository'
+import { LedgerRepository, snapshotEpoch, snapshotSyncCode, UndoStack } from '../src/db/repository'
+import { bindDirectoryAndSync } from '../src/domain/sync/fileSystemSync'
 import { FolioDB } from '../src/db/schema'
 import { netWorthCents } from '../src/domain/money'
 import { accountFor, buildIndex, categoryFor, linkedTransactions } from '../src/lib/ledger'
@@ -485,8 +486,9 @@ describe('LedgerRepository 同步边界', () => {
 
   it('入账事务写回另一种方式的未提交内容', async () => {
     const keep = { input: '晚餐', manual: { amount: '' } }
-    await database.drafts.put({ key: 'today', value: { ...keep, manual: { amount: '9' } } })
-    await repo.putBatch([makeTx('lunch', '午餐')], [], 'partial', [], 'today', keep)
+    const { epoch } = await repo.readDraft('today')
+    expect(await repo.saveDraft('today', { ...keep, manual: { amount: '9' } }, epoch)).toBe(true)
+    await repo.putBatch([makeTx('lunch', '午餐')], [], 'partial', [], { key: 'today', expectedEpoch: epoch, remaining: keep })
     expect((await database.drafts.get('today'))?.value).toEqual(keep)
   })
 
@@ -494,7 +496,8 @@ describe('LedgerRepository 同步边界', () => {
     const images = ['shared', 'mine', 'later'].map((id) => makeAsset(id, id))
     await repo.saveJournal({ ...makeJournal('j', '新标题'), highlight: true, assetIds: ['shared', 'mine', 'later'] }, images)
     await repo.putTransaction({ ...makeTx('tx', '共享图片'), assetIds: ['shared'] })
-    await repo.saveJournal({ id: 'j', changes: { body: '修改正文' }, draftKey: 'journal:j' }, [makeAsset('more', 'more')], ['mine', 'shared'])
+    const { epoch } = await repo.readDraft('journal:j')
+    await repo.saveJournal({ id: 'j', changes: { body: '修改正文' }, draftKey: 'journal:j', expectedEpoch: epoch }, [makeAsset('more', 'more')], ['mine', 'shared'])
     const result = await repo.snapshot()
     expect(result.journalEntries[0]).toMatchObject({ title: '新标题', body: '修改正文', highlight: true, assetIds: ['later', 'more'] })
     expect(result.assets.filter((asset) => asset.deletedAt).map((asset) => asset.id)).toEqual(['mine'])
@@ -511,8 +514,9 @@ describe('LedgerRepository 同步边界', () => {
   })
 
   it('入账事务同时移除已使用的草稿，其他入口不受影响', async () => {
+    const { epoch } = await repo.readDraft('today')
     await database.drafts.bulkPut([{ key: 'today', value: '午饭' }, { key: 'compose', value: '晚饭' }])
-    await repo.putBatch([makeTx('lunch', '午饭')], [], 'lunch', [], 'today')
+    await repo.putBatch([makeTx('lunch', '午饭')], [], 'lunch', [], { key: 'today', expectedEpoch: epoch })
     expect(await database.drafts.toCollection().primaryKeys()).toEqual(['compose'])
   })
 
@@ -1235,5 +1239,500 @@ describe('LedgerRepository 同步边界', () => {
     await stack.undo(restore)
     expect.soft((await database.transactions.get('remote'))?.deletedAt).toBeTruthy()
     expect(await repo.getMeta('pendingCloudClearAt')).toBeUndefined()
+  })
+
+  it('无草稿 CSV 预览换代后拒绝整批入账，当前代次可导入', async () => {
+    const expectedEpoch = await repo.localEpoch()
+    const row = makeTx('csv', '旧预览')
+    await new LedgerRepository(database, new UndoStack()).clearLedger()
+    await expect(repo.putBatch([row], [], 'old', [], undefined, { expectedEpoch }))
+      .rejects.toMatchObject({ name: 'LedgerRuleError', code: 'stale_epoch' })
+    expect((await repo.snapshot()).transactions).toEqual([])
+    expect(stack.peek()).toBeUndefined()
+    expect(await repo.putBatch([row], [], 'new', [], undefined, { expectedEpoch: await repo.localEpoch() })).toBe(1)
+  })
+
+  it('旧忘 PIN 确认不能重置新账本、清撤销栈或通知断开', async () => {
+    const expectedEpoch = await repo.localEpoch()
+    const other = new LedgerRepository(database, new UndoStack())
+    await other.clearLedger()
+    await other.setMeta('pinAuth', { enabled: true })
+    await repo.putTransaction(makeTx('new', '新账'))
+    const before = await repo.snapshot()
+    const undo = stack.peek()
+    const disconnectSync = vi.fn()
+    const onReset = vi.fn()
+    repo.onReset(onReset)
+    await expect(repo.resetLocalForForgottenPin({ expectedEpoch, disconnectSync }))
+      .rejects.toMatchObject({ name: 'LedgerRuleError', code: 'stale_epoch' })
+    expect(await repo.snapshot()).toEqual(before)
+    expect(stack.peek()).toBe(undo)
+    expect(disconnectSync).not.toHaveBeenCalled()
+    expect(onReset).not.toHaveBeenCalled()
+  })
+
+  it('resetLocalForForgottenPin 原子清空本地、清 PIN/撤销并递增代次，代次元信息不导出不同步', async () => {
+    expect(await repo.getLocalWipeEpoch()).toBe(0)
+    await repo.putTransaction(makeTx('tx-secret', '隐私账目', 100))
+    await repo.putJournal(makeJournal('j-secret', '隐私日记', 100))
+    await repo.putAsset(makeAsset('a-secret', 'sha-secret', 100))
+    await database.drafts.put({ key: 'today:2026-12-23', value: { input: '未提交草稿' } })
+    await repo.setMeta('pinAuth', { hash: 'h', salt: 's', iterations: 120000 }, { recordUndo: false })
+    await repo.setMeta('cloudSync', { enabled: true, syncCode: 'secret-sync-code', revision: 1, lastSyncedAt: 1, pendingUpload: false }, { recordUndo: false })
+    await repo.setMeta('lastLedgerId', 'ledger-secret', { recordUndo: false })
+    await repo.setMeta('aiConfig', { apiKey: 'sk-secret' }, { recordUndo: false })
+    expect(stack.peek()).toBeDefined()
+
+    const beforeEpoch = await repo.localEpoch()
+    const disconnectSync = vi.fn()
+    await repo.resetLocalForForgottenPin({ disconnectSync })
+
+    expect(disconnectSync).toHaveBeenCalledTimes(1)
+    expect(stack.peek()).toBeUndefined()
+    expect(await repo.getLocalWipeEpoch()).toBe(1)
+    expect(await repo.localEpoch()).not.toBe(beforeEpoch)
+    expect(await repo.getMeta('pinAuth')).toBeNull()
+    expect(await repo.getMeta('cloudSync')).toBeUndefined()
+    expect(await repo.getMeta('lastLedgerId')).toBeUndefined()
+    expect(await repo.getMeta('aiConfig')).toBeUndefined()
+    expect(await repo.getMeta('demoMode')).toBe('cleared')
+    expect(await database.drafts.count()).toBe(0)
+    const snap = await repo.snapshot()
+    expect(snap.transactions).toEqual([])
+    expect(snap.journalEntries).toEqual([])
+    expect(snap.assets).toEqual([])
+    expect(snap.accounts.length).toBeGreaterThan(0)
+    expect(snap.categories.length).toBeGreaterThan(0)
+
+    // 后续清库/载入演示/替换账本保留单调递增的 localWipeEpoch
+    await repo.clearLedger()
+    expect(await repo.getLocalWipeEpoch()).toBe(1)
+    await repo.seedDemo(true)
+    expect(await repo.getLocalWipeEpoch()).toBe(1)
+    await repo.commitCloudConnection(
+      { key: 'cloudSync', value: { enabled: true, syncCode: 'c2', revision: 1, lastSyncedAt: 1, pendingUpload: false }, updatedAt: 200 },
+      { transactions: [makeTx('new-tx', '新账')] },
+      { ledgerId: 'new-ledger', login: 'replace' }
+    )
+    expect(await repo.getLocalWipeEpoch()).toBe(1)
+    await repo.resetLocalForForgottenPin()
+    expect(await repo.getLocalWipeEpoch()).toBe(2)
+
+    // localEpoch / localWipeEpoch 严禁出现在 JSON、ZIP、云同步与二维码导出中
+    const exportedSnap = await repo.snapshot()
+    const epoch = await repo.localEpoch()
+    const zip = await exportLedgerZip(exportedSnap)
+    for (const out of [
+      JSON.parse(serializeLedger(exportedSnap)),
+      await importLedgerZip(await zip.arrayBuffer()),
+      prepareCloudSnapshot(exportedSnap),
+      decodeQrChunks(encodeQrChunks(exportedSnap))
+    ]) {
+      const text = JSON.stringify(out)
+      expect(text).not.toContain('localEpoch')
+      expect(text).not.toContain('localWipeEpoch')
+      expect(text).not.toContain(epoch)
+    }
+  })
+
+  it.each(['local', 'tombstone', 'demo'] as const)('纯本机首开同步未换代，%s 仍拒绝旧确认', async mode => {
+    await repo.putTransaction(makeTx('local', '本机账'))
+    const original = await repo.snapshot()
+    const expectedEpoch = snapshotEpoch(original)
+    expect(snapshotSyncCode(original)).toBeNull()
+    const other = new LedgerRepository(database, new UndoStack())
+    await other.commitCloudConnection({ key: 'cloudSync', value: { syncCode: 'new' }, updatedAt: 10 }, undefined, { ledgerId: 'new' })
+    const before = await other.snapshot()
+    expect(snapshotEpoch(before)).toBe(expectedEpoch)
+    expect(snapshotSyncCode(before)).toBe('new')
+    const disconnectSync = vi.fn()
+    const options = { expectedEpoch, expectedSyncCode: snapshotSyncCode(original), disconnectSync }
+    await expect(mode === 'demo' ? repo.seedDemo(true, options) : repo.clearLedger({ mode, ...options }))
+      .rejects.toMatchObject({ name: 'LedgerRuleError', code: 'stale_epoch' })
+    expect(await other.snapshot()).toEqual(before)
+    expect(disconnectSync).not.toHaveBeenCalled()
+  })
+
+  it.each(['local', 'tombstone', 'demo'] as const)('旧确认 %s 拒绝清除另一页的新流水、连接与同日草稿', async mode => {
+    await repo.seedDemo()
+    const expectedEpoch = await repo.localEpoch()
+    const other = new LedgerRepository(database, new UndoStack())
+    await other.commitCloudConnection(
+      { key: 'cloudSync', value: { syncCode: 'new' }, updatedAt: 10 },
+      { transactions: [makeTx('new', '新账')] }, { ledgerId: 'new', login: 'replace' }
+    )
+    const before = await other.snapshot()
+    await other.saveDraft('today', '新草稿', await other.localEpoch())
+    const disconnectSync = vi.fn()
+    const options = { expectedEpoch, disconnectSync }
+    await expect(mode === 'demo' ? repo.seedDemo(true, options) : repo.clearLedger({ mode, ...options }))
+      .rejects.toMatchObject({ name: 'LedgerRuleError', code: 'stale_epoch' })
+    expect(await other.snapshot()).toEqual(before)
+    expect((await other.readDraft('today')).value).toBe('新草稿')
+    expect(disconnectSync).not.toHaveBeenCalled()
+    expect(stack.peek()).toBeUndefined()
+  })
+
+  it.each(['local', 'tombstone', 'demo'] as const)('%s 提交后才断开同步，清空代次仅本机可见', async mode => {
+    const expectedEpoch = snapshotEpoch(await repo.snapshot())
+    expect(expectedEpoch).toBe(await repo.localEpoch())
+    const disconnectSync = vi.fn(async () => {
+      expect(Dexie.currentTransaction).toBeNull()
+      expect(await repo.localEpoch()).not.toBe(expectedEpoch)
+    })
+    if (mode === 'demo') await repo.seedDemo(true, { expectedEpoch, disconnectSync })
+    else await repo.clearLedger({ mode, expectedEpoch, disconnectSync })
+    expect(disconnectSync).toHaveBeenCalledTimes(mode === 'tombstone' ? 0 : 1)
+    const book = await repo.snapshot()
+    const epoch = snapshotEpoch(book)
+    expect(epoch).not.toBe(expectedEpoch)
+    expect(await repo.getMeta('lastClearEpoch')).toBe(epoch)
+    expect(serializeLedger(book)).not.toContain(epoch)
+    await repo.commitCloudConnection({ key: 'cloudSync', value: { syncCode: 'new' }, updatedAt: 1 }, undefined, { ledgerId: 'new' })
+    expect(await repo.localEpoch()).not.toBe(epoch)
+    expect(stack.peek()).toBeUndefined()
+  })
+
+  it('withoutSecrets 对直接传入的元信息也过滤 lastClearEpoch', () => {
+    const budget = { key: 'monthlyBudgetCents', value: 5000, updatedAt: 1 }
+    const meta = [budget, { key: 'lastClearEpoch', value: 'local-only', updatedAt: 2 }]
+    expect(withoutSecrets({ meta }).meta).toEqual([budget])
+  })
+
+  it('选择目录期间已换代，不创建空账本文件', async () => {
+    const getFileHandle = vi.fn()
+    vi.stubGlobal('window', { showDirectoryPicker: async () => ({ getFileHandle }) })
+    try {
+      await expect(bindDirectoryAndSync(empty(), { assertCurrent: async () => false }))
+        .rejects.toMatchObject({ code: 'stale_epoch' })
+      expect(getFileHandle).not.toHaveBeenCalled()
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it.each(['createWritable', 'write'])('目录同步等待 %s 期间换代，中止写入且不提交文件', async step => {
+    const book = await repo.snapshot()
+    const writable = {
+      write: vi.fn(async () => {
+        if (step === 'write') await repo.resetLocalForForgottenPin()
+      }),
+      abort: vi.fn(async () => {}),
+      close: vi.fn()
+    }
+    const handle = {
+      getFile: async () => new Blob(),
+      createWritable: async () => {
+        if (step === 'createWritable') await repo.resetLocalForForgottenPin()
+        return writable
+      }
+    }
+    vi.stubGlobal('window', { showDirectoryPicker: async () => ({ getFileHandle: async () => handle }) })
+    try {
+      await expect(bindDirectoryAndSync(book, { assertCurrent: async () => await repo.localEpoch() === snapshotEpoch(book) }))
+        .rejects.toMatchObject({ name: 'LedgerRuleError', code: 'stale_epoch' })
+      expect(writable.write).toHaveBeenCalledTimes(step === 'write' ? 1 : 0)
+      expect(writable.abort).toHaveBeenCalledTimes(1)
+      expect(writable.close).not.toHaveBeenCalled()
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it('目录同步读文件期间换代，在创建写入流前拒绝', async () => {
+    const book = await repo.snapshot()
+    const epoch = await repo.localEpoch()
+    const handle = {
+      getFile: async () => {
+        await repo.resetLocalForForgottenPin()
+        return new Blob([JSON.stringify({ transactions: [] })])
+      },
+      createWritable: vi.fn(async () => ({ write: vi.fn(), close: vi.fn() }))
+    }
+    vi.stubGlobal('window', { showDirectoryPicker: async () => ({ getFileHandle: async () => handle }) })
+    try {
+      await expect(bindDirectoryAndSync(book, { assertCurrent: async () => await repo.localEpoch() === epoch }))
+        .rejects.toMatchObject({ name: 'LedgerRuleError', code: 'stale_epoch' })
+      expect(handle.createWritable).not.toHaveBeenCalled()
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it.each(['换账', '忘 PIN'])('%s 后迟到的 ZIP、二维码和目录快照不能合并或更新备份时间', async action => {
+    await repo.putTransaction(makeTx('old', '旧账'))
+    const expectedEpoch = await repo.localEpoch()
+    const book = await repo.snapshot()
+    const zip = await exportLedgerZip(book)
+    const qr = encodeQrChunks(book)
+    const other = new LedgerRepository(database, new UndoStack())
+    if (action === '忘 PIN') await other.resetLocalForForgottenPin()
+    else await other.commitCloudConnection(
+      { key: 'cloudSync', value: { syncCode: 'new' }, updatedAt: 10 },
+      { transactions: [makeTx('new', '新账')] }, { ledgerId: 'new', login: 'replace' }
+    )
+    const before = await other.snapshot()
+    const undo = stack.peek()
+    expect(await repo.mergeSnapshot(await importLedgerZip(await zip.arrayBuffer()), { expectedEpoch })).toBeUndefined()
+    expect(await repo.mergeSnapshot(decodeQrChunks(qr), { expectedEpoch })).toBeUndefined()
+    expect(await repo.mergeSnapshot(book, { expectedEpoch })).toBeUndefined()
+    expect(await repo.setMeta('lastBackupAt', 10, expectedEpoch)).toBe(false)
+    expect(await other.snapshot()).toEqual(before)
+    expect(stack.peek()).toBe(undo)
+    const epoch = await other.localEpoch()
+    expect(await repo.setMeta('lastBackupAt', 20, epoch)).toBe(true)
+    expect(await repo.getMeta('lastBackupAt')).toBe(20)
+    expect(stack.peek()?.epoch).toBe(epoch)
+  })
+
+  it('迟到图片回调只淘汰旧代次撤销，保留新整本撤销', async () => {
+    const stale = await repo.localEpoch()
+    await repo.putTransaction(makeTx('old', '清空前'))
+    const old = stack.peek()!
+    expect(old.epoch).toBe(stale)
+    await repo.clearLedger()
+    const clear = stack.peek()!
+    expect(clear.epoch).toBe(await repo.localEpoch())
+    stack.push(old)
+    expect(await repo.saveDraft('today', '迟到图片', stale)).toBe(false)
+    stack.clearEpoch(stale)
+    expect(stack.peek()).toBe(clear)
+    expect(await stack.undo(old)).toBe(false)
+    expect(await stack.undo(clear)).toBe(true)
+    expect((await repo.snapshot()).transactions.map(row => row.id)).toEqual(['old'])
+  })
+
+  it('跨标签：B 忘 PIN 清空/清库/替换新账后，A 的普通记录与整本旧撤销必须失效', async () => {
+    const stackB = new UndoStack()
+    const repoB = new LedgerRepository(database, stackB)
+
+    // 1. A 删除流水，B 忘 PIN 清空，A 撤销不得复活旧流水
+    await repo.putTransaction(makeTx('tx-old', '旧流水', 100))
+    await repo.softDeleteTransaction('tx-old')
+    const undoDelete = stack.peek()!
+    await repoB.resetLocalForForgottenPin()
+    expect(await stack.undo(undoDelete)).toBe(false)
+    expect((await repo.snapshot()).transactions).toEqual([])
+
+    // 2. A 清空旧账，B 忘 PIN 清空，A 撤销旧清空不得复活旧账
+    await repo.putTransaction(makeTx('tx-v2', '旧账二', 200))
+    await repo.clearLedger()
+    const undoClearA = stack.peek()!
+    await repoB.resetLocalForForgottenPin()
+    expect(await stack.undo(undoClearA)).toBe(false)
+    expect((await repo.snapshot()).transactions).toEqual([])
+
+    // 3. A 写流水/记事/预算/心情并软删，B 替换为新账本，A 的旧撤销全部失效
+    await repo.putTransaction(makeTx('tx-a', 'A账目', 300))
+    await repo.putJournal(makeJournal('j-a', 'A记事', 300))
+    await repo.patchDay('2026-12-23', { mood: 5, line: 'A心情' })
+    const undoDay = stack.peek()!
+    await repo.softDeleteTransaction('tx-a')
+    const undoDelTx = stack.peek()!
+    await repoB.commitCloudConnection(
+      { key: 'cloudSync', value: { enabled: true, syncCode: 'new-code', revision: 1, lastSyncedAt: 1, pendingUpload: false }, updatedAt: 400 },
+      { transactions: [makeTx('tx-b', 'B新账', 400)] },
+      { ledgerId: 'ledger-b', login: 'replace' }
+    )
+    expect(await stack.undo(undoDelTx)).toBe(false)
+    expect(await stack.undo(undoDay)).toBe(false)
+    const finalSnap = await repo.snapshot()
+    expect(finalSnap.transactions.map((row) => row.id)).toEqual(['tx-b'])
+    expect(await repo.getMeta('day:2026-12-23')).toBeUndefined()
+
+    // 4. A 手动合并备份，B 清库后 A 撤销整本合并也失效
+    await repo.mergeSnapshot({ transactions: [makeTx('tx-merged', '合并账', 500)] })
+    const undoMerge = stack.peek()!
+    await repoB.clearLedger({ mode: 'local' })
+    expect(await stack.undo(undoMerge)).toBe(false)
+    expect((await repo.snapshot()).transactions).toEqual([])
+  })
+
+  it('草稿原子撤销：位置为空且代次未变可恢复，新草稿/忘 PIN/清库/换账本均返回 false，正常更新与合并不误伤', async () => {
+    const stackB = new UndoStack()
+    const repoB = new LedgerRepository(database, stackB)
+    const key = 'today:2026-12-23'
+    const draftA = { input: '第一份长日记' }
+
+    // 正常读取、写回、删除并在同代次空位恢复（期间正常记账与手动合并备份不破坏代次）
+    const { epoch: epoch1 } = await repo.readDraft(key)
+    expect(await repo.saveDraft(key, draftA, epoch1)).toBe(true)
+    expect(await repo.clearDraft(key, epoch1)).toBe(true)
+    expect(await database.drafts.get(key)).toBeUndefined()
+    await repoB.putTransaction(makeTx('tx-normal', '正常记账', 100))
+    await repoB.mergeSnapshot({ transactions: [makeTx('tx-backup', '备份恢复', 101)] })
+    expect(await repo.restoreDraftIfEmpty(key, draftA, epoch1)).toBe(true)
+    expect((await database.drafts.get(key))?.value).toEqual(draftA)
+
+    // 冲突 1：清空后写入了新草稿，撤销旧草稿返回 false 且保留新内容
+    expect(await repo.clearDraft(key, epoch1)).toBe(true)
+    const draftNew = { input: '刚写的新日记' }
+    expect(await repoB.saveDraft(key, draftNew, epoch1)).toBe(true)
+    expect(await repo.restoreDraftIfEmpty(key, draftA, epoch1)).toBe(false)
+    expect((await database.drafts.get(key))?.value).toEqual(draftNew)
+
+    // 冲突 2：A 清草稿，B 忘 PIN 清空后（此时草稿位为空），A 撤销返回 false 且不复活
+    expect(await repo.clearDraft(key, epoch1)).toBe(true)
+    await repoB.resetLocalForForgottenPin()
+    expect(await database.drafts.get(key)).toBeUndefined()
+    expect(await repo.restoreDraftIfEmpty(key, draftNew, epoch1)).toBe(false)
+    expect(await database.drafts.get(key)).toBeUndefined()
+
+    // 冲突 3：A 清草稿，B 替换为新账本后，A 撤销返回 false 且不复活
+    const { epoch: epoch2 } = await repo.readDraft(key)
+    expect(await repo.saveDraft(key, draftA, epoch2)).toBe(true)
+    expect(await repo.clearDraft(key, epoch2)).toBe(true)
+    await repoB.commitCloudConnection(
+      { key: 'cloudSync', value: { enabled: true, syncCode: 'code-x', revision: 1, lastSyncedAt: 1, pendingUpload: false }, updatedAt: 200 },
+      { transactions: [makeTx('tx-x', '新账本', 200)] },
+      { ledgerId: 'ledger-x', login: 'replace' }
+    )
+    expect(await repo.restoreDraftIfEmpty(key, draftA, epoch2)).toBe(false)
+    expect(await database.drafts.get(key)).toBeUndefined()
+
+    // 冲突 4：A 清草稿，B 普通清库后，A 撤销返回 false
+    const { epoch: epoch3 } = await repo.readDraft(key)
+    expect(await repo.saveDraft(key, draftA, epoch3)).toBe(true)
+    expect(await repo.clearDraft(key, epoch3)).toBe(true)
+    await repoB.clearLedger({ mode: 'local' })
+    expect(await repo.restoreDraftIfEmpty(key, draftA, epoch3)).toBe(false)
+    expect(await database.drafts.get(key)).toBeUndefined()
+  })
+
+  it('双实例跨账本顺序反转：B 先替换账本并存新草稿，A 的清空、撤销、编辑、入账与晚到回调均不得污染新账本', async () => {
+    const stackB = new UndoStack()
+    const repoB = new LedgerRepository(database, stackB)
+    const key = 'today:2026-12-23'
+    const txDraftKey = 'tx:same-tx'
+    const journalDraftKey = 'journal:same-j'
+    const draftOld = { input: '旧账本的私人草稿' }
+    const draftNew = { input: '新账本的私人草稿' }
+    const txDraftNew = { changes: { note: '新账本待保存交易草稿' } }
+    const journalDraftNew = { changes: { title: '新账本待保存记事草稿' } }
+
+    // A 在原账本读取草稿与归属代次并写下旧草稿
+    await repo.putTransaction(makeTx('same-tx', '旧账目', 100))
+    await repo.putJournal(makeJournal('same-j', '旧记事', 100))
+    const readA = await repo.readDraft(key)
+    const epochA = readA.epoch
+    expect(await repo.saveDraft(key, draftOld, epochA)).toBe(true)
+    expect(await repo.saveDraft(txDraftKey, { changes: { note: '旧账目草稿' } }, epochA)).toBe(true)
+    expect(await repo.saveDraft(journalDraftKey, { changes: { title: '旧记事草稿' } }, epochA)).toBe(true)
+
+    // 顺序反转：B 先替换成另一账本，再存好同日与同 key 新草稿
+    await repoB.commitCloudConnection(
+      { key: 'cloudSync', value: { enabled: true, syncCode: 'new-book', revision: 1, lastSyncedAt: 1, pendingUpload: false }, updatedAt: 200 },
+      {
+        transactions: [makeTx('same-tx', '新账本账目', 200)],
+        journalEntries: [makeJournal('same-j', '新账本记事', 200)]
+      },
+      { ledgerId: 'ledger-new', login: 'replace' }
+    )
+    const readB = await repoB.readDraft(key)
+    expect(readB.value).toBeUndefined()
+    expect(readB.epoch).not.toBe(epochA)
+    expect(await repoB.saveDraft(key, draftNew, readB.epoch)).toBe(true)
+    expect(await repoB.saveDraft(txDraftKey, txDraftNew, readB.epoch)).toBe(true)
+    expect(await repoB.saveDraft(journalDraftKey, journalDraftNew, readB.epoch)).toBe(true)
+
+    // A 携带旧 epochA 的所有操作都必须在事务内被拒绝，不能删新草稿、写旧草稿或污染新账本
+    const beforeUndo = stack.peek()
+    expect(await repo.clearDraft(key, epochA)).toBe(false)
+    expect(await repo.restoreDraftIfEmpty(key, draftOld, epochA)).toBe(false)
+    expect(await repo.saveDraft(key, { input: '旧页继续输入或晚到照片回调' }, epochA)).toBe(false)
+    await expect(
+      repo.putBatch(
+        [makeTx('tx-stale', '旧账晚饭', 300)],
+        [makeJournal('j-stale', '旧账日记', 300)],
+        'stale-batch',
+        [makeAsset('a-stale', 'sha-stale', 300)],
+        { key, expectedEpoch: epochA, remaining: { input: '旧剩余草稿' } }
+      )
+    ).rejects.toMatchObject({ code: 'stale_epoch' })
+    await expect(
+      repo.saveTransaction(
+        { id: 'same-tx', changes: { note: '旧页覆盖新账目' }, draftKey: txDraftKey, expectedEpoch: epochA },
+        [makeAsset('a-tx-stale', 'sha-tx-stale', 300)],
+        []
+      )
+    ).rejects.toMatchObject({ code: 'stale_epoch' })
+    await expect(
+      repo.saveJournal(
+        { id: 'same-j', changes: { title: '旧页覆盖新记事' }, draftKey: journalDraftKey, expectedEpoch: epochA },
+        [makeAsset('a-j-stale', 'sha-j-stale', 300)],
+        []
+      )
+    ).rejects.toMatchObject({ code: 'stale_epoch' })
+    await expect(
+      repo.softDeleteTransaction('same-tx', { expectedEpoch: epochA, draftKey: txDraftKey })
+    ).rejects.toMatchObject({ code: 'stale_epoch' })
+    await expect(
+      repo.softDeleteJournal('same-j', { expectedEpoch: epochA, draftKey: journalDraftKey })
+    ).rejects.toMatchObject({ code: 'stale_epoch' })
+
+    // 验证新账本与新草稿丝毫未损，且旧栈没有压入新撤销项
+    expect(stack.peek()).toBe(beforeUndo)
+    expect((await repoB.readDraft(key)).value).toEqual(draftNew)
+    expect((await repoB.readDraft(txDraftKey)).value).toEqual(txDraftNew)
+    expect((await repoB.readDraft(journalDraftKey)).value).toEqual(journalDraftNew)
+    const snap = await repoB.snapshot()
+    expect(snap.transactions.map((item) => [item.id, item.note, item.deletedAt])).toEqual([['same-tx', '新账本账目', null]])
+    expect(snap.journalEntries.map((item) => [item.id, item.title, item.deletedAt])).toEqual([['same-j', '新账本记事', null]])
+    expect(snap.assets).toEqual([])
+
+    // B 携带新代次可正常编辑、入账、清空并撤销
+    const editedNew = { input: '新账本晚饭 36 元' }
+    expect(await repoB.saveDraft(key, editedNew, readB.epoch)).toBe(true)
+    expect(await repoB.clearDraft(key, readB.epoch)).toBe(true)
+    expect(await repoB.restoreDraftIfEmpty(key, editedNew, readB.epoch)).toBe(true)
+    expect(await repoB.putBatch([makeTx('tx-new', '新账晚饭', 400)], [], 'new-batch', [], { key, expectedEpoch: readB.epoch })).toBe(1)
+    expect((await repoB.readDraft(key)).value).toBeUndefined()
+  })
+
+  it('草稿与带草稿写入禁止无令牌绕过，同页清库后重新读取可继续正常编辑清空与入账', async () => {
+    const key = 'today:2026-12-23'
+    await repo.putTransaction(makeTx('tx-1', '原账目', 100))
+    await repo.putJournal(makeJournal('j-1', '原记事', 100))
+    const { epoch: epoch1 } = await repo.readDraft(key)
+    expect(await repo.saveDraft(key, { input: '待提交草稿' }, epoch1)).toBe(true)
+
+    // 空令牌 / 运行时缺失令牌一律拒绝，不修改草稿也不入账
+    expect(await repo.saveDraft(key, { input: '无令牌写入' }, '')).toBe(false)
+    expect(await repo.clearDraft(key, '')).toBe(false)
+    expect(await repo.restoreDraftIfEmpty('today:2026-12-24', { input: '无令牌恢复' }, '')).toBe(false)
+    await expect(
+      repo.putBatch([makeTx('tx-bypass', '无令牌入账', 200)], [], 'bypass', [], { key, expectedEpoch: '' })
+    ).rejects.toMatchObject({ code: 'stale_epoch' })
+    await expect(
+      repo.saveTransaction({ id: 'tx-1', changes: { note: '无令牌编辑' }, draftKey: 'tx:tx-1', expectedEpoch: '' })
+    ).rejects.toMatchObject({ code: 'stale_epoch' })
+    await expect(
+      repo.saveTransaction({ id: 'tx-1', changes: { note: '运行时缺令牌' }, draftKey: 'tx:tx-1' } as never)
+    ).rejects.toMatchObject({ code: 'stale_epoch' })
+    await expect(
+      repo.saveJournal({ id: 'j-1', changes: { title: '无令牌编辑' }, draftKey: 'journal:j-1', expectedEpoch: '' })
+    ).rejects.toMatchObject({ code: 'stale_epoch' })
+    await expect(
+      repo.softDeleteTransaction('tx-1', { expectedEpoch: '', draftKey: 'tx:tx-1' })
+    ).rejects.toMatchObject({ code: 'stale_epoch' })
+    await expect(
+      repo.softDeleteJournal('j-1', { expectedEpoch: '', draftKey: 'journal:j-1' })
+    ).rejects.toMatchObject({ code: 'stale_epoch' })
+    expect((await database.drafts.get(key))?.value).toEqual({ input: '待提交草稿' })
+    expect((await repo.snapshot()).transactions.map((item) => [item.id, item.note])).toEqual([['tx-1', '原账目']])
+
+    // 模拟同页清演示（clearLedger）后旧回调失效，重新 readDraft 获取新代次后可立即继续输入、清空、撤销和入账
+    await repo.clearLedger()
+    expect(await repo.saveDraft(key, { input: '清库前晚到回调' }, epoch1)).toBe(false)
+    expect(await repo.clearDraft(key, epoch1)).toBe(false)
+    const { value: afterClear, epoch: epoch2 } = await repo.readDraft(key)
+    expect(afterClear).toBeUndefined()
+    expect(epoch2).not.toBe(epoch1)
+    expect(await repo.saveDraft(key, { input: '清演示后新写 18 元' }, epoch2)).toBe(true)
+    expect(await repo.clearDraft(key, epoch2)).toBe(true)
+    expect(await repo.restoreDraftIfEmpty(key, { input: '清演示后新写 18 元' }, epoch2)).toBe(true)
+    expect(await repo.putBatch([makeTx('tx-after-clear', '清演示后入账', 300)], [], 'after-clear', [], { key, expectedEpoch: epoch2 })).toBe(1)
+    expect((await database.drafts.get(key))).toBeUndefined()
+    expect((await repo.snapshot()).transactions.map((item) => item.id)).toEqual(['tx-after-clear'])
   })
 })

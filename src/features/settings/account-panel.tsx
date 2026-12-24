@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { useApp } from '../../app-context'
 import { Button, Card, Pick, Row, submit } from '../../components/kit'
+import { LedgerRuleError, snapshotEpoch } from '../../db/repository'
 import { account, AccountError, type AccountErrorCode, type LoginChoice, type LoginResult } from '../../domain/sync/account'
 import { cloudSync } from '../../domain/sync/cloudSync'
 import { qrDataUrl } from '../../domain/sync/qrTransfer'
@@ -46,24 +47,33 @@ let flow: {
   /** 刚注册完、还没点「我已经存好」的那本账的恢复码 */
   recovery: string
   who: { code: string; name: string | null } | null
-  choice: { result: Choice; reset: boolean } | null
+  choice: { result: Choice; reset: boolean; epoch: string } | null
 } = { busy: '', recovery: '', who: null, choice: null }
+let flowEpoch = 0
 const listeners = new Set<() => void>()
 const setFlow = (patch: Partial<typeof flow>) => { flow = { ...flow, ...patch }; listeners.forEach((listener) => listener()) }
 const subscribe = (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener) } }
 
+/** 忘 PIN 清本机时重置内存里的账号流程与未完成 choice，并让在途请求结果作废。 */
+export function resetAccountFlow(): void {
+  flowEpoch++
+  flow = { busy: '', recovery: '', who: null, choice: null }
+  listeners.forEach((listener) => listener())
+}
+
 /** 同一时间只做一件事，连点和两个入口一起点都拦得住。 */
 export async function exclusive(busy: Exclude<Busy, ''>, work: () => Promise<void>): Promise<void> {
   if (flow.busy) return
+  const epoch = flowEpoch
   setFlow({ busy })
-  try { await work() } finally { setFlow({ busy: '' }) }
+  try { await work() } finally { if (flowEpoch === epoch) setFlow({ busy: '' }) }
 }
 
 const EMPTY = { name: '', password: '', again: '', setupCode: '', recoveryCode: '' }
 export type Mode = 'login' | 'register' | 'forgot'
 
 export function useAccount() {
-  const { syncState, refresh, toast } = useApp()
+  const { snapshot, syncState, refresh, toast } = useApp()
   const { busy, recovery, who, choice } = useSyncExternalStore(subscribe, () => flow)
   const [fields, setFields] = useState(EMPTY)
   const [mode, setMode] = useState<Mode>('login')
@@ -79,9 +89,10 @@ export function useAccount() {
   useEffect(() => {
     if (!code || busy) return
     let alive = true
+    const epoch = flowEpoch
     account.currentUsername().then(
-      (name) => { if (alive) { setFlow({ who: { code, name } }); setLookupError('') } },
-      (failure: unknown) => { if (alive) setLookupError(failure instanceof AccountError && failure.code === 'offline' ? '现在连不上服务器，查不到用户名。账目照常记，连上后会再查。' : `暂时查不到用户名。${explain(failure)}`) }
+      (name) => { if (alive && flowEpoch === epoch) { setFlow({ who: { code, name } }); setLookupError('') } },
+      (failure: unknown) => { if (alive && flowEpoch === epoch) setLookupError(failure instanceof AccountError && failure.code === 'offline' ? '现在连不上服务器，查不到用户名。账目照常记，连上后会再查。' : `暂时查不到用户名。${explain(failure)}`) }
     )
     return () => { alive = false }
   }, [code, busy, retry, attempt])
@@ -94,14 +105,16 @@ export function useAccount() {
     setError('两遍密码不一样，重新输一下。')
     return true
   }
-  const act = (name: Exclude<Busy, ''>, work: () => Promise<void>, failed: (failure: unknown) => void = (failure) => setError(explain(failure))) =>
+  const act = (name: Exclude<Busy, ''>, work: (epoch: number) => Promise<void>, failed: (failure: unknown) => void = (failure) => setError(explain(failure))) =>
     exclusive(name, async () => {
+      const epoch = flowEpoch
       setError('')
-      try { await work() } catch (failure) { failed(failure) }
+      try { await work(epoch) } catch (failure) { if (flowEpoch === epoch) failed(failure) }
     })
 
-  const finish = async (result: LoginResult, reset: boolean) => {
-    if (result.status === 'choice_required') { setFlow({ choice: { result, reset } }); return }
+  const finish = async (result: LoginResult, reset: boolean, epoch: number) => {
+    if (flowEpoch !== epoch) return
+    if (result.status === 'choice_required') { setFlow({ choice: { result, reset, epoch: snapshotEpoch(snapshot) } }); return }
     setFlow({ choice: null, who: { code: cloudSync.getState().syncCode!, name: result.username } })
     clear()
     await refresh()
@@ -111,8 +124,9 @@ export function useAccount() {
   const create = async (kind: 'register' | 'setup') => {
     if (mismatch()) return
     const had = syncState.enabled
-    await act(kind, async () => {
+    await act(kind, async (epoch) => {
       const made = await account.register(fields.name, fields.password, had ? '' : fields.setupCode)
+      if (flowEpoch !== epoch) return
       setFlow({ recovery: made.recoveryCode, who: { code: made.recoveryCode, name: made.username } })
       clear()
       await refresh()
@@ -136,11 +150,11 @@ export function useAccount() {
     lookUp: () => setAttempt((n) => n + 1),
     stored: () => setFlow({ recovery: '' }),
     cancel: () => { setFlow({ choice: null }); setError(''); set({ password: '', again: '' }) },
-    login: () => act('login', async () => finish(await account.login(fields.name, fields.password), false)),
+    login: () => act('login', async (epoch) => finish(await account.login(fields.name, fields.password), false, epoch)),
     register: () => create('register'),
     setup: () => create('setup'),
-    reset: () => mismatch() ? Promise.resolve() : act('reset', async () => finish(await account.resetPassword(fields.name, fields.recoveryCode, fields.password), true)),
-    proceed: (selection: LoginChoice) => act(selection, async () => { if (flow.choice) await finish(await flow.choice.result.proceed(selection), flow.choice.reset) })
+    reset: () => mismatch() ? Promise.resolve() : act('reset', async (epoch) => finish(await account.resetPassword(fields.name, fields.recoveryCode, fields.password), true, epoch)),
+    proceed: (selection: LoginChoice) => act(selection, async (epoch) => { if (flow.choice) await finish(await flow.choice.result.proceed(selection), flow.choice.reset, epoch) })
   }
 }
 
@@ -276,13 +290,28 @@ export function RecoveryStep({ flow }: { flow: AccountFlow }) {
 }
 
 export function ChoiceCard({ flow }: { flow: AccountFlow }) {
-  const { snapshot, refresh, toast } = useApp()
+  const { refresh, toast } = useApp()
   const [confirming, setConfirming] = useState(false)
-  const { result, reset } = flow.choice!
-  const busy = Boolean(flow.busy)
+  const [exporting, setExporting] = useState(false)
+  const { result, reset, epoch: sourceEpoch } = flow.choice!
+  const busy = Boolean(flow.busy) || exporting
   const exportZip = async () => {
-    try { await saveZip(snapshot); await refresh(); toast('ZIP 已导出，图片在里面') }
-    catch (error) { toast(reason(error, 'ZIP 没有导出来')) }
+    if (busy) return
+    setExporting(true)
+    try {
+      const saved = await saveZip({ expectedEpoch: sourceEpoch })
+      if (!saved) { flow.cancel(); await refresh(); toast('账本已在别处更换，请刷新后重新操作'); return }
+      await refresh()
+      toast('ZIP 已导出，图片在里面')
+    } catch (error) {
+      if (error instanceof LedgerRuleError && error.code === 'stale_epoch') {
+        flow.cancel()
+        await refresh()
+        toast('账本已在别处更换，请刷新后重新操作')
+        return
+      }
+      toast(reason(error, 'ZIP 没有导出来'))
+    } finally { setExporting(false) }
   }
   return <Step><Card title={confirming ? '确定替换这台上的账？' : '这台设备上有另一份账'}>
     {confirming ? <>
@@ -290,7 +319,7 @@ export function ChoiceCard({ flow }: { flow: AccountFlow }) {
       <p className="acct-say">先导出一份 ZIP：账目、记事、照片都在里面，草稿不在。</p>
       <div className="do-row">
         <Button disabled={busy} onClick={() => void exportZip()}>导出 ZIP</Button>
-        <Button kind="danger" disabled={busy} aria-busy={flow.busy === 'replace'} onClick={() => void flow.proceed('replace')}>{flow.busy === 'replace' ? '替换中…' : '确认替换'}</Button>
+        <Button kind="danger" disabled={busy} aria-busy={flow.busy === 'replace'} onClick={() => { if (!exporting) void flow.proceed('replace') }}>{flow.busy === 'replace' ? '替换中…' : '确认替换'}</Button>
         <Button kind="ghost" disabled={busy} onClick={() => setConfirming(false)}>返回</Button>
       </div>
     </> : <>
