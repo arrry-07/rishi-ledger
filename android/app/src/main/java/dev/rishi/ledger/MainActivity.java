@@ -29,8 +29,8 @@ public class MainActivity extends BridgeActivity {
     private static final String KEY_DARK = "dark";
 
     // 默认与纸本主题一致，避免冷启动瞬间闪出系统默认底色
-    private static final int DEFAULT_STATUS_COLOR = Color.parseColor("#f4f0e8");
-    private static final int DEFAULT_NAV_COLOR = Color.parseColor("#fdfbf7");
+    private static final int DEFAULT_STATUS_COLOR = Color.parseColor("#faf7f2");
+    private static final int DEFAULT_NAV_COLOR = Color.parseColor("#ffffff");
 
     private int lastStatusColor = DEFAULT_STATUS_COLOR;
     private int lastNavColor = DEFAULT_NAV_COLOR;
