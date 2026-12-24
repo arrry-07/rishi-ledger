@@ -117,8 +117,7 @@ export default function App() {
   }, [refresh])
 
   useEffect(() => {
-    repository.seedDemo()
-      .then(() => repository.ensureBasics())
+    repository.ensureBasics()
       .then(async () => { knownWipeEpoch.current = await repository.getLocalWipeEpoch() })
       .then(refresh)
       .then(() => cloudSync.init())
