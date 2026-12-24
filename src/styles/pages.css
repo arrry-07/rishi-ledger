@@ -12,10 +12,10 @@
 .cwd, .cg { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; }
 .cwd div { font-size: var(--t-md); color: var(--mu); padding: 2px 9px 8px; }
 /* 没花钱的日子留一个浅格子；花了钱按多少加深蓝色 */
-.cc { width: 100%; aspect-ratio: 1 / .8; max-height: 124px; border-radius: var(--r-ctl); padding: 9px 10px; display: flex; flex-direction: column; justify-content: space-between; position: relative; border: 1px solid var(--ln); background: color-mix(in oklab, var(--mu) calc(6% * var(--heat)), var(--sf)); transition: transform .12s, border-color .15s; }
-.cc.out { background: color-mix(in oklab, var(--chart) calc(1% * var(--p, 0) * var(--heat)), var(--sf)); }
+.cc { width: 100%; aspect-ratio: 1 / .8; max-height: 124px; border-radius: var(--r-ctl); padding: 9px 10px; display: flex; flex-direction: column; justify-content: space-between; position: relative; border: 1px solid var(--ln); background-color: var(--sf); background-image: linear-gradient(rgba(var(--mu-rgb), calc(0.06 * var(--heat))), rgba(var(--mu-rgb), calc(0.06 * var(--heat)))); transition: transform .12s, border-color .15s; }
+.cc.out { background-color: var(--sf); background-image: linear-gradient(rgba(var(--chart-rgb), calc(0.01 * var(--p, 0) * var(--heat))), rgba(var(--chart-rgb), calc(0.01 * var(--p, 0) * var(--heat)))); }
 /* 夜读底色深，改用更饱和的 --chart2 乘 1.85；墨色字对比仍在 5.7 以上 */
-[data-look='night'] .cc.out { background: color-mix(in oklab, var(--chart2) calc(1.85% * var(--p, 0) * var(--heat)), var(--sf)); }
+[data-look='night'] .cc.out { background-color: var(--sf); background-image: linear-gradient(rgba(var(--chart2-rgb), calc(0.0185 * var(--p, 0) * var(--heat))), rgba(var(--chart2-rgb), calc(0.0185 * var(--p, 0) * var(--heat)))); }
 .cc:active { transform: scale(.98); }
 @media (hover: hover) { .cc:hover { border-color: var(--ctl); } }
 .cc.off { opacity: .5; }
@@ -30,8 +30,8 @@
 /* 绿点是收入，收得越多点越大 */
 .cc .marks i.got, .leg i.got { width: calc(5.5px + var(--q, 28) * .06px); height: calc(5.5px + var(--q, 28) * .06px); background: var(--in); }
 .leg { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; color: var(--mu); font-size: var(--t-md); margin-top: 14px; }
-.leg .grad { width: 120px; height: 10px; border-radius: var(--rad-bar); border: 1px solid var(--ln); background: linear-gradient(90deg, color-mix(in oklab, var(--chart) calc(15% * var(--heat)), var(--sf)), color-mix(in oklab, var(--chart) calc(46% * var(--heat)), var(--sf))); }
-[data-look='night'] .leg .grad { background: linear-gradient(90deg, color-mix(in oklab, var(--chart2) calc(28% * var(--heat)), var(--sf)), color-mix(in oklab, var(--chart2) calc(85% * var(--heat)), var(--sf))); }
+.leg .grad { width: 120px; height: 10px; border-radius: var(--rad-bar); border: 1px solid var(--ln); background-color: var(--sf); background-image: linear-gradient(90deg, rgba(var(--chart-rgb), calc(0.15 * var(--heat))), rgba(var(--chart-rgb), calc(0.46 * var(--heat)))); }
+[data-look='night'] .leg .grad { background-color: var(--sf); background-image: linear-gradient(90deg, rgba(var(--chart2-rgb), calc(0.28 * var(--heat))), rgba(var(--chart2-rgb), calc(0.85 * var(--heat)))); }
 .leg > span:nth-child(n + 4) { display: inline-flex; align-items: center; gap: 5px; margin-left: 10px; }
 .cal-meta { margin-top: 6px; }
 
@@ -136,7 +136,7 @@
 .tags button[aria-expanded] { color: var(--mu); }
 [data-look='swiss'] .tags button[aria-pressed='true'] { background: var(--ink); color: var(--bg); }
 .tl { position: relative; --axis: 72px; }
-.tl::before { content: ''; position: absolute; left: var(--axis); top: 24px; bottom: 0; width: 1px; background: color-mix(in oklab, var(--ink) 30%, var(--ln)); }
+.tl::before { content: ''; position: absolute; left: var(--axis); top: 24px; bottom: 0; width: 1px; background: var(--edge); }
 .tlm { position: relative; padding: 14px 0 0 calc(var(--axis) + 26px); display: flex; justify-content: space-between; align-items: baseline; }
 .tlm h2 { font-size: var(--t-sub); }
 .tlm span { font-size: var(--t-md); color: var(--mu); }
@@ -156,8 +156,8 @@
 .tday .dsum { font-size: var(--t-sm); color: var(--mu); padding: 8px 0 10px; }
 /* 心情格：固定图表蓝的深浅，没记录画空心 */
 .mg { display: grid; margin-top: 12px; grid-auto-flow: column; grid-template-columns: repeat(12, minmax(0, 1fr)); grid-template-rows: repeat(7, auto); gap: 4px; }
-.mg button, .mlegend i { border-radius: 3px; background: color-mix(in oklab, var(--chart) calc(1% * var(--p, 0)), var(--sf2)); }
-.mg button.blank, .mlegend i.blank { background: none; border: 1px solid color-mix(in oklab, var(--ctl) 55%, var(--sf)); }
+.mg button, .mlegend i { border-radius: 3px; background-color: var(--sf2); background-image: linear-gradient(rgba(var(--chart-rgb), calc(0.01 * var(--p, 0))), rgba(var(--chart-rgb), calc(0.01 * var(--p, 0)))); }
+.mg button.blank, .mlegend i.blank { background: none; border: 1px solid rgba(var(--ctl-rgb), .55); }
 .mg button { aspect-ratio: 1; }
 .mg button.tdy { outline: 2px solid var(--ac); outline-offset: 1px; }
 .mg button:disabled { opacity: 0; }
@@ -224,3 +224,16 @@
 .import-help { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--ln); font-size: var(--t-md); color: var(--mu); }
 .import-help summary { cursor: pointer; color: var(--deep); font-weight: 500; padding: 6px 0; }
 .import-help ol { margin-top: 6px; padding-left: 20px; list-style: decimal; display: grid; gap: 4px; }
+@media (max-width: 400px) {
+  .rpt .sm { font-size: var(--t-sm); text-wrap: pretty; }
+}
+@supports (background: color-mix(in oklab, #000 50%, #fff)) {
+  .cc { background: color-mix(in oklab, var(--mu) calc(6% * var(--heat)), var(--sf)); }
+  .cc.out { background: color-mix(in oklab, var(--chart) calc(1% * var(--p, 0) * var(--heat)), var(--sf)); }
+  [data-look='night'] .cc.out { background: color-mix(in oklab, var(--chart2) calc(1.85% * var(--p, 0) * var(--heat)), var(--sf)); }
+  .leg .grad { background: linear-gradient(90deg, color-mix(in oklab, var(--chart) calc(15% * var(--heat)), var(--sf)), color-mix(in oklab, var(--chart) calc(46% * var(--heat)), var(--sf))); }
+  [data-look='night'] .leg .grad { background: linear-gradient(90deg, color-mix(in oklab, var(--chart2) calc(28% * var(--heat)), var(--sf)), color-mix(in oklab, var(--chart2) calc(85% * var(--heat)), var(--sf))); }
+  .tl::before { background: color-mix(in oklab, var(--ink) 30%, var(--ln)); }
+  .mg button, .mlegend i { background: color-mix(in oklab, var(--chart) calc(1% * var(--p, 0)), var(--sf2)); }
+  .mg button.blank, .mlegend i.blank { background: none; border-color: color-mix(in oklab, var(--ctl) 55%, var(--sf)); }
+}

@@ -44,17 +44,43 @@ function load(): Look {
 const systemDark = () => matchMedia('(prefers-color-scheme: dark)')
 export function resolveSkin(skin: Skin): Exclude<Skin, 'auto'> { return skin === 'auto' ? (systemDark().matches ? 'night' : 'paper') : skin }
 
+const SKIN_BASE: Record<Exclude<Skin, 'auto'>, { ink: string; sf: string }> = {
+  paper: { ink: '#1b1813', sf: '#fdfbf7' },
+  swiss: { ink: '#000000', sf: '#ffffff' },
+  night: { ink: '#f3eddf', sf: '#211e18' }
+}
+const HEX6 = /^#[0-9a-f]{6}$/i
+const parseHex = (hex: string): [number, number, number] => [parseInt(hex.slice(1, 3), 16), parseInt(hex.slice(3, 5), 16), parseInt(hex.slice(5, 7), 16)]
+const hexOr = (value: string, fallback: string) => HEX6.test(value) ? value : fallback
+export function hexRgb(hex: string): string { return parseHex(hex).join(', ') }
+export function mixHex(a: string, b: string, weightA: number): string {
+  const [ar, ag, ab] = parseHex(a)
+  const [br, bg, bb] = parseHex(b)
+  const blend = (x: number, y: number) => Math.round(x * weightA + y * (1 - weightA)).toString(16).padStart(2, '0')
+  return `#${blend(ar, br)}${blend(ag, bg)}${blend(ab, bb)}`
+}
+
 function apply(look: Look): void {
   const root = document.documentElement
   const skin = resolveSkin(look.skin)
   root.dataset.look = skin
-  const accent = ACCENTS[accentIndex(look.accent)]
-  const color = skin === 'night' ? accent.dark : accent.light
-  // 深一档和浅底由 looks.css 从 --pick 算出来
-  if (color) { root.dataset.accent = String(look.accent); root.style.setProperty('--pick', color) }
-  else { delete root.dataset.accent; root.style.removeProperty('--pick') }
   for (const key of ['rs', 'fs', 'gap'] as const) root.style.setProperty(`--${key}`, String(look[key]))
   const styles = getComputedStyle(root)
+  const accent = ACCENTS[accentIndex(look.accent)]
+  const color = skin === 'night' ? accent.dark : accent.light
+  // 深一档和浅底先写兜底色值，现代浏览器由 looks.css 的 @supports 升级回 color-mix
+  if (color) {
+    const ink = hexOr(styles.getPropertyValue('--ink').trim(), SKIN_BASE[skin].ink)
+    const sf = hexOr(styles.getPropertyValue('--sf').trim(), SKIN_BASE[skin].sf)
+    root.dataset.accent = String(look.accent)
+    root.style.setProperty('--pick', color)
+    root.style.setProperty('--pick-rgb', hexRgb(color))
+    root.style.setProperty('--pick-deep', mixHex(color, ink, .82))
+    root.style.setProperty('--pick-wash', mixHex(color, sf, .14))
+  } else {
+    delete root.dataset.accent
+    for (const prop of ['--pick', '--pick-rgb', '--pick-deep', '--pick-wash']) root.style.removeProperty(prop)
+  }
   const bg = styles.getPropertyValue('--bg').trim()
   const sf = styles.getPropertyValue('--sf').trim()
   // 和 looks.css 里的 color-scheme 一致

@@ -11,7 +11,10 @@
 .ix .v { text-align: right; font-size: var(--t-md); color: var(--mu); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ix .v.bad { color: var(--bad); font-weight: 500; }
 .ix > .icon { width: 16px; color: var(--ctl); }
-@media (hover: hover) { .ix:hover { background: color-mix(in oklab, var(--sf2) 45%, var(--sf)); } }
+@media (hover: hover) { .ix:hover { background: rgba(var(--sf2-rgb), .45); } }
+@supports (background: color-mix(in oklab, #000 50%, #fff)) {
+  @media (hover: hover) { .ix:hover { background: color-mix(in oklab, var(--sf2) 45%, var(--sf)); } }
+}
 .ix:active { background: var(--sf2); transition-duration: 0s; }
 .ix[aria-current] { background: var(--wash); }
 .ix[aria-current] b { font-weight: 600; color: var(--deep); }

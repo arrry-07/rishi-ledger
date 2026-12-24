@@ -33,6 +33,15 @@
   --bad: #b3261e;
   --chart: #2d62ba;
   --chart2: #a3bce6;
+  --mu-rgb: 92, 85, 72;
+  --ctl-rgb: 140, 129, 109;
+  --sf2-rgb: 236, 230, 218;
+  --ac0-rgb: 45, 98, 186;
+  --bad-rgb: 179, 38, 30;
+  --chart-rgb: 45, 98, 186;
+  --chart2-rgb: 163, 188, 230;
+  --toast-btn: rgba(244, 240, 232, .18);
+  --toast-line: rgba(244, 240, 232, .18);
   --c-food: #af7242;
   --c-social: #8e4864;
   --c-digital: #6b73b4;
@@ -79,6 +88,15 @@
   --bad: #cc1b13;
   --chart: #1f5fd0;
   --chart2: #a9c1f2;
+  --mu-rgb: 64, 64, 64;
+  --ctl-rgb: 111, 111, 111;
+  --sf2-rgb: 239, 239, 239;
+  --ac0-rgb: 0, 0, 0;
+  --bad-rgb: 204, 27, 19;
+  --chart-rgb: 31, 95, 208;
+  --chart2-rgb: 169, 193, 242;
+  --toast-btn: rgba(255, 255, 255, .18);
+  --toast-line: rgba(255, 255, 255, .18);
   --c-food: #6f3f0a;
   --c-social: #db4494;
   --c-digital: #694edf;
@@ -124,6 +142,15 @@
   --bad: #f28b7a;
   --chart: #86acea;
   --chart2: #46699f;
+  --mu-rgb: 184, 174, 155;
+  --ctl-rgb: 130, 120, 102;
+  --sf2-rgb: 46, 42, 34;
+  --ac0-rgb: 134, 172, 234;
+  --bad-rgb: 242, 139, 122;
+  --chart-rgb: 134, 172, 234;
+  --chart2-rgb: 70, 105, 159;
+  --toast-btn: rgba(23, 21, 16, .18);
+  --toast-line: rgba(23, 21, 16, .18);
   --c-food: #ab6f3e;
   --c-social: #a8467a;
   --c-digital: #7178ba;
@@ -147,14 +174,22 @@
 :root,
 [data-look] {
   --ac: var(--ac0);
+  --ac-rgb: var(--ac0-rgb);
   --r-card: calc(var(--rad) * var(--rs));
   --r-ctl: calc(var(--rad-ctl) * var(--rs));
   --r-say: calc(var(--rad-say) * var(--rs));
 }
 
-/* 选了强调色：主色由 look.ts 写成 --pick，深浅两档跟着算 */
+/* 选了强调色：主色和兜底深浅档由 look.ts 写入，现代浏览器用 color-mix 升级 */
 :root[data-accent] {
   --ac: var(--pick);
-  --deep: color-mix(in oklab, var(--pick) 82%, var(--ink));
-  --wash: color-mix(in oklab, var(--pick) 14%, var(--sf));
+  --ac-rgb: var(--pick-rgb, var(--ac0-rgb));
+  --deep: var(--pick-deep, var(--pick));
+  --wash: var(--pick-wash, var(--sf2));
+}
+@supports (color: color-mix(in oklab, #000 50%, #fff)) {
+  :root[data-accent] {
+    --deep: color-mix(in oklab, var(--pick) 82%, var(--ink));
+    --wash: color-mix(in oklab, var(--pick) 14%, var(--sf));
+  }
 }

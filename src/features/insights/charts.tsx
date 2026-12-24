@@ -65,7 +65,7 @@ export function DailyChart({ points, mode, month, legend }: { points: DayPoint[]
     return () => document.removeEventListener('pointerdown', away)
   }, [hover, ref])
   const height = 220
-  const top = 34
+  const top = 42
   const base = height - 24
   const step = width / points.length
   const past = points.filter((item) => item.past)
@@ -116,11 +116,11 @@ export function DailyChart({ points, mode, month, legend }: { points: DayPoint[]
                 const shown = at > 0 && tall > 4 ? tall - 2 : tall
                 return at === item.parts.length - 1 ? <path key={part.id} d={capped(x, floor, step * .68, shown)} style={{ fill: part.color }} /> : <rect key={part.id} x={x} y={floor} width={step * .68} height={shown} style={{ fill: part.color }} />
               })}
-              {item.income > 0 && <circle cx={index * step + step / 2} cy={12} r={Math.min(5, step * .28)} style={{ fill: 'var(--in)' }} />}
+              {item.income > 0 && <circle cx={index * step + step / 2} cy={9} r={Math.min(5, step * .28)} style={{ fill: 'var(--in)' }} />}
               {item.today && <rect x={x} y={base + 2} width={step * .68} height={2.5} rx={1} style={{ fill: 'var(--ac)' }} />}
             </g>
           })}
-          {peak && <text x={Math.min(width - 18, Math.max(18, (peak.day - 1) * step + step / 2))} y={Math.max(16, base - bar(peak.expense) - 6)} textAnchor="middle" className="over">{wholeYuan(peak.expense)}</text>}
+          {peak && <text x={Math.min(width - 18, Math.max(18, (peak.day - 1) * step + step / 2))} y={Math.max(24, base - bar(peak.expense) - 6)} textAnchor="middle" className="over">{wholeYuan(peak.expense)}</text>}
           {average > 0 && <><line x1={0} x2={width} y1={base - bar(average)} y2={base - bar(average)} style={{ stroke: 'var(--ink)', strokeDasharray: '3 4', opacity: .55 }} /><text x={width - 2} y={base - bar(average) - 6} textAnchor="end" className="over">日均 {yuan(average)}</text></>}
         </> : past.length > 0 && <>
           <line x1={0} x2={width} y1={maxY} y2={maxY} style={{ stroke: 'var(--ln)', strokeDasharray: '3 4' }} />

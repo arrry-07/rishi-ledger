@@ -27,7 +27,7 @@ import { addDays, shiftMonth, todayISO } from './lib/date'
 import { qty } from './lib/format'
 import { buildIndex } from './lib/ledger'
 import { resolveSkin, SKINS, useLook, type Look } from './lib/look'
-import { registerAndroidBackButton } from './lib/nativeAndroid'
+import { isNativeAndroid, registerAndroidBackButton } from './lib/nativeAndroid'
 import { dismissed, enqueueNotice, expireNotice, expireNoticeFeedback, feedbackMessage, type Notice } from './lib/notice'
 import { readPlace } from './lib/route'
 import { NARROW, settleDetail } from './lib/settingsHistory'
@@ -352,7 +352,7 @@ export default function App() {
     return () => window.removeEventListener('keydown', listener)
   }, [go, locked, nextSkin, openDay, route, write])
 
-  if (failure) return <div className="loading" role="alert"><div className="fail-box"><h1>账本暂时打不开</h1><p className="mu">先别清除网站数据，账本可能还在。试着重新打开页面。</p><Button kind="pri" onClick={() => location.reload()}>重新打开</Button><details className="sm mu"><summary>查看错误详情</summary><p>{failure}</p></details></div></div>
+  if (failure) return <div className="loading" role="alert"><div className="fail-box"><h1>账本暂时打不开</h1><p className="mu">{isNativeAndroid() ? '先别清除应用数据，账本可能还在。试着重新打开应用。' : '先别清除网站数据，账本可能还在。试着重新打开页面。'}</p><Button kind="pri" onClick={() => location.reload()}>重新打开</Button><details className="sm mu"><summary>查看错误详情</summary><p>{failure}</p></details></div></div>
   if (!context || locked === null) return <div className="loading">日拾正在翻开今天</div>
 
   const here = (item: Route) => route === item ? 'page' as const : undefined

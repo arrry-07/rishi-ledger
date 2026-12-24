@@ -2,6 +2,7 @@ import { LedgerSizeError, MAX_ARCHIVE_BYTES, MAX_LEDGER_BYTES } from '../domain/
 import type { AppMetaRecord, LedgerSnapshot } from '../domain/types'
 import { daysBetween, toISO } from './date'
 import { qty } from './format'
+import { isNativeAndroid } from './nativeAndroid'
 
 /** 恢复前先看文件大小，超了抛 LedgerSizeError：JSON 全是文字，上限比带照片的 ZIP 小。 */
 export function checkBackupSize(bytes: number, zipped: boolean): void {
@@ -38,5 +39,5 @@ export function backupAlert(snapshot: LedgerSnapshot, now = Date.now(), synced =
   if (!ownDates.length) return { days, stale: false, label, message: null }
   const today = toISO(new Date(now))
   const stale = daysBetween(ownDates[0], today) >= STALE_DAYS
-  return { days, stale, label, message: stale ? `还没有备份过${synced ? `。${photos}` : '，数据只在这个浏览器里。'}` : null }
+  return { days, stale, label, message: stale ? `还没有备份过${synced ? `。${photos}` : isNativeAndroid() ? '，数据只在这台设备上。' : '，数据只在这个浏览器里。'}` : null }
 }

@@ -9,7 +9,7 @@
 [data-look='swiss'] .paper > * { font: 400 var(--t-num)/1.75 var(--body); }
 .paper textarea { position: relative; background: none; resize: none; outline: none; overflow: hidden; display: block; }
 .mirror { color: transparent; pointer-events: none; }
-.mirror mark { background: color-mix(in oklab, var(--ac) 17%, transparent); border-radius: min(4px, var(--r-ctl)); color: transparent; }
+.mirror mark { background: rgba(var(--ac-rgb), .17); border-radius: min(4px, var(--r-ctl)); color: transparent; }
 .bar { display: flex; align-items: center; gap: 2px; margin: 4px -4px 0; font-size: var(--t-md); }
 .bar .btn { margin-left: auto; }
 .bar .quiet { margin-left: 4px; margin-right: 24px; }
@@ -84,7 +84,7 @@
 .tx .meta { display: block; font-size: var(--t-sm); color: var(--mu); }
 .amt { font: var(--num-w) var(--t-num)/1.4 var(--num); font-variant-numeric: tabular-nums lining-nums; text-align: right; white-space: nowrap; }
 .fresh { position: relative; isolation: isolate; }
-.fresh::after { content: ''; position: absolute; inset: 0 -10px; border-radius: var(--r-ctl); z-index: -1; pointer-events: none; background: color-mix(in oklab, var(--ac) 20%, transparent); animation: fresh 1.6s ease forwards; }
+.fresh::after { content: ''; position: absolute; inset: 0 -10px; border-radius: var(--r-ctl); z-index: -1; pointer-events: none; background: rgba(var(--ac-rgb), .2); animation: fresh 1.6s ease forwards; }
 /* 图标像盖章一样落下 */
 .fresh .tile .icon { animation: stamp .22s var(--ease) .06s backwards; }
 @keyframes stamp { from { opacity: 0; transform: scale(1.2); } }
@@ -145,5 +145,9 @@
   .jr { grid-template-columns: minmax(0, 1fr) 44px; }
   .jr .ttl { min-height: 44px; }
   .mini { min-height: 44px; }
-  .say:not(.bare) :is(.review, .review-out) footer { bottom: calc(61px + env(safe-area-inset-bottom, 0px)); border-radius: 0; }
+  .say:not(.bare) :is(.review, .review-out) footer { position: static; border-radius: 0 0 var(--r-say) var(--r-say); }
+}
+@supports (background: color-mix(in oklab, #000 50%, #fff)) {
+  .mirror mark { background: color-mix(in oklab, var(--ac) 17%, transparent); }
+  .fresh::after { background: color-mix(in oklab, var(--ac) 20%, transparent); }
 }

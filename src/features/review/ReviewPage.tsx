@@ -11,6 +11,7 @@ import { cssVars } from '../../lib/css'
 import { addDays, dayLabel, daysInMonth, monthLabel, shiftMonth, todayISO, toISO, WEEKDAYS, weekday } from '../../lib/date'
 import { qty, yuan } from '../../lib/format'
 import { flow, MOODS } from '../../lib/ledger'
+import { isNativeAndroid } from '../../lib/nativeAndroid'
 import { echoNote, echoTitle } from '../today/figures'
 
 const ALL = ''
@@ -135,7 +136,7 @@ export function ReviewPage() {
         <MoodGrid />
         <Echo />
         <Card title="照片" extra={latest.length > 0 && <span className="mu sm">{qty(latest.length, '张')}</span>}>
-          {latest.length ? <PhotoStrip className="wall" ids={latest.slice(0, 9).map((item) => item.id)} gallery={latest.map((item) => item.id)} /> : <p className="mu">给记事加上图片，会收在这里。图片先压缩，再存进这个浏览器，不会上传。</p>}
+          {latest.length ? <PhotoStrip className="wall" ids={latest.slice(0, 9).map((item) => item.id)} gallery={latest.map((item) => item.id)} /> : <p className="mu">给记事加上图片，会收在这里。图片先压缩，再存进{isNativeAndroid() ? '这台设备' : '这个浏览器'}，不会上传。</p>}
           <p className="foot-note">用「成长」「人与人」「远方」这样的标签，以后更容易找回这些片段。</p>
         </Card>
       </aside>
