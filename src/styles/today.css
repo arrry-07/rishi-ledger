@@ -94,9 +94,31 @@
   .today { gap: calc(14px * var(--gap)) 0; }
 }
 @media (max-width: 600px) {
-  .sidecol { grid-template-columns: minmax(0, 1fr); }
+  .today { gap: calc(10px * var(--gap)) 0; }
+  .today > .feed, .today .day { gap: calc(9px * var(--gap)); }
+  .demo { gap: 8px; font-size: var(--t-sm); padding: 3px 6px 3px 12px; min-height: 34px; }
+  .demo button { min-height: 30px; padding: 0 8px; font-size: var(--t-sm); }
+  .head { column-gap: 10px; padding: 2px 2px 0; }
+  .head .bigday { font-size: 3.45rem; line-height: .82; padding: 2px 4px 2px 0; }
+  [data-look='swiss'] .head .bigday { padding-top: 4px; }
+  .head h1 { font-size: var(--t-sub); line-height: 1.2; }
+  .head .on { font-size: var(--t-sm); line-height: 1.35; }
+  .head .step { margin: -4px -6px 0 0; }
+  .head .moods { margin-top: 6px; padding: 1px 10px; font-size: var(--t-xs); }
+  .moods button { width: 36px; height: 36px; }
+  .moods svg { width: 18px; height: 18px; }
+  .head input.dline { height: 36px; padding: 4px 4px; margin-top: 4px; font-size: var(--t-base); }
+  @supports (-webkit-touch-callout: none) {
+    .head input.dline { font-size: max(16px, var(--t-name)); }
+  }
+  .notice { min-height: 40px; padding: 3px 0; }
+  .sum { padding: 8px 0 2px; gap: 4px 16px; }
+  .more { min-height: 36px; }
+  .sidecol { grid-template-columns: minmax(0, 1fr); gap: calc(10px * var(--gap)); }
+  .sidecol .card { padding: calc(12px * var(--gap)) 14px; }
+  .wk { height: 104px; }
 }
 @media (max-width: 400px) {
-  .demo { gap: 6px; font-size: var(--t-sm); padding: 4px 6px 4px 12px; }
+  .demo { gap: 6px; font-size: var(--t-sm); padding: 3px 6px 3px 10px; }
   .demo button { padding: 0 6px; }
 }

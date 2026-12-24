@@ -158,3 +158,38 @@
   #set-repeat .srow.has-tile.wide { grid-template-columns: 34px minmax(0, 1fr); }
   #set-repeat .srow.has-tile.wide > .ctl { grid-column: 2; }
 }
+@media (max-width: 600px) {
+  .idx h1 { margin: 2px 0 4px 2px; font-size: var(--t-sub); }
+  .idx h2 { margin: 10px 0 4px 4px; font-size: var(--t-xs); }
+  .idx .card.alone { margin-top: 10px; }
+  .ix { grid-template-columns: 28px auto minmax(0, 1fr) 14px; gap: 0 10px; min-height: 46px; padding: calc(3px * var(--gap)) 12px; }
+  .ix + .ix::before { inset: 0 0 auto 50px; }
+  .ix .tile { width: 28px; height: 28px; }
+  .ix .tile .icon { width: 20px; height: 20px; }
+  .ix .v { font-size: var(--t-sm); }
+  .ix > .icon { width: 14px; height: 14px; }
+  .det { gap: calc(10px * var(--gap)); }
+  .up { min-height: 34px; margin: -2px 0 -4px; font-size: var(--t-md); }
+  .det .title { grid-template-columns: 34px minmax(0, 1fr); gap: 0 10px; min-height: 0; padding: 0 2px; }
+  .det .title .tile { width: 34px; height: 34px; }
+  .det .title .icon { width: 24px; height: 24px; }
+  .det .title h2 { font-size: var(--t-h2); line-height: 1.3; }
+  .det .title p { font-size: var(--t-sm); margin-top: 2px; }
+  .det .card { padding: 2px 14px; }
+  .det .card > h2 { padding: 10px 0 6px; font-size: var(--t-base); }
+  .det .body { gap: calc(10px * var(--gap)); }
+  .srow { gap: 4px 10px; padding: calc(9px * var(--gap)) 0; }
+  .srow.has-tile { grid-template-columns: 30px minmax(0, 1fr) auto; }
+  .srow .ctl .btn { padding: 0 10px; min-height: 34px; font-size: var(--t-sm); }
+  .srow .ctl input:not([type='range'], [type='radio']) { width: 168px; }
+  .srow .ctl input.num { width: 88px; }
+  .srow .ctl input[type='range'] { height: 36px; width: 150px; }
+  .do-row { padding: 10px 0; }
+  .det summary { min-height: 38px; line-height: 38px; font-size: var(--t-sm); }
+  .looks { gap: 10px; padding: 6px 0 12px; }
+  .sample { height: 72px; margin-bottom: 6px; }
+  .dots label { width: 38px; height: 38px; }
+  .dots i { width: 24px; height: 24px; }
+  .nodel { width: 36px; }
+  #set-repeat .srow.has-tile.wide { grid-template-columns: 30px minmax(0, 1fr); }
+}
