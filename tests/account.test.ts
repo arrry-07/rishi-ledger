@@ -423,6 +423,23 @@ it.each([
   await expect(a.client.login(user, password)).rejects.toMatchObject({ code: 'api_unavailable' })
 })
 
+const htmlStatuses = [200, 201, 404, 405, 403, 429, 500, 502, 503, 504]
+const htmlPage = (status: number) => new Response('<html>private</html>', { status, headers: { 'Content-Type': 'text/html' } })
+const htmlFailure = (status: number) => [200, 201, 404, 405].includes(status)
+  ? { code: 'api_unavailable' } : { code: 'server_error', detail: 'HTTP ' + status }
+
+it.each(htmlStatuses)('登录 HTML %i 仅静态回退和缺路由提示接口不可用', async status => {
+  const reply = vi.fn(async () => htmlPage(status))
+  await expect(device(reply).client.login(user, password)).rejects.toMatchObject(htmlFailure(status))
+  expect(reply).toHaveBeenCalledTimes([502, 503, 504].includes(status) ? 2 : 1)
+})
+
+it.each(htmlStatuses)('注册建账本 HTML %i 保留异常状态且不开启同步', async status => {
+  const a = device(async () => htmlPage(status))
+  await expect(a.client.register(user, password, setup)).rejects.toMatchObject(htmlFailure(status))
+  expect(a.sync.getState().enabled).toBe(false)
+})
+
 it.each([200, 404])('首次注册建账本遇到网页或开发服务 %i 不得启用同步', async status => {
   const a = device(async () => status === 404 ? Response.json({ error: { message: '接口不存在' } }, { status })
     : new Response('homepage', { headers: { 'Content-Type': 'text/html' } }))
@@ -436,12 +453,23 @@ it('注册建账本 500 保留状态码，不向界面暴露响应正文', async
   expect(a.sync.getState().enabled).toBe(false)
 })
 
-it('登录后账本接口返回网页不误报解密失败', async () => {
+it.each(htmlStatuses)('登录后拉账本 HTML %i 保留异常状态且不误报解密失败', async status => {
   await registered()
   const b = device(async (input, init) => String(input).endsWith('/ledger')
-    ? new Response('homepage', { headers: { 'Content-Type': 'text/html' } }) : send(input, init))
-  await expect(b.client.login(user, password)).rejects.toMatchObject({ code: 'api_unavailable' })
+    ? htmlPage(status) : send(input, init))
+  await expect(b.client.login(user, password)).rejects.toMatchObject(htmlFailure(status))
   expect(b.sync.getState().enabled).toBe(false)
+})
+
+it('取消网关错误响应流失败不影响登录重试', async () => {
+  const first = htmlPage(502)
+  const cancel = vi.spyOn(first.body!, 'cancel').mockRejectedValue(new TypeError('closed'))
+  const reply = vi.fn<typeof fetch>().mockResolvedValueOnce(first).mockResolvedValueOnce(
+    Response.json({ error: 'invalid_credentials' }, { status: 401 })
+  )
+  await expect(device(reply).client.login(user, password)).rejects.toMatchObject({ code: 'invalid_credentials' })
+  expect(cancel).toHaveBeenCalledOnce()
+  expect(reply).toHaveBeenCalledTimes(2)
 })
 
 it('仅登录和查询在网关暂时不可用时退避 800ms 重试一次', async () => {

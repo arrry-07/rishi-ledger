@@ -1,8 +1,8 @@
-import { apiUrl, isHtmlResponse } from '../../lib/apiBase'
+import { apiUrl } from '../../lib/apiBase'
 import { decodeBase64Url, decodeEnvelope, MAGIC, normalizedUsername, toBase64Url } from './accountProtocol'
 import { deriveSyncCredentials, normalizeSyncCode } from './cloudCrypto'
 import { cloudSync, type CloudSyncClient } from './cloudSync'
-import { AccountError, ChoiceRequired, type LoginChoice, type LoginResult } from './accountTypes'
+import { AccountError, ChoiceRequired, htmlResponseError, type LoginChoice, type LoginResult } from './accountTypes'
 export { AccountError, type AccountErrorCode, type LoginChoice, type LoginResult } from './accountTypes'
 
 const encoder = new TextEncoder()
@@ -56,7 +56,7 @@ async function unseal({ username, wrapKey }: Keys, value: unknown) {
 
 function connectionCode(state: Awaited<ReturnType<CloudSyncClient['enableNew']>>) {
   if (state.connectionChanged) throw new AccountError('connection_changed')
-  if (state.apiUnavailable) throw new AccountError('api_unavailable')
+  if (state.accountError) throw state.accountError
   if (state.httpStatus === 403) throw new AccountError('invalid_setup_code')
   if (state.httpStatus === 503) throw new AccountError('setup_code_unconfigured')
   if (state.httpStatus && state.httpStatus >= 500) throw serverError(state.httpStatus)
@@ -102,7 +102,7 @@ export class AccountClient {
     try {
       response = await send()
       if ((action === '' || action === '/login') && [502, 503, 504].includes(response.status)) {
-        await response.body?.cancel()
+        await response.body?.cancel().catch(() => undefined)
         await new Promise(resolve => setTimeout(resolve, 800))
         response = await send()
       }
@@ -112,7 +112,8 @@ export class AccountClient {
       throw error
     }
     const { status } = response
-    if (isHtmlResponse(response, text)) throw new AccountError('api_unavailable')
+    const pageError = htmlResponseError(response, text)
+    if (pageError) throw pageError
     let body
     try {
       body = JSON.parse(text)
