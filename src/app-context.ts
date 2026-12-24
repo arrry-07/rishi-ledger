@@ -13,6 +13,7 @@ export const ROUTE_NAMES: Record<Route, string> = { today: '今日', calendar: '
 export type Layer =
   | { kind: 'day'; date: string }
   | { kind: 'compose'; date: string; files?: File[] }
+  | { kind: 'import'; initialImages?: Blob[] }
   | { kind: 'tx'; record: Transaction }
   | { kind: 'journal'; record: JournalEntry }
   | { kind: 'photos'; ids: string[]; index: number }

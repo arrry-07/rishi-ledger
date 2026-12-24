@@ -326,6 +326,7 @@ function Manual({ c, bare, amountError, amountErrorId }: { c: Composer; bare?: b
 }
 
 export function ComposerCard({ c, bare, placeholder }: { c: Composer; bare?: boolean; placeholder: string }) {
+  const { open } = useApp()
   const id = bare ? 'cin-drawer' : 'cin'
   const amountErrId = useId()
   const [manualError, setManualError] = useState('')
@@ -372,6 +373,7 @@ export function ComposerCard({ c, bare, placeholder }: { c: Composer; bare?: boo
     {sends && <p className="hintline">点「{asking ? '查账' : '记下'}」会把这段话发给{RECEIVER[c.parseMode]}{asking ? '' : '识别，列出来再确认一次'}。</p>}
     <div className="bar">
       <PhotoInput className="tool" onFiles={(files) => void c.addFiles(files)}><Icon name="photo" /><span>加图</span></PhotoInput>
+      <Tool label="导入文件" onClick={() => open({ kind: 'import' })}><Icon name="bill" /><span>导文件</span></Tool>
       {!manual && <Tool label="语音输入" className={c.listening ? 'live' : ''} onClick={c.listen}><Icon name="mic" /><span>{c.listening ? '在听' : '说话'}</span></Tool>}
       <Tool className="words" onClick={() => { setManualError(''); c.setMode(manual ? 'natural' : 'manual') }}><Icon name={manual ? 'write' : 'form'} /><span>{manual ? '写一段话' : '逐项填'}</span></Tool>
       {c.dirty && !listed && <button type="button" className="quiet" onClick={c.clearDraft}>清空草稿</button>}
@@ -389,7 +391,7 @@ const Remove = ({ label, onClick }: { label: string; onClick: () => void }) => <
 
 /** 会记成这样：每一项看着是带虚线的文字，点进去就能改。 */
 function DraftReview({ c, bare }: { c: Composer; bare?: boolean }) {
-  const { ix } = useApp()
+  const { ix, open } = useApp()
   const draft = c.draft
   if (!draft) return null
   const setTx = (id: string, patch: Partial<DraftTx>) => c.setDraft({ ...draft, tx: draft.tx.map((item) => item.id === id ? { ...item, ...patch } : item) })
@@ -416,6 +418,7 @@ function DraftReview({ c, bare }: { c: Composer; bare?: boolean }) {
     <h2>会记成这样<small>{draft.source === 'ai' ? '这次用大模型识别，' : ''}带虚线的可以点开改</small><button type="button" className="quiet" onClick={c.clearDraft}>清空草稿</button></h2>
     {!bare && <InlineFeedback />}
     {draft.notices?.map((text) => <p className="hintline bad" key={text} role="status">{text}</p>)}
+    {draft.fromImage && c.photos.length > 0 && draft.notices?.some((text) => text.includes('不止一个日期')) && <div className="hintline"><span>想保留每笔各自日期，可以切到多日审核台。</span><Button small onClick={() => open({ kind: 'import', initialImages: c.photos.map((item) => item.blob) })}>按多日审核导入</Button></div>}
     {stale && <div className="hintline"><span>{known ? '文字后来改过，下面还是按原来那段列的。' : '下面是之前列的，不会跟着文字变。'}{c.live && c.canRead && `点「${again}」会发给${RECEIVER[c.parseMode]}。`}</span>{(c.live || c.photos.length > 0) && <Button small disabled={c.busy || c.reading} onClick={() => void c.recognize()}>{again}</Button>}</div>}
     {draft.fromImage && c.photos.length > 0 && <details className="shots"><summary>看原图，对照金额</summary><div>{c.photos.map((item) => <Shot key={item.id} asset={item} />)}</div></details>}
     <Rows className="lines" stagger>{draft.tx.map((item) => {

@@ -4,7 +4,7 @@ async function renderPage(page, maxImageSide) {
   if (!context) return
 
   const original = page.getViewport({ scale: 1 })
-  const scale = Math.min(1, maxImageSide / Math.max(original.width, original.height))
+  const scale = Math.min(2, maxImageSide / Math.max(original.width, original.height))
   const viewport = page.getViewport({ scale })
   canvas.width = Math.max(1, Math.round(viewport.width))
   canvas.height = Math.max(1, Math.round(viewport.height))

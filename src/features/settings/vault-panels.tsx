@@ -206,7 +206,7 @@ interface Preview { platform: Platform; encoding: string; added: ImportedTransac
 interface Batch { createdAt?: number; transactionIds?: string[]; journalIds?: string[] }
 
 export function ImportPanel() {
-  const { snapshot, ix, refresh, toast } = useApp()
+  const { snapshot, ix, refresh, toast, open } = useApp()
   const [platform, setPlatform] = useState<Platform>('wechat')
   const [preview, setPreview] = useState<Preview | null>(null)
   const [problem, setProblem] = useState('')
@@ -273,7 +273,10 @@ export function ImportPanel() {
   const revert = async (key: string) => { await repository.revertImportBatch(key.slice('batch:'.length)); await refresh(); toast('这一批已撤销', true) }
   const list = preview?.added.slice(0, preview.listed) ?? []
   return <>
-    <Card>
+    <Card title="全格式智能导入">
+      <Row wide title="账单、票据、文档和图片" hint="支持 XLSX、XLS、CSV、TSV、未加密 ZIP、PDF、DOCX、TXT、MD、JSON 与图片。先在本机预检，再进多日审核台核对入库。"><Button kind="pri" onClick={() => open({ kind: 'import' })}>导入文件</Button></Row>
+    </Card>
+    <Card title="微信 / 支付宝 CSV 快速导入">
       <Row title="账单来源"><Seg label="账单来源" value={platform} options={[['wechat', '微信'], ['alipay', '支付宝']]} onChange={(value) => { request.current++; setPlatform(value); setPreview(null); setProblem('') }} /></Row>
       <Row title="CSV 文件" hint="压缩包要先解压"><FileButton kind={preview ? undefined : 'pri'} accept=".csv,text/csv" onFile={(file) => void read(file)}>选择文件</FileButton></Row>
       {problem && <p className="msg" role="alert">{problem}</p>}
