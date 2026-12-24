@@ -1,7 +1,7 @@
 import Dexie from 'dexie'
 import { apiUrl } from '../../lib/apiBase'
 import { sha256Hex } from './accountProtocol'
-import { AccountError, type LoginChoice } from './accountTypes'
+import { AccountError, htmlResponseError, type LoginChoice } from './accountTypes'
 import { withoutUnchangedDemo } from '../../db/demoSeed'
 import { repository as defaultRepository, type ClearLedgerOptions, type LedgerRepository } from '../../db/repository'
 import type { LedgerSnapshot, SavingsDeposit, SavingsGoal } from '../types'
@@ -141,7 +141,7 @@ function errorMessageForStatus(status: number, context: 'create' | 'fetch' | 'up
 }
 
 class SyncHttpError extends Error {
-  constructor(readonly status: number, message: string) {
+  constructor(readonly status: number, message: string, readonly accountError?: AccountError) {
     super(message)
     this.name = 'SyncHttpError'
   }
@@ -350,7 +350,7 @@ export class CloudSyncClient {
   }
 
   /** 生成新的 32 字节随机同步码，清理演示数据并首次创建云端账本。 */
-  async enableNew(setupCode: string, callerEpoch?: string): Promise<CloudSyncState & { httpStatus?: number; connectionChanged?: boolean }> {
+  async enableNew(setupCode: string, callerEpoch?: string): Promise<CloudSyncState & { httpStatus?: number; connectionChanged?: boolean; accountError?: AccountError }> {
     const trimmedSetup = setupCode.trim()
     if (!trimmedSetup) {
       return this.setState({ phase: 'error', statusText: '请先填写开启口令', error: '请先填写开启口令' })
@@ -383,6 +383,13 @@ export class CloudSyncClient {
         body: body as BodyInit
       })
       this.updateClockSkew(response)
+      // 注册第一步是建账本。静态站点可能把首页当作 PUT 成功返回，不能据此保存同步码。
+      const pageError = response.status === 404 ? new AccountError('api_unavailable')
+        : htmlResponseError(response, response.status === 200 ? await response.text() : undefined)
+      if (pageError) {
+        const message = pageError.code === 'api_unavailable' ? '当前地址没有可用的云同步接口' : `同步失败（${pageError.detail}）`
+        throw new SyncHttpError(response.status, message, pageError)
+      }
       if (!response.ok) {
         throw new SyncHttpError(response.status, errorMessageForStatus(response.status, 'create'))
       }
@@ -420,7 +427,7 @@ export class CloudSyncClient {
       }
       const message = error instanceof Error ? error.message : '开启云同步失败'
       const state = this.setState({ phase: 'error', statusText: message, error: message })
-      return error instanceof SyncHttpError ? { ...state, httpStatus: error.status } : state
+      return error instanceof SyncHttpError ? { ...state, httpStatus: error.status, accountError: error.accountError } : state
     }
   }
 
@@ -488,6 +495,8 @@ export class CloudSyncClient {
       headers: this.authHeaders(credentials.accessToken)
     })
     this.updateClockSkew(response)
+    const pageError = login && htmlResponseError(response)
+    if (pageError) throw pageError
     if (!response.ok) {
       throw new SyncHttpError(response.status, errorMessageForStatus(response.status, 'fetch'))
     }

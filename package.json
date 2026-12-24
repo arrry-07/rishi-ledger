@@ -16,7 +16,7 @@
     "typecheck": "tsc -b",
     "test:e2e": "playwright test",
     "icons": "node scripts/icons.mjs",
-    "android:sync": "npm run build && npx cap sync android",
+    "android:sync": "node --input-type=module -e \"import { loadEnv } from 'vite'; if (!loadEnv('production', '.', 'VITE_API_ORIGIN').VITE_API_ORIGIN?.trim()) console.warn('未设置 VITE_API_ORIGIN，安装包将无法登录或同步。请设置为你的 Worker 线上地址。')\" && npm run build && npx cap sync android",
     "android:apk": "npm run android:sync && cd android && gradlew assembleDebug",
     "android:apk:release": "npm run android:sync && cd android && gradlew assembleRelease",
     "release:meta": "node scripts/release-meta.mjs"

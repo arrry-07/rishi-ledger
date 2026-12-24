@@ -51,9 +51,10 @@ async function login(db: D1Database, username: string, hash: string) {
   ])
   const until = read.results[0]?.locked_until
   if (until && until > now) {
-    return jsonResponse(429, { error: 'locked' }, { 'Retry-After': String(Math.ceil((until - now) / 1000)) })
+    const retryAfter = Math.ceil((until - now) / 1000)
+    return jsonResponse(429, { error: 'locked', retryAfter }, { 'Retry-After': String(retryAfter) })
   }
-  if (!row || !valid || !update.meta.changes) return fail(401, 'invalid_credentials')
+  if (!row || !valid || !update.meta?.changes) return fail(401, 'invalid_credentials')
   return jsonResponse(200, { wrappedCode: row.wrapped_code })
 }
 
@@ -93,5 +94,5 @@ export async function handleAccount(request: Request, path: string, db: D1Databa
   const result = await db.prepare(`UPDATE accounts SET auth_hash = ?, wrapped_code = ?, failed_count = 0,
     locked_until = 0, updated_at = ? WHERE username = ? AND ledger_id = ?`)
     .bind(hash, wrappedCode, Date.now(), username, ledgerId).run()
-  return result.meta.changes ? jsonResponse(200, { username }) : fail(403, 'forbidden')
+  return result.meta?.changes ? jsonResponse(200, { username }) : fail(403, 'forbidden')
 }

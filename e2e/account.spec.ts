@@ -185,6 +185,17 @@ test('已经在同步、还没账号：最上面请他设账号，原有操作�
 })
 
 test.describe('登录', () => {
+  test('本地预览没有接口时指明入口，内部错误只显示诊断码', async ({ app }) => {
+    const card = await panel(app)
+    await login(card, 'xiaoming')
+    await expect(card.getByRole('alert')).toContainText('线上地址或正式安装包')
+    await app.route('**/api/account/login', route => route.fulfill({
+      status: 500, json: { error: 'internal_error', message: 'private' }
+    }))
+    await login(card, 'xiaoming')
+    await expect(card.getByRole('alert')).toHaveText('服务器出错了，过几分钟再试。（HTTP 500 internal_error）')
+  })
+
   test('新设备登录能看到账目；删除云端账本时账号一起删', async ({ app, browser, baseURL }) => {
     const { ledger, account } = await cloud(app)
     await seedAccount(browser, baseURL!, ledger.store, account.accounts, 'xiaoming')

@@ -8,3 +8,7 @@ export function apiUrl(path: string): string {
 export function isNativeApiMode(): boolean {
   return origin.length > 0
 }
+
+export function isHtmlResponse(response: Response, text = ''): boolean {
+  return /^text\/html\b/i.test(response.headers.get('Content-Type') ?? '') || /^\s*<(?:!doctype html|html)\b/i.test(text)
+}
