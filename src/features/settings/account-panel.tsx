@@ -47,7 +47,7 @@ let flow: {
   /** 刚注册完、还没点「我已经存好」的那本账的恢复码 */
   recovery: string
   who: { code: string; name: string | null } | null
-  choice: { result: Choice; reset: boolean } | null
+  choice: { result: Choice; reset: boolean; epoch: string } | null
 } = { busy: '', recovery: '', who: null, choice: null }
 let flowEpoch = 0
 const listeners = new Set<() => void>()
@@ -73,7 +73,7 @@ const EMPTY = { name: '', password: '', again: '', setupCode: '', recoveryCode: 
 export type Mode = 'login' | 'register' | 'forgot'
 
 export function useAccount() {
-  const { syncState, refresh, toast } = useApp()
+  const { snapshot, syncState, refresh, toast } = useApp()
   const { busy, recovery, who, choice } = useSyncExternalStore(subscribe, () => flow)
   const [fields, setFields] = useState(EMPTY)
   const [mode, setMode] = useState<Mode>('login')
@@ -114,7 +114,7 @@ export function useAccount() {
 
   const finish = async (result: LoginResult, reset: boolean, epoch: number) => {
     if (flowEpoch !== epoch) return
-    if (result.status === 'choice_required') { setFlow({ choice: { result, reset } }); return }
+    if (result.status === 'choice_required') { setFlow({ choice: { result, reset, epoch: snapshotEpoch(snapshot) } }); return }
     setFlow({ choice: null, who: { code: cloudSync.getState().syncCode!, name: result.username } })
     clear()
     await refresh()
@@ -290,23 +290,22 @@ export function RecoveryStep({ flow }: { flow: AccountFlow }) {
 }
 
 export function ChoiceCard({ flow }: { flow: AccountFlow }) {
-  const { snapshot, refresh, toast } = useApp()
+  const { refresh, toast } = useApp()
   const [confirming, setConfirming] = useState(false)
   const [exporting, setExporting] = useState(false)
-  const sourceEpoch = useRef(snapshotEpoch(snapshot)).current
-  const { result, reset } = flow.choice!
+  const { result, reset, epoch: sourceEpoch } = flow.choice!
   const busy = Boolean(flow.busy) || exporting
   const exportZip = async () => {
     if (busy) return
     setExporting(true)
     try {
       const saved = await saveZip({ expectedEpoch: sourceEpoch })
-      if (!saved) { flow.clear(); await refresh(); toast('账本已在别处更换，请刷新后重新操作'); return }
+      if (!saved) { flow.cancel(); await refresh(); toast('账本已在别处更换，请刷新后重新操作'); return }
       await refresh()
       toast('ZIP 已导出，图片在里面')
     } catch (error) {
       if (error instanceof LedgerRuleError && error.code === 'stale_epoch') {
-        flow.clear()
+        flow.cancel()
         await refresh()
         toast('账本已在别处更换，请刷新后重新操作')
         return
