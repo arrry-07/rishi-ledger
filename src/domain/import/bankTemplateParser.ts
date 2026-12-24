@@ -80,9 +80,11 @@ export async function parseBankTemplate(rows: string[][], options: { filename?: 
     const memo = get(header.note)
     if (skippedStatus.test(`${status} ${direction} ${label}`) || row.every(cell => !cell.trim())) continue
     const when = readLocalDateTime(rawDate, get(header.time))
-    if (isSummary.test(memo) || isSummary.test(label) || !when.date && (row.some(cell => isSummary.test(cell.trim()))
+    if (!when.date && (row.some(cell => isSummary.test(cell.trim()))
       || normalize(rawDate) === header.headers[header.date])) continue
     const order = get(header.order)
+    const orderLabel = order.normalize('NFKC').replace(/\s/g, '')
+    const hasOrder = /[\p{L}\p{N}]/u.test(orderLabel) && !/^(?:无|空|N\/?A|null|none)$/i.test(orderLabel)
     const currency = get(header.currency)
     const account = readAccount(get(header.payment), institution ?? '')
     const counterparty = maskIdentifiers(get(header.counterparty))
@@ -93,32 +95,34 @@ export async function parseBankTemplate(rows: string[][], options: { filename?: 
     const refund = readLocalMoney(get(header.refund)).cents
     const fee = readLocalMoney(get(header.fee)).cents
     const isRefund = refundDescription.test(`${label} ${direction}`) || /^(?:退款|退货)(?:$|[:：\s]|成功|入账)/.test(memo)
-    const isFee = feeDescription.test(label) || (!amount.cents && !debit && !credit && !!fee && !refund)
+    const isFee = feeDescription.test(`${label} ${direction}`) || /^(?:退款)?(?:手续费|服务费)/.test(memo)
+      || (!amount.cents && !debit && !credit && !!fee && !refund)
     const key = direction || label
     const namedFlow = income.test(key) ? 'income' : expense.test(key) ? 'expense' : undefined
     const splitFlow = debit && !credit ? 'expense' : credit && !debit ? 'income' : undefined
     const signedFlow = amount.sign === '+' ? 'income' : amount.sign === '-' ? 'expense' : undefined
     const hasPrincipal = !!(amount.cents || debit || credit)
     const refundStatus = /退款成功|已退款|已全额退款/.test(status)
-    const ordinaryExpense = namedFlow === 'expense' || splitFlow === 'expense' || signedFlow === 'expense'
+    const ordinaryExpense = namedFlow === 'expense' || !!debit || signedFlow === 'expense'
+    const refundConflict = !isFee && ordinaryExpense && (isRefund || refundDescription.test(memo))
     // 已全额退款的原消费不是一张独立的退款凭证。
-    if (!isRefund && /全额退款/.test(status) && !refund) continue
-    const refundOnly = isRefund || (refundStatus && !ordinaryExpense) || (!hasPrincipal && !!refund)
-    const type = refundOnly ? 'income' : /内部转账|本人账户互转/.test(label + direction) ? 'transfer'
-      : isFee ? 'expense' : splitFlow ?? namedFlow ?? signedFlow ?? 'expense'
+    if (!isRefund && !isFee && /全额退款/.test(status) && !refund) continue
+    const refundOnly = !isFee && !ordinaryExpense && (isRefund || refundStatus || (!hasPrincipal && !!refund))
+    const type = isFee || refundConflict ? 'expense' : refundOnly ? 'income'
+      : /内部转账|本人账户互转/.test(label + direction) ? 'transfer' : splitFlow ?? namedFlow ?? signedFlow ?? 'expense'
     const principal = splitFlow === 'expense' ? debit : splitFlow === 'income' ? credit : amount.cents
     const cents = Math.abs(refundOnly ? refund || principal : isFee ? principal || fee : principal)
-    if (!rawDate && !cents && !description && !order) continue
+    if (!rawDate && !cents && !description && !hasOrder) continue
     const foreign = currency && !/^(?:CNY|RMB|156|人民币(?:元)?|元|¥|￥)$/i.test(currency)
     const mismatch = !refundOnly && (debit && credit || splitFlow && namedFlow && splitFlow !== namedFlow
       || signedFlow && (splitFlow ?? namedFlow) && signedFlow !== (splitFlow ?? namedFlow))
     const uncertain = type !== 'transfer' && !refundOnly && !isFee && !splitFlow && !namedFlow && !signedFlow
     const check = [!when.date && '请核对日期', !when.time && '请核对时间', !cents && '请核对金额',
-      (uncertain || mismatch) && '请核对收支方向', foreign && '请核对币种与人民币实付金额',
+      (uncertain || mismatch || refundConflict) && '请核对收支方向', foreign && '请核对币种与人民币实付金额',
       refundStatus && ordinaryExpense && !refundOnly && !refund && '请核对实际退款金额'].filter(Boolean).join('；')
     const append = async (kind: 'principal' | 'refund' | 'fee', flow: ImportCandidate['type'], value: number, reason: string) => {
       const note = [kind === 'refund' ? '退款' : kind === 'fee' ? '手续费' : '', description].filter(Boolean).join(' · ')
-      const fingerprint = order && order !== '-' && order !== '/' ? await transactionFingerprint({
+      const fingerprint = hasOrder ? await transactionFingerprint({
         platform: `bank:${institution ?? 'generic'}:${flow}:${kind}`, orderNo: order, ...when, amountCents: value, counterparty, note
       }) : undefined
       candidates.push({ ...when, source: 'file_local', type: flow, amountCents: value, account, counterparty, note, category: '',
