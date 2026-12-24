@@ -228,6 +228,7 @@ export function ShibaoCompanion({ snapshot }: { snapshot: ShibaoSnapshot }) {
     grabbed: boolean
     petted: boolean
     edgeBlocked: boolean
+    maxAbsDx: number
     holdTimer: number
     vx: number
     vy: number
@@ -362,6 +363,7 @@ export function ShibaoCompanion({ snapshot }: { snapshot: ShibaoSnapshot }) {
       grabbed: false,
       petted: false,
       edgeBlocked,
+      maxAbsDx: 0,
       holdTimer,
       vx: 0,
       vy: 0,
@@ -380,6 +382,7 @@ export function ShibaoCompanion({ snapshot }: { snapshot: ShibaoSnapshot }) {
     if (dist >= 10) window.clearTimeout(drag.holdTimer)
 
     if (!drag.grabbed) {
+      drag.maxAbsDx = Math.max(drag.maxAbsDx, Math.abs(dx))
       if (drag.edgeBlocked) return
       if (dist >= 24 || Math.abs(dy) >= 16) {
         drag.grabbed = true
@@ -452,7 +455,7 @@ export function ShibaoCompanion({ snapshot }: { snapshot: ShibaoSnapshot }) {
     if (cancelled || drag.petted) return
     const dx = event.clientX - drag.startX
     const dy = event.clientY - drag.startY
-    if (drag.edgeBlocked && Math.abs(dx) >= 12) return
+    if (drag.edgeBlocked && Math.max(Math.abs(dx), drag.maxAbsDx) >= 12) return
     if (Math.abs(dx) >= 12 && Math.abs(dy) < 16) {
       if (!shibaoPrefs.quiet) openBubble(true)
       dispatch('petting')

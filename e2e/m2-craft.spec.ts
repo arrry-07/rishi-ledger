@@ -278,8 +278,16 @@ test.describe('M2 Wave 2 交互、声震、拾宝与手势验收', () => {
     expect(tabBox.y - (avatarBox.y + avatarBox.height)).toBeGreaterThanOrEqual(10)
     expect(avatarBox.y + avatarBox.height).toBeLessThanOrEqual(recBox.y)
 
-    // 在右侧 32px 系统返回边缘区内起手横滑拾宝，绝不触发 petting 或展开气泡
+    // 在右侧 32px 系统返回边缘区内起手横滑或回摆（x340→316→338）后在头像上释放，绝不触发 petting 或展开气泡
     await drag(app, 340, avatarBox.y + avatarBox.height / 2, 290, avatarBox.y + avatarBox.height / 2, 6)
+    await expect(bubble).toHaveCount(0)
+    await expect(stage).not.toHaveAttribute('data-pose', 'petting')
+    const avatarY = avatarBox.y + avatarBox.height / 2
+    await app.mouse.move(340, avatarY)
+    await app.mouse.down()
+    await app.mouse.move(316, avatarY, { steps: 4 })
+    await app.mouse.move(338, avatarY, { steps: 4 })
+    await app.mouse.up()
     await expect(bubble).toHaveCount(0)
     await expect(stage).not.toHaveAttribute('data-pose', 'petting')
 

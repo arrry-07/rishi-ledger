@@ -128,7 +128,7 @@ export default function App() {
       setSyncState(next)
       const done = prevPhase === 'syncing' && next.phase === 'idle'
       const left = prevPhase !== 'disabled' && next.phase === 'disabled'
-      const revChanged = prevRev !== null && next.revision !== null && next.revision !== prevRev
+      const revChanged = next.revision !== null && next.revision !== prevRev
       if (done && revChanged) void triggerFeedback('syncDone')
       if (done || left || (next.revision !== null && next.revision !== prevRev)) {
         const epoch = wipeEpoch.current
