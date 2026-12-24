@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useApp } from '../app-context'
 import { repository, snapshotEpoch, LedgerRuleError } from '../db/repository'
 import {
@@ -23,6 +23,7 @@ import {
 import { inputCents, toCents } from '../domain/money'
 import { isReady, type AIConfig } from '../domain/nlp/aiAdapter'
 import type { FlowType } from '../domain/types'
+import { triggerFeedback } from '../lib/feedback'
 import { listAmount, qty, yuan } from '../lib/format'
 import { accountFor, pickable } from '../lib/ledger'
 import { Icon, Tile } from './icons'
@@ -57,7 +58,7 @@ function mergeExtraction(target: Extraction, next: Extraction): Extraction {
 }
 
 export function FileImportDrawer({ initialImages, onClose }: { initialImages?: Blob[]; onClose: () => void }) {
-  const { snapshot, ix, refresh, toast, go } = useApp()
+  const { snapshot, ix, refresh, toast, go, setBusyActivity } = useApp()
   const config = snapshot.meta.find((item) => item.key === 'aiConfig')?.value as AIConfig | undefined
   const aiReady = isReady(config)
   const fileInput = useRef<HTMLInputElement>(null)
@@ -81,6 +82,11 @@ export function FileImportDrawer({ initialImages, onClose }: { initialImages?: B
   const [batchAccountId, setBatchAccountId] = useState('')
   const [amountTexts, setAmountTexts] = useState<Record<string, string>>({})
   const [changedCategoryIds, setChangedCategoryIds] = useState<Record<string, true>>({})
+
+  useEffect(() => {
+    setBusyActivity({ importing: extracting || aiBusy || classifying || saving })
+    return () => setBusyActivity({ importing: false })
+  }, [extracting, aiBusy, classifying, saving, setBusyActivity])
 
   const nlpContext = useMemo(() => ({
     accounts: ix.accounts.map((item) => item.name),
@@ -253,6 +259,7 @@ export function FileImportDrawer({ initialImages, onClose }: { initialImages?: B
     try {
       const count = await repository.putBatch(payload.transactions, [], payload.importBatchId, [], undefined, { expectedEpoch })
       await refresh()
+      if (count > 0) void triggerFeedback('stamp')
       onClose()
       toast(`导入了 ${qty(count, '笔')}，重复的已跳过`, count > 0)
     } catch (caught) {

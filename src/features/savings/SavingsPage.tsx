@@ -9,6 +9,7 @@ import { inputCents, toCents } from '../../domain/money'
 import { deadlineFor, openGoals, savingsPlan, type SavingsPlan } from '../../domain/savings/plan'
 import type { SavingsGoal } from '../../domain/types'
 import { addDays, dayLabel, daysBetween, nowHM, todayISO } from '../../lib/date'
+import { triggerFeedback } from '../../lib/feedback'
 import { percent, qty, uid, wholeYuan, yuan } from '../../lib/format'
 import { accountFor, categoryFor, pickable } from '../../lib/ledger'
 
@@ -22,7 +23,9 @@ function useDeposit() {
     if (out && -amountCents > goal.currentCents) { toast(`「${goal.name}」里只有 ${yuan(goal.currentCents)}`); return false }
     const stamp = Date.now()
     await repository.putSavingsGoal({ ...goal, currentCents: goal.currentCents + amountCents, deposits: [...goal.deposits, { id: uid('deposit'), date: todayISO(), amountCents, updatedAt: stamp, deletedAt: null }], updatedAt: stamp })
-    await refresh(); toast(out ? `从「${goal.name}」取出 ${yuan(-amountCents)}` : `「${goal.name}」存入 ${yuan(amountCents)}`, true)
+    await refresh()
+    if (!out) void triggerFeedback('coin')
+    toast(out ? `从「${goal.name}」取出 ${yuan(-amountCents)}` : `「${goal.name}」存入 ${yuan(amountCents)}`, true)
     return true
   }
 }
@@ -155,7 +158,7 @@ function GoalEditor({ goal, onClose }: { goal?: SavingsGoal; onClose: () => void
     if (!goal) return
     const stamp = Date.now()
     await repository.putSavingsGoal({ ...goal, deletedAt: stamp, updatedAt: stamp })
-    await refresh(); onClose(); toast(`删掉了「${goal.name}」`, true)
+    await refresh(); void triggerFeedback('delete'); onClose(); toast(`删掉了「${goal.name}」`, true)
   }
   return <Drawer title={goal ? '修改目标' : '想买什么？'} inlineFeedback={false} onClose={onClose}>
     <form onSubmit={submit(save)}><div className="fgrid">
@@ -190,7 +193,7 @@ function BuyDrawer({ goal, onClose }: { goal: SavingsGoal; onClose: () => void }
       return
     }
     await repository.buyGoal(goal, { id: uid('tx'), date: todayISO(), time: nowHM(), type: 'expense', amountCents, categoryId: form.categoryId, accountId: form.accountId, note: goal.name, tags: [], worthy: true, source: 'manual', updatedAt: Date.now(), deletedAt: null })
-    await refresh(); onClose(); toast(`「${goal.name}」买到了，记下一笔支出`, true)
+    await refresh(); void triggerFeedback('stamp'); onClose(); toast(`「${goal.name}」买到了，记下一笔支出`, true)
   }
   return <Drawer title={`买到了「${goal.name}」`} sub="会记一笔今天的支出，这个目标收进「已经买到」" inlineFeedback={false} onClose={onClose}>
     <form inert={saving} onSubmit={submit(() => run(buy, '没有保存成功，刚填的还在，再试一次；一直不行就看看手机空间'))}><div className="fgrid">

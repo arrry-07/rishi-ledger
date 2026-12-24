@@ -4,6 +4,7 @@ import { ComposerCard, QueryAnswer, useComposer } from '../../components/compose
 import { Icon } from '../../components/icons'
 import { Button, Card, play } from '../../components/kit'
 import { JournalRow, TxRow } from '../../components/records'
+import { useHorizontalSwipe } from '../../components/SwipeRow'
 import { Drawer, Empty, PageHead, Stepper } from '../../components/ui'
 import { findHistoricalEcho } from '../../domain/report/echoes'
 import { cssVars } from '../../lib/css'
@@ -40,6 +41,10 @@ export function CalendarPage({ month, setMonth }: { month: string; setMonth: (mo
   const maxIn = Math.max(1, ...earns)
   const slide = useSlide(month)
   const turn = (next: string) => { slide.arm(); setMonth(next) }
+  const swipe = useHorizontalSwipe({
+    onPrev: () => turn(shiftMonth(month, -1)),
+    onNext: () => turn(shiftMonth(month, 1))
+  })
   const items = ix.txIn(month)
   const before = ix.txIn(shiftMonth(month, -1))
   const journals = ix.journals.filter((item) => item.date.startsWith(month))
@@ -49,7 +54,7 @@ export function CalendarPage({ month, setMonth }: { month: string; setMonth: (mo
   const expense = flow(items, 'expense')
   // 默认补今天；翻到过去的月份时，默认补那个月的最后一天
   const target = month === today.slice(0, 7) || month > today.slice(0, 7) ? today : `${month}-${String(length).padStart(2, '0')}`
-  return <div className="view">
+  return <div className="view" {...swipe}>
     <PageHead sub="点开看当天" title={monthLabel(month)}>
       <Stepper unit="月" label="本月" showReset={month !== today.slice(0, 7)} onStep={(amount) => turn(shiftMonth(month, amount))} onReset={() => turn(today.slice(0, 7))} />
       <Button kind="pri" className="cal-add" onClick={() => open({ kind: 'compose', date: target })}><Icon name="plus" />补一条</Button>

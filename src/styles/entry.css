@@ -84,6 +84,18 @@
 .rows > * + *, .list > h2 + *, .list .rows > :first-child { border-top: 1px solid var(--ln); }
 .list > h2 + .rows { border-top: 0; }
 .tx { position: relative; isolation: isolate; display: grid; grid-template-columns: 34px minmax(0, 1fr) auto; gap: 0 14px; align-items: center; width: 100%; padding: calc(10px * var(--gap)) 0; }
+.swipe-row { position: relative; margin: 0 -10px; border-radius: var(--r-ctl); }
+.swipe-row[data-swiping] { overflow: hidden; }
+.swipe-fg { position: relative; z-index: 1; padding: 0 10px; touch-action: pan-y; }
+.swipe-row[data-swiping] .swipe-fg { background: var(--sf); }
+.swipe-bg { position: absolute; inset: 0; display: flex; align-items: stretch; justify-content: space-between; pointer-events: none; }
+.swipe-row:not([data-swiping]) .swipe-bg { display: none; }
+.swipe-act { display: inline-flex; align-items: center; gap: 6px; padding: 0 16px; font-size: var(--t-sm); font-weight: 600; opacity: 0; transition: opacity .12s, background-color .12s, color .12s; }
+.swipe-row[data-dir='right'] .swipe-act.left { opacity: .88; background: var(--wash); color: var(--deep); flex: 1; justify-content: flex-start; }
+.swipe-row[data-dir='right'][data-armed='true'] .swipe-act.left { opacity: 1; background: var(--ac); color: var(--acx); }
+.swipe-row[data-dir='left'] .swipe-act.right { opacity: .88; background: rgba(var(--bad-rgb), .14); color: var(--bad); flex: 1; justify-content: flex-end; }
+.swipe-row[data-dir='left'][data-armed='true'] .swipe-act.right { opacity: 1; background: var(--bad); color: var(--acx); }
+[data-look='swiss'] .swipe-row[data-dir='right'][data-armed='true'] .swipe-act.left { background: var(--ink); color: var(--bg); }
 .tx.has-bar { padding-left: 12px; }
 .sem-bar { position: absolute; left: 0; top: 10px; bottom: 10px; width: 3px; border-radius: 99px; background: var(--bar, var(--ac)); pointer-events: none; }
 .tx::before { content: ''; position: absolute; inset: 0 -10px; border-radius: var(--r-ctl); background: var(--sf2); opacity: 0; z-index: -1; pointer-events: none; transition: opacity .12s; }
@@ -174,6 +186,8 @@
   .tx.has-bar { padding-left: 10px; }
   .sem-bar { top: 8px; bottom: 8px; }
   .tx::before, .fresh::after { inset: 0 -8px; }
+  .swipe-row { margin: 0 -8px; }
+  .swipe-fg { padding: 0 8px; }
   .tx .nt { line-height: 1.35; }
   .jr { grid-template-columns: minmax(0, 1fr) 36px; padding: calc(9px * var(--gap)) 0; }
   .jr.has-bar { padding-left: 10px; }

@@ -6,27 +6,68 @@ import { inputCents, toCents } from '../domain/money'
 import type { JournalEntry, MediaAsset, Transaction } from '../domain/types'
 import { dayLabel } from '../lib/date'
 import { cssVars } from '../lib/css'
+import { triggerFeedback } from '../lib/feedback'
 import { listAmount, splitTags } from '../lib/format'
 import { linkedTransactions, MOODS, pickable } from '../lib/ledger'
 import { filesToAssets } from '../lib/photos'
 import { Icon, Tile } from './icons'
 import { AddPhotos, PendingPhotos, PhotoInput, PhotoStrip, type PhotoOwner } from './photos'
 import { FootBar, quiet } from './kit'
+import { SwipeRow } from './SwipeRow'
 import { Drawer, Field, Seg, Star } from './ui'
 
 export function TxRow({ item, fresh, photos, gallery, dated }: { item: Transaction; fresh?: boolean; photos?: boolean; gallery?: string[]; dated?: boolean }) {
-  const { ix, open } = useApp()
+  const { snapshot, ix, open, refresh, toast } = useApp()
+  const { run } = useSaveLock()
   const account = ix.account(item.accountId)?.name ?? '账户'
   const move = item.type === 'transfer'
   const badge = ix.badge(item.categoryId, move ? 'transfer' : undefined)
   const where = [dated && dayLabel(item.date), move ? `${account} 转到 ${ix.account(item.targetAccountId ?? '')?.name ?? '其他账户'}` : `${ix.category(item.categoryId)?.name ?? '其他'}，${account}`, item.time].filter(Boolean).join('，')
+  const toggleWorthy = () => void run(async () => {
+    const expectedEpoch = snapshotEpoch(snapshot)
+    const nextWorthy = !item.worthy
+    try {
+      await repository.saveTransaction({ id: item.id, changes: { worthy: nextWorthy }, expectedEpoch })
+    } catch (error) {
+      if (error instanceof LedgerRuleError && error.code === 'stale_epoch') {
+        await refresh()
+        toast('账本已在别处更换，已刷新当前内容')
+        return
+      }
+      throw error
+    }
+    await refresh()
+    void triggerFeedback('stamp')
+    toast(nextWorthy ? '已标为值得的花费' : '已取消值得标记', true)
+  })
+  const removeItem = () => void run(async () => {
+    const expectedEpoch = snapshotEpoch(snapshot)
+    try {
+      await repository.softDeleteTransaction(item.id, { expectedEpoch })
+    } catch (error) {
+      if (error instanceof LedgerRuleError && error.code === 'stale_epoch') {
+        await refresh()
+        toast('账本已在别处更换，已刷新当前内容')
+        return
+      }
+      throw error
+    }
+    await refresh()
+    void triggerFeedback('delete')
+    toast('删掉了一笔', true)
+  })
   return <div>
-    <button type="button" className={`tx has-bar ${fresh ? 'fresh' : ''}`} style={cssVars({ '--bar': badge.color })} onClick={() => open({ kind: 'tx', record: item })} title="编辑这笔">
-      <i className="sem-bar" aria-hidden="true" />
-      <Tile name={badge.icon} color={badge.color} />
-      <span><span className="nt">{item.note}</span><span className="meta">{item.worthy && <Icon name="star" />}{where}{item.tags.map((tag) => ` #${tag}`)}</span></span>
-      <span className={`amt ${item.type === 'income' ? 'in' : move ? 'mu' : ''}`}>{listAmount(Math.abs(item.amountCents), item.type === 'income')}</span>
-    </button>
+    <SwipeRow
+      rightAction={{ label: item.worthy ? '取消值得' : '值得', icon: item.worthy ? 'staroff' : 'star', tone: 'worthy', onTrigger: toggleWorthy }}
+      leftAction={{ label: '删除', icon: 'trash', tone: 'delete', onTrigger: removeItem }}
+    >
+      <button type="button" className={`tx has-bar ${fresh ? 'fresh' : ''}`} style={cssVars({ '--bar': badge.color })} onClick={() => open({ kind: 'tx', record: item })} title="编辑这笔">
+        <i className="sem-bar" aria-hidden="true" />
+        <Tile name={badge.icon} color={badge.color} />
+        <span><span className="nt">{item.note}</span><span className="meta">{item.worthy && <Icon name="star" />}{where}{item.tags.map((tag) => ` #${tag}`)}</span></span>
+        <span className={`amt ${item.type === 'income' ? 'in' : move ? 'mu' : ''}`}>{listAmount(Math.abs(item.amountCents), item.type === 'income')}</span>
+      </button>
+    </SwipeRow>
     {photos && <PhotoStrip ids={item.assetIds ?? []} gallery={gallery} />}
   </div>
 }
@@ -188,7 +229,7 @@ export function TxEditor({ record, onClose }: { record: Transaction; onClose: ()
       if (error instanceof LedgerRuleError && error.code === 'stale_epoch') { await photos.conflict(expectedEpoch); return }
       await onBadLink(error, refresh, toast); return
     }
-    photos.reset(); await refresh(); onClose(); toast('改好了', true)
+    photos.reset(); await refresh(); void triggerFeedback('stamp'); onClose(); toast('改好了', true)
   }
   const remove = async () => {
     const expectedEpoch = await photos.prepareSubmit()
@@ -198,7 +239,7 @@ export function TxEditor({ record, onClose }: { record: Transaction; onClose: ()
       if (error instanceof LedgerRuleError && error.code === 'stale_epoch') { await photos.conflict(expectedEpoch); return }
       throw error
     }
-    photos.reset(); await refresh(); onClose(); toast('删掉了一笔', true)
+    photos.reset(); await refresh(); void triggerFeedback('delete'); onClose(); toast('删掉了一笔', true)
   }
   return <Drawer title="编辑账目" sub={dayLabel(record.date)} inlineFeedback={false} onClose={dismiss}>
     {photos.resumed && <div className="hintline"><span>{photos.changes.amount !== undefined ? `上次改了还没保存，账本里仍是 ${inputCents(record.amountCents)}` : '上次改了还没保存，账本里还是原来的'}</span><button type="button" className="link sm" onClick={() => { setAmountError(''); photos.clear() }}>恢复原样</button></div>}
@@ -280,7 +321,7 @@ export function JournalEditor({ record, onClose }: { record: JournalEntry; onClo
       if (error instanceof LedgerRuleError && error.code === 'stale_epoch') { await photos.conflict(expectedEpoch); return }
       await onBadLink(error, refresh, toast); return
     }
-    photos.reset(); await refresh(); onClose(); toast('改好了', true)
+    photos.reset(); await refresh(); void triggerFeedback('stamp'); onClose(); toast('改好了', true)
   }
   const remove = async () => {
     const expectedEpoch = await photos.prepareSubmit()
@@ -290,7 +331,7 @@ export function JournalEditor({ record, onClose }: { record: JournalEntry; onClo
       if (error instanceof LedgerRuleError && error.code === 'stale_epoch') { await photos.conflict(expectedEpoch); return }
       throw error
     }
-    photos.reset(); await refresh(); onClose(); toast('删掉了一条记事', true)
+    photos.reset(); await refresh(); void triggerFeedback('delete'); onClose(); toast('删掉了一条记事', true)
   }
   return <Drawer title="编辑记事" sub={dayLabel(record.date)} inlineFeedback={false} onClose={dismiss}>
     {photos.resumed && <div className="hintline"><span>上次改了还没保存，账本里还是原来的</span><button type="button" className="link sm" onClick={() => { setTitleError(''); photos.clear() }}>恢复原样</button></div>}

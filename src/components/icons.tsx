@@ -57,7 +57,11 @@ const LINES = {
   right: <path d="m8.8 5.2 6.8 6.8-6.8 6.8" />,
   close: <path d="M5.5 5.5l13 13M18.5 5.5l-13 13" />,
   plus: <path d="M12 4v16M4 12h16" />,
-  rail: <><path d="M3.5 4.9h17v14.200h-17z" /><path d="M9.5 4.9v14.200" /></>
+  rail: <><path d="M3.5 4.9h17v14.200h-17z" /><path d="M9.5 4.9v14.200" /></>,
+  sound: <><path d="M4 9.5h3.6L12.5 5.5v13l-4.9-4H4z" /><path d="M16 9.2a4 4 0 0 1 0 5.6M18.6 6.8a7.4 7.4 0 0 1 0 10.4" /></>,
+  soundoff: <><path d="M4 9.5h3.6L12.5 5.5v13l-4.9-4H4z" /><path d="M16 9.5l5 5M21 9.5l-5 5" /></>,
+  haptics: <><path d="M8.5 5h7v14h-7z" /><path d="M5 8v8M19 8v8M2.5 10v4M21.5 10v4" /></>,
+  hapticsoff: <><path d="M8.5 5h7v14h-7z" /><path d="M4.5 4.5l15 15" /></>
 } satisfies Record<string, ReactNode>
 
 export type IconName = keyof typeof CUTS | keyof typeof LINES

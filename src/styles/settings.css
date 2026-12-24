@@ -135,6 +135,10 @@
 .dots i { width: 28px; height: 28px; border-radius: 50%; background: var(--c); box-shadow: 0 0 0 2.5px var(--sf), 0 0 0 3.5px var(--edge); }
 .dots input:checked + i { box-shadow: 0 0 0 2.5px var(--sf), 0 0 0 4.5px var(--ink); }
 .dots input:focus-visible + i { outline: 2px solid var(--ac); outline-offset: 6px; }
+.sw-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 20px; padding: 6px 0 14px; border-top: 1px solid var(--ln); }
+.sw-item { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 6px 0; }
+.sw-item b { display: block; font-weight: 500; }
+.sw-item small { display: block; font-size: var(--t-sm); color: var(--mu); }
 
 @media (max-width: 1180px) {
   .set { grid-template-columns: minmax(0, 680px); }
@@ -191,6 +195,9 @@
   .dots label { width: 38px; height: 38px; }
   .dots label::after { content: ''; position: absolute; inset: -3px; }
   .dots i { width: 24px; height: 24px; }
+  .sw-grid { grid-template-columns: minmax(0, 1fr); gap: 0; padding: 0 0 4px; }
+  .sw-item { padding: calc(9px * var(--gap)) 0; }
+  .sw-item + .sw-item { border-top: 1px solid var(--ln); }
   .nodel { width: 36px; }
   #set-repeat .srow.has-tile.wide { grid-template-columns: 30px minmax(0, 1fr); }
 }

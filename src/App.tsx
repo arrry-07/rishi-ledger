@@ -6,11 +6,13 @@ import { Icon, Logo, type IconName } from './components/icons'
 import { Button, quiet, Tool, useGlide } from './components/kit'
 import { Lightbox } from './components/photos'
 import { JournalEditor, TxEditor } from './components/records'
+import { ShibaoCompanion } from './components/ShibaoCompanion'
 import { Toast } from './components/toast'
 import { closeTopLayer, hasLayer, layerHistoryPending, navigate, Seg, setLayerLocked } from './components/ui'
 import { invalidateLocalDrafts } from './components/useLocalDraft'
 import { repository, snapshotEpoch, undoStack, type UndoAction } from './db/repository'
 import { planRecurring, recurringToTransaction } from './domain/recurring/scheduler'
+import { openGoals } from './domain/savings/plan'
 import { lockChannel, type PinRecord } from './domain/security/pinLock'
 import { cloudSync, CLOUD_SYNC_META_KEY, type CloudSyncConfig, type CloudSyncState } from './domain/sync/cloudSync'
 import type { LedgerSnapshot } from './domain/types'
@@ -23,9 +25,11 @@ import { resetAccountFlow } from './features/settings/account-panel'
 import { CommandPalette } from './features/shell/CommandPalette'
 import { LockScreen } from './features/shell/LockScreen'
 import { TodayPage } from './features/today/TodayPage'
+import { budgetFigures } from './features/today/figures'
 import { BUILD_APP_VERSION, checkForAppUpdate, dismissUpdateVersion, getDismissedUpdateVersion, getInstalledAppVersion, recordUpdateCheck, shouldAutoCheckUpdate, type UpdateCheckResult } from './lib/appUpdate'
 import { backupAlert } from './lib/backup'
 import { addDays, shiftMonth, todayISO } from './lib/date'
+import { getFeedbackPrefs, setFeedbackPrefs as saveFeedbackPrefs, triggerFeedback, type FeedbackPrefs } from './lib/feedback'
 import { qty } from './lib/format'
 import { buildIndex } from './lib/ledger'
 import { resolveSkin, SKINS, useLook, type Look } from './lib/look'
@@ -33,6 +37,7 @@ import { isNativeAndroid, registerAndroidBackButton } from './lib/nativeAndroid'
 import { dismissed, enqueueNotice, expireNotice, expireNoticeFeedback, feedbackMessage, type Notice } from './lib/notice'
 import { readPlace } from './lib/route'
 import { NARROW, settleDetail } from './lib/settingsHistory'
+import { getShibaoPrefs, setShibaoPrefs as saveShibaoPrefs, type ShibaoPrefs, type ShibaoSnapshot } from './lib/shibaoState'
 
 const CYCLE = SKINS.filter((item) => item.id !== 'auto')
 
@@ -73,6 +78,24 @@ export default function App() {
   const [failure, setFailure] = useState('')
   const rail = useGlide<HTMLElement>()
   const bottom = useGlide<HTMLElement>()
+  const [feedbackPrefs, setFeedbackPrefsState] = useState<FeedbackPrefs>(getFeedbackPrefs)
+  const setFeedbackPrefs = useCallback((patch: Partial<FeedbackPrefs>) => {
+    setFeedbackPrefsState(saveFeedbackPrefs(patch))
+  }, [])
+  const [shibaoPrefs, setShibaoPrefsState] = useState<ShibaoPrefs>(getShibaoPrefs)
+  const setShibaoPrefs = useCallback((patch: Partial<ShibaoPrefs>) => {
+    setShibaoPrefsState(saveShibaoPrefs(patch))
+  }, [])
+  const [busyActivity, setBusyActivityState] = useState<{ recognizing: boolean; importing: boolean }>({ recognizing: false, importing: false })
+  const setBusyActivity = useCallback((patch: { recognizing?: boolean; importing?: boolean }) => {
+    setBusyActivityState((current) => {
+      const next = {
+        recognizing: patch.recognizing ?? current.recognizing,
+        importing: patch.importing ?? current.importing
+      }
+      return next.recognizing === current.recognizing && next.importing === current.importing ? current : next
+    })
+  }, [])
   const [syncState, setSyncState] = useState<CloudSyncState>(() => cloudSync.getState())
   const [appVersion, setAppVersion] = useState(BUILD_APP_VERSION)
   const [appBuild, setAppBuild] = useState<string | null>(null)
@@ -105,6 +128,7 @@ export default function App() {
       setSyncState(next)
       const done = prevPhase === 'syncing' && next.phase === 'idle'
       const left = prevPhase !== 'disabled' && next.phase === 'disabled'
+      if (done) void triggerFeedback('syncDone')
       if (done || left || (next.revision !== null && next.revision !== prevRev)) {
         const epoch = wipeEpoch.current
         // 先读到合并后的账本，再放行补记
@@ -388,7 +412,26 @@ export default function App() {
   }, [])
 
   const ix = useMemo(() => snapshot && buildIndex(snapshot), [snapshot])
-  const context = useMemo<AppContextValue | null>(() => snapshot && ix && { snapshot, ix, look, setLook, refresh, toast, feedback: feedbackMessage(notice), go, openDay, open, lock, hasPin: Boolean(pin), syncState, dueRules: recurring.ask, appVersion, appBuild, appUpdate, checkingUpdate, dismissedUpdateVersion, checkUpdate, dismissUpdate }, [snapshot, ix, look, setLook, refresh, toast, go, openDay, open, lock, pin, syncState, recurring, notice, appVersion, appBuild, appUpdate, checkingUpdate, dismissedUpdateVersion, checkUpdate, dismissUpdate])
+  const shibaoSnapshot = useMemo<ShibaoSnapshot>(() => {
+    if (!snapshot || !ix) return {}
+    const todayExpenseCount = ix.txOn(today).filter((item) => item.type === 'expense').length
+    const budget = budgetFigures(ix, today.slice(0, 7), today)
+    const goals = openGoals(snapshot.savingsGoals).filter((goal) => goal.targetCents > 0)
+    const savingsReached = goals.some((goal) => goal.currentCents >= goal.targetCents)
+    const savingsProgress = goals.length ? Math.max(...goals.map((goal) => goal.currentCents / goal.targetCents)) : undefined
+    return {
+      todayExpenseCount,
+      noSpendDay: undefined,
+      budgetProgress: budget.totalCents > 0 ? budget.spentCents / budget.totalCents : undefined,
+      overBudget: budget.totalCents > 0 ? budget.leftCents < 0 : undefined,
+      recognizing: busyActivity.recognizing,
+      importing: busyActivity.importing,
+      syncPhase: syncState.enabled ? syncState.phase : undefined,
+      savingsProgress,
+      savingsReached
+    }
+  }, [snapshot, ix, today, busyActivity, syncState.enabled, syncState.phase])
+  const context = useMemo<AppContextValue | null>(() => snapshot && ix && { snapshot, ix, look, setLook, feedbackPrefs, setFeedbackPrefs, shibaoPrefs, setShibaoPrefs, setBusyActivity, refresh, toast, feedback: feedbackMessage(notice), go, openDay, open, lock, hasPin: Boolean(pin), syncState, dueRules: recurring.ask, appVersion, appBuild, appUpdate, checkingUpdate, dismissedUpdateVersion, checkUpdate, dismissUpdate }, [snapshot, ix, look, setLook, feedbackPrefs, setFeedbackPrefs, shibaoPrefs, setShibaoPrefs, setBusyActivity, refresh, toast, go, openDay, open, lock, pin, syncState, recurring, notice, appVersion, appBuild, appUpdate, checkingUpdate, dismissedUpdateVersion, checkUpdate, dismissUpdate])
 
   useEffect(() => {
     const listener = (event: KeyboardEvent) => {
@@ -438,7 +481,7 @@ export default function App() {
             <div title={look.skin === 'auto' ? '现在跟随系统' : undefined}><Seg label="风格" value={resolveSkin(look.skin)} options={CYCLE.map((item) => [item.id, item.name] as const)} onChange={(skin) => setLook({ skin })} /></div>
           </div>
         </aside>
-        <header className="top"><div className="brand"><Logo />日拾</div><div className="acts"><Tool label="切换风格" onClick={nextSkin}><Icon name="look" /></Tool><Tool label="搜索" onClick={() => setPalette(true)}><Icon name="search" /></Tool>{corner('savings')}{corner('settings')}</div></header>
+        <header className="top"><div className="brand"><Logo />日拾</div><div className="acts"><Tool label="声音反馈" aria-pressed={feedbackPrefs.soundEnabled} className={feedbackPrefs.soundEnabled ? 'live' : 'muted'} onClick={() => { setFeedbackPrefs({ soundEnabled: !feedbackPrefs.soundEnabled }); void triggerFeedback('tap', { preview: true }) }}><Icon name={feedbackPrefs.soundEnabled ? 'sound' : 'soundoff'} /></Tool><Tool label="震动反馈" aria-pressed={feedbackPrefs.hapticsEnabled} className={feedbackPrefs.hapticsEnabled ? 'live' : 'muted'} onClick={() => { setFeedbackPrefs({ hapticsEnabled: !feedbackPrefs.hapticsEnabled }); void triggerFeedback('tap', { preview: true }) }}><Icon name={feedbackPrefs.hapticsEnabled ? 'haptics' : 'hapticsoff'} /></Tool><Tool label="切换风格" onClick={nextSkin}><Icon name="look" /></Tool><Tool label="搜索" onClick={() => setPalette(true)}><Icon name="search" /></Tool>{corner('savings')}{corner('settings')}</div></header>
         <main>
           {route === 'today' && <TodayPage date={date} setDate={setDate} />}
           {route === 'calendar' && <CalendarPage month={calendarMonth} setMonth={setCalendarMonth} />}
@@ -450,6 +493,7 @@ export default function App() {
         <div className="tab-fade" aria-hidden="true" />
         <nav ref={bottom} className="tab" aria-label="底部导航">{tab('today')}{tab('calendar')}<Button kind="pri" className="rec" aria-label="记一笔" onClick={write}><Icon name="plus" /></Button>{tab('insights')}{tab('review')}</nav>
       </div>
+      <ShibaoCompanion snapshot={shibaoSnapshot} />
       {layers.map((layer, index) => {
         const close = () => setLayers((current) => current.filter((item) => item !== layer))
         if (layer.kind === 'day') return <DayDrawer key={index} date={layer.date} onClose={close} />

@@ -1,8 +1,10 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
 import { useApp } from '../app-context'
+import { triggerFeedback } from '../lib/feedback'
 import { MOODS } from '../lib/ledger'
 import { yuan } from '../lib/format'
 import { isNativeAndroid } from '../lib/nativeAndroid'
+import { SpringDriver } from '../lib/spring'
 import { Icon, Moon } from './icons'
 import { Button, FootBar, pop, quiet, useExit, useGlide } from './kit'
 
@@ -33,11 +35,11 @@ export function Rolling({ cents, className = '', format = yuan }: { cents: numbe
 }
 
 export function MoodPicker({ value, onChange }: { value: number; onChange: (value: number) => void }) {
-  return <div className="moods" role="group" aria-label="这一天的心情"><span aria-hidden="true">{MOODS[1]}</span>{[1, 2, 3, 4, 5].map((level) => <button key={level} type="button" title={MOODS[level]} aria-label={MOODS[level]} aria-pressed={value === level} onClick={(event) => { if (value !== level) pop(event.currentTarget.firstElementChild); onChange(value === level ? 0 : level) }}><Moon level={level} /></button>)}<span aria-hidden="true">{MOODS[5]}</span></div>
+  return <div className="moods" role="group" aria-label="这一天的心情"><span aria-hidden="true">{MOODS[1]}</span>{[1, 2, 3, 4, 5].map((level) => <button key={level} type="button" title={MOODS[level]} aria-label={MOODS[level]} aria-pressed={value === level} onClick={(event) => { if (value !== level) pop(event.currentTarget.firstElementChild); void triggerFeedback('tap'); onChange(value === level ? 0 : level) }}><Moon level={level} /></button>)}<span aria-hidden="true">{MOODS[5]}</span></div>
 }
 
 export function Star({ on, onClick, label, className = '' }: { on: boolean; onClick: () => void; label: string; className?: string }) {
-  return <button type="button" className={`star ${on ? 'on' : ''} ${className}`} aria-pressed={on} aria-label={label} title={label} onClick={(event) => { if (!on) pop(event.currentTarget.firstElementChild); onClick() }}><Icon name={on ? 'star' : 'staroff'} /></button>
+  return <button type="button" className={`star ${on ? 'on' : ''} ${className}`} aria-pressed={on} aria-label={label} title={label} onClick={(event) => { if (!on) pop(event.currentTarget.firstElementChild); void triggerFeedback('tap'); onClick() }}><Icon name={on ? 'star' : 'staroff'} /></button>
 }
 
 /** 弹层栈：Esc 只关最上面一层；有弹层时全局单键快捷键停用。 */
@@ -181,9 +183,93 @@ export function Drawer({ title, sub, wide, inlineFeedback = true, onClose, child
   const ref = useLayer(onClose)
   const scrim = useRef<HTMLDivElement>(null)
   useExit(scrim)
+  const dragRef = useRef<{ pointerId: number; startX: number; startY: number; lastY: number; lastTime: number; vy: number; offset: number; locked: boolean } | null>(null)
+  const driverRef = useRef<SpringDriver | null>(null)
+  const cleanupRef = useRef<(() => void) | null>(null)
+  const closeRef = useRef(onClose)
+  closeRef.current = onClose
+
+  useEffect(() => () => {
+    cleanupRef.current?.()
+    driverRef.current?.stop()
+  }, [])
+
+  const applyOffset = (y: number) => {
+    const node = ref.current
+    if (!node) return
+    node.style.transform = y > 0.5 ? `translate3d(0, ${y.toFixed(2)}px, 0)` : ''
+  }
+
+  const onPullDown = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (!event.isPrimary || (event.pointerType === 'mouse' && event.button !== 0)) return
+    if (!matchMedia('(max-width: 600px)').matches) return
+    const target = event.target instanceof Element ? event.target : null
+    if (target?.closest('button, a, input, select, textarea')) return
+    cleanupRef.current?.()
+    driverRef.current?.stop()
+    const now = performance.now()
+    const drag = { pointerId: event.pointerId, startX: event.clientX, startY: event.clientY, lastY: event.clientY, lastTime: now, vy: 0, offset: 0, locked: false }
+    dragRef.current = drag
+
+    const detach = () => {
+      window.removeEventListener('pointermove', onMove)
+      window.removeEventListener('pointerup', onUp)
+      window.removeEventListener('pointercancel', onCancel)
+      cleanupRef.current = null
+    }
+    const onMove = (ev: PointerEvent) => {
+      if (dragRef.current !== drag || ev.pointerId !== drag.pointerId) return
+      const dx = ev.clientX - drag.startX
+      const dy = ev.clientY - drag.startY
+      if (!drag.locked) {
+        if (Math.abs(dx) > 10 && Math.abs(dx) > Math.abs(dy)) {
+          dragRef.current = null
+          detach()
+          return
+        }
+        if (dy > 6 && dy > Math.abs(dx)) drag.locked = true
+        else return
+      }
+      const tick = performance.now()
+      const dt = tick - drag.lastTime
+      if (dt > 0) {
+        const instant = ((ev.clientY - drag.lastY) / dt) * 1000
+        drag.vy = drag.vy * 0.4 + instant * 0.6
+        drag.lastY = ev.clientY
+        drag.lastTime = tick
+      }
+      drag.offset = Math.max(0, dy)
+      applyOffset(drag.offset)
+    }
+    const finish = (ev: PointerEvent, cancelled: boolean) => {
+      if (dragRef.current !== drag || ev.pointerId !== drag.pointerId) return
+      dragRef.current = null
+      detach()
+      if (!drag.locked) return
+      if (!cancelled && (drag.offset >= 96 || (drag.offset >= 44 && drag.vy > 650))) {
+        closeRef.current()
+        return
+      }
+      if (quiet() || drag.offset <= 0.5) {
+        applyOffset(0)
+        return
+      }
+      const driver = new SpringDriver(drag.offset, (value) => applyOffset(Math.max(0, value)), (finished) => { if (finished) applyOffset(0) })
+      driverRef.current = driver
+      driver.start(0, 'snappy', 0)
+    }
+    const onUp = (ev: PointerEvent) => finish(ev, false)
+    const onCancel = (ev: PointerEvent) => finish(ev, true)
+    window.addEventListener('pointermove', onMove)
+    window.addEventListener('pointerup', onUp)
+    window.addEventListener('pointercancel', onCancel)
+    cleanupRef.current = detach
+  }
+
   return <div ref={scrim} className="scrim" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose() }}>
     <div ref={ref} className={`drw ${wide ? 'wide' : ''}`} role="dialog" aria-modal="true" aria-label={title} tabIndex={-1}>
-      <div className="dh"><div>{sub && <p className="mu">{sub}</p>}<h2>{title}</h2></div><button type="button" className="ib" aria-label="关闭" onClick={onClose}><Icon name="close" /></button></div>
+      <div className="drw-handle" aria-hidden="true" onPointerDown={onPullDown}><i /></div>
+      <div className="dh" onPointerDown={onPullDown}><div>{sub && <p className="mu">{sub}</p>}<h2>{title}</h2></div><button type="button" className="ib" aria-label="关闭" onClick={onClose}><Icon name="close" /></button></div>
       {children}
       {inlineFeedback && <InlineFeedback />}
     </div>

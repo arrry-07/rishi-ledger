@@ -12,12 +12,13 @@ export interface PosterOptions {
 
 const FALLBACK: Record<'paper' | 'night', Record<string, string>> = {
   paper: {
-    '--bg': '#f4f0e8',
-    '--ink': '#1b1813',
-    '--mu': '#5c5548',
-    '--ln': '#e2dacb',
-    '--sf2': '#ece6da',
-    '--chart': '#2d62ba',
+    '--bg': '#faf7f2',
+    '--ink': '#221f1c',
+    '--mu': '#5c564e',
+    '--ln': '#e6dfd5',
+    '--sf2': '#f2ece3',
+    '--ac0': '#b83825',
+    '--chart': '#346094',
     '--c-food': '#af7242',
     '--c-social': '#8e4864',
     '--c-digital': '#6b73b4',
@@ -28,12 +29,13 @@ const FALLBACK: Record<'paper' | 'night', Record<string, string>> = {
     '--c-other': '#877c66'
   },
   night: {
-    '--bg': '#171510',
-    '--ink': '#f3eddf',
-    '--mu': '#b8ae9b',
-    '--ln': '#37322a',
-    '--sf2': '#2e2a22',
-    '--chart': '#86acea',
+    '--bg': '#181715',
+    '--ink': '#f2eee7',
+    '--mu': '#b5aea3',
+    '--ln': '#312e29',
+    '--sf2': '#2b2925',
+    '--ac0': '#e56b55',
+    '--chart': '#7ca8d4',
     '--c-food': '#ab6f3e',
     '--c-social': '#a8467a',
     '--c-digital': '#7178ba',
@@ -81,7 +83,7 @@ export function renderReportPoster(summary: ReportSummary, options: PosterOption
   let muted: string
   let line: string
   let track: string
-  let chart: string
+  let accent: string
   let barColors: string[]
   document.body.appendChild(probe)
   try {
@@ -92,7 +94,7 @@ export function renderReportPoster(summary: ReportSummary, options: PosterOption
     muted = read('--mu')
     line = read('--ln')
     track = read('--sf2')
-    chart = read('--chart')
+    accent = read('--ac0')
     barColors = topFive.map((item) => {
       const match = categoryLook(item.id).color.match(/var\((--[^)]+)\)/)
       return read(match?.[1] ?? '--c-other')
@@ -106,7 +108,7 @@ export function renderReportPoster(summary: ReportSummary, options: PosterOption
   const title = '"LXGW WenKai", "Noto Serif SC", Georgia, serif'
   const number = `"${POSTER_NUMBER}", "Newsreader Variable", Georgia, serif`
   const body = '"Noto Sans SC Variable", "Microsoft YaHei", system-ui, sans-serif'
-  context.fillStyle = chart
+  context.fillStyle = accent
   context.fillRect(48, 48, 54, 4)
   context.fillStyle = ink
   context.font = `400 42px ${title}`
