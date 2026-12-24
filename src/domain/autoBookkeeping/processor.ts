@@ -22,6 +22,13 @@ export interface AutoBookProcessResult {
 
 type LedgerRows = { accounts: Account[]; categories: Category[]; transactions: Transaction[] }
 type Candidate = ParsedPaymentNotification | PendingAutoBookEntry
+type EnrichmentTarget = { id: string; candidate: Candidate; expectedUpdatedAt?: number }
+
+const PENDING_LIMIT = 200
+
+function newestPending(queue: PendingAutoBookEntry[]): PendingAutoBookEntry[] {
+  return queue.sort((a, b) => a.date.localeCompare(b.date) || a.time.localeCompare(b.time)).slice(-PENDING_LIMIT)
+}
 
 function withinTwoMinutes(a: { date: string; time: string }, b: { date: string; time: string }): boolean {
   if (!a.time || !b.time) return false
@@ -104,7 +111,7 @@ export function createAutoBookkeepingProcessor(database: FolioDB = db, ledger = 
     return { accounts, categories, transactions }
   }
   const writePending = async (queue: PendingAutoBookEntry[], epoch: string) => {
-    if (!await ledger.setMeta(AUTO_BOOK_PENDING_KEY, queue, { expectedEpoch: epoch, recordUndo: false })) {
+    if (!await ledger.setMeta(AUTO_BOOK_PENDING_KEY, newestPending(queue), { expectedEpoch: epoch, recordUndo: false })) {
       throw new LedgerRuleError('stale_epoch')
     }
   }
@@ -116,9 +123,10 @@ export function createAutoBookkeepingProcessor(database: FolioDB = db, ledger = 
       const prefs = normalizeAutoBookPrefs(await ledger.getMeta<AutoBookPrefs>(AUTO_BOOK_PREFS_KEY))
       const originalPending = await pendingQueue()
       const queue = [...originalPending]
+      const pendingIds = new Set<string>()
       const postedIds: string[] = []
       const batch: Transaction[] = []
-      const targets: Array<{ id: string; candidate: Candidate }> = []
+      const targets: EnrichmentTarget[] = []
       let skipped = 0
       if (!prefs.enabled || !items.length) {
         return { posted: 0, skipped: items.length, pending: 0, postedIds, batchId: null, targets, config: undefined, epoch }
@@ -134,7 +142,7 @@ export function createAutoBookkeepingProcessor(database: FolioDB = db, ledger = 
         const transaction = prefs.mode === 'auto' ? transactionFor(candidate, rows) : undefined
         const id = transaction?.id ?? `notify-${candidate.fingerprint}`
         if (prefs.useAiEnrich && candidate.merchant && candidate.categoryName === fallbackCategoryName(candidate.type)) {
-          targets.push({ id, candidate })
+          targets.push({ id, candidate, expectedUpdatedAt: transaction?.updatedAt })
         }
         if (transaction) {
           postedIds.push(id)
@@ -142,23 +150,40 @@ export function createAutoBookkeepingProcessor(database: FolioDB = db, ledger = 
           rows.transactions.push(transaction)
         } else {
           queue.push({ ...candidate, id })
+          pendingIds.add(id)
         }
       }
-      const pending = queue.length - originalPending.length
-      if (pending) await writePending(queue, epoch)
-      const config = targets.length ? await ledger.getMeta<AIConfig>('aiConfig') : undefined
+      const retained = newestPending(queue)
+      const retainedIds = new Set(retained.map(row => row.id))
+      const pending = retained.filter(row => pendingIds.has(row.id)).length
+      skipped += pendingIds.size - pending
+      if (pending || originalPending.length > PENDING_LIMIT) await writePending(retained, epoch)
       const batchId = batch.length ? `auto-notify-${crypto.randomUUID()}` : null
       if (batchId) await ledger.putBatch(batch, [], batchId, [], undefined, { expectedEpoch: epoch })
-      return { posted: postedIds.length, skipped, pending, postedIds, batchId, targets, config, epoch }
+      const postedTargets = targets.filter(target => target.expectedUpdatedAt !== undefined)
+      const saved = await database.transactions.bulkGet(postedTargets.map(target => target.id))
+      // putBatch advances the timestamp when reviving a previously deleted deterministic ID.
+      const stamped = postedTargets.flatMap((target, index) =>
+        saved[index] ? [{ ...target, expectedUpdatedAt: saved[index].updatedAt }] : [])
+      const eligible = [...targets.filter(target => target.expectedUpdatedAt === undefined && retainedIds.has(target.id)), ...stamped]
+      const config = eligible.length ? await ledger.getMeta<AIConfig>('aiConfig') : undefined
+      return { posted: postedIds.length, skipped, pending, postedIds, batchId, targets: eligible, config, epoch }
     })
     const { targets, config, epoch, ...counts } = result
-    return { ...counts, enrichment: enrich(targets, config, epoch) }
+    const enrichment = enrich(targets, config, epoch).catch(error => {
+      if (error instanceof Error && ['DatabaseClosedError', 'AbortError'].includes(error.name)) {
+        console.warn(`[auto-bookkeeping] Category enrichment interrupted (${error.name})`)
+        return
+      }
+      throw new Error('Automatic bookkeeping category enrichment failed', { cause: error })
+    })
+    return { ...counts, enrichment }
   }
 
-  async function enrich(targets: Array<{ id: string; candidate: Candidate }>, config: AIConfig | undefined, epoch: string) {
+  async function enrich(targets: EnrichmentTarget[], config: AIConfig | undefined, epoch: string) {
     const route = config && routeFor(config)
     if (!route) return
-    for (const { id, candidate } of targets) {
+    for (const { id, candidate, expectedUpdatedAt } of targets) {
       if (await ledger.localEpoch() !== epoch) return
       const categories = await database.categories.where('flow').equals(candidate.type).toArray()
       const names = categories.filter(row => !row.deletedAt && row.name.trim() !== candidate.categoryName).map(row => row.name.trim())
@@ -170,17 +195,19 @@ export function createAutoBookkeepingProcessor(database: FolioDB = db, ledger = 
         const category = (await database.categories.where('flow').equals(candidate.type).toArray())
           .find(row => !row.deletedAt && row.name.trim() === name)
         if (!category) return
-        const queue = await pendingQueue()
-        const entry = queue.find(row => row.id === id)
-        if (entry?.categoryName === candidate.categoryName) {
-          await writePending(queue.map(row => row.id === id ? { ...row, categoryName: name } : row), epoch)
+        if (expectedUpdatedAt === undefined) {
+          const queue = await pendingQueue()
+          if (queue.some(row => row.id === id && row.categoryName === candidate.categoryName)) {
+            await writePending(queue.map(row => row.id === id ? { ...row, categoryName: name } : row), epoch)
+          }
           return
         }
         const transaction = await database.transactions.get(id)
-        if (!transaction || transaction.deletedAt || transaction.source !== 'auto_notify' || transaction.note !== candidate.rawSummary) return
+        if (!transaction || transaction.deletedAt || transaction.updatedAt !== expectedUpdatedAt
+          || transaction.source !== 'auto_notify' || transaction.note !== candidate.rawSummary) return
         const previous = await database.categories.get(transaction.categoryId)
         if (previous?.name.trim() !== candidate.categoryName) return
-        await ledger.putTransaction({ ...transaction, categoryId: category.id, updatedAt: Date.now() }, '自动记账分类已补全')
+        await database.transactions.put({ ...transaction, categoryId: category.id, updatedAt: Math.max(Date.now(), transaction.updatedAt + 1) })
       })
     }
   }

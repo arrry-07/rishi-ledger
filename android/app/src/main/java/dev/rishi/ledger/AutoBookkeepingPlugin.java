@@ -57,7 +57,9 @@ public class AutoBookkeepingPlugin extends Plugin {
     private boolean supported() {
         UserManager users = getContext().getSystemService(UserManager.class);
         ActivityManager activity = getContext().getSystemService(ActivityManager.class);
-        return !users.isManagedProfile() && !(Build.VERSION.SDK_INT <= Build.VERSION_CODES.Q && activity.isLowRamDevice());
+        boolean managed = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && users != null && users.isManagedProfile();
+        boolean unsupportedLowRam = Build.VERSION.SDK_INT <= Build.VERSION_CODES.Q && activity != null && activity.isLowRamDevice();
+        return !managed && !unsupportedLowRam;
     }
 
     private boolean granted() {

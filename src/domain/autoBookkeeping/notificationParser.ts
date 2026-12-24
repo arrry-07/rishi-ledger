@@ -11,9 +11,17 @@ const REFUND = /退款(?:到账|成功|金额|入账|(?=\s*[:：¥\d]))|已退�
 const INCOME = /(?:收款|收钱)(?:成功|到账|金额|(?=\s*[:：¥\d]))|已收款|到账金额|收入(?:金额)?|转入|入账|贷记|红包到账|收到(?:(?:一笔|一份)?(?:转账|红包|款项)|[^\n，。；]{1,20}的(?:转账|红包|付款)|(?=\s*[¥\d]))/g
 const EXPENSE = /(?:自动|免密|代)?扣(?:款|费)(?:成功|金额)?|(?:支出|消费|付款|支付)(?:成功|金额)?(?!方式|提醒|账户|账号|方|人(?!民币)|码)|转出|借记|实付|已向.{1,40}付款/g
 const WALLET_NAME = /^(?:微信支付收款助手|微信收款商业版|微信收款助手|微信支付|微信转账|微信红包|支付宝收款助手|支付宝)/
-const MONEY = /(?<![\d.])(?:(?:[¥]|RMB|CNY|人民币)\s*([+-]?\d+(?:\.\d{1,2})?)(?![\d.]|[,，]\d)|([+-]?\d+(?:\.\d{1,2})?)\s*元)/gi
-const BALANCE = /(?:可用(?:余额|额度)|(?:账户|账号|卡内|当前|剩余)?余额|原(?:订单|交易|支付|付款|消费)金额|订单原价|优惠金额)\s*[:：为]?\s*$/
+const NON_LOCAL_ACTION = /无理由(?:退回|退款|退还)|(?:商家|商户|对方|收款[方人])\s*(?:账户)?\s*(?:已(?:经)?)?\s*(?:收款|收到款项|入账|到账)(?:成功|金额)?/g
+const MONEY = /(?<![\d.])(?:(?:([+−-])\s*)?(?:¥|RMB|CNY|人民币)\s*([+−-]?\s*\d+(?:\.\d{1,2})?)(?![\d.]|[,，]\d)(?:\s*元)?|([+−-]?\s*\d+(?:\.\d{1,2})?)\s*元)/gi
+const BALANCE = /(?:可用(?:余额|额度)|余额|原(?:订单|交易|支付|付款|消费)金额|订单原价|优惠金额)\s*(?:为|是)?\s*[:：]?\s*$/
 const AMOUNT_LABEL = /(?:(?:退款|收款|实收|收钱|实付|支付|付款|消费|扣款|到账|入账|收入|支出|转入|转出|交易)金额|实收|实付)\s*[:：为]?\s*$/
+const MERCHANT_DATE_TIME = /(?:\d{4}\s*[-/.]\s*\d{1,2}\s*[-/.]\s*\d{1,2}|\d{1,2}\s*[-/]\s*\d{1,2}|(?:\d{4}\s*年\s*)?\d{1,2}\s*月\s*\d{1,2}\s*[日号])(?:\s*T(?=\d))?|\d{1,2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?|\d{1,2}\s*(?:点|时)\s*(?:\d{1,2}\s*分)?(?:\s*\d{1,2}\s*秒)?/gi
+const HAN_NUMBER = '[零〇一二两三四五六七八九十百千万壹贰叁肆伍陆柒捌玖拾佰仟]+'
+const MERCHANT_HAN_VALUES = new RegExp([
+  `(?:${HAN_NUMBER}年)?${HAN_NUMBER}月${HAN_NUMBER}[日号]`,
+  `${HAN_NUMBER}[点时](?:半|${HAN_NUMBER}分)?(?:${HAN_NUMBER}秒)?`,
+  `${HAN_NUMBER}[元圆块](?:${HAN_NUMBER}[角毛])?(?:${HAN_NUMBER}分)?`
+].join('|'), 'g')
 
 type Categories = NonNullable<NLPContext['categoryRows']>
 
@@ -23,28 +31,47 @@ export function fallbackCategoryName(type: ParsedPaymentNotification['type']): s
 
 function merchantFrom(text: string): string {
   const label = text.match(/(?:交易对方|收款方|付款方|商户(?:名称)?|商家|店铺|商品(?:名称|说明)?|收款人|付款人)\s*[:：]\s*([^\n，,。；;]{1,70})/)
-  const phrase = text.match(/(?:向|在)\s*([^\n，,。；;]{1,40}?)\s*(?:付款|支付|消费)|收到\s*([^\n，,。；;]{1,40}?)(?:的)?(?:转账|红包|付款)/)
-  return (label?.[1] ?? phrase?.[1] ?? phrase?.[2] ?? '')
+  const phrase = text.match(/向\s*([^\n，,。；;]{1,40}?)\s*(?:付款|支付)|在\s*([^\n，,。；;向]{1,40}?)\s*(?:付款|支付|消费)|收到\s*([^\n，,。；;]{1,40}?)(?:的)?(?:转账|红包|付款)/)
+  return (label?.[1] ?? phrase?.[1] ?? phrase?.[2] ?? phrase?.[3] ?? '')
+    .replace(MERCHANT_DATE_TIME, '')
+    .replace(MERCHANT_HAN_VALUES, '')
+    .replace(MONEY, '')
     .replace(/(?:[\p{L}\d._%+-]+@[\p{L}\d.-]+\.[A-Za-z]{2,}|\d[\d -]{4,}\d|\*{2,}\d*)/gu, '')
     .replace(/\s*(?:订单号|交易单号|流水号|卡号|尾号|交易时间|付款方式|金额|实付|共计|[¥])[^\n]*$/, '')
     .trim().slice(0, 48)
 }
 
-function amountNearAction(text: string, action: RegExpMatchArray): { cents: number; explicit: boolean } | undefined {
-  const actionEnd = action.index! + action[0].length
-  const amounts = [...text.matchAll(MONEY)].flatMap(match => {
-    const index = match.index
-    const prefix = text.slice(Math.max(0, index - 22), index)
+type Action = 'refund' | 'income' | 'expense'
+
+function paymentAmount(text: string) {
+  const amounts = [...text.matchAll(MONEY)]
+  const minus = /^[−-]/
+  if (amounts.some(([, currencySign, currencyAmount, yuanAmount]) =>
+    minus.test(currencySign ?? '') || minus.test((currencyAmount ?? yuanAmount).trim()))) return undefined
+  const rules = { refund: REFUND, income: INCOME, expense: EXPENSE }
+  const actions = (Object.keys(rules) as Action[]).flatMap(kind =>
+    [...text.matchAll(rules[kind])].map(match => ({ kind, start: match.index, end: match.index + match[0].length })))
+  const payments = amounts.flatMap(match => {
+    const prefix = text.slice(Math.max(0, match.index - 22), match.index)
     if (BALANCE.test(prefix)) return []
-    const distance = index < action.index! ? action.index! - index : Math.max(0, index - actionEnd)
-    const explicit = AMOUNT_LABEL.test(prefix)
-    if (!explicit && distance > 30) return []
-    const [yuan, fraction = ''] = (match[1] ?? match[2]).replace(/[+-]/g, '').split('.')
+    const [yuan, fraction = ''] = (match[2] ?? match[3]).trim().replace(/^\+\s*/, '').split('.')
     const cents = Number(yuan) * 100 + Number(fraction.padEnd(2, '0'))
-    return Number.isSafeInteger(cents) && cents > 0 ? [{ cents, explicit, distance }] : []
+    if (!Number.isSafeInteger(cents) || cents <= 0) return []
+    const amountEnd = match.index + match[0].length
+    const nearby = actions.flatMap(action => {
+      const after = action.start >= amountEnd
+      const gap = after ? text.slice(amountEnd, action.start) : text.slice(action.end, match.index)
+      if (gap.length > 30 || /[。；;!?]/.test(gap)) return []
+      // An action preceding its amount in the same clause is the clearest association.
+      const distance = gap.trim().length + (after ? 4 : 0) + (/[,，\n]/.test(gap) ? 16 : 0)
+      return [{ kind: action.kind, distance }]
+    }).sort((a, b) => a.distance - b.distance)
+    const action = nearby[0]
+    return action ? [{ ...action, cents, explicit: AMOUNT_LABEL.test(prefix) }] : []
   })
-  amounts.sort((a, b) => Number(b.explicit) - Number(a.explicit) || a.distance - b.distance)
-  return amounts[0]
+  // A completed refund can have a separate amount from the original purchase.
+  return payments.find(payment => payment.kind === 'refund' && payment.distance < 16)
+    ?? payments.sort((a, b) => Number(b.explicit) - Number(a.explicit) || a.distance - b.distance)[0]
 }
 
 function merchantHash(merchant: string): string {
@@ -69,19 +96,18 @@ export function parsePaymentNotification(
   const title = normalizeText(item.title.normalize('NFKC'))
   const body = normalizeText(item.text.normalize('NFKC'))
   const text = `${title}\n${body}`
-  if (!body || IRRELEVANT.test(text) || ignoreKeywords.some(word => word.trim() && text.includes(normalizeText(word.trim())))) return null
+  if (!body || IRRELEVANT.test(text) || ignoreKeywords.some(word => {
+    const keyword = normalizeText(word.normalize('NFKC'))
+    return keyword && text.includes(keyword)
+  })) return null
   if (platform.id === 'wechat' && !WECHAT_TITLE.test(title) || platform.id === 'alipay' && !ALIPAY_TITLE.test(title)) return null
 
   // Wallet app names alone do not assert that a payment occurred.
-  const transactionText = `${title.replace(WALLET_NAME, '')}\n${body}`
-  // Refunds are income even when the notice also describes the original purchase.
-  const refund = [...transactionText.matchAll(REFUND)].find(action => amountNearAction(transactionText, action))
-  const income = [...transactionText.matchAll(INCOME)].find(action => amountNearAction(transactionText, action))
-  const expense = [...transactionText.matchAll(EXPENSE)].find(action => amountNearAction(transactionText, action))
-  const action = refund ?? income ?? expense
-  if (!action) return null
-  const amount = amountNearAction(transactionText, action)!
-  const type = refund || income ? 'income' : 'expense'
+  const transactionText = `${title.replace(WALLET_NAME, '')}\n${body}`.replace(NON_LOCAL_ACTION, match => ' '.repeat(match.length))
+  const amount = paymentAmount(transactionText)
+  if (!amount) return null
+  const refund = amount.kind === 'refund'
+  const type = amount.kind === 'expense' ? 'expense' : 'income'
   const merchant = merchantFrom(body)
   const accountName = platform.id === 'wechat'
     ? body.match(/零钱通|零钱/)?.[0] ?? platform.name

@@ -1,6 +1,6 @@
 import 'fake-indexeddb/auto'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { LedgerRepository } from '../src/db/repository'
+import { LedgerRepository, UndoStack } from '../src/db/repository'
 import { FolioDB } from '../src/db/schema'
 import {
   AUTO_BOOK_PENDING_KEY, AUTO_BOOK_PREFS_KEY, DEFAULT_AUTO_BOOK_PREFS, DEFAULT_PACKAGES,
@@ -50,7 +50,7 @@ describe('local notification parser', () => {
     ['com.icbc', '工商银行', '您的账户转入¥120.53，余额888元', 'income', 12053, '工商银行', '其他收入'],
     ['com.chinamworld.main', '建设银行动账通知', '账户支出金额10.8元，当前余额6,999.00元', 'expense', 1080, '建设银行', '其他'],
     ['com.android.bankabc', '农业银行', '入账人民币18元，余额人民币20元', 'income', 1800, '农业银行', '其他收入'],
-    ['com.chinamworld.bocmbci', '中国银行', '借记 ¥-26.88，余额 ¥120', 'expense', 2688, '中国银行', '其他'],
+    ['com.chinamworld.bocmbci', '中国银行', '借记 ¥26.88，余额 ¥120', 'expense', 2688, '中国银行', '其他'],
     ['com.bankcomm.Bankcomm', '交通银行', '贷记 ¥2.33', 'income', 233, '交通银行', '其他收入'],
     ['com.pingan.paces.ccms', '平安银行', '刷卡消费 CNY 30.50，商户：合成器材铺', 'expense', 3050, '平安银行', '合成器材'],
     ['com.ecitic.bank.mobile', '中信银行', '消费金额：人民币1000.00元', 'expense', 100000, '中信银行', '其他']
@@ -101,6 +101,31 @@ describe('local notification parser', () => {
     expect(parsePaymentNotification(pay, [category('unrelated', '其他收入', 'income')])?.categoryName).toBe('')
     expect(parsePaymentNotification(pay, [category('only-other', '其他')])?.categoryName).toBe('其他')
   })
+
+  it.each([
+    ['支付成功 ¥20.00\n商户：合成咖啡店\n支持7天无理由退回', 2000],
+    ['支付成功 ¥35.00，商家已收款', 3500],
+    ['向合成小店付款 ¥35.00，对方已收款', 3500],
+    ['转出100.00元，对方已入账', 10000],
+    ['付款成功 35元，收款方入账金额35元', 3500]
+  ])('keeps the local payer direction for %s', (body, amountCents) => {
+    expect(parsePaymentNotification(notification(wechat, '微信支付', body), categories)).toMatchObject({ type: 'expense', amountCents })
+  })
+
+  it('uses the completed refund amount even when the original payment is listed', () => {
+    const item = notification(alipay, '支付宝', '原交易：付款成功 35元，退款到账 ¥9.00')
+    expect(parsePaymentNotification(item, categories)).toMatchObject({ type: 'income', amountCents: 900 })
+  })
+
+  it.each(['收款成功 -20.00元', '支付成功 -20.00元', '支付成功 ¥−20.00', '支付成功 -¥20.00', '转出100.00元，消费金额-20.00元',
+    '消费成功，余额为：200.00元', '消费成功，余额是：¥200.00', '借记 ¥-26.88，余额 ¥120'])('rejects non-bookable amounts in %s', body => {
+    expect(parsePaymentNotification(notification(wechat, '微信支付', body), categories)).toBeNull()
+  })
+
+  it('matches ignored keywords after NFKC folding', () => {
+    const item = notification(wechat, '微信支付', '支付成功 ¥20.00\n商户：株式会社测试店')
+    expect(parsePaymentNotification(item, categories, ['㍿测试'])).toBeNull()
+  })
 })
 
 describe('automatic booking processor', () => {
@@ -114,12 +139,13 @@ describe('automatic booking processor', () => {
   async function setup(prefs: Partial<AutoBookPrefs> = { enabled: true }) {
     const database = new FolioDB(`auto-book-test-${crypto.randomUUID()}`)
     databases.push(database)
-    const repository = new LedgerRepository(database)
+    const undo = new UndoStack()
+    const repository = new LedgerRepository(database, undo)
     await repository.ready()
     await database.accounts.bulkPut(accounts)
     await database.categories.bulkPut(categories)
     await repository.setMeta(AUTO_BOOK_PREFS_KEY, normalizeAutoBookPrefs(prefs), { recordUndo: false })
-    return { database, repository, processor: createAutoBookkeepingProcessor(database, repository) }
+    return { database, repository, undo, processor: createAutoBookkeepingProcessor(database, repository) }
   }
 
   afterEach(async () => {
@@ -201,12 +227,13 @@ describe('automatic booking processor', () => {
   })
 
   it('commits locally while one background AI request is pending', async () => {
-    const { database, repository, processor } = await setup()
+    const { database, repository, processor, undo } = await setup()
     await repository.setMeta('aiConfig', aiConfig)
     let reply!: (response: Response) => void
     const fetcher = vi.fn(() => new Promise<Response>(resolve => { reply = resolve }))
     vi.stubGlobal('fetch', fetcher)
     const result = await processor.processNotifications([unknown, pay, unknown])
+    const lastUserUndo = undo.peek()
     const [id] = result.postedIds
     expect(result).toMatchObject({ posted: 2, skipped: 1 })
     expect(await database.transactions.get(id)).toMatchObject({ categoryId: 'cat-other' })
@@ -217,8 +244,88 @@ describe('automatic booking processor', () => {
     reply(Response.json({ choices: [{ message: { content: '餐饮' } }] }))
     await result.enrichment
     expect(await database.transactions.get(id)).toMatchObject({ categoryId: 'cat-food' })
+    expect(undo.peek()).toBe(lastUserUndo)
     await repository.revertImportBatch(result.batchId!)
     expect((await database.transactions.get(id))?.deletedAt).toEqual(expect.any(Number))
+  })
+
+  it.each([
+    '付款成功 18.50元\n商户：合成小店 2026/12/22 23:59 18.50元',
+    '您尾号1234卡在12月22日23:59向合成小店付款18.50元',
+    '付款成功 18.50元\n商户：合成小店 2026-12-22T23:59:59+08:00 CNY 18.50',
+    '付款成功 18.50元\n商户：合成小店 二〇二六年十二月二十二日二十三点五十九分 十八元五角'
+  ])('keeps payment metadata out of the actual AI request for %s', async body => {
+    const { repository, processor } = await setup()
+    await repository.setMeta('aiConfig', aiConfig, { recordUndo: false })
+    const fetcher = vi.fn(async (_url: string, _init: RequestInit) => Response.json({ choices: [{ message: { content: '餐饮' } }] }))
+    vi.stubGlobal('fetch', fetcher)
+    const result = await processor.processNotifications([{ ...unknown, text: body }])
+    await result.enrichment
+    expect(fetcher).toHaveBeenCalledOnce()
+    const [ , init] = fetcher.mock.calls[0]
+    const request = JSON.parse(String(init.body)) as { messages: Array<{ role: string; content: string }> }
+    expect(JSON.parse(request.messages[1].content)).toMatchObject({ merchant: '合成小店' })
+    expect(String(init.body)).not.toMatch(/18\.50|2026|12月|23:59|1234|二〇二六|十二月|五十九分|十八元/)
+  })
+
+  it('keeps the default category when a user edits the transaction while AI is in flight', async () => {
+    const { database, repository, processor } = await setup()
+    await repository.setMeta('aiConfig', aiConfig, { recordUndo: false })
+    let reply!: (response: Response) => void
+    const fetcher = vi.fn(() => new Promise<Response>(resolve => { reply = resolve }))
+    vi.stubGlobal('fetch', fetcher)
+    const result = await processor.processNotifications([unknown])
+    await vi.waitFor(() => expect(fetcher).toHaveBeenCalledOnce())
+    const transaction = (await database.transactions.get(result.postedIds[0]))!
+    await repository.putTransaction({ ...transaction, amountCents: 2550, tags: ['待报销'] })
+    reply(Response.json({ choices: [{ message: { content: '餐饮' } }] }))
+    await result.enrichment
+    expect(await database.transactions.get(transaction.id)).toMatchObject({ amountCents: 2550, tags: ['待报销'], categoryId: 'cat-other' })
+  })
+
+  it('reports an interrupted background write without rejecting enrichment after the database closes', async () => {
+    const { database, repository, processor } = await setup()
+    await repository.setMeta('aiConfig', aiConfig, { recordUndo: false })
+    let reply!: (response: Response) => void
+    const fetcher = vi.fn(() => new Promise<Response>(resolve => { reply = resolve }))
+    vi.stubGlobal('fetch', fetcher)
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      const result = await processor.processNotifications([unknown])
+      await vi.waitFor(() => expect(fetcher).toHaveBeenCalledOnce())
+      database.close()
+      reply(Response.json({ choices: [{ message: { content: '餐饮' } }] }))
+      await expect(result.enrichment).resolves.toBeUndefined()
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining('DatabaseClosedError'))
+    } finally {
+      warn.mockRestore()
+    }
+  })
+
+  it('matches the persisted timestamp when batch insertion revives a deleted transaction', async () => {
+    const { database, repository, processor } = await setup()
+    const first = await processor.processNotifications([unknown])
+    const id = first.postedIds[0]
+    const previous = (await database.transactions.get(id))!
+    const tombstoneTime = Date.now() + 10_000
+    await database.transactions.put({ ...previous, updatedAt: tombstoneTime, deletedAt: tombstoneTime })
+    await repository.setMeta('aiConfig', aiConfig, { recordUndo: false })
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json({ choices: [{ message: { content: '餐饮' } }] })))
+    const retry = await processor.processNotifications([unknown])
+    await retry.enrichment
+    expect(retry.postedIds).toEqual([id])
+    expect(await database.transactions.get(id)).toMatchObject({ deletedAt: null, categoryId: 'cat-food' })
+  })
+
+  it('keeps the newest 200 notifications even when older notifications arrive last', async () => {
+    const { processor } = await setup({ enabled: true, mode: 'review', useAiEnrich: false })
+    const payments = Array.from({ length: 210 }, (_, index) =>
+      notification(wechat, '微信支付', `支付成功 ${index + 1}元`, index * 180_000))
+    await processor.processNotifications(payments.slice(100))
+    expect(await processor.processNotifications(payments.slice(0, 100))).toMatchObject({ pending: 90, skipped: 10, posted: 0 })
+    const queue = await processor.getPending()
+    expect(queue).toHaveLength(200)
+    expect(queue.map(entry => entry.amountCents)).toEqual(payments.slice(10).map((_, index) => (index + 11) * 100))
   })
 
   it.each([429, 503, 'network', 'timeout', 'unknown category'])('keeps the local booking on AI fallback %s', async outcome => {

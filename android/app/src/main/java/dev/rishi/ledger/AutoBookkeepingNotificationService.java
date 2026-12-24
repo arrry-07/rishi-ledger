@@ -24,7 +24,6 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
-import javax.crypto.AEADBadTagException;
 import javax.crypto.Cipher;
 import javax.crypto.KeyGenerator;
 import javax.crypto.SecretKey;
@@ -64,7 +63,7 @@ public class AutoBookkeepingNotificationService extends NotificationListenerServ
         Pattern.CASE_INSENSITIVE
     );
     private static final Pattern NON_PAYMENT_AMOUNT = Pattern.compile(
-        "(?:可用(?:余额|额度)|余额|原(?:订单|交易|支付|付款|消费)金额|订单原价|优惠金额)\\s*[:：为]?\\s*$"
+        "(?:可用(?:余额|额度)|余额|原(?:订单|交易|支付|付款|消费)金额|订单原价|优惠金额)\\s*(?:为|是)?\\s*[:：]?\\s*$"
     );
     private static final Pattern IRRELEVANT = Pattern.compile(
         "验证码|校验码|动态口令|优惠券|满\\d+减|限时抢|领红包|物流|正在派送|已签收|余额不足|(?:支付|付款|收款|交易|扣款|退款|转账|消费|入账|授权)(?:已)?(?:失败|取消|未成功)|未(?:支付|付款|到账)|待(?:支付|付款|领取|确认|到账)|请(?:支付|付款|领取|确认收款)|退款(?:申请|处理中|待入账)|(?:账单|还款)(?:提醒|已出)|美元|港币|欧元|日元|HKD|USD|EUR|JPY",
@@ -207,42 +206,49 @@ public class AutoBookkeepingNotificationService extends NotificationListenerServ
             .put("ignoreKeywords", new JSONArray()).put("items", new JSONArray()).put("recent", new JSONArray());
     }
 
-    private static SecretKey key(boolean create) throws GeneralSecurityException, IOException {
+    private static SecretKey key(boolean renew) throws GeneralSecurityException, IOException {
         KeyStore store = KeyStore.getInstance("AndroidKeyStore");
         store.load(null);
-        SecretKey existing = (SecretKey) store.getKey(KEY_ALIAS, null);
-        if (existing != null || !create) return existing;
+        if (!renew) return (SecretKey) store.getKey(KEY_ALIAS, null);
+        // A missing state starts a new queue, including after discarding one with an invalidated key.
+        if (store.containsAlias(KEY_ALIAS)) store.deleteEntry(KEY_ALIAS);
         KeyGenerator generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore");
         generator.init(new KeyGenParameterSpec.Builder(KEY_ALIAS, KeyProperties.PURPOSE_ENCRYPT | KeyProperties.PURPOSE_DECRYPT)
             .setBlockModes(KeyProperties.BLOCK_MODE_GCM).setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE).setKeySize(256).build());
         return generator.generateKey();
     }
 
-    private static JSONObject read(Context context) throws GeneralSecurityException, IOException, JSONException {
+    private static JSONObject read(Context context) throws IOException, JSONException {
         SharedPreferences prefs = preferences(context);
-        String saved = prefs.getString(STATE, null);
-        if (saved == null) return emptyState();
-        SecretKey key = key(false);
-        if (key != null) {
-            byte[] bytes = Base64.decode(saved, Base64.NO_WRAP);
-            if (bytes.length > IV_BYTES) {
+        try {
+            String saved = prefs.getString(STATE, null);
+            if (saved == null) return emptyState();
+            SecretKey key = key(false);
+            if (key != null) {
+                byte[] bytes = Base64.decode(saved, Base64.NO_WRAP);
+                if (bytes.length < IV_BYTES + 16) throw new IllegalArgumentException("Truncated queue state");
                 Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
                 cipher.init(Cipher.DECRYPT_MODE, key, new GCMParameterSpec(128, bytes, 0, IV_BYTES));
-                try {
-                    return new JSONObject(new String(cipher.doFinal(bytes, IV_BYTES, bytes.length - IV_BYTES), StandardCharsets.UTF_8));
-                } catch (AEADBadTagException invalidCiphertext) {
-                    Log.w(TAG, "Payment queue failed authentication");
-                }
+                JSONObject state = new JSONObject(new String(cipher.doFinal(bytes, IV_BYTES, bytes.length - IV_BYTES), StandardCharsets.UTF_8));
+                state.getBoolean("enabled");
+                state.getJSONArray("packages");
+                state.getJSONArray("ignoreKeywords");
+                state.getJSONArray("items");
+                state.getJSONArray("recent");
+                return state;
             }
+            // Android backup can restore the ciphertext without its installation-local key.
+            Log.w(TAG, "Discarding payment queue without its installation key");
+        } catch (IllegalArgumentException | JSONException | GeneralSecurityException damagedState) {
+            Log.w(TAG, "Discarding unreadable payment queue: " + damagedState.getClass().getSimpleName());
         }
-        // Android backup may restore the ciphertext, but AndroidKeyStore keys stay on this installation.
         if (!prefs.edit().remove(STATE).commit()) throw new IOException("Could not discard unreadable payment queue");
         return emptyState();
     }
 
     private static void write(Context context, JSONObject state) throws GeneralSecurityException, IOException {
         Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
-        cipher.init(Cipher.ENCRYPT_MODE, key(true));
+        cipher.init(Cipher.ENCRYPT_MODE, key(!preferences(context).contains(STATE)));
         byte[] encrypted = cipher.doFinal(state.toString().getBytes(StandardCharsets.UTF_8));
         byte[] bytes = ByteBuffer.allocate(IV_BYTES + encrypted.length).put(cipher.getIV()).put(encrypted).array();
         if (!preferences(context).edit().putString(STATE, Base64.encodeToString(bytes, Base64.NO_WRAP)).commit()) {
