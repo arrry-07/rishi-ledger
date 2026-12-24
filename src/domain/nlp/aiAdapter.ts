@@ -67,7 +67,7 @@ export interface AIResponse {
 interface Route { url: string; headers: Record<string, string>; model: string; timeoutMs: number; effort?: string; plain?: boolean; zhipu?: boolean }
 
 /** image：读图用图片模型，其余用文字模型（目前只有智谱分两个）。 */
-function routeFor(config: AIConfig | undefined, mode = modeOf(config), image = false): Route | undefined {
+export function routeFor(config: AIConfig | undefined, mode = modeOf(config), image = false): Route | undefined {
   if (mode === 'zhipu') {
     const point = zhipuPoint(config)
     const key = point.apiKey.trim()
@@ -111,7 +111,7 @@ function misplacedJson(value: unknown): string {
   try { JSON.parse(text); return text } catch { return '' }
 }
 
-async function chat(route: Route, body: Record<string, unknown>, timeoutMs = route.timeoutMs, signal?: AbortSignal): Promise<string> {
+export async function chat(route: Route, body: Record<string, unknown>, timeoutMs = route.timeoutMs, signal?: AbortSignal): Promise<string> {
   const controller = new AbortController()
   const abort = () => controller.abort()
   if (signal?.aborted) abort()
@@ -206,17 +206,17 @@ export function systemPrompt(context: NLPContext): string {
 6. 将来的安排（下周二交作业）不改变 date。`
 }
 
-const record = (value: unknown): Record<string, unknown> | undefined => value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : undefined
+export const record = (value: unknown): Record<string, unknown> | undefined => value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : undefined
 const words = (value: unknown): string[] => Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : []
-const phrase = (value: unknown): string => typeof value === 'string' ? value.trim() : ''
-function day(value: unknown): string | undefined {
+export const phrase = (value: unknown): string => typeof value === 'string' ? value.trim() : ''
+export function day(value: unknown): string | undefined {
   if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return undefined
   const date = new Date(value)
   return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value ? value : undefined
 }
 
 // 直接取十进制的分和厘，避免 1.005 * 100 的浮点误差少记一分。
-function modelCents(value: unknown): number {
+export function modelCents(value: unknown): number {
   const text = typeof value === 'number' ? String(value) : phrase(value)
   if (!/^\d+(?:\.\d+)?$/.test(text)) return 0
   const [whole, fraction = ''] = text.split('.')
@@ -291,7 +291,7 @@ export function normalizeAIResult(value: unknown, text: string, context: NLPCont
   return { kind: 'entry', source: 'ai', rawText: text, transactions, journals, hint: '大模型识别，确认后才会写入账本' }
 }
 
-function readJson(content: string): unknown {
+export function readJson(content: string): unknown {
   const start = content.indexOf('{')
   const end = content.lastIndexOf('}')
   if (start < 0 || end < start) throw new Error('接口返回的不是 JSON')
@@ -343,7 +343,7 @@ async function dataUrl(blob: Blob): Promise<string> {
  * 让多模态模型读图片里的账目。图片会发到设置里配置的接口，只能在用户点「读取图片」时调用。
  * 失败就抛出能直接给人看的原因；本地规则看不了图片，所以没有兜底结果。
  */
-export async function readImages(images: Blob[], note: string, config: AIConfig | undefined, context: NLPContext = {}, timeoutMs?: number, signal?: AbortSignal): Promise<ParseResult> {
+export async function readImageEntries(images: Blob[], note: string, config: AIConfig | undefined, context: NLPContext = {}, timeoutMs?: number, signal?: AbortSignal) {
   const route = routeFor(config, modeOf(config), true)
   if (!route) throw new Error(modeOf(config) === 'zhipu' ? '读图需要智谱 API Key，请到「设置 → 识别方式」填写' : '先到「设置 → 识别方式」选好接口，并把地址、模型和 Key 填完整')
   if (!images.length) throw new Error('先附上图片')
@@ -364,7 +364,13 @@ export async function readImages(images: Blob[], note: string, config: AIConfig 
     if (error instanceof HttpError && [400, 415, 422].includes(error.status) && error.code !== '1301') throw new Error(`${error.message}。这个模型或接口可能不支持图片，需要换支持图片的模型`)
     throw error
   }
-  if (record(value)?.kind !== 'entry') throw new Error('返回格式不对，模型没有按记账结果回答')
+  const entries = record(value)
+  if (entries?.kind !== 'entry') throw new Error('返回格式不对，模型没有按记账结果回答')
+  return entries
+}
+
+export async function readImages(images: Blob[], note: string, config: AIConfig | undefined, context: NLPContext = {}, timeoutMs?: number, signal?: AbortSignal): Promise<ParseResult> {
+  const value = await readImageEntries(images, note, config, context, timeoutMs, signal)
   const result = normalizeAIResult(value, note, context, true)
   if (!result?.transactions.length) throw new Error('没读到账目。确认图片里能看清实付金额，并且用的是支持图片的模型')
   // 确认卡只有一个日期，图片里读到好几天时用第一个，并换成说图片的提示

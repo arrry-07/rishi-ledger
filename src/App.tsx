@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { AppContext, ROUTE_NAMES, ROUTES, type AppContextValue, type Layer, type Route } from './app-context'
+import { FileImportDrawer } from './components/FileImportDrawer'
 import { Icon, Logo, type IconName } from './components/icons'
 import { Button, quiet, Tool, useGlide } from './components/kit'
 import { Lightbox } from './components/photos'
@@ -452,6 +453,7 @@ export default function App() {
         const close = () => setLayers((current) => current.filter((item) => item !== layer))
         if (layer.kind === 'day') return <DayDrawer key={index} date={layer.date} onClose={close} />
         if (layer.kind === 'compose') return <ComposeDrawer key={index} date={layer.date} files={layer.files} onClose={close} />
+        if (layer.kind === 'import') return <FileImportDrawer key={index} initialImages={layer.initialImages} onClose={close} />
         if (layer.kind === 'tx') return <TxEditor key={index} record={layer.record} onClose={close} />
         if (layer.kind === 'journal') return <JournalEditor key={index} record={layer.record} onClose={close} />
         return <Lightbox key={index} ids={layer.ids} index={layer.index} onClose={close} />

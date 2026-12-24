@@ -2,6 +2,8 @@
 node_modules/
 dist/
 *.tsbuildinfo
+/public/vendor/pdf-engine/pdf.min.mjs
+/public/vendor/pdf-engine/pdf.worker.min.mjs
 
 # 测试与浏览器自动化产物
 coverage/

@@ -66,9 +66,13 @@ export default defineConfig({
         ]
       },
       workbox: {
+        globIgnores: ['vendor/pdf-engine/**'],
         navigateFallbackDenylist: [/^\/(?:api|local-api)(?:[/?]|$)/],
-        // 中文字体按字切成很多小片，用到哪片缓存哪片，不整包预载
         runtimeCaching: [{
+          urlPattern: ({ url, sameOrigin }) => sameOrigin && url.pathname.startsWith('/vendor/pdf-engine/'),
+          handler: 'CacheFirst', options: { cacheName: `pdf-engine-${appVersion}` }
+        }, {
+          // 中文字体按字切成很多小片，用到哪片缓存哪片，不整包预载
           urlPattern: ({ url, sameOrigin }) => sameOrigin && url.pathname.startsWith('/assets/') && url.pathname.endsWith('.woff2'),
           handler: 'CacheFirst', options: { cacheName: 'fonts', expiration: { maxEntries: 400 } }
         }]

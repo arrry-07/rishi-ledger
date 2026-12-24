@@ -5,8 +5,12 @@
   "license": "MIT",
   "type": "module",
   "scripts": {
+    "vendor:pdf": "node scripts/copy-pdf-vendor.mjs",
+    "predev": "npm run vendor:pdf",
     "dev": "vite",
+    "prebuild": "npm run vendor:pdf",
     "build": "tsc -b && vite build",
+    "prepreview": "npm run vendor:pdf",
     "preview": "vite preview",
     "test": "vitest run",
     "typecheck": "tsc -b",
@@ -47,6 +51,7 @@
     "@types/react": "^19.0.2",
     "@types/react-dom": "^19.0.2",
     "fake-indexeddb": "^6.2.9",
+    "pdfjs-dist": "^6.5.438",
     "typescript": "^5.7.2",
     "vite-plugin-pwa": "^0.21.1",
     "vitest": "^5.1.2"

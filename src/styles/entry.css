@@ -183,3 +183,46 @@
   .mirror mark { background: color-mix(in oklab, var(--ac) 17%, transparent); }
   .fresh::after { background: color-mix(in oklab, var(--ac) 20%, transparent); }
 }
+
+/* 多日文件导入审核台 */
+.fimp-stage { display: grid; gap: 12px; }
+.fimp-drop { display: grid; justify-items: center; gap: 10px; text-align: center; padding: 28px 18px; border: 1.5px dashed var(--ctl); border-radius: var(--r-card); background: var(--sf); }
+.fimp-confirm { display: grid; gap: 10px; }
+.fimp-stats { display: grid; gap: 6px; padding-left: 18px; list-style: disc; font-size: var(--t-md); }
+.fimp-warn { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; padding: 10px 12px; border-radius: var(--r-ctl); background: var(--sf2); font-size: var(--t-md); }
+.fimp-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; padding-top: 4px; }
+.fimp-review { display: grid; gap: 10px; }
+.fimp-summary { overflow-x: auto; scrollbar-width: none; padding-bottom: 2px; }
+.fimp-summary::-webkit-scrollbar { display: none; }
+.fimp-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.fimp-batch-acct { display: inline-flex; align-items: center; gap: 8px; margin-right: auto; }
+.fimp-batch-acct select { width: auto; min-width: 112px; height: 34px; font-size: var(--t-md); }
+.fimp-list { display: grid; gap: 10px; }
+.fimp-row { display: grid; gap: 8px; padding: 12px; border: 1px solid var(--ln); border-radius: var(--r-card); background: var(--sf); }
+.fimp-row.needs { border-color: rgba(var(--bad-rgb), .55); }
+.fimp-row.hard { opacity: .68; background: var(--sf2); }
+.fimp-row-head { display: grid; grid-template-columns: 28px 34px minmax(0, 1fr) 108px; gap: 8px 10px; align-items: start; }
+.fimp-check { display: grid; place-items: center; min-height: 38px; cursor: pointer; }
+.fimp-note-wrap { display: grid; gap: 4px; min-width: 0; }
+.fimp-note-wrap input[type='text'] { height: 36px; font-size: var(--t-md); font-weight: 500; }
+.fimp-amt { height: 36px; font-size: var(--t-num); text-align: right; }
+.fimp-tags { display: flex; flex-wrap: wrap; gap: 4px 6px; }
+.fimp-pill { display: inline-flex; align-items: center; padding: 1px 8px; border-radius: 99px; background: var(--sf2); color: var(--mu); font-size: var(--t-xs); font-weight: 500; }
+.fimp-pill.warn { background: var(--wash); color: var(--deep); }
+.fimp-pill.bad { background: rgba(var(--bad-rgb), .12); color: var(--bad); }
+.fimp-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(112px, 1fr)); gap: 6px 8px; }
+.fimp-fields :is(input, select) { height: 36px; font-size: var(--t-md); padding: 0 8px; }
+.fimp-snippet { font-size: var(--t-sm); color: var(--mu); background: var(--sf2); border-radius: var(--r-ctl); padding: 6px 10px; overflow-wrap: anywhere; }
+.fimp-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding-top: 4px; border-top: 1px solid var(--ln); }
+.fimp-foot p { display: inline-flex; align-items: center; gap: 4px; flex: 1 1 200px; }
+.fimp-foot-btns { display: flex; flex-wrap: wrap; gap: 6px; margin-left: auto; }
+.fimp-bar-sum { margin-bottom: 8px; }
+.footbar .rva { justify-content: flex-end; }
+@media (max-width: 600px) {
+  .fimp-row { padding: 10px; }
+  .fimp-row-head { grid-template-columns: 28px 30px minmax(0, 1fr); }
+  .fimp-amt { grid-column: 1 / -1; height: 38px; text-align: right; }
+  .fimp-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .fimp-batch-acct { width: 100%; justify-content: space-between; }
+  .fimp-batch-acct select { flex: 1; height: 38px; }
+}
