@@ -1,11 +1,14 @@
 import { pendingDates } from '../src/domain/recurring/scheduler'
 import { deflateSync, strToU8 } from 'fflate'
 import { describe, expect, it } from 'vitest'
+import { createDecipheriv, hkdfSync } from 'node:crypto'
 import {
   decodeSyncCode,
+  decryptApiKeysVault,
   decryptLedgerSnapshot,
   deriveSyncCredentials,
   encryptLedgerSnapshot,
+  encryptApiKeysVault,
   generateSyncCode,
   MAX_CLOUD_PAYLOAD_BYTES,
   normalizeSyncCode,
@@ -14,6 +17,31 @@ import {
 } from '../src/domain/sync/cloudCrypto'
 import { withoutSecrets } from '../src/domain/sync/archiveZip'
 import type { LedgerSnapshot } from '../src/domain/types'
+
+it('RSV1 与独立 HKDF/AES-GCM 实现互通，并拒绝错误 Key、篡改和错误头', async () => {
+  const code = generateSyncCode()
+  const { encryptionKey, secretsVaultKey } = await deriveSyncCredentials(code)
+  const { secretsVaultKey: secondKey } = await deriveSyncCredentials(code)
+  const payload = { keys: { custom: 'test-api-key' }, zhipuApiKey: 'test-zhipu-key' }
+  const cipher = await encryptApiKeysVault(payload, secretsVaultKey)
+  const envelope = Buffer.from(cipher, 'base64url')
+  const aad = Buffer.from('RSV1')
+  expect(envelope.subarray(0, 4)).toEqual(aad)
+  expect(secretsVaultKey.extractable).toBe(false)
+  expect(await encryptApiKeysVault(payload, secretsVaultKey)).not.toBe(cipher)
+  expect(await decryptApiKeysVault(cipher, secondKey)).toEqual(payload)
+  const key = Buffer.from(hkdfSync('sha256', decodeSyncCode(code), 'rishi-ledger-sync-v1', 'rishi-ledger-secrets-vault-v1', 32))
+  const decipher = createDecipheriv('aes-256-gcm', key, envelope.subarray(4, 16))
+  decipher.setAAD(aad)
+  decipher.setAuthTag(envelope.subarray(-16))
+  const plain = Buffer.concat([decipher.update(envelope.subarray(16, -16)), decipher.final()])
+  expect(JSON.parse(plain.toString())).toEqual(payload)
+  await expect(decryptApiKeysVault(cipher, encryptionKey)).rejects.toMatchObject({ code: 'vault_decrypt_failed' })
+  envelope[20] ^= 1
+  await expect(decryptApiKeysVault(envelope.toString('base64url'), secretsVaultKey)).rejects.toMatchObject({ code: 'vault_decrypt_failed' })
+  envelope[0] ^= 1
+  await expect(decryptApiKeysVault(envelope.toString('base64url'), secretsVaultKey)).rejects.toMatchObject({ code: 'vault_invalid' })
+})
 
 function sampleSnapshot(): LedgerSnapshot {
   const blob = new Blob(['photo-bytes'], { type: 'image/webp' })

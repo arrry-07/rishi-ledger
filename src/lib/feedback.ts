@@ -1,5 +1,6 @@
 import { Capacitor, registerPlugin } from '@capacitor/core'
 import { isNativeAndroid } from './nativeAndroid'
+import { persistBrowserPreference } from '../domain/sync/settingsSync'
 
 export type FeedbackKind =
   | 'tap' | 'swipeThreshold' | 'stamp' | 'complete' | 'delete' | 'coin' | 'syncDone'
@@ -28,6 +29,7 @@ export function getFeedbackPrefs(): FeedbackPrefs {
 export function setFeedbackPrefs(patch: Partial<FeedbackPrefs>): FeedbackPrefs {
   const next = { ...getFeedbackPrefs(), ...patch }
   localStorage.setItem(KEY, JSON.stringify(next))
+  persistBrowserPreference('pref:feedback', next)
   return next
 }
 

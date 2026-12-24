@@ -212,7 +212,8 @@ export class AccountClient {
     return this.signIn(keys, expectedEpoch)
   }
 
-  logout() {
+  logout(options: { clearLocal?: boolean } = {}): Promise<CloudSyncState> {
+    if (options.clearLocal) return this.sync.clearLocalOnLogout()
     return this.sync.disconnect()
   }
 }

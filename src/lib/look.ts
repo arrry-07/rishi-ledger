@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { syncAndroidSystemBars } from './nativeAndroid'
+import { persistBrowserPreference, subscribeSyncedPrefs } from '../domain/sync/settingsSync'
 
 export type Skin = 'paper' | 'swiss' | 'night' | 'auto'
 export interface Look { skin: Skin; accent: number; rs: number; fs: number; gap: number; slim: boolean }
@@ -32,13 +33,14 @@ export function accentIndex(saved: unknown): number {
 const KEY = 'rishi-look'
 const DEFAULT: Look = { skin: 'paper', accent: 0, rs: 1, fs: 1, gap: 1, slim: false }
 
-function load(): Look {
+export function getLookPrefs(): Look {
+  const storage = globalThis.localStorage
   try {
-    const saved = JSON.parse(localStorage.getItem(KEY) ?? 'null') as Partial<Look> | null
+    const saved = JSON.parse(storage?.getItem(KEY) ?? 'null') as Partial<Look> | null
     if (saved) return { ...DEFAULT, ...saved, accent: accentIndex(saved.accent) }
   } catch { /* 存坏了就用默认外观 */ }
   // 旧版只有暖纸 / 炭墨两个主题
-  return { ...DEFAULT, skin: localStorage.getItem('folio-theme') === 'charcoal' ? 'night' : 'paper' }
+  return { ...DEFAULT, skin: storage?.getItem('folio-theme') === 'charcoal' ? 'night' : 'paper' }
 }
 
 const systemDark = () => matchMedia('(prefers-color-scheme: dark)')
@@ -90,18 +92,27 @@ function apply(look: Look): void {
 }
 
 /** 在首次渲染前调用，避免夜读用户先看到一闪的浅色。 */
-export function applySavedLook(): void { apply(load()) }
+export function applySavedLook(): void { apply(getLookPrefs()) }
+
+export function applySyncedLook(): void {
+  if (typeof document !== 'undefined') applySavedLook()
+}
 
 export function useLook(): [Look, (patch: Partial<Look>) => void] {
-  const [look, setLook] = useState(load)
+  const [look, setLook] = useState(getLookPrefs)
+  useEffect(() => subscribeSyncedPrefs(() => setLook(getLookPrefs())), [])
   useEffect(() => {
     apply(look)
-    localStorage.setItem(KEY, JSON.stringify(look))
     const media = systemDark()
     const listener = () => apply(look)
     media.addEventListener('change', listener)
     return () => media.removeEventListener('change', listener)
   }, [look])
-  const patch = useCallback((value: Partial<Look>) => setLook((current) => ({ ...current, ...value })), [])
+  const patch = useCallback((value: Partial<Look>) => {
+    const next = { ...getLookPrefs(), ...value }
+    localStorage.setItem(KEY, JSON.stringify(next))
+    setLook(next)
+    persistBrowserPreference('pref:look', next)
+  }, [])
   return [look, patch]
 }

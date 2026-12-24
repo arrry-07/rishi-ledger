@@ -1,14 +1,18 @@
 import { sha256Bytes } from '../csv/deduplicator'
-import { LedgerSizeError, MAX_ARCHIVE_BYTES, MAX_LEDGER_BYTES } from './ledgerInput'
+import { AI_PROFILES_KEY, API_KEYS_VAULT_KEY, LedgerSizeError, MAX_ARCHIVE_BYTES, MAX_LEDGER_BYTES, normalizeSettingsMeta } from './ledgerInput'
 import { strToU8, Unzip, UnzipInflate, unzipSync, zipSync } from 'fflate'
 import type { LedgerSnapshot } from '../types'
 
-const PRIVATE_META = new Set(['aiConfig', 'pinAuth', 'cloudSync', 'lastLedgerId', 'lastClearEpoch', 'pendingCloudClearAt', 'cloudClearUndo', 'localEpoch', 'localWipeEpoch'])
+const PRIVATE_META = new Set(['aiConfig', 'pinAuth', 'cloudSync', 'lastLedgerId', 'lastClearEpoch', 'pendingCloudClearAt', 'cloudClearUndo', 'localEpoch', 'localWipeEpoch', 'autoBookPending', API_KEYS_VAULT_KEY])
 
 /** 离开本机的数据不带 API Key 和 PIN 记录。 */
 export function withoutSecrets<T extends Partial<LedgerSnapshot>>(snapshot: T): T {
   if (!snapshot.meta) return snapshot
-  return { ...snapshot, meta: snapshot.meta.filter((item) => !PRIVATE_META.has(item.key)) }
+  return {
+    ...snapshot,
+    meta: snapshot.meta.filter(item => !PRIVATE_META.has(item.key))
+      .map(item => item.key === AI_PROFILES_KEY ? normalizeSettingsMeta(item) : item)
+  }
 }
 
 export function serializeLedger(snapshot: LedgerSnapshot): string {

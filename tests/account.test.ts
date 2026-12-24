@@ -6,11 +6,13 @@ import { FolioDB } from '../src/db/schema'
 import { LedgerRepository, UndoStack } from '../src/db/repository'
 import { AccountClient, AccountError } from '../src/domain/sync/account'
 import { CloudSyncClient } from '../src/domain/sync/cloudSync'
-import { deriveSyncCredentials, generateSyncCode, prepareCloudSnapshot } from '../src/domain/sync/cloudCrypto'
+import { decryptLedgerSnapshot, deriveSyncCredentials, generateSyncCode, prepareCloudSnapshot } from '../src/domain/sync/cloudCrypto'
 import { exportLedgerZip, importLedgerZip, serializeLedger } from '../src/domain/sync/archiveZip'
 import { encodeQrChunks, decodeQrChunks, encodeQrChunksWithPassword, decodeQrChunksWithPassword } from '../src/domain/sync/qrTransfer'
 import { handleRequest } from '../worker/index'
 import { createSqliteD1 } from './sqliteD1'
+import { getActiveAIProfile, type AIConfig } from '../src/domain/nlp/aiAdapter'
+import { getSyncApiKeysOption } from '../src/domain/sync/settingsSync'
 
 const setup = 'local-only-test'
 const user = 'test_账'
@@ -48,7 +50,113 @@ beforeEach(() => {
 })
 afterEach(async () => {
   vi.restoreAllMocks()
+  vi.unstubAllGlobals()
   while (cleanup.length) await cleanup.pop()!()
+})
+
+async function cloudMeta(recoveryCode: string) {
+  const credentials = await deriveSyncCredentials(recoveryCode)
+  const response = await send('/api/ledger', { headers: { Authorization: `Bearer ${credentials.accessToken}` } })
+  expect(response.status).toBe(200)
+  const remote = await decryptLedgerSnapshot(new Uint8Array(await response.arrayBuffer()), credentials.encryptionKey)
+  return remote.meta ?? []
+}
+
+it('同步全部偏好，新设备继承 Key 开关，默认关闭和显式清除均不上传密文', async () => {
+  const a = device()
+  const b = device()
+  const localPreferences = new Map<string, string>()
+  vi.stubGlobal('localStorage', {
+    getItem: (key: string) => localPreferences.get(key) ?? null,
+    setItem: (key: string, value: string) => localPreferences.set(key, value),
+    removeItem: (key: string) => localPreferences.delete(key)
+  })
+  const aiConfig: AIConfig = {
+    baseUrl: 'https://example.test', model: 'text', apiKey: 'api-fixture-A', enabled: true,
+    zhipu: { apiKey: 'zhipu-fixture-A', model: 'glm-text', imageModel: 'glm-image' }
+  }
+  const look = { skin: 'night', accent: 2, rs: 1, fs: 1.1, gap: 1, slim: true }
+  const feedback = { soundEnabled: false, hapticsEnabled: true }
+  const shibao = { visible: false, quiet: true }
+  const autoBook = { enabled: true, mode: 'review', useAiEnrich: false, packages: ['test.pay'], ignoreKeywords: ['refund'], updatedAt: 4 }
+  await a.repo.setMeta('aiConfig', aiConfig)
+  await a.repo.setMeta('pref:look', look)
+  await a.repo.setMeta('pref:feedback', feedback)
+  await a.repo.setMeta('pref:shibao', shibao)
+  await a.repo.setMeta('pref:autoBook', autoBook)
+  const { recoveryCode } = await a.client.register(user, password, setup)
+  const first = await cloudMeta(recoveryCode)
+  expect(first.map(row => row.key)).not.toContain('secret:aiKeys')
+  expect(JSON.stringify(first)).not.toContain('api-fixture-A')
+
+  await a.repo.setSyncApiKeysOption(true)
+  await a.sync.syncNow()
+  await a.repo.setSyncApiKeysOption(false)
+  await a.sync.syncNow()
+  expect((await cloudMeta(recoveryCode)).find(row => row.key === 'secret:aiKeys')).toBeUndefined()
+
+  await a.repo.setSyncApiKeysOption(true)
+  expect((await a.sync.syncNow()).phase).toBe('idle')
+  const enabled = await cloudMeta(recoveryCode)
+  expect(enabled.find(row => row.key === 'pref:syncOptions')?.value).toEqual({ syncApiKeys: true })
+  const vault = enabled.find(row => row.key === 'secret:aiKeys')
+  expect(vault?.value).toMatchObject({ v: 1, cipher: expect.any(String) })
+  expect(JSON.stringify(enabled)).not.toMatch(/apiKey|fixture-A/)
+  const revision = a.sync.getState().revision
+  expect((await a.sync.syncNow()).revision).toBe(revision)
+  expect(await b.client.login(user, password)).toMatchObject({ status: 'connected' })
+  const saved = await b.repo.getMeta<AIConfig>('aiConfig')
+  expect(getActiveAIProfile(saved)?.apiKey).toBe(aiConfig.apiKey)
+  expect(saved?.zhipu?.apiKey).toBe(aiConfig.zhipu?.apiKey)
+  expect(getSyncApiKeysOption(await b.repo.snapshot())).toBe(true)
+  expect(await b.repo.getMeta('pref:autoBook')).toEqual(autoBook)
+  expect(JSON.parse(localPreferences.get('rishi-look')!)).toEqual(look)
+  expect(JSON.parse(localPreferences.get('rishi-feedback')!)).toEqual(feedback)
+  expect(JSON.parse(localPreferences.get('rishi-shibao')!)).toEqual(shibao)
+
+  await a.repo.setSyncApiKeysOption(false, { clearRemote: true })
+  await a.sync.syncNow()
+  // 另一台仍持有旧密文，拉取后只能接受新墓碑。
+  await b.sync.syncNow()
+  const cleared = await cloudMeta(recoveryCode)
+  expect(cleared.find(row => row.key === 'secret:aiKeys')?.value).toEqual({ v: 1, cleared: true })
+  expect(getSyncApiKeysOption(await b.repo.snapshot())).toBe(false)
+  expect(getActiveAIProfile(await b.repo.getMeta<AIConfig>('aiConfig'))?.apiKey).toBe(aiConfig.apiKey)
+})
+
+it('退出并清本机删除整本、草稿、保险箱、通知队列、PIN、归属和浏览器偏好，云端仍保留', async () => {
+  const a = device()
+  const localPreferences = new Map(['rishi-look', 'rishi-feedback', 'rishi-shibao'].map(key => [key, '{}']))
+  vi.stubGlobal('localStorage', {
+    getItem: (key: string) => localPreferences.get(key) ?? null,
+    setItem: (key: string, value: string) => localPreferences.set(key, value),
+    removeItem: (key: string) => localPreferences.delete(key)
+  })
+  await a.put('keep-in-cloud')
+  const { recoveryCode } = await a.client.register(user, password, setup)
+  const epoch = await a.repo.localEpoch()
+  await a.repo.saveDraft('fixture-draft', { value: 'draft' }, epoch)
+  await a.repo.setMeta('pinAuth', { salt: 'pin-fixture' })
+  await a.repo.setMeta('autoBookPending', [{ id: 'queue-fixture' }])
+  await a.repo.setMeta('aiConfig', { baseUrl: 'https://example.test', model: 'text', apiKey: 'logout-fixture', enabled: true })
+  await a.repo.setSyncApiKeysOption(true)
+  await a.sync.syncNow()
+  expect(await a.repo.getMeta('secret:aiKeys')).toBeDefined()
+  const state = await a.client.logout({ clearLocal: true })
+  expect(state.phase).toBe('disabled')
+  expect(await a.ids()).toEqual([])
+  expect(await a.db.drafts.count()).toBe(0)
+  expect(await a.repo.localEpoch()).not.toBe(epoch)
+  expect(a.stack.peek()).toBeUndefined()
+  expect(localPreferences.size).toBe(0)
+  for (const key of ['aiConfig', 'lastLedgerId', 'cloudSync', 'secret:aiKeys', 'pref:syncOptions', 'autoBookPending']) {
+    expect(await a.repo.getMeta(key)).toBeUndefined()
+  }
+  expect(await a.repo.getMeta('pinAuth')).toBeUndefined()
+  expect((await cloudMeta(recoveryCode)).some(row => row.key === 'secret:aiKeys')).toBe(true)
+  const b = device()
+  await b.client.login(user, password)
+  expect(await b.ids()).toContain('keep-in-cloud')
 })
 
 it('新账本注册，另一台只用用户名密码接入，两端各记一笔后收敛', async () => {
