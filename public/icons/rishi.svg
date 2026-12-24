@@ -1,1 +1,12 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="14" fill="#2d62ba"/><path fill="#f4f0e8" d="M15.5 35.2A16.7 16.7 0 1 1 48.5 35.2zM9.8 38.9L54.4 38.4 54.2 43.4 10 43.8zM19.4 47.2L45.2 47 45 51.8 19.6 52z"/></svg>
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512" color="#FAF8F5" fill="currentColor" fill-rule="evenodd">
+  <rect width="512" height="512" fill="#B6282C"/>
+  <g id="rs05-mark" transform="translate(256 256)">
+    <g transform="rotate(-18) scale(1.04)">
+    <path d="M-84 -104H-49M9 -104H84" fill="none" stroke="currentColor" stroke-width="35" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M-119 -52H-68M-10 -52H119" fill="none" stroke="currentColor" stroke-width="35" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M-136 0H-29M29 0H136" fill="none" stroke="currentColor" stroke-width="35" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M-119 52H10M68 52H119" fill="none" stroke="currentColor" stroke-width="35" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M-84 104H-9M49 104H84" fill="none" stroke="currentColor" stroke-width="35" stroke-linecap="round" stroke-linejoin="round"/>
+    </g>
+  </g>
+</svg>

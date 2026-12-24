@@ -70,6 +70,8 @@ npx wrangler dev --local --ip 127.0.0.1 --port 49174 --inspector-port 49175 --pe
 
 ## Android APK 与 GitHub Release 发布
 
+应用标志以 `public/icons/rishi.svg` 为原稿。修改后用已安装 Chrome 的环境运行 `npm run icons`，将网页、主屏、Android 启动图标和启动页资源随原稿一起提交。自适应图标的前景透明，底色来自同一份 SVG。
+
 版本号以根目录 `package.json` 的 `version` 为唯一真源；`android/app/build.gradle` 会自动同步 `versionName` 并按 `major * 10000 + minor * 100 + patch` 计算 `versionCode`。
 
 1. 更新 `package.json` 中的 `version`（例如改为 `0.2.0`），提交并合并到 `master`。

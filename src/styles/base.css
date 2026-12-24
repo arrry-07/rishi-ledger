@@ -150,7 +150,8 @@ input.num::placeholder { font: var(--t-md) var(--body); }
 .app.slim { grid-template-columns: 48px minmax(0, 1060px); }
 .rail { position: sticky; top: 28px; height: calc(100vh - 56px); display: flex; flex-direction: column; overflow-y: auto; scrollbar-width: none; }
 .brand { display: flex; align-items: center; gap: 9px; font-family: var(--disp); font-size: var(--t-sub); font-weight: var(--disp-w); line-height: 1; }
-.brand .logo { width: 26px; height: 26px; flex: none; color: var(--ac); }
+.logo { border-radius: 22%; }
+.brand .logo { width: 26px; height: 26px; flex: none; }
 .rail .brand { margin: 4px 0 24px 10px; min-height: 40px; }
 .rail .brand .tool { margin-left: auto; }
 .nav { display: grid; gap: 2px; }
@@ -249,7 +250,7 @@ body:has([aria-modal='true'], .review) .toast:not(:has(button)) { display: none;
 @keyframes tup { from { opacity: 0; transform: translate(-50%, 12px); } }
 :is(.lock, .lock-out) { position: fixed; inset: 0; z-index: 100; display: grid; place-items: center; background: var(--bg); padding: 20px; }
 :is(.lock, .lock-out) > div { width: min(320px, 100%); display: grid; gap: 14px; text-align: center; justify-items: center; }
-:is(.lock, .lock-out) .logo { width: 44px; height: 44px; color: var(--ac); }
+:is(.lock, .lock-out) .logo { width: 44px; height: 44px; }
 :is(.lock, .lock-out) input { text-align: center; letter-spacing: .4em; height: 48px; }
 :is(.lock, .lock-out) .btn { width: 100%; }
 .loading { min-height: 100vh; display: grid; place-items: center; font-family: var(--disp); font-size: var(--t-num); }

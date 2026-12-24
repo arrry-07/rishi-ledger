@@ -84,9 +84,9 @@ export function Tile({ name, color, className = '' }: { name: IconName; color: s
   return <span className={`tile ${className}`}><Duo name={name} color={color} fine /></span>
 }
 
-/** 日拾的标志：太阳落在两条地平线上。 */
+/** 与启动图标共用「十记」原稿，名称由相邻文字提供。 */
 export function Logo() {
-  return <svg className="logo" viewBox="6 8 52 52" fill="currentColor" aria-hidden="true"><path d="M15.5 35.2A16.7 16.7 0 1 1 48.5 35.2zM9.8 38.9L54.4 38.4 54.2 43.4 10 43.8zM19.4 47.2L45.2 47 45 51.8 19.6 52z" /></svg>
+  return <img className="logo" src="/icons/rishi.svg" alt="" />
 }
 
 /** 心情月相：1 空心圆 → 5 满月。 */

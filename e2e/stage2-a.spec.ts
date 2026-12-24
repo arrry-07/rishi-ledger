@@ -335,6 +335,9 @@ test('开着云同步时，备份提醒说清照片只在本机', async ({ app }
 })
 
 test('主屏图标：清单和页面都指到 PNG，尺寸对，maskable 主体在安全区内', async ({ app }) => {
+  const brand = app.locator('.brand .logo:visible')
+  await expect(brand).toHaveAttribute('src', '/icons/rishi.svg')
+  await expect(brand).toHaveJSProperty('naturalWidth', 512)
   const manifest = await app.evaluate(async () => (await fetch('/manifest.webmanifest')).json()) as { icons: Array<{ src: string; sizes: string; purpose: string }> }
   const png = manifest.icons.filter((item) => item.src.endsWith('.png'))
   expect(png.map((item) => `${item.sizes} ${item.purpose}`)).toEqual(['192x192 any', '512x512 any', '512x512 maskable'])
