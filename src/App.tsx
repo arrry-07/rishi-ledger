@@ -128,7 +128,8 @@ export default function App() {
       setSyncState(next)
       const done = prevPhase === 'syncing' && next.phase === 'idle'
       const left = prevPhase !== 'disabled' && next.phase === 'disabled'
-      if (done) void triggerFeedback('syncDone')
+      const revChanged = prevRev !== null && next.revision !== null && next.revision !== prevRev
+      if (done && revChanged) void triggerFeedback('syncDone')
       if (done || left || (next.revision !== null && next.revision !== prevRev)) {
         const epoch = wipeEpoch.current
         // 先读到合并后的账本，再放行补记

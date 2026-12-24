@@ -163,7 +163,7 @@ export function SwipeRow({
     const dt = now - drag.lastTime
     if (dt > 0) {
       const instant = ((event.clientX - drag.lastX) / dt) * 1000
-      drag.vx = drag.vx * 0.4 + instant * 0.6
+      drag.vx = dt > 120 ? instant : drag.vx * 0.4 + instant * 0.6
       drag.lastX = event.clientX
       drag.lastTime = now
     }
@@ -206,7 +206,8 @@ export function SwipeRow({
     } catch { /* synthetic event */ }
 
     const offset = offsetRef.current
-    const vx = drag.vx
+    const idleMs = performance.now() - drag.lastTime
+    const vx = idleMs > 80 ? 0 : drag.vx
     if (!cancelled) {
       const triggerRight = Boolean(actionsRef.current.rightAction) && (
         offset >= RIGHT_THRESHOLD || (offset >= FLING_MIN_OFFSET && vx > FLING_VELOCITY)

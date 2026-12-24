@@ -203,6 +203,7 @@ export function Drawer({ title, sub, wide, inlineFeedback = true, onClose, child
   const onPullDown = (event: ReactPointerEvent<HTMLDivElement>) => {
     if (!event.isPrimary || (event.pointerType === 'mouse' && event.button !== 0)) return
     if (!matchMedia('(max-width: 600px)').matches) return
+    if (event.clientX <= 32 || event.clientX >= window.innerWidth - 32) return
     const target = event.target instanceof Element ? event.target : null
     if (target?.closest('button, a, input, select, textarea')) return
     cleanupRef.current?.()
@@ -234,7 +235,7 @@ export function Drawer({ title, sub, wide, inlineFeedback = true, onClose, child
       const dt = tick - drag.lastTime
       if (dt > 0) {
         const instant = ((ev.clientY - drag.lastY) / dt) * 1000
-        drag.vy = drag.vy * 0.4 + instant * 0.6
+        drag.vy = dt > 120 ? instant : drag.vy * 0.4 + instant * 0.6
         drag.lastY = ev.clientY
         drag.lastTime = tick
       }
@@ -246,7 +247,9 @@ export function Drawer({ title, sub, wide, inlineFeedback = true, onClose, child
       dragRef.current = null
       detach()
       if (!drag.locked) return
-      if (!cancelled && (drag.offset >= 96 || (drag.offset >= 44 && drag.vy > 650))) {
+      const idleMs = performance.now() - drag.lastTime
+      const vy = idleMs > 80 ? 0 : drag.vy
+      if (!cancelled && (drag.offset >= 96 || (drag.offset >= 44 && vy > 650))) {
         closeRef.current()
         return
       }

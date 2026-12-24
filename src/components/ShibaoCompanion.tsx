@@ -12,7 +12,7 @@ import {
   type ShibaoSnapshot,
   type ShibaoState
 } from '../lib/shibaoState'
-import { isEdgeBackGesture, SpringDriver } from '../lib/spring'
+import { SpringDriver } from '../lib/spring'
 import { quiet } from './motion'
 
 const AVATAR_SIZE = 44
@@ -344,7 +344,7 @@ export function ShibaoCompanion({ snapshot }: { snapshot: ShibaoSnapshot }) {
     const rect = avatarRef.current?.getBoundingClientRect()
     const originX = posRef.current?.x ?? rect?.left ?? safeBounds().maxX
     const originY = posRef.current?.y ?? rect?.top ?? safeBounds().maxY
-    const edgeBlocked = isEdgeBackGesture(event.clientX, window.innerWidth)
+    const edgeBlocked = event.clientX <= 32 || event.clientX >= window.innerWidth - 32
     const now = performance.now()
     const holdTimer = window.setTimeout(() => {
       const drag = dragRef.current
@@ -452,6 +452,7 @@ export function ShibaoCompanion({ snapshot }: { snapshot: ShibaoSnapshot }) {
     if (cancelled || drag.petted) return
     const dx = event.clientX - drag.startX
     const dy = event.clientY - drag.startY
+    if (drag.edgeBlocked && Math.abs(dx) >= 12) return
     if (Math.abs(dx) >= 12 && Math.abs(dy) < 16) {
       if (!shibaoPrefs.quiet) openBubble(true)
       dispatch('petting')

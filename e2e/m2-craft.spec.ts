@@ -152,6 +152,13 @@ test.describe('M2 Wave 2 交互、声震、拾宝与手势验收', () => {
     if (scrollable !== -1) expect(scrollable).toBeGreaterThan(0)
     await drawer.evaluate((el) => { el.scrollTop = 0 })
 
+    // 边缘 32px 系统返回区内（含边界 32 / 358）下拉不关闭抽屉
+    for (const edgeX of [20, 32, 358, 370]) {
+      const edgeBox = await boxOf(handle)
+      await drag(app, edgeX, edgeBox.y + edgeBox.height / 2, edgeX, edgeBox.y + edgeBox.height / 2 + 150, 10)
+      await expect(drawer).toBeVisible()
+    }
+
     // 从抓手下拉超过阈值关闭抽屉
     const hBox2 = await boxOf(handle)
     await drag(app, hBox2.x + hBox2.width / 2, hBox2.y + hBox2.height / 2, hBox2.x + hBox2.width / 2, hBox2.y + hBox2.height / 2 + 150, 10)
@@ -183,6 +190,26 @@ test.describe('M2 Wave 2 交互、声震、拾宝与手势验收', () => {
     await expect(app.locator('.toast')).toContainText('已标为值得的花费')
     await expect(app.locator('.drw')).toHaveCount(0)
     await expect(row.locator('.tx .meta .icon')).toHaveCount(1)
+
+    // 左滑 44px 以上但未达阈值，停顿 >=200ms 后松手绝不触发误删
+    await row.evaluate((el) => el.scrollIntoView({ block: 'center', behavior: 'instant' }))
+    const boxPause = await boxOf(row)
+    const py = boxPause.y + boxPause.height / 2
+    const startX = boxPause.x + boxPause.width - 60
+    await app.mouse.move(startX, py)
+    await app.mouse.down()
+    await app.mouse.move(startX - 12, py, { steps: 1 })
+    await app.mouse.move(startX - 12 - 48, py, { steps: 2 })
+    const heldOffset = await row.locator('.swipe-fg').evaluate((el) => {
+      const m = /translate3d\((-?\d+(?:\.\d+)?)px/.exec((el as HTMLElement).style.transform)
+      return m ? Number(m[1]) : 0
+    })
+    expect(heldOffset).toBeLessThanOrEqual(-42)
+    expect(heldOffset).toBeGreaterThan(-68)
+    await app.waitForTimeout(300)
+    await app.mouse.up()
+    await expect(row).toHaveCount(1)
+    await expect(app.locator('.toast')).not.toContainText('删掉了一笔')
 
     // 左滑删除并撤销恢复
     await row.evaluate((el) => el.scrollIntoView({ block: 'center', behavior: 'instant' }))
@@ -251,8 +278,13 @@ test.describe('M2 Wave 2 交互、声震、拾宝与手势验收', () => {
     expect(tabBox.y - (avatarBox.y + avatarBox.height)).toBeGreaterThanOrEqual(10)
     expect(avatarBox.y + avatarBox.height).toBeLessThanOrEqual(recBox.y)
 
-    // 轻点展开后气泡同样在 360px 视口内且不遮挡悬浮底栏
-    await avatar.click()
+    // 在右侧 32px 系统返回边缘区内起手横滑拾宝，绝不触发 petting 或展开气泡
+    await drag(app, 340, avatarBox.y + avatarBox.height / 2, 290, avatarBox.y + avatarBox.height / 2, 6)
+    await expect(bubble).toHaveCount(0)
+    await expect(stage).not.toHaveAttribute('data-pose', 'petting')
+
+    // 原地轻点拾宝（即使在边缘区内）仍正常展开气泡且在 360px 视口内不遮挡悬浮底栏
+    await app.mouse.click(340, avatarBox.y + avatarBox.height / 2)
     await expect(bubble).toBeVisible()
     const expandedStageBox = await boxOf(stage)
     const bubbleBox = await boxOf(bubble)
