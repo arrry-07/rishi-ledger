@@ -90,7 +90,7 @@
 .list > h2 + .rows { border-top: 0; }
 .tx { position: relative; isolation: isolate; display: grid; grid-template-columns: 34px minmax(0, 1fr) auto; gap: 0 14px; align-items: center; width: 100%; padding: calc(10px * var(--gap)) 0; }
 .swipe-row { position: relative; margin: 0 -10px; border-radius: var(--r-ctl); }
-.swipe-row[data-swiping] { overflow: hidden; }
+.swipe-row[data-swiping] { overflow: hidden; user-select: none; -webkit-user-select: none; }
 .swipe-fg { position: relative; z-index: 1; padding: 0 10px; touch-action: pan-y; }
 .swipe-row[data-swiping] .swipe-fg { background: var(--sf); }
 .swipe-bg { position: absolute; inset: 0; display: flex; align-items: stretch; justify-content: space-between; pointer-events: none; }

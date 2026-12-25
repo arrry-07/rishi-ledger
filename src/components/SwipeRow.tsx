@@ -153,6 +153,7 @@ export function SwipeRow({
         drag.raw = drag.baseRaw
         drag.lastX = event.clientX
         drag.lastTime = performance.now()
+        try { window.getSelection()?.removeAllRanges() } catch { /* ignore */ }
         try { event.currentTarget.setPointerCapture(event.pointerId) } catch { /* synthetic event */ }
       } else {
         return
@@ -270,8 +271,15 @@ function insideHorizontalScroller(target: EventTarget | null, boundary: Element 
   return false
 }
 
+function hasActiveTextSelection(): boolean {
+  if (typeof window === 'undefined' || typeof window.getSelection !== 'function') return false
+  const selection = window.getSelection()
+  if (!selection || selection.rangeCount === 0 || selection.isCollapsed) return false
+  return true
+}
+
 /**
- * 页内横向轻扫切日/切月：避让边缘返回区、表单输入、SwipeRow 和内部横向滚动容器，不劫持纵向滚动。
+ * 页内横向轻扫切日/切月：避让边缘返回区、表单输入、文本选择、SwipeRow 和内部横向滚动容器，不劫持纵向滚动。
  */
 export function useHorizontalSwipe({
   onPrev,
@@ -293,10 +301,23 @@ export function useHorizontalSwipe({
   const callbacks = useRef({ onPrev, onNext, enabled })
   callbacks.current = { onPrev, onNext, enabled }
 
+  useEffect(() => {
+    if (typeof document === 'undefined') return
+    const onSelectionChange = () => {
+      if (stateRef.current && hasActiveTextSelection()) {
+        stateRef.current = null
+      }
+    }
+    document.addEventListener('selectionchange', onSelectionChange)
+    return () => document.removeEventListener('selectionchange', onSelectionChange)
+  }, [])
+
   return {
     onPointerDown: (event: ReactPointerEvent<HTMLElement>) => {
       if (!callbacks.current.enabled || !event.isPrimary) return
       if (event.pointerType === 'mouse' && event.button !== 0) return
+      if (event.shiftKey || event.detail >= 2) return
+      if (event.pointerType !== 'mouse' && hasActiveTextSelection()) return
       if (isEdgeBackGesture(event.clientX, window.innerWidth)) return
       const target = event.target instanceof Element ? event.target : null
       if (target?.closest('input, textarea, select, [contenteditable="true"], .swipe-row, [data-no-page-swipe]')) return
@@ -314,6 +335,10 @@ export function useHorizontalSwipe({
     onPointerMove: (event: ReactPointerEvent<HTMLElement>) => {
       const drag = stateRef.current
       if (!drag || drag.pointerId !== event.pointerId) return
+      if (hasActiveTextSelection()) {
+        stateRef.current = null
+        return
+      }
       const dx = event.clientX - drag.startX
       const dy = event.clientY - drag.startY
       if (Math.abs(dy) >= 10 && Math.abs(dy) >= Math.abs(dx)) {
@@ -333,6 +358,7 @@ export function useHorizontalSwipe({
       const drag = stateRef.current
       if (!drag || drag.pointerId !== event.pointerId) return
       stateRef.current = null
+      if (hasActiveTextSelection()) return
       const dx = event.clientX - drag.startX
       const dy = event.clientY - drag.startY
       if (Math.abs(dx) <= Math.abs(dy) * 1.6) return
@@ -343,6 +369,9 @@ export function useHorizontalSwipe({
     },
     onPointerCancel: (event: ReactPointerEvent<HTMLElement>) => {
       if (stateRef.current?.pointerId === event.pointerId) stateRef.current = null
+    },
+    onDragStart: () => {
+      stateRef.current = null
     }
   }
 }

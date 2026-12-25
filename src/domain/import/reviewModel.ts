@@ -15,9 +15,9 @@ function matchesFlow(category: Category, type: FlowType) {
 
 const accountAliases: [RegExp, AccountKind, string][] = [
   [bankPayment, 'bank', '银行卡'],
-  [/微信|零钱/, 'wechat', '微信'],
-  [/支付宝|花呗|余额宝|余利宝|小荷包|^余额$/, 'alipay', '支付宝'],
-  [/现金/, 'cash', '现金']
+  [/微信|零钱|财付通|wechat|weixin/i, 'wechat', '微信'],
+  [/支付宝|花呗|余额宝|余利宝|小荷包|亲情卡|先用后付|信用购|蚂蚁|^余额$|alipay/i, 'alipay', '支付宝'],
+  [/现金|cash/i, 'cash', '现金']
 ]
 
 function categoryForFlow(categories: Category[], type: FlowType, category?: string) {
@@ -42,7 +42,13 @@ export function createReviewSession(candidates: ImportCandidate[], ledger: Revie
   const rows = candidates.map((input, index): ReviewRow => {
     const sourceAccountId = account(input.account)
     const targetAccountId = account(input.targetAccount)
-    const flow = classifyImportFlow(input, sourceAccountId, targetAccountId)
+    const platformAccountId = input.source === 'csv_alipay' || input.tableOrigin === 'alipay-cashbook'
+      ? account('支付宝')
+      : input.source === 'csv_wechat'
+        ? account('微信')
+        : undefined
+    const resolvedSourceAccountId = sourceAccountId ?? platformAccountId
+    const flow = classifyImportFlow(input, resolvedSourceAccountId, targetAccountId)
     const adjusted = flow && (flow.type !== input.type || flow.needsCheck) ? {
       ...input, type: flow.type, check: [input.check, flow.needsCheck && flow.reason].filter(Boolean).join('；') || undefined
     } : input
@@ -52,8 +58,8 @@ export function createReviewSession(candidates: ImportCandidate[], ledger: Revie
     const resolvedTarget = 'platform' in input && (!flow?.selected || flow.needsCheck) ? undefined : targetAccountId
     const row: ReviewRow = {
       id: 'row-' + index, candidate, date, time, amountCents, type, note,
-      accountId: (flow?.reverseAccounts ? targetAccountId : sourceAccountId) ?? defaultAccountId ?? accounts[0]?.id ?? '',
-      targetAccountId: flow?.reverseAccounts ? sourceAccountId : resolvedTarget,
+      accountId: (flow?.reverseAccounts ? targetAccountId : resolvedSourceAccountId) ?? defaultAccountId ?? accounts[0]?.id ?? '',
+      targetAccountId: flow?.reverseAccounts ? resolvedSourceAccountId : resolvedTarget,
       categoryId: category?.id ?? '', selected: flow?.selected ?? true, confirmed: !candidate.check,
       flowReviewKind: flow?.kind, flowReviewReason: flow?.reason
     }

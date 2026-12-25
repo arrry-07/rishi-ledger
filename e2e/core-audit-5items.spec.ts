@@ -192,4 +192,122 @@ test.describe('核心数据正确性、多来源共存、AI 去重与首页排�
     await expect(day19).toContainText('2 笔')
     await expect(day19).toContainText('35.00')
   })
+
+  test('选中文字时不触发左右滑动切日，清除选区后正常滑动仍可切换上一天与下一天', async ({ emptyApp: app }) => {
+    await app.setViewportSize({ width: 1280, height: 860 })
+    const quoteText = app.locator('.quote .quote-text')
+    await expect(quoteText).toBeVisible()
+    await expect(app.locator('.bigday')).toHaveText('20')
+
+    // 1. 从左到右拖选文字（dx > 0，原本会误触发切到上一天 19 号）
+    const qBox = (await quoteText.boundingBox())!
+    await app.mouse.move(qBox.x + 8, qBox.y + 12)
+    await app.mouse.down()
+    await app.mouse.move(qBox.x + Math.min(qBox.width - 8, 190), qBox.y + 12, { steps: 10 })
+    await app.mouse.up()
+
+    const selectedLtr = await app.evaluate(() => window.getSelection()?.toString() ?? '')
+    expect(selectedLtr.length).toBeGreaterThan(0)
+    await expect(app.locator('.bigday')).toHaveText('20')
+
+    // 2. 清空选区后从右到左拖选空状态文案（dx < 0，原本会误触发切到下一天 21 号）
+    await app.evaluate(() => window.getSelection()?.removeAllRanges())
+    const noneText = app.locator('.day .none').first()
+    await expect(noneText).toBeVisible()
+    const nBox = (await noneText.boundingBox())!
+    await app.mouse.move(nBox.x + Math.min(nBox.width - 8, 180), nBox.y + nBox.height / 2)
+    await app.mouse.down()
+    await app.mouse.move(nBox.x + 8, nBox.y + nBox.height / 2, { steps: 10 })
+    await app.mouse.up()
+    const selectedRtl = await app.evaluate(() => window.getSelection()?.toString() ?? '')
+    expect(selectedRtl.length).toBeGreaterThan(0)
+    await expect(app.locator('.bigday')).toHaveText('20')
+
+    // 3. 保持文本选区存在时，即使触发横向触控滑动也绝不切日（防手机端长按选字时误切）
+    await app.locator('.today').evaluate((el) => {
+      const fire = (type: string, x: number, y: number) =>
+        el.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, isPrimary: true, pointerId: 11, pointerType: 'touch', clientX: x, clientY: y }))
+      fire('pointerdown', 120, 260)
+      fire('pointermove', 200, 262)
+      fire('pointermove', 280, 264)
+      fire('pointerup', 280, 264)
+    })
+    await expect(app.locator('.bigday')).toHaveText('20')
+
+    // 4. 清空选区后，正常触控横向滑动仍可准确切换上一天（19）与下一天（20）
+    await app.evaluate(() => window.getSelection()?.removeAllRanges())
+    await app.setViewportSize({ width: 390, height: 844 })
+    await app.evaluate(() => window.scrollTo(0, 0))
+    const swipeTouch = async (fromX: number, toX: number) => {
+      await app.locator('.today').evaluate((el, [sx, ex]) => {
+        const fire = (type: string, x: number, y: number) =>
+          el.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, isPrimary: true, pointerId: 12, pointerType: 'touch', clientX: x, clientY: y }))
+        fire('pointerdown', sx, 220)
+        fire('pointermove', (sx + ex) / 2, 221)
+        fire('pointermove', ex, 222)
+        fire('pointerup', ex, 222)
+      }, [fromX, toX] as const)
+    }
+    // 正常向右滑切换上一天（19）
+    await swipeTouch(120, 280)
+    await expect(app.locator('.bigday')).toHaveText('19')
+    // 正常向左滑切回今天（20）
+    await swipeTouch(280, 120)
+    await expect(app.locator('.bigday')).toHaveText('20')
+  })
+
+  test('首页账单来源标识正确区分支付宝与微信，不全部误显为微信（全格式导入 + 快速 CSV 导入）', async ({ emptyApp: app }) => {
+    // 1. 全格式导入：同时选入经典支付宝 CSV 与微信 XLSX，验证审核台不强行标为微信，且首页混显准确
+    const classicAlipay = [
+      '支付宝支付科技有限公司 电子客户回单',
+      '交易号,商家订单号,交易创建时间,付款时间,交易对方,商品名称,金额（元）,收/支,交易状态',
+      'ALI20261220A,M1,2026-12-20 11:20:00,2026-12-20 11:20:05,校园书店,算法导论笔记,48.00,支出,交易成功',
+      'ALI20261219A,M2,2026-12-19 16:00:00,2026-12-19 16:00:05,电费充值,宿舍电费,30.00,支出,交易成功'
+    ].join('\n')
+
+    await app.locator('.composer').getByLabel('导入文件').click()
+    const d1 = app.getByRole('dialog', { name: '导入文件' })
+    await d1.locator('#import-file-input').setInputFiles([
+      { name: 'alipay_classic.csv', mimeType: 'text/csv', buffer: Buffer.from(classicAlipay) },
+      {
+        name: 'wechat-mix.xlsx',
+        mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        buffer: buildWechatXlsx(WECHAT_ROWS)
+      }
+    ])
+    // 混合多来源时「整批指定账户」应显示按各笔识别（混合），而非默认显示「微信」
+    await expect(d1.getByLabel('整批指定账户')).toHaveValue('')
+    await d1.getByRole('button', { name: /确认入库 4\s*笔/ }).click()
+    await expect(app.locator('.toast')).toContainText('导入了 4')
+
+    // 核对首页当天列表：支付宝账单显「支付宝」，微信账单显「微信」
+    const alipayRow = app.locator('.day .tx', { hasText: '算法导论笔记' })
+    const wechatRow = app.locator('.day .tx', { hasText: '豆浆油条' })
+    await expect(alipayRow.locator('.tx-acct')).toHaveText('支付宝')
+    await expect(wechatRow.locator('.tx-acct')).toHaveText('微信')
+
+    // 核对近期每日明细 12/19：同时包含支付宝与微信来源标识
+    const day19 = app.locator('.past .past-day', { hasText: '12/19' })
+    await expect(day19).toContainText('支付宝')
+    await expect(day19).toContainText('微信')
+
+    // 2. 设置 → 快速 CSV 导入：默认停在「微信」开关时直接上传支付宝回单 CSV，应自动识别切到支付宝并正确入库
+    await go(app, 'settings', 'import')
+    const fastAlipay = [
+      '支付宝支付科技有限公司 电子客户回单',
+      '交易时间,交易分类,交易对方,对方账号,商品说明,收/支,金额,收/付款方式,交易状态,交易订单号',
+      '2026-12-20 14:15:00,餐饮美食,校园咖啡厅,cafe@alipay.com,拿铁咖啡,支出,19.90,花呗,交易成功,ALI20261220FAST'
+    ].join('\n')
+    await app.locator('#set-import input[type="file"]').setInputFiles({
+      name: 'alipay_fast.csv',
+      mimeType: 'text/csv',
+      buffer: Buffer.from(fastAlipay)
+    })
+    await expect(app.locator('#set-import')).toContainText('支付宝账单')
+    await app.locator('#set-import').getByRole('button', { name: '确认导入' }).click()
+    await expect(app.locator('.toast')).toContainText('导入了 1')
+
+    await go(app, 'today')
+    await expect(app.locator('.day .tx', { hasText: '拿铁咖啡' }).locator('.tx-acct')).toHaveText('支付宝')
+  })
 })

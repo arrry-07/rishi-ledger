@@ -1,6 +1,6 @@
 import { chat, day, modelCents, phrase, readImageEntries, readJson, record, routeFor } from '../nlp/aiAdapter'
 import { categoryNames } from '../nlp/categories'
-import { findHeader, parseBankTemplate, parseTableRows, tableHeader } from './bankTemplateParser'
+import { findHeader, inferTableInstitution, parseBankTemplate, parseTableRows, tableHeader } from './bankTemplateParser'
 import { safeColumnIndexes, tableSample } from './extractor'
 import { maskIdentifiers } from './localFields'
 import { classifyMerchantLocally } from './merchantRules'
@@ -101,12 +101,13 @@ async function extractTable(rows: string[][], options: AIImportOptions, result: 
 
   // 只用 AI 返回的列号，金额、日期、单号指纹等均按本地表格规则处理。
   const fields = tableHeader(rows[header] ?? [], header)
+  const inferredInstitution = inferTableInstitution(rows, header)
   const local = await parseTableRows(rows, {
     ...fields, date, amount, debit, credit, time: index('time'), direction: index('type'),
     category: mapping.category == null ? fields.category : index('category'), counterparty: index('counterparty'), note: index('note'),
     payment: index('account'), targetAccount: index('targetAccount'), status: index('status'),
     kind: -1, refund: -1, fee: -1
-  }, { mappedColumns: columns })
+  }, { mappedColumns: columns, institution: inferredInstitution })
   for (const candidate of local) result.candidates.push(candidate)
 }
 

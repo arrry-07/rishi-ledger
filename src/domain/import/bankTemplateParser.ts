@@ -72,8 +72,22 @@ function readAccount(payment: string, fallback: string) {
   if (bankPayment.test(payment)) return institution ?? '银行卡'
   const known = payment.match(/微信(?:零钱|支付)?|支付宝|现金/)
   if (known) return known[0].startsWith('微信') ? '微信' : known[0]
-  if (/花呗|余额宝|^余额$/.test(payment)) return '支付宝'
+  if (/零钱(?:通)?|财付通|wechat|weixin/i.test(payment)) return '微信'
+  if (/花呗|余额宝|余利宝|小荷包|亲情卡|先用后付|信用购|蚂蚁|^余额$|alipay/i.test(payment)) return '支付宝'
   return institution ?? (fallback || (/[\d*]/.test(payment) || /^(?:-|\/|无)$/.test(payment) ? '' : payment))
+}
+
+export function inferTableInstitution(rows: string[][], headerIndex: number, filename = ''): string | undefined {
+  const preamble = rows.slice(0, Math.max(0, headerIndex)).flat().join(' ')
+  const combined = `${preamble} ${filename}`
+  const bank = institutions.find(([, pattern]) => pattern.test(preamble))?.[0]
+    ?? institutions.find(([, pattern]) => pattern.test(filename))?.[0]
+  if (bank) return bank
+  const isAlipay = /支付宝|alipay|cashbook/i.test(combined)
+  const isWechat = /微信(?:支付|账单)|wechat|weixin/i.test(combined)
+  if (isAlipay && !isWechat) return '支付宝'
+  if (isWechat && !isAlipay) return '微信'
+  return undefined
 }
 
 /** 无机构标识的表格仅在调用方选择离线时按通用列处理。 */
@@ -96,8 +110,9 @@ export async function parseBankTemplate(rows: string[][], options: { filename?: 
   }
   const institution = institutions.find(([, pattern]) => pattern.test(preamble))?.[0]
     ?? institutions.find(([, pattern]) => pattern.test(options.filename ?? ''))?.[0]
+  const fallbackInstitution = institution ?? (options.allowUnbranded ? inferTableInstitution(rows, header.index, options.filename) : undefined)
   if (!institution && !options.allowUnbranded) return
-  return parseTableRows(rows, header, { institution, tableOrigin: institution })
+  return parseTableRows(rows, header, { institution: fallbackInstitution, tableOrigin: fallbackInstitution })
 }
 
 export async function parseTableRows(rows: string[][], header: ReturnType<typeof tableHeader>,

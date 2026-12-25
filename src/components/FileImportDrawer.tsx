@@ -86,7 +86,6 @@ export function FileImportDrawer({ initialImages, onClose }: { initialImages?: B
   const [session, setSession] = useState<ReviewSession | null>(null)
   const [filter, setFilter] = useState<Filter>('all')
   const [listed, setListed] = useState(PAGE_SIZE)
-  const [batchAccountId, setBatchAccountId] = useState('')
   const [amountTexts, setAmountTexts] = useState<Record<string, string>>({})
   const [changedCategoryIds, setChangedCategoryIds] = useState<Record<string, true>>({})
   const [pastedText, setPastedText] = useState('')
@@ -163,7 +162,6 @@ export function FileImportDrawer({ initialImages, onClose }: { initialImages?: B
     const grouped = groupReviewRows(next)
     setSession(next)
     setWarnings(extraWarnings)
-    setBatchAccountId(defaultAccountId ?? '')
     setFilter(grouped.needs_check.length ? 'needs_check' : 'all')
     setListed(PAGE_SIZE)
     setAmountTexts({})
@@ -369,6 +367,11 @@ export function FileImportDrawer({ initialImages, onClose }: { initialImages?: B
     try { return sessionToCommitPayload(session).cloudWarning } catch { return false }
   }, [session, canCommit])
 
+  const editableAccountIds = session
+    ? new Set(session.rows.filter((row) => row.duplicateKind !== 'hard').map((row) => row.accountId).filter(Boolean))
+    : null
+  const batchAccountId = editableAccountIds && editableAccountIds.size === 1 ? [...editableAccountIds][0] : ''
+
   const categoryNameById = new Map(snapshot.categories.map((item) => [item.id, item.name]))
   const canClassify = Boolean(session && aiReady && session.rows.some((row) =>
     row.selected && row.duplicateKind !== 'hard' && !changedCategoryIds[row.id]
@@ -501,9 +504,9 @@ export function FileImportDrawer({ initialImages, onClose }: { initialImages?: B
           <span className="mu sm">整批账户</span>
           <select aria-label="整批指定账户" value={batchAccountId} onChange={(event) => {
             const nextId = event.target.value
-            setBatchAccountId(nextId)
-            setSession((current) => current && setBatchAccount(current, nextId))
+            if (nextId) setSession((current) => current && setBatchAccount(current, nextId))
           }}>
+            <option value="">按各笔识别（混合）</option>
             {ix.accounts.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
           </select>
         </label>

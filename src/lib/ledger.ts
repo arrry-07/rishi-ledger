@@ -93,9 +93,29 @@ export function categoryFor(categories: Category[], name: string, type: 'expense
   return live.find(item => item.name.trim() === name.trim()) ?? live.find(item => item.name.trim() === (type === 'income' ? '其他收入' : '其他')) ?? live.find(item => item.flow === type) ?? categories[0]
 }
 
+const ACCOUNT_KIND_ALIASES: Array<[RegExp, Account['kind'], string]> = [
+  [/支付宝|花呗|余额宝|余利宝|小荷包|亲情卡|先用后付|信用购|蚂蚁|alipay/i, 'alipay', '支付宝'],
+  [/微信|零钱|财付通|wechat|weixin/i, 'wechat', '微信'],
+  [/银行|储蓄卡|信用卡|借记卡|银联|云闪付/i, 'bank', '银行卡'],
+  [/现金|cash/i, 'cash', '现金']
+]
+
 export function accountFor(accounts: Account[], name: string): Account {
   const live = accounts.filter((item) => !item.deletedAt)
-  return live.find(item => item.name.trim() === name.trim()) ?? ['微信', '支付宝', '银行卡', '现金'].map(preferred => live.find(item => item.name.trim() === preferred)).find(Boolean) ?? live[0] ?? accounts[0]
+  const trimmed = name.trim()
+  if (trimmed) {
+    const exact = live.find(item => item.name.trim() === trimmed)
+    if (exact) return exact
+    const alias = ACCOUNT_KIND_ALIASES.find(([pattern]) => pattern.test(trimmed))
+    if (alias) {
+      const [, kind, label] = alias
+      const matched = live.find(item => item.kind === kind) ?? live.find(item => item.name.includes(label))
+      if (matched) return matched
+    }
+    const partial = live.find(item => item.name.includes(trimmed) || trimmed.includes(item.name.trim()))
+    if (partial) return partial
+  }
+  return ['微信', '支付宝', '银行卡', '现金'].map(preferred => live.find(item => item.name.trim() === preferred)).find(Boolean) ?? live[0] ?? accounts[0]
 }
 
 /** 选择分类时用；内部转账不是日常支出，不放进列表。 */

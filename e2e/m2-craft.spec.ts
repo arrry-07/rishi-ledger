@@ -220,26 +220,36 @@ test.describe('M2 Wave 2 交互、声震、拾宝与手势验收', () => {
     await undo(app)
     await expect(row).toHaveCount(1)
 
-    // Today 横向轻扫切日（从避让边缘的位置发起）
+    // Today 横向轻扫切日（模拟真实触控，从避让边缘的位置发起）
+    const touchSwipe = async (selector: string, fromX: number, fromY: number, toX: number, toY: number) => {
+      await app.locator(selector).evaluate((el, [sx, sy, ex, ey]) => {
+        const fire = (type: string, x: number, y: number) =>
+          el.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, isPrimary: true, pointerId: 21, pointerType: 'touch', clientX: x, clientY: y }))
+        fire('pointerdown', sx, sy)
+        fire('pointermove', (sx + ex) / 2, (sy + ey) / 2)
+        fire('pointermove', ex, ey)
+        fire('pointerup', ex, ey)
+      }, [fromX, fromY, toX, toY] as const)
+    }
     await app.evaluate(() => window.scrollTo(0, 0))
     await expect(app.locator('.bigday')).toHaveText('20')
     const headBox = await boxOf(app.locator('.today .head'))
-    await drag(app, 280, headBox.y + 30, 120, headBox.y + 34, 8)
+    await touchSwipe('.today', 280, headBox.y + 30, 120, headBox.y + 34)
     await expect(app.locator('.bigday')).toHaveText('21')
-    await drag(app, 120, headBox.y + 30, 280, headBox.y + 32, 8)
+    await touchSwipe('.today', 120, headBox.y + 30, 280, headBox.y + 32)
     await expect(app.locator('.bigday')).toHaveText('20')
 
     // 纵向轻扫 Today 不切日
-    await drag(app, 195, headBox.y + 40, 205, headBox.y + 180, 8)
+    await touchSwipe('.today', 195, headBox.y + 40, 205, headBox.y + 180)
     await expect(app.locator('.bigday')).toHaveText('20')
 
     // Calendar 横向轻扫切月
     await go(app, 'calendar')
     await expect(app.locator('.vh h1')).toContainText('2026年12月')
     const calBox = await boxOf(app.locator('.cal'))
-    await drag(app, 280, calBox.y + 60, 120, calBox.y + 64, 8)
+    await touchSwipe('.view', 280, calBox.y + 60, 120, calBox.y + 64)
     await expect(app.locator('.vh h1')).toContainText('2027年1月')
-    await drag(app, 120, calBox.y + 60, 280, calBox.y + 62, 8)
+    await touchSwipe('.view', 120, calBox.y + 60, 280, calBox.y + 62)
     await expect(app.locator('.vh h1')).toContainText('2026年12月')
   })
 

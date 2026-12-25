@@ -4,7 +4,7 @@
 .today > .past { grid-column: 1; }
 .today > .feed, .today .day { display: grid; gap: calc(14px * var(--gap)); align-content: start; }
 .head { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; column-gap: 20px; align-items: center; padding: 6px 4px 4px; }
-.head .bigday { grid-row: 1 / 3; font: 500 7.75rem/.74 var(--num); font-variant-numeric: tabular-nums lining-nums; letter-spacing: -.055em; color: var(--ac); padding: 6px 8px 10px 0; }
+.head .bigday { grid-row: 1 / 3; font: 500 7.75rem/.74 var(--num); font-variant-numeric: tabular-nums lining-nums; letter-spacing: -.055em; color: var(--ac); padding: 6px 8px 10px 0; user-select: none; -webkit-user-select: none; }
 [data-look='swiss'] .head .bigday { font-weight: 700; padding-top: 10px; }
 .head h1 { font-size: var(--t-fig); line-height: 1.25; }
 .head .on { color: var(--mu); }
