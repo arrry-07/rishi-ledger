@@ -16,6 +16,7 @@ const SETTING_KEYWORDS: Record<SectionId, string> = {
   accounts: '账户 余额',
   repeat: '固定收支 话费 房租 订阅',
   read: '识别方式 智谱 大模型 Key AI',
+  autobook: '自动记账 通知 监听 微信 支付宝 银行',
   backup: '备份 导出 ZIP JSON 照片 同步文件夹',
   bin: '最近删除 回收站 恢复',
   sync: '账号 登录 注册 云同步',

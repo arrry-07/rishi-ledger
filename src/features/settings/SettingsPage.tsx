@@ -5,6 +5,7 @@ import { play } from '../../components/kit'
 import { hasLayer, layerHistoryPending } from '../../components/ui'
 import { backToIndex, NARROW } from '../../lib/settingsHistory'
 import { AboutPanel } from './about-panel'
+import { AutoBookPanel } from './autobook-panel'
 import { AccountsPanel, BudgetPanel, RepeatPanel } from './ledger-panels'
 import { KeysPanel, LockPanel, LookPanel } from './look-panels'
 import { ReadPanel } from './read-panel'
@@ -13,7 +14,7 @@ import { SyncPanel } from './sync-panel'
 import { BackupPanel, BinPanel, ImportPanel, MovePanel, ResetPanel } from './vault-panels'
 
 const PANELS: Record<SectionId, ComponentType> = {
-  budget: BudgetPanel, accounts: AccountsPanel, repeat: RepeatPanel, read: ReadPanel,
+  budget: BudgetPanel, accounts: AccountsPanel, repeat: RepeatPanel, read: ReadPanel, autobook: AutoBookPanel,
   backup: BackupPanel, bin: BinPanel, sync: SyncPanel, move: MovePanel, import: ImportPanel,
   look: LookPanel, lock: LockPanel, keys: KeysPanel, about: AboutPanel, reset: ResetPanel
 }

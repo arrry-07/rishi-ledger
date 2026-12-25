@@ -3,6 +3,7 @@ import { useApp } from '../../app-context'
 import type { IconName } from '../../components/icons'
 import type { CloudSyncState } from '../../domain/sync/cloudSync'
 import { getActiveAIProfile, isReady, modeOf, normalizeAIConfig, type AIConfig } from '../../domain/nlp/aiAdapter'
+import { AUTO_BOOK_PREFS_KEY, normalizeAutoBookPrefs, type AutoBookPrefs } from '../../domain/autoBookkeeping'
 import { recentlyDeleted } from '../../db/repository'
 import { netWorthCents } from '../../domain/money'
 import type { LedgerSnapshot } from '../../domain/types'
@@ -13,7 +14,7 @@ import type { LedgerIndex } from '../../lib/ledger'
 import { SKINS, type Look } from '../../lib/look'
 import { isNativeAndroid } from '../../lib/nativeAndroid'
 
-export type SectionId = 'budget' | 'accounts' | 'repeat' | 'read' | 'backup' | 'bin' | 'sync' | 'move' | 'import' | 'look' | 'lock' | 'keys' | 'about' | 'reset'
+export type SectionId = 'budget' | 'accounts' | 'repeat' | 'read' | 'autobook' | 'backup' | 'bin' | 'sync' | 'move' | 'import' | 'look' | 'lock' | 'keys' | 'about' | 'reset'
 export interface Section { id: SectionId; name: string; hint: ReactNode; icon: IconName; color: string }
 
 /** 开着云同步时账目另有一份，照片没有。说法和今日页的备份提醒一致。 */
@@ -32,7 +33,8 @@ export const GROUPS: Array<{ name: string; items: Section[] }> = [
     { id: 'budget', name: '分类和预算', hint: '预算改完点别处就会保存，总预算没单独填时按各分类相加。删掉的分类，旧账目照样显示原名。', icon: 'budget', color: 'var(--i-gold)' },
     { id: 'accounts', name: '账户', hint: '记账时按付款方式归到这里，账户之间转账不算支出。', icon: 'wallet', color: 'var(--i-gold)' },
     { id: 'repeat', name: '固定收支', hint: '生活费、话费、订阅这类。到了日子在今日页问你，也可以自动记上。', icon: 'repeat', color: 'var(--i-gold)' },
-    { id: 'read', name: '识别方式', hint: '你写的一段话怎样变成账目。接口出问题会自动改用本地规则，结果都要你确认才入账。', icon: 'read', color: 'var(--i-gold)' }
+    { id: 'read', name: '识别方式', hint: '你写的一段话怎样变成账目。接口出问题会自动改用本地规则，结果都要你确认才入账。', icon: 'read', color: 'var(--i-gold)' },
+    { id: 'autobook', name: '自动记账', hint: '监听 Android 支付通知并解析入账，Web 端可预先配置与模拟测试。偏好会随云同步自动保持一致。', icon: 'scan', color: 'var(--i-gold)' }
   ] },
   { name: '数据', items: [
     { id: 'backup', name: '备份', hint: createElement(BackupHint), icon: 'backup', color: 'var(--i-teal)' },
@@ -74,6 +76,11 @@ export function statusOf(id: SectionId, { snapshot, ix, look, hasPin, syncState,
       const mode = modeOf(config)
       const label = active ? active.name : MODE_NAMES[mode]
       return { text: `${label}${mode === 'rules' || isReady(config) ? '' : mode === 'zhipu' ? '，没填 Key，先用本地规则' : '，没填完，先用本地规则'}` }
+    }
+    case 'autobook': {
+      const raw = snapshot.meta.find((item) => item.key === AUTO_BOOK_PREFS_KEY)?.value as Partial<AutoBookPrefs> | undefined
+      const prefs = normalizeAutoBookPrefs(raw)
+      return !prefs.enabled ? { text: '没开' } : { text: prefs.mode === 'review' ? '待确认' : '自动入账' }
     }
     case 'backup': { const alert = backupAlert(snapshot, now, syncState.enabled); return { text: alert.label, bad: alert.stale } }
     case 'bin': { const count = [...snapshot.transactions, ...snapshot.journalEntries].filter((item) => recentlyDeleted(item, now)).length; return { text: count ? qty(count, '条') : '空的' } }

@@ -287,6 +287,11 @@ export class CloudSyncClient {
     }, this.debounceMs)
   }
 
+  /** 在不触发仓库 onChange 的直写（如自动记账后台补分类）完成后，持久化 pendingUpload 并调度防抖同步。 */
+  schedule(): void {
+    this.markLocalChange()
+  }
+
   private async commitConnection(
     config: CloudSyncConfig,
     credentials: SyncCredentials,

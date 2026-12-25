@@ -123,3 +123,26 @@
   .demo { gap: 6px; font-size: var(--t-sm); padding: 3px 6px 3px 10px; }
   .demo button { padding: 0 6px; }
 }
+
+/* 待确认自动记账队列 */
+.autobook-queue { padding: 14px 16px; }
+.autobook-queue > h2 { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; font: 600 var(--t-base)/1.5 var(--body); margin-bottom: 8px; }
+.abq-list { display: grid; }
+.abq-item { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px 14px; align-items: center; padding: 10px 0; }
+.abq-item + .abq-item { border-top: 1px solid var(--ln); }
+.abq-main { min-width: 0; display: grid; gap: 3px; }
+.abq-top { display: flex; align-items: baseline; gap: 8px; min-width: 0; flex-wrap: wrap; }
+.abq-tag { display: inline-flex; align-items: center; padding: 1px 7px; border-radius: 99px; background: var(--wash); color: var(--deep); font-size: var(--t-xs); font-weight: 600; white-space: nowrap; flex: none; }
+[data-look='swiss'] .abq-tag { border-radius: 2px; border: 1px solid var(--edge); }
+.abq-merchant { font-weight: 600; font-size: var(--t-base); overflow-wrap: anywhere; flex: 1 1 80px; min-width: 0; }
+.abq-amt { font-weight: 600; font-size: var(--t-num); white-space: nowrap; flex: none; margin-left: auto; }
+.abq-amt.in { color: var(--in); }
+.abq-meta { overflow-wrap: anywhere; }
+.abq-err { margin: 2px 0 0; font-size: var(--t-sm); color: var(--bad); }
+.abq-actions { display: flex; gap: 8px; flex: none; align-items: center; }
+@media (max-width: 600px) {
+  .autobook-queue { padding: 12px 14px; }
+  .abq-item { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+  .abq-actions { justify-content: flex-end; }
+  .abq-actions .btn { min-height: 44px; padding: 0 14px; }
+}
