@@ -497,6 +497,14 @@ test.describe('云同步界面', () => {
     const card = await enableSync(app)
     const button = card.getByRole('button', { name: '立即同步' })
 
+    // 等切页后的低优先级图标与图片请求落稳再断网，避免 Chromium 延迟请求 /icons/rishi.svg 触发断网控制台报错
+    await app.waitForLoadState('networkidle')
+    await app.evaluate(async () => {
+      await Promise.all([...document.images].map((img) => img.complete ? Promise.resolve() : new Promise<void>((resolve) => {
+        img.addEventListener('load', () => resolve(), { once: true })
+        img.addEventListener('error', () => resolve(), { once: true })
+      })))
+    })
     await app.context().setOffline(true)
     await button.click()
     await expect(card.getByRole('status')).toHaveText('当前离线，账已记在本机，联网后会自动同步。')
