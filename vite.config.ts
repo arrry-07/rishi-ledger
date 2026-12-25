@@ -8,6 +8,7 @@ import { localApiProxy } from './vite.local-api'
 const pkg = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8')) as { version?: string }
 const appVersion = (process.env.VITE_APP_VERSION || pkg.version || '0.0.0').trim()
 const githubRepo = (process.env.VITE_GITHUB_REPO || 'arrry-07/rishi-ledger').trim()
+const devApiProxy = process.env.VITE_DEV_API_PROXY?.trim()
 
 export default defineConfig({
   define: {
@@ -19,7 +20,7 @@ export default defineConfig({
   plugins: [
     react(),
     tailwindcss(),
-    localApiProxy(),
+    localApiProxy({ passthroughApiProxy: Boolean(devApiProxy) }),
     {
       name: 'cache-first-page-fonts',
       apply: 'build',
@@ -79,5 +80,13 @@ export default defineConfig({
       }
     })
   ],
-  server: { host: '127.0.0.1', port: 4173, strictPort: false }
+  server: {
+    host: '127.0.0.1',
+    port: 4173,
+    strictPort: false,
+    proxy: devApiProxy ? {
+      '/api/account': { target: devApiProxy, changeOrigin: false },
+      '/api/ledger': { target: devApiProxy, changeOrigin: false }
+    } : undefined
+  }
 })

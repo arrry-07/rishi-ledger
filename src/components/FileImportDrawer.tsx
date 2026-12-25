@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { useApp } from '../app-context'
 import { repository, snapshotEpoch, LedgerRuleError } from '../db/repository'
 import {
+  applyAIDuplicateResults,
   canCommitSession,
   classifyMerchants,
   confirmReviewRow,
@@ -10,12 +11,15 @@ import {
   extractFile,
   groupReviewRows,
   recategorizeSameName,
+  resolveFlowReview,
   reviewBucket,
   reviewErrors,
   runAIImport,
+  screenDuplicatesWithAI,
   sessionToCommitPayload,
   setBatchAccount,
   type Extraction,
+  type FlowReviewAction,
   type ReviewBucket,
   type ReviewRow,
   type ReviewSession
@@ -73,14 +77,15 @@ export function FileImportDrawer({ initialImages, onClose }: { initialImages?: B
   const [expectedEpoch, setExpectedEpoch] = useState<string>(() => snapshotEpoch(snapshot))
   const [extracting, setExtracting] = useState(false)
   const [aiBusy, setAiBusy] = useState(false)
+  const [busyMode, setBusyMode] = useState<'ai' | 'offline'>('ai')
   const [classifying, setClassifying] = useState(false)
+  const [screeningDups, setScreeningDups] = useState(false)
   const [messyPrompt, setMessyPrompt] = useState(false)
   const [error, setError] = useState('')
   const [warnings, setWarnings] = useState<string[]>([])
   const [session, setSession] = useState<ReviewSession | null>(null)
   const [filter, setFilter] = useState<Filter>('all')
   const [listed, setListed] = useState(PAGE_SIZE)
-  const [batchAccountId, setBatchAccountId] = useState('')
   const [amountTexts, setAmountTexts] = useState<Record<string, string>>({})
   const [changedCategoryIds, setChangedCategoryIds] = useState<Record<string, true>>({})
   const [pastedText, setPastedText] = useState('')
@@ -108,9 +113,9 @@ export function FileImportDrawer({ initialImages, onClose }: { initialImages?: B
   }
 
   useEffect(() => {
-    setBusyActivity({ importing: extracting || aiBusy || classifying || saving })
+    setBusyActivity({ importing: extracting || aiBusy || classifying || screeningDups || saving })
     return () => setBusyActivity({ importing: false })
-  }, [extracting, aiBusy, classifying, saving, setBusyActivity])
+  }, [extracting, aiBusy, classifying, screeningDups, saving, setBusyActivity])
 
   const nlpContext = useMemo(() => ({
     accounts: ix.accounts.map((item) => item.name),
@@ -123,6 +128,7 @@ export function FileImportDrawer({ initialImages, onClose }: { initialImages?: B
     request.current = null
     setAiBusy(false)
     setClassifying(false)
+    setScreeningDups(false)
   }
 
   const handleClose = () => {
@@ -156,7 +162,6 @@ export function FileImportDrawer({ initialImages, onClose }: { initialImages?: B
     const grouped = groupReviewRows(next)
     setSession(next)
     setWarnings(extraWarnings)
-    setBatchAccountId(defaultAccountId ?? '')
     setFilter(grouped.needs_check.length ? 'needs_check' : 'all')
     setListed(PAGE_SIZE)
     setAmountTexts({})
@@ -193,28 +198,30 @@ export function FileImportDrawer({ initialImages, onClose }: { initialImages?: B
     }
   }
 
-  const startAiImport = async (allowMessyTableText = false) => {
+  const startAiImport = async (allowMessyTableText = false, forceOffline = false) => {
     if (!extraction || aiBusy) return
     cancelRequest()
     const controller = new AbortController()
     request.current = controller
+    const runOffline = forceOffline || !aiReady
+    setBusyMode(runOffline ? 'offline' : 'ai')
     setAiBusy(true)
     setError('')
     setMessyPrompt(false)
     try {
       const result = await runAIImport(extraction, {
-        config,
+        config: runOffline ? undefined : config,
         context: nlpContext,
-        allowMessyTableText,
+        allowMessyTableText: runOffline ? false : allowMessyTableText,
         signal: controller.signal
       })
       if (controller.signal.aborted) return
       enterReview(result.candidates, result.warnings)
     } catch (caught) {
       if (controller.signal.aborted) return
-      const message = caught instanceof Error ? caught.message : 'AI 识别失败，请稍后重试。'
+      const message = caught instanceof Error ? caught.message : (runOffline ? '离线解析失败，请核对文件格式。' : 'AI 识别失败，请稍后重试。')
       setError(message)
-      if (message.includes('表格全文')) setMessyPrompt(true)
+      if (!runOffline && message.includes('表格全文')) setMessyPrompt(true)
     } finally {
       if (request.current === controller) {
         request.current = null
@@ -274,6 +281,53 @@ export function FileImportDrawer({ initialImages, onClose }: { initialImages?: B
     }
   }
 
+  const runDuplicateScreen = async () => {
+    if (!session || screeningDups) return
+    const candidates = session.rows.filter((row) => row.duplicateKind === 'soft' && row.duplicateOf)
+    if (!candidates.length) {
+      toast('当前没有需要 AI 筛查的疑似重复项')
+      return
+    }
+    cancelRequest()
+    const controller = new AbortController()
+    request.current = controller
+    setScreeningDups(true)
+    setError('')
+    try {
+      const { results, warnings: dupWarnings } = await screenDuplicatesWithAI(session.rows, {
+        config,
+        context: nlpContext,
+        signal: controller.signal
+      })
+      if (controller.signal.aborted) return
+      if (results.length) {
+        setSession((current) => current && applyAIDuplicateResults(current, results))
+      }
+      if (dupWarnings.length) setWarnings((current) => [...current, ...dupWarnings])
+      const dupCount = results.filter((r) => r.verdict === 'duplicate').length
+      const distinctCount = results.filter((r) => r.verdict === 'distinct').length
+      const uncertainCount = results.filter((r) => r.verdict === 'uncertain').length
+      if (uncertainCount > 0) setFilter('needs_check')
+      toast(results.length
+        ? `AI 筛查完成：${qty(dupCount, '笔')}建议跳过、${qty(distinctCount, '笔')}非重复、${qty(uncertainCount, '笔')}待你确认`
+        : 'AI 未返回新的重复结论，请按下方依据手动核对')
+    } catch (caught) {
+      if (controller.signal.aborted) return
+      setError(caught instanceof Error ? caught.message : 'AI 重复筛查失败，已保留原疑似列表。')
+    } finally {
+      if (request.current === controller) {
+        request.current = null
+        setScreeningDups(false)
+      }
+    }
+  }
+
+  const handleFlowResolve = (row: ReviewRow, action: FlowReviewAction, applySameName = false) => {
+    setSession((current) => current && resolveFlowReview(current, row.id, action, applySameName))
+    const label = action === 'skip_internal' ? '按内部划转不计收支' : action === 'confirm_expense' ? '按真实支出确认' : action === 'confirm_income' ? '按真实收入确认' : '按内部转账确认'
+    toast(applySameName ? `已将同名记录批量${label}` : `已${label}`)
+  }
+
   const commit = () => run(async () => {
     if (!session || !canCommitSession(session)) return
     if (await repository.localEpoch() !== expectedEpoch) {
@@ -313,11 +367,25 @@ export function FileImportDrawer({ initialImages, onClose }: { initialImages?: B
     try { return sessionToCommitPayload(session).cloudWarning } catch { return false }
   }, [session, canCommit])
 
+  const editableAccountIds = session
+    ? new Set(session.rows.filter((row) => row.duplicateKind !== 'hard').map((row) => row.accountId).filter(Boolean))
+    : null
+  const batchAccountId = editableAccountIds && editableAccountIds.size === 1 ? [...editableAccountIds][0] : ''
+
   const categoryNameById = new Map(snapshot.categories.map((item) => [item.id, item.name]))
   const canClassify = Boolean(session && aiReady && session.rows.some((row) =>
     row.selected && row.duplicateKind !== 'hard' && !changedCategoryIds[row.id]
     && needsAiCategory(row, categoryNameById.get(row.categoryId) ?? '')
   ))
+  const softDupCount = session ? session.rows.filter((row) => row.duplicateKind === 'soft' && row.duplicateOf).length : 0
+  const canScreenDups = Boolean(session && aiReady && softDupCount > 0)
+  const normFlowKey = (row: ReviewRow) => row.note.normalize('NFKC').trim().replace(/\s+/g, ' ').toLowerCase()
+  const sameFlowPeers = (row: ReviewRow) => {
+    if (!session || !row.flowReviewKind) return 0
+    const key = normFlowKey(row)
+    if (!key) return 0
+    return session.rows.filter((other) => other.id !== row.id && other.duplicateKind !== 'hard' && other.flowReviewKind && normFlowKey(other) === key).length
+  }
 
   const updateRow = (id: string, changes: Parameters<typeof editReviewRow>[2]) => {
     setSession((current) => current && editReviewRow(current, id, changes))
@@ -394,7 +462,7 @@ export function FileImportDrawer({ initialImages, onClose }: { initialImages?: B
         <h3>已完成本地预检，等你确认</h3>
         <ul className="fimp-stats">
           {extraction.candidates.length > 0 && <li>本地确定性已解析 <b>{qty(extraction.candidates.length, '笔')}</b></li>}
-          {extraction.tables.length > 0 && <li>非标表格 <b>{extraction.tables.length} 张</b>（仅发脱敏前 5 行做列映射）</li>}
+          {extraction.tables.length > 0 && <li>非标表格 <b>{extraction.tables.length} 张</b>（仅发脱敏前 12 行做列映射）</li>}
           {extraction.texts.length > 0 && <li>文档 / 文本 <b>{extraction.texts.length} 段</b>（按 4000 字切片提取并带原文对照）</li>}
           {extraction.images.length > 0 && <li>图片 / 扫描页 <b>{extraction.images.length} 张</b>（调用视觉模型读实付金额）</li>}
         </ul>
@@ -404,13 +472,14 @@ export function FileImportDrawer({ initialImages, onClose }: { initialImages?: B
           <p>{hasOfflineInput ? '当前未配置可用的 AI 接口；纯文本与通用表格仍可离线解析并进入多日审核台核对，图片仍需支持视觉的接口。' : '当前未配置可用的 AI 接口，图片无法离线识别。标准微信 / 支付宝 XLSX、CSV 或粘贴文本可离线直接导入。'}</p>
           <Button small onClick={() => { handleClose(); go('settings', 'read') }}>去设置识别方式</Button>
         </div>}
-        {aiBusy && <div className="fimp-warn ai-busy" role="status"><span className="ai-track" aria-hidden="true"><i /></span><span>{aiReady ? '正在通过 AI 识别，请稍候…' : '正在本机离线解析，请稍候…'}</span><Button small onClick={cancelRequest}>取消识别</Button></div>}
+        {aiBusy && <div className="fimp-warn ai-busy" role="status"><span className="ai-track" aria-hidden="true"><i /></span><span>{busyMode === 'ai' ? '正在通过 AI 识别，请稍候…' : '正在本机离线解析，请稍候…'}</span><Button small onClick={cancelRequest}>取消识别</Button></div>}
         <div className="fimp-actions">
           <Button disabled={aiBusy || extracting} onClick={() => { resetAll() }}>重新导入</Button>
           {extraction.candidates.length > 0 && <Button disabled={aiBusy} onClick={() => enterReview(extraction.candidates, extraction.warnings)}>仅审核本地已解析的 {qty(extraction.candidates.length, '笔')}</Button>}
+          {aiReady && hasOfflineInput && !messyPrompt && <Button disabled={aiBusy} onClick={() => void startAiImport(false, true)}>直接离线解析</Button>}
           {messyPrompt && aiReady && <Button kind="pri" disabled={aiBusy} onClick={() => void startAiImport(true)}>允许发送脱敏表格全文并识别</Button>}
-          {aiReady && !messyPrompt && <Button kind="pri" disabled={aiBusy} onClick={() => void startAiImport(false)}>{aiBusy ? '识别中…' : '开始 AI 识别'}</Button>}
-          {!aiReady && hasOfflineInput && <Button kind="pri" disabled={aiBusy} onClick={() => void startAiImport(false)}>{aiBusy ? '解析中…' : '离线解析并核对'}</Button>}
+          {aiReady && !messyPrompt && <Button kind="pri" disabled={aiBusy} onClick={() => void startAiImport(false)}>{aiBusy && busyMode === 'ai' ? '识别中…' : '开始 AI 识别'}</Button>}
+          {!aiReady && hasOfflineInput && <Button kind="pri" disabled={aiBusy} onClick={() => void startAiImport(false, true)}>{aiBusy ? '解析中…' : '离线解析并核对'}</Button>}
         </div>
       </div>}
 
@@ -435,14 +504,15 @@ export function FileImportDrawer({ initialImages, onClose }: { initialImages?: B
           <span className="mu sm">整批账户</span>
           <select aria-label="整批指定账户" value={batchAccountId} onChange={(event) => {
             const nextId = event.target.value
-            setBatchAccountId(nextId)
-            setSession((current) => current && setBatchAccount(current, nextId))
+            if (nextId) setSession((current) => current && setBatchAccount(current, nextId))
           }}>
+            <option value="">按各笔识别（混合）</option>
             {ix.accounts.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
           </select>
         </label>
-        {canClassify && <Button small disabled={classifying} onClick={() => void runClassify()} title="仅发送去重后的商户名，不附带日期、金额或备注">{classifying ? '分类中…' : 'AI 细化分类'}</Button>}
-        {classifying && <Button small onClick={cancelRequest}>取消</Button>}
+        {canScreenDups && <Button small disabled={screeningDups || classifying} onClick={() => void runDuplicateScreen()} title="仅发送脱敏后的疑似重复对（日期、时间、金额、账户、备注），不确定项绝不擅自删除">{screeningDups ? '筛查中…' : `AI 筛查重复 (${softDupCount})`}</Button>}
+        {canClassify && <Button small disabled={classifying || screeningDups} onClick={() => void runClassify()} title="仅发送去重后的商户名，不附带日期、金额或备注">{classifying ? '分类中…' : 'AI 细化分类'}</Button>}
+        {(classifying || screeningDups) && <Button small onClick={cancelRequest}>取消</Button>}
         <Button small onClick={resetAll}>换个文件</Button>
       </div>
 
@@ -469,8 +539,14 @@ export function FileImportDrawer({ initialImages, onClose }: { initialImages?: B
               <div className="fimp-note-wrap">
                 <input type="text" aria-label="备注" placeholder="备注或商户" value={row.note} disabled={hard} onChange={(event) => updateRow(row.id, { note: event.target.value })} />
                 <div className="fimp-tags">
-                  {hard && <span className="fimp-pill">已存在 · 自动跳过</span>}
+                  {hard && <span className="fimp-pill">已存在 · 自动跳过（明确重复）</span>}
                   {soft && <span className="fimp-pill warn">{row.selected ? '疑似重复 · 已恢复' : '疑似重复 · 默认跳过'}</span>}
+                  {row.aiDupVerdict === 'duplicate' && <span className="fimp-pill warn">AI 判定重复</span>}
+                  {row.aiDupVerdict === 'distinct' && <span className="fimp-pill">AI 判定非重复</span>}
+                  {row.aiDupVerdict === 'uncertain' && <span className="fimp-pill bad">AI 不确定 · 请人工确认</span>}
+                  {row.flowReviewKind === 'internal_transfer' && <span className="fimp-pill">{row.selected ? '内部划转 · 已保留' : '内部划转 · 不计收支'}</span>}
+                  {row.flowReviewKind === 'shared_wallet' && <span className="fimp-pill warn">共同小荷包 · 待确认</span>}
+                  {row.flowReviewKind === 'uncertain_transfer' && <span className="fimp-pill bad">小荷包归属 · 待确认</span>}
                   {isNeeds && <span className="fimp-pill bad">待核对</span>}
                   {row.candidate.source === 'file_ai' && <span className="fimp-pill">AI 识别</span>}
                 </div>
@@ -512,6 +588,28 @@ export function FileImportDrawer({ initialImages, onClose }: { initialImages?: B
                 {ix.accounts.filter((item) => item.id !== row.accountId).map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
               </select>}
             </div>
+
+            {row.duplicateOf && <div className={`fimp-evidence ${row.aiDupVerdict === 'uncertain' ? 'bad' : 'warn'}`}>
+              <div><b>对应{row.duplicateOf.source === 'existing' ? '已有账目' : '本批记录'}：</b>{row.duplicateOf.date} {row.duplicateOf.time} · {row.duplicateOf.note}{row.duplicateOf.accountName ? ` · ${row.duplicateOf.accountName}` : ''} · {yuan(row.duplicateOf.amountCents)}</div>
+              {row.duplicateReason && <div className="mu">判断依据：{row.duplicateReason}</div>}
+              {row.aiDupReason && <div className="mu">AI 复核：{row.aiDupReason}</div>}
+              {!hard && <div className="fimp-evidence-acts">
+                <Button small kind={row.selected ? undefined : 'pri'} onClick={() => updateRow(row.id, { selected: true })}>保留入账（不是重复）</Button>
+                <Button small onClick={() => updateRow(row.id, { selected: false })}>跳过（确认重复）</Button>
+              </div>}
+            </div>}
+
+            {row.flowReviewKind && !hard && <div className={`fimp-evidence ${row.flowReviewKind === 'uncertain_transfer' ? 'bad' : 'warn'}`}>
+              <div><b>收支归类说明：</b>{row.flowReviewReason ?? '请确认是内部划转还是真实收支'}</div>
+              <div className="fimp-evidence-acts">
+                <Button small onClick={() => handleFlowResolve(row, 'skip_internal', false)}>按内部划转不计收支</Button>
+                <Button small onClick={() => handleFlowResolve(row, row.type === 'income' ? 'confirm_income' : 'confirm_expense', false)}>{row.type === 'income' ? '按真实收入' : '按真实支出'}</Button>
+                {sameFlowPeers(row) > 0 && <>
+                  <Button small onClick={() => handleFlowResolve(row, 'skip_internal', true)}>同名 {qty(sameFlowPeers(row) + 1, '笔')}全按内部划转</Button>
+                  <Button small onClick={() => handleFlowResolve(row, row.type === 'income' ? 'confirm_income' : 'confirm_expense', true)}>同名 {qty(sameFlowPeers(row) + 1, '笔')}全按真实{row.type === 'income' ? '收入' : '支出'}</Button>
+                </>}
+              </div>
+            </div>}
 
             {row.candidate.sourceSnippet && <p className="fimp-snippet">原文：{row.candidate.sourceSnippet}</p>}
 

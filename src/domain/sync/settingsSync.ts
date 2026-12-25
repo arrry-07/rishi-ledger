@@ -1,3 +1,4 @@
+import { clearLocalSettingsMirror, mirrorLocalSetting, readStored, replaceLocalSettingsMirror, writeStored } from '../../lib/localSettingsStore'
 import { repository } from '../../db/repository'
 import { applySyncedLook, getLookPrefs, type Look } from '../../lib/look'
 import { getFeedbackPrefs, type FeedbackPrefs } from '../../lib/feedback'
@@ -39,6 +40,8 @@ export async function setSyncApiKeysOption(enabled: boolean, options: { clearRem
 
 export function persistBrowserPreference(key: BrowserPrefKey, value: Look | FeedbackPrefs | ShibaoPrefs): void {
   // 云端回写不能盖掉已显示、尚未提交的本机点击。
+  void mirrorLocalSetting(key, value, Date.now())
+  if (typeof indexedDB === 'undefined') return
   pendingBrowserPrefs.set(key, value)
   void repository.localEpoch().then(async epoch => {
     if (pendingBrowserPrefs.get(key) === value) {
@@ -49,27 +52,33 @@ export function persistBrowserPreference(key: BrowserPrefKey, value: Look | Feed
   })
 }
 
-export function applySyncedPrefsToLocal(snapshot: Pick<LedgerSnapshot, 'meta'>, options: { resetMissing?: boolean } = {}): void {
-  const storage = globalThis.localStorage
-  if (!storage) return
+export function applySyncedPrefsToLocal(
+  snapshot: Pick<LedgerSnapshot, 'meta'>, options: { resetMissing?: boolean; epoch?: string; hydrating?: boolean } = {}
+): Promise<void> {
   if (options.resetMissing) pendingBrowserPrefs.clear()
   let lookChanged = false
+  let changed = false
+  const rows = [...snapshot.meta]
   for (const key of browserPrefKeys) {
-    if (pendingBrowserPrefs.has(key)) continue
+    const pending = pendingBrowserPrefs.get(key)
+    if (pending) {
+      rows.unshift({ key, value: pending, updatedAt: Date.now() })
+      continue
+    }
     const row = meta(snapshot, key)
     const storageKey = BROWSER_PREFS[key]
-    if (row) {
-      const next = JSON.stringify(row.value)
-      if (storage.getItem(storageKey) === next) continue
-      storage.setItem(storageKey, next)
-    } else if (options.resetMissing) {
-      storage.removeItem(storageKey)
-    } else continue
+    if (!row && !options.resetMissing) continue
+    if (row && readStored(storageKey) === JSON.stringify(row.value)) continue
+    writeStored(storageKey, row?.value)
+    changed = true
     if (key === 'pref:look') lookChanged = true
   }
-  if (options.resetMissing) storage.removeItem('folio-theme')
+  if (options.resetMissing) writeStored('folio-theme', undefined)
+  const saved = options.epoch ? replaceLocalSettingsMirror(rows, options.epoch)
+    : options.resetMissing ? clearLocalSettingsMirror() : Promise.resolve()
   if (lookChanged) applySyncedLook()
-  if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent(PREFS_SYNCED_EVENT))
+  if (!options.hydrating || changed) globalThis.window?.dispatchEvent?.(new CustomEvent(PREFS_SYNCED_EVENT))
+  return saved
 }
 
 export function subscribeSyncedPrefs(listener: () => void): () => void {
@@ -103,14 +112,24 @@ function keysFromConfig(config: AIConfig, descriptions?: SyncedAIProfiles): ApiK
   }
 }
 
+export function readLegacyPreference(key: BrowserPrefKey): AppMetaRecord | undefined {
+  const raw = readStored(BROWSER_PREFS[key])
+  if (!raw && !(key === 'pref:look' && readStored('folio-theme') !== null)) return
+  try {
+    if (raw) {
+      const parsed = JSON.parse(raw)
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return
+    }
+    return normalizeSettingsMeta({ key, value: readBrowserPref[key](), updatedAt: 0 })
+  } catch { return undefined }
+}
+
 /** 采集旧版只存在浏览器里的设置。旧值以零时间戳加入，已有云端偏好优先。 */
 export function seedLocalSettings(snapshot: LedgerSnapshot): void {
-  const storage = globalThis.localStorage
   for (const key of browserPrefKeys) {
-    if (storage && !meta(snapshot, key) && (storage.getItem(BROWSER_PREFS[key]) !== null
-        || key === 'pref:look' && storage.getItem('folio-theme') !== null)) {
-      writeMeta(snapshot, normalizeSettingsMeta({ key, value: readBrowserPref[key](), updatedAt: 0 }))
-    }
+    if (meta(snapshot, key)) continue
+    const legacy = readLegacyPreference(key)
+    if (legacy) writeMeta(snapshot, legacy)
   }
   const ai = meta<AIConfig>(snapshot, 'aiConfig')
   if (ai && !meta(snapshot, AI_PROFILES_KEY)) {

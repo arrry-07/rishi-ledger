@@ -8,7 +8,9 @@ import { LedgerRepository, snapshotEpoch, snapshotSyncCode, UndoStack } from '..
 import { bindDirectoryAndSync } from '../src/domain/sync/fileSystemSync'
 import { FolioDB } from '../src/db/schema'
 import { netWorthCents } from '../src/domain/money'
-import { accountFor, buildIndex, categoryFor, linkedTransactions } from '../src/lib/ledger'
+import { createDemoLedger } from '../src/db/demoSeed'
+import { createReviewSession, editReviewRow, extractFile, sessionToCommitPayload } from '../src/domain/import'
+import { accountFor, buildIndex, categoryFor, flow, linkedTransactions, net } from '../src/lib/ledger'
 import { addDays, todayISO } from '../src/lib/date'
 import { CATEGORY_COLORS, CATEGORY_ICONS } from '../src/lib/categoryLook'
 import { mergeLedgers } from '../src/domain/sync/mergeEngine'
@@ -1085,6 +1087,73 @@ describe('LedgerRepository 同步边界', () => {
     await repo.putTransaction({ ...first, note: '修改' })
     await repo.putBatch([{ ...first, importBatchId: 'second' }], [], 'second')
     expect((await repo.snapshot()).transactions[0]).toMatchObject({ note: '修改', importBatchId: 'first' })
+  })
+
+  it('并发混合批次追加独立账目，同指纹不同 ID 也只能入账一次', async () => {
+    const manual = makeTx('entry', '手记')
+    await repo.putBatch([manual], [], 'manual')
+    const doc = { ...makeTx('entry', '纸质凭证'), source: 'file_ai' as const, linkedJournalId: 'journal' }
+    const journal = { ...makeJournal('journal', '凭证笔记'), linkedTxIds: [doc.id] }
+    await repo.putJournal(makeJournal('journal', '原笔记'))
+    expect(await repo.putBatch([doc, { ...doc, note: '第二张收据' }], [journal], 'doc')).toBe(3)
+    expect(await repo.putBatch([doc, { ...doc, note: '第二张收据' }], [journal], 'doc')).toBe(0)
+    const first = { ...makeTx('one', '自动记账'), source: 'auto_notify' as const, fingerprint: 'synthetic-fingerprint' }
+    const counts = await Promise.all([
+      repo.putBatch([first], [], 'automatic'),
+      repo.putBatch([{ ...first, id: 'another-id', source: 'csv_alipay' }], [], 'alipay')
+    ])
+    expect(counts.reduce((sum, count) => sum + count, 0)).toBe(1)
+    const { transactions, journalEntries } = await repo.snapshot()
+    expect(transactions).toHaveLength(4)
+    expect(new Set(transactions.map(row => row.id)).size).toBe(4)
+    expect(transactions.find(row => row.id === manual.id)).toMatchObject(manual)
+    const receipt = journalEntries.find(row => row.title === journal.title)
+    expect(receipt?.id).not.toBe(journal.id)
+    expect(transactions.find(row => row.note === doc.note)).toMatchObject({ id: receipt?.linkedTxIds[0], linkedJournalId: receipt?.id })
+    await repo.revertImportBatch('doc')
+    expect((await repo.snapshot()).transactions.filter(row => !row.deletedAt)).toHaveLength(2)
+  })
+
+  it.each([false, true])('混合记账本、微信、支付宝、VIVO、银行与手动，正反顺序 %s 保持金额', async reverse => {
+    const { accounts, categories } = createDemoLedger()
+    const manual = { ...makeTx('manual', '晚饭'), date: '2030-04-01', time: '18:02', amountCents: 1800 }
+    await repo.putBatch([manual], [], 'manual-batch')
+    const wallet = [
+      ['wechat', '微信支付账单\n交易时间,交易类型,交易对方,商品,收/支,金额(元),交易单号\n2030-04-01 08:20:00,消费,松林茶馆,茶水,支出,12,W-SYNTH'],
+      ['alipay', '支付宝交易账单\n交易时间,交易分类,交易对方,商品说明,收/支,金额,交易单号\n2030-04-01 08:21:00,购物,松林茶馆,绿茶,支出,12,A-SYNTH']
+    ]
+    const sources = [
+      ...(reverse ? wallet.reverse() : wallet),
+      ['cashbook_record_example', '支付宝记账本\n记录时间,收支类型,金额,分类,账户,备注\n2030-04-01 18:10,支出,18,餐饮,支付宝,饿了么平台代收\n2030-04-02 09:20,支出,30,转账,支付宝,小荷包自动攒'],
+      ['vivo', 'VIVO 记账\n消费时间,收支,金额,资金账户,交易对象,备注\n2030-04-02 10:15,支出,26,银行卡,松柏文具,练习纸'],
+      ['bank', '招商银行账单\n入账日期,交易金额,借贷方向,交易摘要,银行流水号\n2030-04-02 15:00,500,贷,项目劳务,R-SYNTH']
+    ]
+    const before = { income: 0, expense: 0 }
+    const settled = []
+    for (const [name, csv] of sources) {
+      const input = await extractFile({ name: name + '.csv', bytes: new TextEncoder().encode(csv) })
+      expect(input.candidates.length).toBeGreaterThan(0)
+      const live = (await repo.snapshot()).transactions
+      const session = createReviewSession(input.candidates, { accounts, categories, transactions: live })
+      for (const row of session.rows) if (row.type !== 'transfer') before[row.type] += row.amountCents
+      const ok = session.rows.filter(row => row.selected && row.confirmed)
+      if (ok.length) {
+        const batch = sessionToCommitPayload(session, 0, name + '-batch')
+        expect(await repo.putBatch(batch.transactions, [], batch.importBatchId)).toBe(ok.length)
+      }
+      settled.push(session)
+    }
+    expect(settled[1].rows[0]).toMatchObject({ duplicateKind: 'hard', duplicateOf: { source: 'existing' } })
+    const cashbook = settled[2]
+    expect(cashbook.rows[0]).toMatchObject({ duplicateKind: 'soft', duplicateOf: { id: 'manual' } })
+    expect(cashbook.rows[1]).toMatchObject({ flowReviewKind: 'internal_transfer', selected: false })
+    expect(before).toEqual({ income: 50000, expense: 9800 })
+    const after = (await repo.snapshot()).transactions.filter(row => !row.deletedAt)
+    expect([flow(after, 'income'), flow(after, 'expense'), net(after)]).toEqual([50000, 5600, 44400])
+    const resumed = sessionToCommitPayload(editReviewRow(cashbook, 'row-0', { selected: true }), 0, 'cashbook-confirmed')
+    expect(await repo.putBatch(resumed.transactions, [], resumed.importBatchId)).toBe(1)
+    const withOverride = (await repo.snapshot()).transactions.filter(row => !row.deletedAt)
+    expect([flow(withOverride, 'income'), flow(withOverride, 'expense'), net(withOverride)]).toEqual([50000, 7400, 42600])
   })
 
   it('同一照片不同 ID 合并后两条引用都能读图', async () => {

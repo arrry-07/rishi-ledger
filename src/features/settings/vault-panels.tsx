@@ -7,6 +7,8 @@ import { Seg, ConfirmDrawer } from '../../components/ui'
 import { LedgerRuleError, recentlyDeleted, repository, snapshotEpoch, snapshotSyncCode } from '../../db/repository'
 import { parseAlipayCsv } from '../../domain/csv/alipayParser'
 import { deduplicateTransactions, type ImportedTransaction } from '../../domain/csv/deduplicator'
+import { decodeLedgerFile, parseCsvRows } from '../../domain/csv/encoding'
+import { detectStandardBillPlatform } from '../../domain/csv/sharedParser'
 import { parseWechatCsv } from '../../domain/csv/wechatParser'
 import { exportTransactionsCsv } from '../../domain/export/csvExporter'
 import { cloudSync } from '../../domain/sync/cloudSync'
@@ -244,7 +246,11 @@ export function ImportPanel() {
       if (/\.(xlsx|xls)$/i.test(file.name)) throw new Error('这是表格文件，请用 WPS 或 Excel 打开，另存为 CSV 再选。')
       if (!/\.csv$/i.test(file.name)) throw new Error('请选择 CSV 文件，压缩包需要先解压。')
       const buffer = await file.arrayBuffer()
-      const parsed = platform === 'wechat' ? await parseWechatCsv(buffer) : await parseAlipayCsv(buffer)
+      const decoded = decodeLedgerFile(buffer)
+      const detectedPlatform = detectStandardBillPlatform(parseCsvRows(decoded.text), file.name)
+      const effectivePlatform = detectedPlatform ?? platform
+      if (effectivePlatform !== platform) setPlatform(effectivePlatform)
+      const parsed = effectivePlatform === 'wechat' ? await parseWechatCsv(buffer) : await parseAlipayCsv(buffer)
       if (request.current !== id) return
       if (await repository.localEpoch() !== expectedEpoch) {
         await refresh()
@@ -252,7 +258,7 @@ export function ImportPanel() {
         return
       }
       const { added, duplicates } = deduplicateTransactions(parsed.rows, snapshot.transactions)
-      if (request.current === id) setPreview({ platform, encoding: parsed.encoding, added, duplicates, changed: {}, listed: LISTED, epoch: expectedEpoch })
+      if (request.current === id) setPreview({ platform: effectivePlatform, encoding: parsed.encoding, added, duplicates, changed: {}, listed: LISTED, epoch: expectedEpoch })
     } catch (error) { if (request.current === id) setProblem(reason(error, '这个文件读不出账单')) }
   }
   const confirm = async () => {

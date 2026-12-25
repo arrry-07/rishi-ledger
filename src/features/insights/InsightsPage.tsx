@@ -79,9 +79,9 @@ function AnnualDetail({ report }: { report: AnnualReport }) {
   const coverage = report.noSpendCoverage
   return <div className="annual-detail">
     <div className="annual-kpis" aria-label="年度汇总">
-      <div><span>全年收入</span><b className="num in">{yuan(report.incomeCents)}</b></div>
+      <div><span>全年收入</span><b className="num in">{report.incomeCents > 0 ? `+${yuan(report.incomeCents)}` : yuan(0)}</b></div>
       <div><span>全年支出</span><b className="num">{yuan(report.expenseCents)}</b></div>
-      <div><span>净结余</span><b className="num">{signedYuan(report.netCents)}</b></div>
+      <div><span>净结余</span><b className={`num ${report.netCents > 0 ? 'in' : ''}`}>{signedYuan(report.netCents)}</b></div>
       <div><span>储蓄率</span><b className="num">{report.savingsRate == null ? '—' : annualRate.format(report.savingsRate)}</b></div>
     </div>
     <p className="annual-facts mu sm">
@@ -123,9 +123,9 @@ function AnnualDetail({ report }: { report: AnnualReport }) {
               const isPeak = peak?.month === item.month
               return <tr key={item.month} className={isPeak ? 'peak' : undefined}>
                 <td>{item.month} 月{isPeak && <span className="annual-peak">最高</span>}</td>
-                <td className="num in">{listAmount(item.incomeCents)}</td>
+                <td className="num in">{listAmount(item.incomeCents, true)}</td>
                 <td className="num">{listAmount(item.expenseCents)}</td>
-                <td className="num">{listAmount(item.netCents, true)}</td>
+                <td className={`num ${item.netCents > 0 ? 'in' : ''}`}>{listAmount(item.netCents, true)}</td>
               </tr>
             })}
           </tbody>
@@ -296,9 +296,9 @@ export function InsightsPage({ month, setMonth }: { month: string; setMonth: (mo
   return <div className="view" ref={page}>
     <PageHead sub={`${monthLabel(month)}${isCurrent ? '，总额含整月，比较截至今天' : ''}`} long title={title}>{stepper}</PageHead>
     <div className="card board" aria-label="月度统计">
-      <div><span>收入</span><Rolling cents={income} className="in" /><Delta label={label} now={comparedIncome} before={flow(previous, 'income')} good="up" hasBefore={flow(previous, 'income') > 0} /></div>
+      <div><span>收入</span><Rolling cents={income} className="in" format={signedYuan} /><Delta label={label} now={comparedIncome} before={flow(previous, 'income')} good="up" hasBefore={flow(previous, 'income') > 0} /></div>
       <div><span>支出</span><Rolling cents={expense} /><Delta label={label} now={comparedExpense} before={flow(previous, 'expense')} good="down" hasBefore={hasPrevExpense} /></div>
-      <div><span>结余</span><Rolling cents={income - expense} /><Delta label={label} now={comparedIncome - comparedExpense} before={net(previous)} good="up" hasBefore={previous.some((item) => item.type !== 'transfer')} /></div>
+      <div><span>结余</span><Rolling cents={income - expense} className={income - expense > 0 ? 'in' : ''} format={signedYuan} /><Delta label={label} now={comparedIncome - comparedExpense} before={net(previous)} good="up" hasBefore={previous.some((item) => item.type !== 'transfer')} /></div>
     </div>
     <div className="sg" data-slip>
       <Card className="wide" title={mode === 'spend' ? '每天花了多少' : '账户里还有多少'} extra={<Seg label="日图内容" value={mode} options={[['spend', '每天支出'], ['balance', '账户余额']]} onChange={setMode} />}><DailyChart points={points} mode={mode} month={Number(month.slice(5))} legend={legend} /></Card>

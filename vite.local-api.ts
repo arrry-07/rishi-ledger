@@ -101,19 +101,20 @@ async function respond(incoming: IncomingMessage, response: ServerResponse, hand
   }
 }
 
-export function localApiProxy(): Plugin {
-  const use = (middlewares: Connect.Server) => {
+export function localApiProxy(options: { passthroughApiProxy?: boolean } = {}): Plugin {
+  const use = (middlewares: Connect.Server, allowApiProxy: boolean) => {
     middlewares.use((incoming, response, next) => {
       const path = incoming.url?.split('?', 1)[0] ?? ''
       if (path === PATH) return forward(incoming, response)
       if (path === AI_PATH) return void relay(incoming, response)
+      if (allowApiProxy && /^\/api\/(?:account|ledger)(?:\/|$)/.test(path)) return next()
       if (/^\/(?:api|local-api)(?:\/|$)/.test(path)) return fail(response, 404, '接口不存在')
       next()
     })
   }
   return {
     name: 'rishi-local-api',
-    configureServer: (server) => use(server.middlewares),
-    configurePreviewServer: (server) => use(server.middlewares)
+    configureServer: (server) => use(server.middlewares, Boolean(options.passthroughApiProxy)),
+    configurePreviewServer: (server) => use(server.middlewares, false)
   }
 }

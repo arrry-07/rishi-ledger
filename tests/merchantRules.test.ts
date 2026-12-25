@@ -8,6 +8,23 @@ const candidate = (note: string, type: ImportCandidate['type'] = 'expense', cate
 
 describe('离线商户分类', () => {
   it.each([
+    ['生活日用', '日用数码'], ['购物', '日用数码'], ['穿搭美容', '日用数码'], ['生活服务', '日用数码'],
+    ['交通', '交通出行'], ['爱车', '交通出行'], ['酒店旅行', '交通出行'], ['学习', '学习成长'],
+    ['休闲玩乐', '娱乐'], ['运动', '娱乐'], ['人情社交', '社交聚餐'], ['医疗保健', '医疗']
+  ])('源分类 %s 可映射为 %s', (source, target) => {
+    expect(classifyMerchantLocally(candidate('', 'expense', source), { categories: ['餐饮', target] }).category).toBe(target)
+  })
+
+  it('未知分类仍可根据备注匹配，无依据则使用同方向兜底', () => {
+    const ledger = createDemoLedger()
+    const other = { ...ledger.categories[0], id: 'cat-other', name: '其他' }
+    const session = createReviewSession([candidate('地铁', 'expense', '未知'), candidate('', 'expense', '未知'),
+      candidate('', 'income', '未知'), candidate('', 'expense', '医疗保健')],
+    { ...ledger, transactions: [], categories: [...ledger.categories, other] })
+    expect(session.rows.map(row => row.categoryId)).toEqual(['cat-transport', 'cat-other', 'cat-other-income', 'cat-other'])
+  })
+
+  it.each([
     ['京东外卖', '餐饮'], ['霸王茶姬', '餐饮'], ['铁路12306', '交通出行'], ['中石化', '交通出行'], ['罗森', '日用百货'],
     ['优衣库', '服饰'], ['猫眼', '娱乐'], ['Steam 订阅', '娱乐'], ['图书教材', '学习成长'], ['国家电网', '居住'],
     ['连锁药房', '医疗'], ['中国电信话费', '通讯'], ['电子键盘', '数码'], ['随礼红包', '人情往来']

@@ -48,11 +48,11 @@ test.describe('记账', () => {
     const spent = app.locator('.day .spent')
     // 有收入的日子才显示结余，先记一笔收入
     await record(app, '收到红包 100 元')
-    await expect(balance).toHaveText('74.00')
+    await expect(balance).toHaveText('+74.00')
     await record(app, '午餐 31 元')
     await app.clock.runFor(2000)
     // 确认卡会在刷新快照完成前消失，先确认午餐已计入，再取转账前的基准值。
-    await expect(balance).toHaveText('43.00')
+    await expect(balance).toHaveText('+43.00')
     await expect(spent).toHaveText('¥57.00')
     const before = await balance.innerText()
     await app.fill('#cin', '银行卡转到支付宝 300 元')

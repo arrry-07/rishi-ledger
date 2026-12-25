@@ -18,6 +18,21 @@ function candidate(changes: Partial<Extract<ImportCandidate, { source: 'file_loc
 }
 
 describe('文件预检', () => {
+  it('未知表头从首个多列行前一行采样并保留正常列', () => {
+    const rows = [...Array(15).fill(['单列提示', '', ' ']), ['何时', '手机号', '实付'], ['昨天', 'hidden', '3']]
+    expect(redactTableSample(rows)).toEqual([['单列提示', ' '], ['何时', '实付'], ['昨天', '3']])
+  })
+
+  it('仅按表头排除敏感列，正文即使等于敏感列名也保留并掩码', () => {
+    const keep = ['日期', '金额', '账户', '支付方式', '付款账户', '商品', '备注', '名称', 'account', 'payType', 'name', 'description', 'remark']
+    const body = ['2026-12-25', '20', '银行卡', '校园卡', '账号', '手机', '外卖订单', '手机话费', 'card', 'phone', '订单号', '12345678901', 'a'.repeat(70)]
+    const drop = ['交易单号', '流水号', '银行卡号', '证件号', '身份证号', '对方账号', 'order_id', 'card_no', 'phone', 'account_number']
+    const rows = [['账本交易流水'], [...keep, ...drop], [...body, ...drop.map(() => 'private')]]
+    expect(redactTableSample(rows).slice(1)).toEqual([keep, [...body.slice(0, -2), '***', 'a'.repeat(60)]])
+    const noDate = [['账户', '备注'], ['card', '手机'], ['校园卡', '外卖订单']]
+    expect(redactTableSample(noDate)).toEqual(noDate)
+  })
+
   it('分类并拒绝未知类型', async () => {
     for (const name of ['xlsx', 'xls', 'csv', 'tsv', 'zip', 'pdf', 'docx', 'txt', 'md', 'json']) expect(classifyFile('A.' + name.toUpperCase())).toBe(name)
     expect(classifyFile('a.jpg')).toBe('image')
@@ -49,13 +64,27 @@ describe('文件预检', () => {
     expect(result.warnings[0]).toContain('60')
   })
 
-  it('只给前五行，订单、卡号、身份证和电话列不会被发送', () => {
-    const rows = [['交易订单号', '银行卡号', '身份证号码', '手机号', '备注'], ...Array(7).fill(['abc', 'abc', 'abc', 'abc', '电话 12345678901'])]
-    expect(redactTableSample(rows)).toEqual([['备注'], ...Array(4).fill(['电话 ***'])])
+  it('仅发前十二行，订单、卡号、身份证和电话列不会被发送', () => {
+    const rows = [['交易订单号', '银行卡号', '身份证号码', '手机号', '备注'], ...Array(13).fill(['abc', 'abc', 'abc', 'abc', '电话 12345678901'])]
+    expect(redactTableSample(rows)).toEqual([['备注'], ...Array(11).fill(['电话 ***'])])
   })
 })
 
 describe('多日审核和提交', () => {
+  it('账户优先精确匹配，再按类型或名称匹配，转入账户同理', () => {
+    const accounts = [...ledger.accounts.map(a => a.kind === 'bank' ? { ...a, name: '日常卡' } : a),
+      { ...ledger.accounts[2], id: 'specific', name: '招商银行' }]
+    const rows = ['招商银行', '农业银行', '信用卡', '云闪付', '零钱', '花呗', '余额', '备用现金', '未知']
+      .map(account => candidate({ account }))
+    rows.push(candidate({ type: 'transfer', account: '支付宝余额', targetAccount: '工商银行' }))
+    const session = createReviewSession(rows, { ...ledger, accounts }, 'account-cash')
+    expect(session.rows.map(row => row.accountId)).toEqual(['specific', 'account-bank', 'account-bank', 'account-bank',
+      'account-wechat', 'account-alipay', 'account-alipay', 'account-cash', 'account-cash', 'account-alipay'])
+    expect(session.rows.at(-1)?.targetAccountId).toBe('account-bank')
+    const other = { ...ledger.accounts[2], kind: 'other' as const, name: '主银行卡' }
+    expect(createReviewSession([rows[1]], { ...ledger, accounts: [accounts[0], other] }).rows[0].accountId).toBe(other.id)
+  })
+
   it('同批标准账单只留首行，硬重复不能重新选中，删除后允许重导', async () => {
     const [tx] = (await parseWechatCsv(wechat)).rows
     const session = createReviewSession([tx, tx], ledger)

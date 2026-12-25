@@ -47,7 +47,7 @@ export function parseCsvRows(text: string): string[][] {
   return rows
 }
 
-export function findHeaderIndex(rows: string[][], required: string[], maxRows = 30): number {
+export function findHeaderIndex(rows: string[][], required: string[], maxRows = 100): number {
   const normalized = required.map((field) => field.replace(/\s/g, ''))
   for (let index = 0; index < Math.min(rows.length, maxRows); index += 1) {
     const candidate = rows[index].map((cell) => cell.replace(/\s/g, ''))

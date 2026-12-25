@@ -3,6 +3,10 @@ import { decodeLedgerFile } from '../src/domain/csv/encoding'
 import { deduplicateTransactions, sha256Hex } from '../src/domain/csv/deduplicator'
 import { parseWechatCsv } from '../src/domain/csv/wechatParser'
 import { parseAlipayCsv } from '../src/domain/csv/alipayParser'
+import { detectStandardBillPlatform } from '../src/domain/csv/sharedParser'
+import { extractFile } from '../src/domain/import/extractor'
+import { accountFor } from '../src/lib/ledger'
+import { createDemoLedger } from '../src/db/demoSeed'
 
 describe('bill CSV import', () => {
   it('区分缺列、错误日期、选错平台和没有有效交易', async () => {
@@ -50,6 +54,22 @@ describe('bill CSV import', () => {
     const rows = (await parseWechatCsv(csv)).rows
     expect(deduplicateTransactions(rows, []).added.map((item) => [item.type, item.amountCents])).toEqual([
       ['expense', 10000], ['income', 3000], ['expense', 3000]
+    ])
+  })
+
+  it('标准账单保留本人提现充值的方向，收益和手续费仍按真实收支', async () => {
+    const csv = [
+      '交易时间,交易类型,交易对方,商品,收/支,金额(元),当前状态,交易单号',
+      '2026-12-01 10:00:00,提现,,零钱提现,收入,10,成功,internal-1',
+      '2026-12-01 10:01:00,充值,,零钱充值,支出,11,成功,internal-2',
+      '2026-12-01 10:02:00,理财,,余额宝收益,收入,12,成功,income-1',
+      '2026-12-01 10:03:00,提现,,提现手续费,支出,1,成功,fee-1',
+      '2026-12-01 10:04:00,消费,,话费充值,支出,2,成功,expense-1'
+    ].join('\n')
+    const rows = (await parseWechatCsv(csv)).rows
+    expect(rows.map(row => [row.type, row.targetAccount, row.note])).toEqual([
+      ['transfer', '银行卡', '零钱提现'], ['transfer', '银行卡', '零钱充值'],
+      ['income', undefined, '余额宝收益'], ['expense', undefined, '提现手续费'], ['expense', undefined, '话费充值']
     ])
   })
 
@@ -126,5 +146,37 @@ describe('bill CSV import', () => {
       const { rows } = await parse('交易时间,收/支,金额\n2026-12-02,收入,+30.00')
       expect(rows[0].amountCents).toBe(3000)
     }
+  })
+
+  it('无固定句式的支付宝回单、经典支付宝表头与超 30 行前置说明均准确识别为支付宝，且不落回微信', async () => {
+    const receiptCsv = [
+      '支付宝支付科技有限公司 电子客户回单',
+      '交易时间,交易分类,交易对方,对方账号,商品说明,收/支,金额,收/付款方式,交易状态,交易订单号',
+      '2026-12-20 12:00:00,餐饮美食,楼下粉面,a@b.com,牛肉粉,支出,18.00,花呗,交易成功,ALI-001'
+    ].join('\n')
+    expect(detectStandardBillPlatform(receiptCsv.split('\n').map((l) => l.split(',')))).toBe('alipay')
+    await expect(parseWechatCsv(receiptCsv)).rejects.toThrow('支付宝')
+    const parsedReceipt = await parseAlipayCsv(receiptCsv)
+    expect(parsedReceipt.rows[0].account).toBe('支付宝')
+
+    const classicAlipay = [
+      ...Array.from({ length: 34 }, (_, i) => `说明第${i + 1}行`),
+      '交易号,商家订单号,交易创建时间,付款时间,交易对方,商品名称,金额（元）,收/支,交易状态',
+      '20261220001,M01,2026-12-20 13:15:00,2026-12-20 13:15:05,校园书店,高数习题集,39.50,支出,交易成功'
+    ].join('\n')
+    const extracted = await extractFile({
+      name: 'alipay_record_20261220.csv',
+      bytes: new TextEncoder().encode(classicAlipay)
+    })
+    expect(extracted.candidates).toHaveLength(1)
+    expect(extracted.candidates[0].account).toBe('支付宝')
+    expect(extracted.candidates[0].source).toBe('csv_alipay')
+
+    const { accounts } = createDemoLedger()
+    expect(accountFor(accounts, '花呗').id).toBe('account-alipay')
+    expect(accountFor(accounts, '余额宝').id).toBe('account-alipay')
+    expect(accountFor(accounts, '支付宝余额').id).toBe('account-alipay')
+    expect(accountFor(accounts, '微信零钱').id).toBe('account-wechat')
+    expect(accountFor(accounts, '招商银行储蓄卡').id).toBe('account-bank')
   })
 })

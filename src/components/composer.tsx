@@ -46,8 +46,11 @@ export function aiProfileKeyStatus(profile: AIProfile): string {
 }
 
 export function aiProfileOptionLabel(profile: AIProfile): string {
+  const provider = AI_PROVIDER_NAMES[profile.providerKind]
   const model = profile.providerKind === 'rules' ? '无需模型' : (profile.model.trim() || '未填模型')
-  return `${profile.name} · ${AI_PROVIDER_NAMES[profile.providerKind]} · ${model} · ${aiProfileKeyStatus(profile)}`
+  const name = profile.name.trim()
+  const head = !name || name === provider ? provider : `${name} · ${provider}`
+  return `${head} · ${model} · ${aiProfileKeyStatus(profile)}`
 }
 
 export function AIProfileSelect({ id, config, label = '当前 API 配置', className = '', disabled, onChange }: {

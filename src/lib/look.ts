@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { syncAndroidSystemBars } from './nativeAndroid'
+import { readStored } from './localSettingsStore'
 import { persistBrowserPreference, subscribeSyncedPrefs } from '../domain/sync/settingsSync'
 
 export type Skin = 'paper' | 'swiss' | 'night' | 'auto'
@@ -34,13 +35,12 @@ const KEY = 'rishi-look'
 const DEFAULT: Look = { skin: 'paper', accent: 0, rs: 1, fs: 1, gap: 1, slim: false }
 
 export function getLookPrefs(): Look {
-  const storage = globalThis.localStorage
   try {
-    const saved = JSON.parse(storage?.getItem(KEY) ?? 'null') as Partial<Look> | null
+    const saved = JSON.parse(readStored(KEY) ?? 'null') as Partial<Look> | null
     if (saved) return { ...DEFAULT, ...saved, accent: accentIndex(saved.accent) }
   } catch { /* 存坏了就用默认外观 */ }
   // 旧版只有暖纸 / 炭墨两个主题
-  return { ...DEFAULT, skin: storage?.getItem('folio-theme') === 'charcoal' ? 'night' : 'paper' }
+  return { ...DEFAULT, skin: readStored('folio-theme') === 'charcoal' ? 'night' : 'paper' }
 }
 
 const systemDark = () => matchMedia('(prefers-color-scheme: dark)')
@@ -110,7 +110,6 @@ export function useLook(): [Look, (patch: Partial<Look>) => void] {
   }, [look])
   const patch = useCallback((value: Partial<Look>) => {
     const next = { ...getLookPrefs(), ...value }
-    localStorage.setItem(KEY, JSON.stringify(next))
     setLook(next)
     persistBrowserPreference('pref:look', next)
   }, [])

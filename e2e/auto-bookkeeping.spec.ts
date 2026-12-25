@@ -22,8 +22,13 @@ test.describe('Stage 3B 自动记账 UI 与闭环', () => {
     await panel.getByRole('button', { name: '先放待确认' }).click()
     await expect(panel.getByRole('button', { name: '先放待确认' })).toHaveAttribute('aria-pressed', 'true')
 
-    // 取消勾选一个平台（招商银行）
-    const cmbBox = panel.locator('.ab-plat', { hasText: '招商银行' }).locator('input[type="checkbox"]')
+    // 默认只展示收敛后的 3 大常见来源，不把具体银行堆在主界面；模拟测试下拉也只展示 4 项收敛来源
+    await expect(panel.getByRole('group', { name: '监听平台' }).locator('.ab-plat')).toHaveCount(3)
+    await expect(panel.locator('#ab-sim-platform option')).toHaveCount(4)
+
+    // 展开按具体银行微调后可单独取消勾选（招商银行）
+    await panel.locator('.ab-bank-more > summary').click()
+    const cmbBox = panel.locator('.ab-bank-more .ab-plat', { hasText: '招商银行' }).locator('input[type="checkbox"]')
     await expect(cmbBox).toBeChecked()
     await cmbBox.uncheck()
     await expect(cmbBox).not.toBeChecked()
@@ -38,7 +43,8 @@ test.describe('Stage 3B 自动记账 UI 与闭环', () => {
     await go(app, 'settings', 'autobook')
     await expect(enableSwitch).toHaveAttribute('aria-checked', 'true')
     await expect(panel.getByRole('button', { name: '先放待确认' })).toHaveAttribute('aria-pressed', 'true')
-    await expect(panel.locator('.ab-plat', { hasText: '招商银行' }).locator('input[type="checkbox"]')).not.toBeChecked()
+    await panel.locator('.ab-bank-more > summary').click()
+    await expect(panel.locator('.ab-bank-more .ab-plat', { hasText: '招商银行' }).locator('input[type="checkbox"]')).not.toBeChecked()
     await expect(panel.locator('#ab-keywords')).toHaveValue('广告, 余额宝收益, 会员到期')
     await expect(app.locator('#row-autobook')).toContainText('待确认')
   })
@@ -50,6 +56,13 @@ test.describe('Stage 3B 自动记账 UI 与闭环', () => {
     // 先启用（默认 auto 模式）
     await panel.getByRole('switch', { name: '启用自动记账' }).click()
     await expect(panel.getByRole('button', { name: '直接自动入账' })).toHaveAttribute('aria-pressed', 'true')
+
+    // 自动识别模式：不手动选具体银行，粘贴平安银行通知文本即可自动识别来源并预览
+    await panel.locator('#ab-sim-platform').selectOption('auto')
+    await panel.locator('#ab-sim-text').fill('平安银行尾号1234刷卡消费 CNY 30.50，商户：校园书店')
+    await panel.getByRole('button', { name: '预览解析' }).click()
+    await expect(panel.locator('.ab-preview')).toContainText('校园书店')
+    await expect(panel.locator('.ab-preview')).toContainText('平安银行')
 
     // 预览与入账：微信
     await panel.locator('#ab-sim-platform').selectOption('com.tencent.mm')

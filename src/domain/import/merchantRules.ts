@@ -31,22 +31,30 @@ const incomeRules: Rule[] = [
 
 const fallbackNames = new Set(['', '其他', '其他收入'])
 const genericNames = new Set([...fallbackNames, '内部转账', '收入', '支出'])
+const expenseAliases: [RegExp, string][] = [
+  [/^(生活日用|购物|穿搭美容|生活服务)$/, '日用数码'],
+  [/^(交通|爱车|酒店旅行)$/, '交通出行'],
+  [/^(休闲玩乐|运动)$/, '娱乐'],
+  [/^人情社交$/, '社交聚餐']
+]
 
 /** 在审核创建前补齐通用分类。审核中的 categoryId 由用户编辑流程维护。 */
 export function classifyMerchantLocally(candidate: ImportCandidate, context?: NLPContext): ImportCandidate {
-  if (!context || !fallbackNames.has(candidate.category)) return candidate
+  if (!context) return candidate
   const { type } = candidate
   const available = context.categoryRows?.filter(row => {
     const transfer = row.id === 'cat-transfer' || row.name === '内部转账'
     return !row.deletedAt && (type === 'transfer' ? transfer : !transfer && row.flow === type)
   }).map(row => row.name.trim()) ?? context.categories ?? []
   const names = new Set(available)
+  if (!fallbackNames.has(candidate.category) && names.has(candidate.category)) return candidate
   if (type === 'transfer') return names.has('内部转账') ? { ...candidate, category: '内部转账' } : candidate
-  const description = [candidate.counterparty, candidate.note].join(' ').normalize('NFKC').toLowerCase()
+  const description = [candidate.category, candidate.counterparty, candidate.note].join(' ').normalize('NFKC').toLowerCase()
   const explicit = [...names].filter(name => name.length >= 2 && !genericNames.has(name) && description.includes(name.toLowerCase()))
     .sort((a, b) => b.length - a.length)[0]
   const rules = type === 'income' ? incomeRules : expenseRules
   const rule = rules.find(([words]) => words.test(description))
-  const category = explicit ?? rule?.[1].find(name => names.has(name))
+  const alias = type === 'expense' ? expenseAliases.find(([pattern, name]) => pattern.test(candidate.category) && names.has(name)) : undefined
+  const category = explicit ?? alias?.[1] ?? rule?.[1].find(name => names.has(name))
   return category && category !== candidate.category ? { ...candidate, category } : candidate
 }

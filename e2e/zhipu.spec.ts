@@ -82,7 +82,7 @@ test.describe('智谱', () => {
     }
   })
 
-  test('429 两次后文字识别退回本地规则并提示', async ({ app }) => {
+  test('429 三次后文字识别退回本地规则并提示', async ({ app }) => {
     const seen = await relay(app, () => ({ status: 429 }))
     await saveKey(app, 'test-key')
     await go(app, 'today')
@@ -92,7 +92,7 @@ test.describe('智谱', () => {
     await expect(app.locator('.review')).not.toContainText('这次用大模型识别')
     await expect(app.locator('.toast')).toContainText('这次用了本地规则')
     await expect(app.locator('.toast')).toContainText('429')
-    expect(seen).toHaveLength(2)
+    expect(seen).toHaveLength(3)
   })
 
   test('切到别的方式再切回来，Key 和模型还在，两种 Key 不串', async ({ app }) => {

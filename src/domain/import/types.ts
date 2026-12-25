@@ -23,7 +23,7 @@ export interface PdfEngine {
 export type ImportCandidate = (ImportedTransaction | (
   Pick<ImportedTransaction, 'date' | 'time' | 'amountCents' | 'type' | 'category' | 'account' | 'targetAccount' | 'note' | 'counterparty'>
   & { source: 'file_local' | 'file_ai'; fingerprint?: string }
-)) & { sourceSnippet?: string; check?: string }
+)) & { sourceSnippet?: string; check?: string; flowDetails?: string; timeEstimated?: boolean; tableOrigin?: string }
 
 /** 本地预检结果。只有调用 AI 适配器后才会外发选中的材料。 */
 export interface Extraction {
@@ -44,10 +44,28 @@ export interface AIImportOptions {
 export interface ImportResult { candidates: ImportCandidate[]; warnings: string[] }
 export type ReviewBucket = 'needs_check' | 'duplicate' | 'ready' | 'ignored'
 export type DuplicateKind = 'hard' | 'soft'
+export type FlowReviewKind = 'internal_transfer' | 'shared_wallet' | 'uncertain_transfer'
+export type AIDuplicateVerdict = 'duplicate' | 'distinct' | 'uncertain'
+export interface AIDuplicateResult { id: string; verdict: AIDuplicateVerdict; reason: string }
+export interface DuplicateReference {
+  source: 'existing' | 'batch'
+  id: string
+  date: string
+  time: string
+  amountCents: number
+  note: string
+  accountName?: string
+}
 export type ReviewRow = Pick<Transaction, 'date' | 'time' | 'type' | 'amountCents' | 'categoryId' | 'accountId' | 'targetAccountId' | 'note'> & {
   id: string
   candidate: ImportCandidate
   duplicateKind?: DuplicateKind
+  duplicateOf?: DuplicateReference
+  duplicateReason?: string
+  aiDupVerdict?: AIDuplicateVerdict
+  aiDupReason?: string
+  flowReviewKind?: FlowReviewKind
+  flowReviewReason?: string
   selected: boolean
   confirmed: boolean
 }

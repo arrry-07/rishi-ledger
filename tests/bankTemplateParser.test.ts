@@ -4,6 +4,66 @@ import { createDemoLedger } from '../src/db/demoSeed'
 import { parseAlipayCsv } from '../src/domain/csv/alipayParser'
 import { parseWechatCsv } from '../src/domain/csv/wechatParser'
 import { createReviewSession, extractFile, parseBankTemplate, reviewBucket } from '../src/domain/import'
+import { readLocalDateTime, readLocalMoney } from '../src/domain/import/localFields'
+
+describe('通用记账软件', () => {
+  it('支付宝记账本直接读取钱包和组合支付，排除不计收支', async () => {
+    const payments = ['花呗', '余额宝', '余额', '余额|余额宝', '', '中国农业银行', '余额宝|招商银行', '某某银行']
+    const csv = ['支付宝记账本合成样例', ...Array(8).fill('模拟说明'),
+      '记录时间,分类,收支类型,金额,备注,账户,来源,标签,',
+      ...payments.map(payment => '2030-03-01 12:00,交通,支出,2,合成,' + payment + ',,,'),
+      '2030-03-02 12:00,工资,收入,3,,,,,', '2030-03-03 12:00,其他,不计收支,4,,,,,']
+    const result = await extractFile({ name: '模拟.csv', bytes: strToU8(csv.join('\n')) })
+    expect(result.tables).toHaveLength(0)
+    expect(result.candidates.map(row => row.account)).toEqual([
+      ...Array(5).fill('支付宝'), '农业银行', '招商银行', '银行卡', '支付宝'
+    ])
+    expect(result.candidates.at(-1)).toMatchObject({ type: 'income', category: '工资' })
+  })
+
+  it('按文件名和特征列识别无前言记账本，通用表仍需主动选择离线', async () => {
+    const rows = [['记录时间', '收支类型', '金额'], ['2030-03-01', '收入', '2']]
+    expect(await parseBankTemplate(rows, { filename: 'cashbook_record_test.csv' })).toMatchObject([{ account: '支付宝' }])
+    expect(await parseBankTemplate(rows)).toBeUndefined()
+    for (const title of ['微信支付', '支付宝']) {
+      const bill = [[title], ['交易时间', '收/支', '金额'], rows[1]]
+      expect(await parseBankTemplate(bill)).toBeUndefined()
+      expect(await parseBankTemplate(bill, { allowUnbranded: true })).toMatchObject([{ type: 'income' }])
+    }
+  })
+
+  it.each([
+    ['交易日期', '支出', '收入', '消费类型', '资金账户', '转入账户', '类型', '事由'],
+    ['transaction_date', 'expense', 'income', 'sub_category', 'wallet', 'target_account', 'type', 'memo'],
+    ['created_at', 'outflow', 'inflow', 'category', 'payment', 'to_account', 'direction', 'description'],
+    ['Date', 'Debit', 'Credit', 'IndustryType', 'Account', 'TargetAccount', 'FlowType', 'Title']
+  ])('按 %s 与拆分金额解析转账、收入、支出', async (...header) => {
+    const parsed = await parseBankTemplate([header,
+      ['2026-01-01', '15', '', '内部转账', '现金', '微信', 'transfer', '存入'],
+      ['2026-01-02', '', '2', '兼职', '现金', '', '', '收款'],
+      ['2026-01-03', '3', '', '交通', '现金', '', '', '公交']
+    ], { allowUnbranded: true })
+    expect(parsed).toMatchObject([
+      { type: 'transfer', amountCents: 1500, account: '现金', targetAccount: '微信', note: '存入' },
+      { type: 'income', category: '兼职', amountCents: 200 },
+      { type: 'expense', category: '交通', amountCents: 300 }
+    ])
+  })
+
+  it('秒、毫秒时间戳按本地时间读取，保留 ISO 原账单时钟且不接受非法日期', () => {
+    const stamp = new Date(2026, 11, 25, 16, 2, 36).getTime()
+    for (const value of [String(stamp), String(stamp / 1000), '2026-12-25T16:02:36.123+08:00', '2026-12-25 16:02:36']) {
+      expect(readLocalDateTime(value)).toEqual({ date: '2026-12-25', time: '16:02' })
+    }
+    expect(readLocalDateTime('2026-02-29T10:12:00Z').date).toBe('')
+    expect(readLocalDateTime('2026-02-28', '25:80').time).toBe('')
+  })
+
+  it('精确按十进制舍入，拒绝非法分组、重复符号和指数', () => {
+    expect(['-¥12.50', '¥-12.50', 'CNY 12.50', '(12.50)', '1,234.0051', '1.0049', '1,23.45', '-¥-2', '1e5']
+      .map(value => readLocalMoney(value).cents)).toEqual([-1250, -1250, 1250, -1250, 123401, 100, 0, 0, 0])
+  })
+})
 
 describe('离线机构表头（合成样本）', () => {
   it.each([
@@ -86,6 +146,18 @@ describe('离线机构表头（合成样本）', () => {
     const session = createReviewSession(parsed!, createDemoLedger())
     const buckets = session.rows.map(row => reviewBucket(row, session.ledger))
     expect(buckets.slice(1, 4)).toEqual(['needs_check', 'needs_check', 'needs_check'])
+  })
+
+  it('本地账单把理财收益识别为收入', async () => {
+    const rows = [
+      ['交易日期', '金额', '交易类型', '摘要'],
+      ['2026-12-20', '1.20', '余额宝收益', '每日收益'],
+      ['2026-12-20', '2.30', '零钱通收益', '每日收益']
+    ]
+    const parsed = await parseBankTemplate(rows, { allowUnbranded: true })
+    expect(parsed?.map(row => [row.type, row.amountCents])).toEqual([
+      ['income', 120], ['income', 230]
+    ])
   })
 
   it.each([

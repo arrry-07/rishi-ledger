@@ -1,13 +1,17 @@
 {
   "name": "rishi-ledger",
   "private": true,
-  "version": "0.2.2",
+  "version": "0.2.3",
   "license": "MIT",
   "type": "module",
   "scripts": {
     "vendor:pdf": "node scripts/copy-pdf-vendor.mjs",
     "predev": "npm run vendor:pdf",
     "dev": "vite",
+    "dev:open": "pwsh -NoLogo -NoProfile -ExecutionPolicy Bypass -File scripts/dev-hot.ps1",
+    "dev:noapi": "pwsh -NoLogo -NoProfile -ExecutionPolicy Bypass -File scripts/dev-hot.ps1 -NoApi",
+    "dev:mumu": "pwsh -NoLogo -NoProfile -ExecutionPolicy Bypass -File scripts/dev-hot.ps1 -Mumu",
+    "dev:lan": "pwsh -NoLogo -NoProfile -ExecutionPolicy Bypass -File scripts/dev-hot.ps1 -Lan",
     "prebuild": "npm run vendor:pdf",
     "build": "tsc -b && vite build",
     "prepreview": "npm run vendor:pdf",

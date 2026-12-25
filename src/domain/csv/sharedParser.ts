@@ -49,9 +49,18 @@ function parseDateTime(value: string): { date: string; time: string; seconds: st
 }
 
 function inferType(typeValue: string, note: string): ImportedTransaction['type'] {
+  if (/手续费|服务费/.test(note)) return 'expense'
   if (/退款/.test(typeValue)) return 'income'
-  if (/零钱(?:提现|充值)|余额宝|(?:信用卡|花呗)还款|内部转账/.test(note) || /转账|提现|充值/.test(typeValue)) return 'transfer'
+  if (/收益/.test(note)) return 'income'
+  if (/零钱(?:通)?(?:提现|充值|转入|转出|申购|赎回)|微信提现|余额提现|支付宝提现|提现(?:到|至|[-—\s]*)[^，,；;]*银行|(?:余额宝|余利宝).{0,8}(?:转入|转出|自动转|申购|赎回)|(?:转入|转出|申购|赎回).{0,8}(?:余额宝|余利宝)|(?:信用卡|花呗).{0,8}还款|内部转账|本人.{0,8}(?:互转|划转)|小荷包.{0,8}(?:自动攒|转出)|(?:银行卡|余额)充值/.test(note)
+    || /转账|提现|充值/.test(typeValue)) return 'transfer'
   return /收入|收款|退款|转入/.test(typeValue) ? 'income' : 'expense'
+}
+
+function inferTargetAccount(note: string, type: ImportedTransaction['type']) {
+  if (type !== 'transfer') return undefined
+  return /(?:零钱(?:通)?提现|微信提现|余额提现|支付宝提现|提现(?:到|至|[-—\s]*)[^，,；;]*银行|银行卡充值|(?:零钱|支付宝余额|账户余额|钱包|余额)充值)/.test(note)
+    ? '银行卡' : undefined
 }
 
 // 只用来识别历史导入记录。旧版不读交易分类，交易时间只取到分钟，退款也可能被判为转账。
@@ -98,13 +107,36 @@ export async function parseCsvWithOptions(input: string | ArrayBuffer | Uint8Arr
   return parseStandardBillRows(parseCsvRows(decoded.text), decoded.encoding, options)
 }
 
+export function detectStandardBillPlatform(rows: string[][], filename = ''): 'wechat' | 'alipay' | undefined {
+  const headerIndex = rows.slice(0, 100).findIndex((row) =>
+    row.some((cell) => /^(?:交易时间|交易创建时间|付款时间)$/.test(cell.replace(/\s/g, '')))
+  )
+  const preamble = (headerIndex >= 0 ? rows.slice(0, headerIndex) : rows.slice(0, 20)).flat().join(' ')
+  const header = headerIndex >= 0 ? rows[headerIndex].map((cell) => cell.replace(/\s/g, '')) : []
+  const alipayTitle = /支付宝/.test(preamble)
+  const wechatTitle = /微信支付|微信账单/.test(preamble)
+  if (alipayTitle && !wechatTitle) return 'alipay'
+  if (wechatTitle && !alipayTitle) return 'wechat'
+  const alipayMarkers = ['交易订单号', '交易号', '对方账号', '交易分类', '商品说明', '商品名称', '收/付款方式', '交易创建时间']
+  const wechatMarkers = ['交易单号', '当前状态', '支付方式']
+  const alipayScore = alipayMarkers.filter((cell) => header.includes(cell)).length
+  const wechatScore = wechatMarkers.filter((cell) => header.includes(cell)).length
+    + (header.includes('商品') && !header.includes('商品说明') && !header.includes('商品名称') ? 1 : 0)
+  if (alipayScore > wechatScore && alipayScore >= 1) return 'alipay'
+  if (wechatScore > alipayScore && wechatScore >= 1) return 'wechat'
+  if (/alipay|支付宝|cashbook/i.test(filename) && !/wechat|weixin|微信/i.test(filename)) return 'alipay'
+  if (/wechat|weixin|微信/i.test(filename) && !/alipay|支付宝/i.test(filename)) return 'wechat'
+  return undefined
+}
+
 export async function parseStandardBillRows(rows: string[][], encoding: 'utf-8' | 'gb18030', options: CsvParseOptions) {
   const headerIndex = findHeaderIndex(rows, [...options.columns.date, ...options.columns.amount, ...options.columns.type])
   if (!rows.length) throw new Error('文件为空，请选择账单 CSV 文件。')
   if (headerIndex < 0) throw new Error('找不到账单表头，请选择微信或支付宝导出的 CSV 文件，需包含交易时间、收支和金额。')
   const title = rows.slice(0, headerIndex).flat().join(' ')
-  if (options.platform === 'wechat' && /支付宝.*(交易|账单)/.test(title)) throw new Error('这是支付宝账单，请切换到支付宝后再选择文件。')
-  if (options.platform === 'alipay' && /微信支付.*(交易|账单)/.test(title)) throw new Error('这是微信账单，请切换到微信后再选择文件。')
+  const detected = detectStandardBillPlatform(rows)
+  if (options.platform === 'wechat' && (/支付宝.*(交易|账单)/.test(title) || detected === 'alipay')) throw new Error('这是支付宝账单，请切换到支付宝后再选择文件。')
+  if (options.platform === 'alipay' && (/微信支付.*(交易|账单)/.test(title) || detected === 'wechat')) throw new Error('这是微信账单，请切换到微信后再选择文件。')
   const header = rows[headerIndex]
   const indexes = {
     date: indexOfColumn(header, options.columns.date),
@@ -157,7 +189,7 @@ export async function parseStandardBillRows(rows: string[][], encoding: 'utf-8' 
       amountCents,
       category: inferCategory(note, type),
       account: options.account,
-      targetAccount: type === 'transfer' ? (options.account === '微信' ? '银行卡' : '微信') : undefined,
+      targetAccount: inferTargetAccount(note, type),
       note: note || '账单导入',
       counterparty,
       status,
