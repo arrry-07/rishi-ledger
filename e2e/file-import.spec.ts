@@ -343,3 +343,51 @@ test('今日页心情记录持久化与每日一句向上语录切换', async ({
   await expect(app.locator('.moods button').nth(2)).toHaveAttribute('aria-pressed', 'true')
   await expect(app.locator('.sidecol .quote .quote-text')).toHaveText(firstQuote)
 })
+
+test('支付宝记账本明细（9 行前置说明 + 记录时间）：零联网直进审核台、银行卡不串微信且源分类正确映射', async ({ emptyApp: app }) => {
+  const aiHits: string[] = []
+  await app.route('**/api/ai/chat', (route) => {
+    aiHits.push(route.request().url())
+    return route.abort()
+  })
+
+  const alipayCashbookCsv = [
+    '特别提示：',
+    '1.本记账单内容可表明支付宝受理了相应记账明细申请。',
+    '2.请勿将本记账单作为收款方发货的凭据使用。',
+    '3.支付宝快捷支付等非余额支付方式可能同步产生银行交易。',
+    '4.本记账单如经任何涂改即无效。',
+    '5.部分记账如充值提现计为不计收支。',
+    '6.禁止用于非法用途。',
+    '7.本明细仅展示当前记账记录。',
+    '8.本明细仅供个人记账使用。',
+    '记录时间,分类,收支类型,金额,备注,账户,来源,标签,',
+    '2026-12-25 12:15:00,餐饮,支出,22.50,校内午餐,余额宝,账单同步,,',
+    '2026-12-25 14:30:00,学习,支出,48.00,专业教材,中国农业银行,账单同步,,',
+    '2026-12-25 16:00:00,转账,不计收支,200.00,余额宝转入,余额|余额宝,账单同步,,',
+    '2026-12-25 18:10:00,工资,收入,500.00,助教津贴,,账单同步,,'
+  ].join('\n')
+
+  await app.locator('.composer').getByLabel('导入文件').click()
+  const drawer = app.getByRole('dialog', { name: '导入文件' })
+  await drawer.locator('#import-file-input').setInputFiles({
+    name: 'cashbook_record_20261225_sample.csv',
+    mimeType: 'text/csv',
+    buffer: Buffer.from(alipayCashbookCsv)
+  })
+
+  await expect(drawer.locator('.fimp-row')).toHaveCount(3)
+  expect(aiHits).toEqual([])
+
+  // 第 2 条「学习 / 中国农业银行」必须映射到「学习成长」和「银行卡」，不能错分到微信
+  const secondRow = drawer.locator('.fimp-row').nth(1)
+  await expect(secondRow.getByLabel('分类').locator('option:checked')).toHaveText('学习成长')
+  await expect(secondRow.getByLabel('账户').locator('option:checked')).toHaveText('银行卡')
+
+  // 第 3 条空账户收入默认归到「支付宝」
+  const thirdRow = drawer.locator('.fimp-row').nth(2)
+  await expect(thirdRow.getByLabel('账户').locator('option:checked')).toHaveText('支付宝')
+
+  await drawer.getByRole('button', { name: '确认入库 3 笔' }).click()
+  await expect(app.locator('.toast')).toContainText('导入了 3 笔')
+})
