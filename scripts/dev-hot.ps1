@@ -70,13 +70,27 @@ if ($Mumu) {
 
 $existingPid = Get-PortPid -TargetPort $Port
 if ($existingPid) {
-  if ($Restart) {
-    Write-Host "端口 $Port 已被进程 PID=$existingPid 占用，正在重启热更新服务…" -ForegroundColor Yellow
+  $procInfo = Get-CimInstance Win32_Process -Filter "ProcessId=$existingPid" -ErrorAction SilentlyContinue
+  $procCmd = if ($procInfo) { [string]$procInfo.CommandLine } else { '' }
+  $normRoot = $RepoRoot.TrimEnd('\', '/').ToLowerInvariant()
+  $normCmd = $procCmd.Replace('/', '\').ToLowerInvariant()
+  $isSameRepo = $normCmd.Contains($normRoot)
+  $isViteNode = $procInfo -and $procInfo.Name -match '^node(\.exe)?$' -and $normCmd -match 'vite'
+
+  if ($Restart -or (-not $isSameRepo -and $isViteNode)) {
+    if (-not $isSameRepo) {
+      Write-Host "检测到端口 $Port 正被其他目录的旧 Vite（PID=$existingPid）占用，正在自动切换为当前目录…" -ForegroundColor Yellow
+    } else {
+      Write-Host "端口 $Port 已被进程 PID=$existingPid 占用，正在重启热更新服务…" -ForegroundColor Yellow
+    }
     Stop-Process -Id $existingPid -Force -ErrorAction SilentlyContinue
     Start-Sleep -Milliseconds 600
+  } elseif (-not $isSameRepo) {
+    Write-Error "端口 $Port 被非 Vite 进程（PID=$existingPid，$($procInfo.Name)）占用，请手动关闭或传 -Port 指定其他端口。"
+    exit 1
   } else {
-    Write-Host "端口 $Port 已有热更新服务在运行（PID=$existingPid）。" -ForegroundColor Yellow
-    Write-Host "若需切换到当前目录重启，请加参数：-Restart" -ForegroundColor DarkGray
+    Write-Host "端口 $Port 已在运行当前目录的热更新服务（PID=$existingPid）。" -ForegroundColor Green
+    Write-Host "若需强制重启，请加参数：-Restart" -ForegroundColor DarkGray
     if (-not $NoBrowser) {
       Start-Process $url
     }
