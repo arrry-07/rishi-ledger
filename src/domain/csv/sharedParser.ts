@@ -49,9 +49,18 @@ function parseDateTime(value: string): { date: string; time: string; seconds: st
 }
 
 function inferType(typeValue: string, note: string): ImportedTransaction['type'] {
+  if (/手续费|服务费/.test(note)) return 'expense'
   if (/退款/.test(typeValue)) return 'income'
-  if (/零钱(?:提现|充值)|余额宝|(?:信用卡|花呗)还款|内部转账/.test(note) || /转账|提现|充值/.test(typeValue)) return 'transfer'
+  if (/收益/.test(note)) return 'income'
+  if (/零钱(?:通)?(?:提现|充值|转入|转出|申购|赎回)|微信提现|余额提现|支付宝提现|提现(?:到|至|[-—\s]*)[^，,；;]*银行|(?:余额宝|余利宝).{0,8}(?:转入|转出|自动转|申购|赎回)|(?:转入|转出|申购|赎回).{0,8}(?:余额宝|余利宝)|(?:信用卡|花呗).{0,8}还款|内部转账|本人.{0,8}(?:互转|划转)|小荷包.{0,8}(?:自动攒|转出)|(?:银行卡|余额)充值/.test(note)
+    || /转账|提现|充值/.test(typeValue)) return 'transfer'
   return /收入|收款|退款|转入/.test(typeValue) ? 'income' : 'expense'
+}
+
+function inferTargetAccount(note: string, type: ImportedTransaction['type']) {
+  if (type !== 'transfer') return undefined
+  return /(?:零钱(?:通)?提现|微信提现|余额提现|支付宝提现|提现(?:到|至|[-—\s]*)[^，,；;]*银行|银行卡充值|(?:零钱|支付宝余额|账户余额|钱包|余额)充值)/.test(note)
+    ? '银行卡' : undefined
 }
 
 // 只用来识别历史导入记录。旧版不读交易分类，交易时间只取到分钟，退款也可能被判为转账。
@@ -180,7 +189,7 @@ export async function parseStandardBillRows(rows: string[][], encoding: 'utf-8' 
       amountCents,
       category: inferCategory(note, type),
       account: options.account,
-      targetAccount: type === 'transfer' ? (options.account === '微信' ? '银行卡' : '微信') : undefined,
+      targetAccount: inferTargetAccount(note, type),
       note: note || '账单导入',
       counterparty,
       status,

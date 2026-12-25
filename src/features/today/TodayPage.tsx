@@ -389,12 +389,12 @@ export function TodayPage({ date, setDate }: { date: string; setDate: (date: str
       <AutoBookPendingCard />
       <Rows scope={date} className="day" data-slip>
         {journals.length > 0 && <Grow id="notes"><Card className="list" title="记事"><Rows scope={date} className="rows">{journals.map((item) => <Grow key={item.id} id={item.id}><JournalRow item={item} fresh={fresh.includes(item.id)} /></Grow>)}</Rows></Card></Grow>}
-        <Card className="list" title={`${date.slice(0, 4) === today.slice(0, 4) ? '' : `${date.slice(0, 4)}年`}${dayLabel(date)}的账${isToday ? ' · 今天' : ''}`} extra={items.length > 0 && <span className="day-head-sum"><span className="mu sm">{qty(items.length, '笔')}</span><Rolling key={date} cents={spent} className="spent" format={(cents) => `¥${listAmount(cents)}`} /></span>}>
+        <Card className="list" title={`${date.slice(0, 4) === today.slice(0, 4) ? '' : `${date.slice(0, 4)}年`}${dayLabel(date)}的账${isToday ? ' · 今天' : ''}`} extra={items.length > 0 && <span className="day-head-sum"><span className="mu sm">{qty(items.length, '笔')}</span>{income > 0 && <span className="num in day-head-in">+¥{listAmount(income)}</span>}{spent > 0 ? <Rolling key={date} cents={spent} className="spent" format={(cents) => `¥${listAmount(cents)}`} /> : income === 0 ? <span className="mu sm">内部划转</span> : null}</span>}>
           <Rows scope={date} className="rows">
             {items.map((item) => <Grow key={item.id} id={item.id}><TxRow item={item} photos fresh={fresh.includes(item.id)} /></Grow>)}
             {!items.length && <Grow id="none"><p className="none">没有记账。想起来了，写在上面就能补。</p></Grow>}
           </Rows>
-          {income > 0 && <div className="sum"><span>收入<b className="in">{listAmount(income, true)}</b></span><span>结余<b className="net">{listAmount(left)}</b></span></div>}
+          {income > 0 && <div className="sum"><span>收入<b className="in">{listAmount(income, true)}</b></span><span>结余<b className={`net ${left > 0 ? 'in' : ''}`}>{listAmount(left, true)}</b></span></div>}
         </Card>
       </Rows>
       {backup && <Card className="notices" label="备份提醒"><div className="notice"><Duo name="backup" color="var(--bad)" /><span>{backup}</span><span className="do"><Button small onClick={() => go('settings', 'backup')}>去备份</Button></span></div></Card>}

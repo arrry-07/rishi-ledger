@@ -148,6 +148,18 @@ describe('离线机构表头（合成样本）', () => {
     expect(buckets.slice(1, 4)).toEqual(['needs_check', 'needs_check', 'needs_check'])
   })
 
+  it('本地账单把理财收益识别为收入', async () => {
+    const rows = [
+      ['交易日期', '金额', '交易类型', '摘要'],
+      ['2026-12-20', '1.20', '余额宝收益', '每日收益'],
+      ['2026-12-20', '2.30', '零钱通收益', '每日收益']
+    ]
+    const parsed = await parseBankTemplate(rows, { allowUnbranded: true })
+    expect(parsed?.map(row => [row.type, row.amountCents])).toEqual([
+      ['income', 120], ['income', 230]
+    ])
+  })
+
   it.each([
     ['美团-微信账单.csv', parseWechatCsv, '交易时间,交易类型,交易对方,商品,收/支,金额(元),当前状态,交易单号\n2026-12-20 10:20:30,商户消费,合成商户,合成商品,支出,3.00,支付成功,SYNTHETIC-W01'],
     ['京东金融-支付宝账单.csv', parseAlipayCsv, '交易时间,交易分类,交易对方,商品说明,收/支,金额,交易订单号\n2026-12-20 10:20:30,购物,合成商户,合成商品,支出,3.00,SYNTHETIC-A01']

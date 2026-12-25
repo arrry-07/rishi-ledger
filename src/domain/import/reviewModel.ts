@@ -55,12 +55,14 @@ export function createReviewSession(candidates: ImportCandidate[], ledger: Revie
     const candidate = adjusted.source === 'file_ai' ? adjusted : classifyMerchantLocally(adjusted, { categoryRows: categories })
     const { date, time, amountCents, type, note } = candidate
     const category = categoryForFlow(categories, type, candidate.category)
-    const resolvedTarget = 'platform' in input && (!flow?.selected || flow.needsCheck) ? undefined : targetAccountId
+    const resolvedTarget = 'platform' in input && flow?.kind !== 'internal_transfer' && (!flow?.selected || flow.needsCheck)
+      ? undefined : targetAccountId
     const row: ReviewRow = {
       id: 'row-' + index, candidate, date, time, amountCents, type, note,
       accountId: (flow?.reverseAccounts ? targetAccountId : resolvedSourceAccountId) ?? defaultAccountId ?? accounts[0]?.id ?? '',
       targetAccountId: flow?.reverseAccounts ? resolvedSourceAccountId : resolvedTarget,
-      categoryId: category?.id ?? '', selected: flow?.selected ?? true, confirmed: !candidate.check,
+      categoryId: category?.id ?? '', selected: flow?.selected ?? true,
+      confirmed: flow?.kind === 'internal_transfer' ? true : !candidate.check,
       flowReviewKind: flow?.kind, flowReviewReason: flow?.reason
     }
     if (reviewErrors(row, ledger).length) row.confirmed = false

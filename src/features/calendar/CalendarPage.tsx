@@ -61,9 +61,9 @@ export function CalendarPage({ month, setMonth }: { month: string; setMonth: (mo
     </PageHead>
     <div className="month" ref={slide.ref}>
       <div className="card board" aria-label="月度看板">
-        <div><span>收入</span><b className="num in">{yuan(income)}</b><small>上月 {yuan(flow(before, 'income'))}</small></div>
+        <div><span>收入</span><b className="num in">{income > 0 ? `+${yuan(income)}` : yuan(0)}</b><small>上月 {yuan(flow(before, 'income'))}</small></div>
         <div><span>支出</span><b className="num">{yuan(expense)}</b><small>上月 {yuan(flow(before, 'expense'))}</small></div>
-        <div><span>结余</span><b className="num">{yuan(income - expense)}</b><small>上月 {yuan(net(before))}</small></div>
+        <div><span>结余</span><b className={`num ${income - expense > 0 ? 'in' : ''}`}>{income - expense > 0 ? `+${yuan(income - expense)}` : yuan(income - expense)}</b><small>上月 {yuan(net(before))}</small></div>
       </div>
       <div className="card cal">
         <div className="cwd">{[...'一二三四五六日'].map((item) => <div key={item}>{item}</div>)}</div>
@@ -94,12 +94,15 @@ export function DayDrawer({ date, onClose }: { date: string; onClose: () => void
   const line = ix.day(date).line
   const echo = findHistoricalEcho(ix.journals, date)
   const today = todayISO()
+  const dayIncome = flow(items, 'income')
+  const daySpent = flow(items, 'expense')
+  const dayNet = net(items)
   return <Drawer title={dayLabel(date)} sub={`${longWeekday(date)}${date === today ? '，今天' : date > today ? '，还没到' : ''}${mood ? `，心情${MOODS[mood]}` : ''}`} onClose={onClose}>
-    <div className="trio"><div><span>收入</span><b className="num in">{yuan(flow(items, 'income'))}</b></div><div><span>支出</span><b className="num">{yuan(flow(items, 'expense'))}</b></div><div><span>结余</span><b className="num">{yuan(net(items))}</b></div></div>
+    <div className="trio"><div><span>收入</span><b className="num in">{dayIncome > 0 ? `+${yuan(dayIncome)}` : yuan(0)}</b></div><div><span>支出</span><b className="num">{yuan(daySpent)}</b></div><div><span>结余</span><b className={`num ${dayNet > 0 ? 'in' : ''}`}>{dayNet > 0 ? `+${yuan(dayNet)}` : yuan(dayNet)}</b></div></div>
     {line && <p className="quote">“{line}”</p>}
     {items.length || journals.length ? <div className="daylists">
       {journals.length > 0 && <Card className="list" title="记事"><div className="rows">{journals.map((item) => <JournalRow key={item.id} item={item} />)}</div></Card>}
-      <Card className="list" title={`${date === today ? '今天' : '这天'}的账`} extra={items.length > 0 && <span className="num">¥{listAmount(flow(items, 'expense'))}</span>}>
+      <Card className="list" title={`${date === today ? '今天' : '这天'}的账`} extra={items.length > 0 && <span className="day-head-sum">{dayIncome > 0 && <span className="num in">+¥{listAmount(dayIncome)}</span>}{daySpent > 0 ? <span className="num">¥{listAmount(daySpent)}</span> : dayIncome === 0 ? <span className="mu sm">内部划转</span> : null}</span>}>
         {items.length ? <div className="rows">{items.map((item) => <TxRow key={item.id} item={item} photos />)}</div> : <p className="none">没有记账。</p>}
       </Card>
     </div> : <Empty title="这一天还空着">点「补一条」，账和事都能补上。</Empty>}

@@ -41,7 +41,8 @@
 .sum b { font: 600 var(--t-num)/1.3 var(--num); font-variant-numeric: tabular-nums lining-nums; color: var(--ink); margin-left: 8px; }
 .sum b.in { color: var(--in); }
 .none { padding: 14px 0 6px; color: var(--mu); }
-.day-head-sum { display: inline-flex; align-items: baseline; gap: 8px; white-space: nowrap; }
+.day-head-sum { display: inline-flex; align-items: baseline; flex-wrap: wrap; justify-content: flex-end; gap: 2px 8px; white-space: nowrap; }
+.day-head-in { font: 600 var(--t-num)/1.2 var(--num); font-variant-numeric: tabular-nums lining-nums; }
 .past-groups { display: grid; gap: 10px; }
 .past-month-head { font: 600 var(--t-sm)/1.4 var(--body); color: var(--deep); padding: 6px 2px 4px; letter-spacing: .02em; }
 .past .past-day { grid-template-columns: 54px minmax(0, 1fr) auto; align-items: center; }

@@ -310,4 +310,42 @@ test.describe('核心数据正确性、多来源共存、AI 去重与首页排�
     await go(app, 'today')
     await expect(app.locator('.day .tx', { hasText: '拿铁咖啡' }).locator('.tx-acct')).toHaveText('支付宝')
   })
+
+  test('收益与正结余展示醒目绿色加号，微信提现默认跳过不污染日常账单，转给他人银行卡进入待核对', async ({ emptyApp: app }) => {
+    // 1. 导入含微信零钱提现（本人内部流通）、转账到银行卡（可能转给他人）、普通共享单车消费及纯收益记录的账单
+    const mixedWechat = [
+      ['微信支付账单明细'],
+      ['交易时间', '交易类型', '交易对方', '商品', '收/支', '金额(元)', '当前状态', '交易单号'],
+      ['2026-12-20 09:00:00', '提现', '', '零钱提现', '支出', '500.00', '支付成功', 'WX-WD-01'],
+      ['2026-12-20 10:00:00', '转账', '张三', '转账到银行卡', '支出', '200.00', '支付成功', 'WX-EXT-01'],
+      ['2026-12-20 11:00:00', '商户消费', '美团', '美团共享单车', '支出', '2.00', '支付成功', 'WX-BIKE-01'],
+      ['2026-12-20 12:00:00', '收款', '教务处', '助研津贴收益', '收入', '196.58', '支付成功', 'WX-INC-01']
+    ]
+
+    await app.locator('.composer').getByLabel('导入文件').click()
+    const drawer = app.getByRole('dialog', { name: '导入文件' })
+    await drawer.locator('#import-file-input').setInputFiles({
+      name: 'wechat-flow-check.xlsx',
+      mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      buffer: buildWechatXlsx(mixedWechat)
+    })
+
+    // 零钱提现默认进入「已忽略 1」，转账到银行卡进入「待核对 1」，美团共享单车与助研津贴正常「待入库 2」
+    await expect(drawer.getByText('已忽略 1')).toBeVisible()
+    await expect(drawer.getByText('待核对 1')).toBeVisible()
+    await expect(drawer.getByText('待入库 2')).toBeVisible()
+
+    // 把「转账到银行卡」按内部划转不计收支跳过，仅入库美团共享单车（-2.00）和助研津贴（+196.58），净收益 +194.58
+    await drawer.locator('.fimp-evidence').getByRole('button', { name: '按内部划转不计收支' }).click()
+    await drawer.getByRole('button', { name: /确认入库 2\s*笔/ }).click()
+    await expect(app.locator('.toast')).toContainText('导入了 2')
+
+    // 首页今日卡片：不含零钱提现，右上角清晰显示绿色 +¥196.58，底部结余清晰显示绿色 +194.58
+    await expect(app.locator('.day .tx')).toHaveCount(2)
+    await expect(app.locator('.day')).not.toContainText('零钱提现')
+    await expect(app.locator('.day .day-head-in')).toHaveText('+¥196.58')
+    await expect(app.locator('.day .spent')).toHaveText('¥2.00')
+    await expect(app.locator('.day .net')).toHaveText('+194.58')
+    await expect(app.locator('.day .net')).toHaveClass(/in/)
+  })
 })

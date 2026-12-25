@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { createDemoLedger } from '../src/db/demoSeed'
-import { createReviewSession, extractFile, groupReviewRows, resolveFlowReview, sessionToCommitPayload, type ImportCandidate } from '../src/domain/import'
+import { createReviewSession, editReviewRow, extractFile, groupReviewRows, resolveFlowReview, sessionToCommitPayload, type ImportCandidate } from '../src/domain/import'
 
 const ledger = { ...createDemoLedger(), transactions: [] }
 const sample = (changes: Partial<ImportCandidate> = {}): ImportCandidate => ({
@@ -18,7 +18,7 @@ describe('导入资金流审核', () => {
     ], ledger)
     expect(groupReviewRows(session)).toMatchObject({
       ignored: [
-        { flowReviewKind: 'internal_transfer', flowReviewReason: expect.stringContaining('默认不计入'), selected: false, confirmed: true },
+        { flowReviewKind: 'internal_transfer', flowReviewReason: expect.stringContaining('默认跳过'), selected: false, confirmed: true },
         { flowReviewKind: 'internal_transfer', selected: false, confirmed: true }
       ],
       needs_check: [
@@ -39,11 +39,11 @@ describe('导入资金流审核', () => {
       sample({ note: '余额宝收益', type: 'income' })
     ], ledger)
     expect(session.rows.map(row => [row.type, row.selected, row.flowReviewKind])).toEqual([
-      ['income', false, 'internal_transfer'], ['transfer', true, 'internal_transfer'],
+      ['income', false, 'internal_transfer'], ['transfer', false, 'internal_transfer'],
       ['income', false, 'internal_transfer'], ['expense', false, 'internal_transfer'],
       ['expense', true, undefined], ['expense', true, undefined], ['income', true, undefined]
     ])
-    expect(sessionToCommitPayload(session).transactions[0]).toMatchObject({ accountId: 'account-bank', targetAccountId: 'account-alipay' })
+    expect(session.rows[1]).toMatchObject({ type: 'transfer', selected: false, accountId: 'account-bank', targetAccountId: 'account-alipay' })
   })
 
   it('同名同类型批量确认或跳过，保留其他待核对项目', () => {
@@ -88,9 +88,43 @@ describe('导入资金流审核', () => {
     const csv = '微信支付账单\n交易时间,交易类型,交易对方,商品,收/支,金额(元),交易单号\n'
       + '2030-04-17 14:12:00,充值,,零钱充值,支出,23.45,SYNTHETIC-A\n2030-04-18 14:12:00,提现,,零钱提现,收入,23.45,SYNTHETIC-B'
     const extraction = await extractFile({ name: 'sample.csv', bytes: new TextEncoder().encode(csv) })
-    expect(sessionToCommitPayload(createReviewSession(extraction.candidates, ledger)).transactions).toMatchObject([
+    const session = createReviewSession(extraction.candidates, ledger)
+    expect(session.rows.map(row => [row.type, row.selected, row.flowReviewKind, row.accountId, row.targetAccountId])).toEqual([
+      ['transfer', false, 'internal_transfer', 'account-bank', 'account-wechat'],
+      ['transfer', false, 'internal_transfer', 'account-wechat', 'account-bank']
+    ])
+    const selected = session.rows.reduce((current, row) => editReviewRow(current, row.id, { selected: true }), session)
+    expect(sessionToCommitPayload(selected).transactions).toMatchObject([
       { type: 'transfer', accountId: 'account-bank', targetAccountId: 'account-wechat' },
       { type: 'transfer', accountId: 'account-wechat', targetAccountId: 'account-bank' }
     ])
+  })
+
+  it('覆盖本人账户内部流通、外部转账和真实收益费用', () => {
+    const internalNotes = [
+      '零钱提现', '微信提现', '零钱充值', '零钱通转入', '从零钱通转出',
+      '余额提现', '支付宝提现', '提现-招商银行', '余额宝申购', '余额宝赎回',
+      '小荷包自动攒', '小荷包转出', '花呗还款', '信用卡还款', '银行卡充值', '内部转账'
+    ]
+    const internal = createReviewSession(internalNotes.map((note, index) => sample({ note, amountCents: 2345 + index })), ledger)
+    expect(internal.rows.every(row => row.selected === false && row.confirmed === true && row.flowReviewKind === 'internal_transfer')).toBe(true)
+    expect(internal.rows.every(row => row.flowReviewReason?.includes('本人账户内部流通'))).toBe(true)
+
+    const external = createReviewSession([
+      sample({ note: '转给朋友', amountCents: 2345 }), sample({ note: '转账到银行卡', type: 'transfer', amountCents: 2346 }), sample({ note: '跨行转账', type: 'transfer', amountCents: 2347 })
+    ], ledger)
+    expect(external.rows.map(row => [row.selected, row.confirmed, row.flowReviewKind])).toEqual([
+      [true, false, 'shared_wallet'], [true, false, 'uncertain_transfer'], [true, false, 'uncertain_transfer']
+    ])
+    expect(external.rows[1].flowReviewReason).toContain('真实支出')
+
+    const realFlows = createReviewSession([
+      sample({ note: '提现手续费', amountCents: 2345 }), sample({ note: '还款手续费', amountCents: 2346 }), sample({ note: '服务费', amountCents: 2347 }),
+      sample({ note: '零钱通收益', type: 'income', amountCents: 2348 }), sample({ note: '余额宝收益', type: 'income', amountCents: 2349 }), sample({ note: '理财收益', type: 'income', amountCents: 2350 }),
+      sample({ note: '手机充值', amountCents: 2351 }), sample({ note: '话费充值', amountCents: 2352 }), sample({ note: '校园卡充值', amountCents: 2353 }), sample({ note: '燃气充值', amountCents: 2354 }),
+      sample({ note: '消费退款', type: 'income', amountCents: 2355 }),
+      sample({ note: '美团共享单车', category: '交通出行', amountCents: 200 }), sample({ note: '和朋友吃火锅', category: '餐饮', amountCents: 8800 })
+    ], ledger)
+    expect(realFlows.rows.every(row => row.selected && row.confirmed && row.flowReviewKind === undefined)).toBe(true)
   })
 })

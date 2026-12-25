@@ -57,6 +57,22 @@ describe('bill CSV import', () => {
     ])
   })
 
+  it('标准账单保留本人提现充值的方向，收益和手续费仍按真实收支', async () => {
+    const csv = [
+      '交易时间,交易类型,交易对方,商品,收/支,金额(元),当前状态,交易单号',
+      '2026-12-01 10:00:00,提现,,零钱提现,收入,10,成功,internal-1',
+      '2026-12-01 10:01:00,充值,,零钱充值,支出,11,成功,internal-2',
+      '2026-12-01 10:02:00,理财,,余额宝收益,收入,12,成功,income-1',
+      '2026-12-01 10:03:00,提现,,提现手续费,支出,1,成功,fee-1',
+      '2026-12-01 10:04:00,消费,,话费充值,支出,2,成功,expense-1'
+    ].join('\n')
+    const rows = (await parseWechatCsv(csv)).rows
+    expect(rows.map(row => [row.type, row.targetAccount, row.note])).toEqual([
+      ['transfer', '银行卡', '零钱提现'], ['transfer', '银行卡', '零钱充值'],
+      ['income', undefined, '余额宝收益'], ['expense', undefined, '提现手续费'], ['expense', undefined, '话费充值']
+    ])
+  })
+
   it('支付宝按交易订单号去重，不能把相同的商户订单号当交易号', async () => {
     const csv = '交易时间,收/支,金额,商户订单号,交易订单号\n2026-12-02,支出,100,same,A\n2026-12-02,支出,100,same,B'
     expect(deduplicateTransactions((await parseAlipayCsv(csv)).rows, []).added).toHaveLength(2)

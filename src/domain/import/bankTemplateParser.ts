@@ -41,7 +41,7 @@ const headerLabels = new Set(Object.values(aliases).flat())
 export const isTableLabel = (value: string) => headerLabels.has(normalize(value)) || normalize(value) === '账本'
 
 const isSummary = /^(?:(?:本页|本期|本日|本月|交易|收入|支出|人民币)?(?:小计|合计|总计|汇总|共计)|期[初末]余额|期[初末]结转|(?:制表|打印)时间|注[:：]|第\s*\d+\s*页)/
-const income = /^(?:收|贷|入|C|CR)$|收入|入账|收款|转入|贷方|存入|存款|奖金|工资|利息收入|income|credit|inflow/i
+const income = /^(?:收|贷|入|C|CR)$|收入|入账|收款|转入|贷方|存入|存款|奖金|工资|利息收入|收益|income|credit|inflow/i
 const expense = /^(?:支|借|付|出|D|DR)$|支出|付款|消费|借方|转出|扣款|取款|expense|debit|outflow/i
 
 export function tableHeader(row: string[], index: number) {
