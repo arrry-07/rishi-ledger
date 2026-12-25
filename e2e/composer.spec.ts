@@ -96,6 +96,7 @@ test('切日草稿互不覆盖，清空后刷新不再恢复', async ({ app }) =
   await app.getByLabel('后一天').click()
   await expect(app.locator('#cin')).toHaveValue('今天待记')
   await app.getByText('清空草稿').click()
+  await expect(app.getByText('草稿已清空')).toBeVisible()
   await app.reload()
   await expect(app.locator('#cin')).toHaveValue('')
   await app.getByLabel('前一天').click()

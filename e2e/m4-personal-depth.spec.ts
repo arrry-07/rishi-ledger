@@ -223,7 +223,9 @@ test.describe('M4 双主题原图（390x844）', () => {
 
     await go(app, 'settings', 'look')
     await app.evaluate(() => Promise.all(document.getAnimations().map((item) => item.finished.catch(() => undefined))))
-    await app.locator('#set-look').getByRole('radio', { name: /夜读/ }).check()
+    const nightRadio = app.locator('#set-look').getByRole('radio', { name: /夜读/ })
+    await nightRadio.click()
+    await expect(nightRadio).toBeChecked()
     await expect(app.locator('html')).toHaveAttribute('data-look', 'night')
     await app.reload()
     await expect(app.locator('html')).toHaveAttribute('data-look', 'night')
