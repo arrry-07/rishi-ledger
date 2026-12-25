@@ -132,6 +132,7 @@ test.describe('注册', () => {
     await expect(card).toContainText('账号会一起删掉')
 
     await card.getByRole('button', { name: '退出' }).click()
+    await app.getByRole('dialog', { name: '退出账号？' }).getByRole('button', { name: '仅退出（保留本机）' }).click()
     await expect(card.getByRole('radio', { name: '登录' })).toBeChecked()
     await expect(card.locator('#account-password')).toHaveValue('')
   })
@@ -239,6 +240,7 @@ test.describe('登录', () => {
     await expect(app.locator('#row-reset')).toContainText('1 笔账')
 
     await card.getByRole('button', { name: '退出' }).click()
+    await app.getByRole('dialog', { name: '退出账号？' }).getByRole('button', { name: '仅退出（保留本机）' }).click()
     await login(card, 'xiaoming')
     await expect(card.getByRole('alert')).toContainText('用户名或密码不对')
     await login(card, 'xiaoming', NEW_PASSWORD)
@@ -315,6 +317,7 @@ test.describe('两份账', () => {
     await register(card, 'second')
     await card.getByRole('button', { name: '我已经存好' }).click()
     await card.getByRole('button', { name: '退出' }).click()
+    await app.getByRole('dialog', { name: '退出账号？' }).getByRole('button', { name: '仅退出（保留本机）' }).click()
 
     await login(card, 'xiaoming')
     await expect(card).toContainText('两本不能合并')
@@ -397,6 +400,7 @@ test('换账本时本机只有草稿：也要选，且只能替换', async ({ ap
   await register(card, 'second')
   await card.getByRole('button', { name: '我已经存好' }).click()
   await card.getByRole('button', { name: '退出' }).click()
+  await app.getByRole('dialog', { name: '退出账号？' }).getByRole('button', { name: '仅退出（保留本机）' }).click()
   await go(app, 'today')
   await app.fill('#cin', '还没记下的草稿 9 元')
   await panel(app)
@@ -441,6 +445,7 @@ test('断开原同步后另一页生成新同步码，旧页草稿入账不能�
   await register(card, 'first')
   await card.getByRole('button', { name: '我已经存好' }).click()
   await card.getByRole('button', { name: '退出' }).click()
+  await app.getByRole('dialog', { name: '退出账号？' }).getByRole('button', { name: '仅退出（保留本机）' }).click()
 
   const stale = await app.context().newPage()
   await cloud(stale, ledger.store, account.accounts)
@@ -559,6 +564,7 @@ test('纯本机首开同步后旧清空框不能清掉新连接，断开后旧�
   await expect(stale.getByRole('dialog')).toBeVisible()
 
   await card.getByRole('button', { name: '断开', exact: true }).click()
+  await app.getByRole('dialog', { name: '断开同步？' }).getByRole('button', { name: '仅断开（保留本机）' }).click()
   await expect(card.getByRole('button', { name: '立即同步', exact: true })).toHaveCount(0)
 
   await stale.getByRole('dialog').getByRole('button', { name: '全部清空' }).click()
@@ -650,6 +656,7 @@ test('另一页换账本并关闭 PIN 刷新后，旧删除云端确认框点击
 
   // 另一页退出后替换成 xiaoming 并关闭 PIN（触发 off 广播让旧页刷新 snapshot 但保留原抽屉）。
   await card.getByRole('button', { name: '退出' }).click()
+  await app.getByRole('dialog', { name: '退出账号？' }).getByRole('button', { name: '仅退出（保留本机）' }).click()
   await login(card, 'xiaoming')
   await card.getByRole('button', { name: '用云端的替换这台' }).click()
   await card.getByRole('button', { name: '确认替换' }).click()

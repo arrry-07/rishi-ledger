@@ -127,7 +127,7 @@ kbd { font: 500 var(--t-xs)/1.5 var(--body); border: 1px solid var(--edge); bord
 .empty { padding: 26px 8px; text-align: center; color: var(--mu); text-wrap: pretty; }
 .empty b { display: block; font-family: var(--disp); font-weight: var(--disp-w); color: var(--ink); font-size: var(--t-num); margin-bottom: 4px; }
 input[type='text'], input[type='search'], input[type='password'], input[type='url'], input[type='number'], input[type='date'], input[type='time'], select, textarea.box { height: 40px; width: 100%; border: 1px solid var(--ctl); border-radius: var(--r-ctl); background: var(--sf); padding: 0 12px; }
-select { padding: 0 8px; }
+select { padding: 0 28px 0 10px; }
 textarea.box { height: auto; min-height: 84px; padding: 8px 12px; line-height: 1.65; resize: vertical; display: block; }
 input:focus, select:focus, textarea.box:focus { outline: 2px solid var(--ac); outline-offset: 0; border-color: var(--ac); }
 input.num { text-align: right; font-size: var(--t-own); }

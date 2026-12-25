@@ -15,6 +15,7 @@ import { planRecurring, recurringToTransaction } from './domain/recurring/schedu
 import { openGoals } from './domain/savings/plan'
 import { lockChannel, type PinRecord } from './domain/security/pinLock'
 import { cloudSync, CLOUD_SYNC_META_KEY, type CloudSyncConfig, type CloudSyncState } from './domain/sync/cloudSync'
+import { subscribeSyncedPrefs } from './domain/sync/settingsSync'
 import type { LedgerSnapshot } from './domain/types'
 import { CalendarPage, ComposeDrawer, DayDrawer } from './features/calendar/CalendarPage'
 import { InsightsPage } from './features/insights/InsightsPage'
@@ -141,6 +142,12 @@ export default function App() {
     const detach = cloudSync.attachLifecycleListeners()
     return () => { unsub(); detach() }
   }, [refresh])
+
+  useEffect(() => subscribeSyncedPrefs(() => {
+    setFeedbackPrefsState(getFeedbackPrefs())
+    setShibaoPrefsState(getShibaoPrefs())
+    void refresh()
+  }), [refresh])
 
   useEffect(() => {
     repository.ensureBasics()

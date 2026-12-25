@@ -1,9 +1,31 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useApp } from '../../app-context'
+import { AI_PROVIDER_NAMES, AIProfileSelect } from '../../components/composer'
 import { Button, Card, Pick, Row } from '../../components/kit'
 import { Seg } from '../../components/ui'
 import { repository } from '../../db/repository'
-import { DEEPSEEK_EFFORTS, EMPTY_CONFIG, localPoint, MAGPIE, modeOf, OFFLINE, OFFLINE_EFFORTS, testAIConnection, ZHIPU, zhipuPoint, type AIConfig, type Endpoint, type LocalPreset, type ParseMode } from '../../domain/nlp/aiAdapter'
+import {
+  DEEPSEEK_EFFORTS,
+  duplicateAIProfile,
+  getActiveAIProfile,
+  MAGPIE,
+  modeOf,
+  normalizeAIConfig,
+  OFFLINE,
+  OFFLINE_EFFORTS,
+  removeAIProfile,
+  setActiveAIProfile,
+  testAIConnection,
+  upsertAIProfile,
+  ZHIPU,
+  type AIConfig,
+  type AIProfile,
+  type AIProviderKind,
+  type LocalPreset,
+  type NormalizedAIConfig,
+  type ParseMode
+} from '../../domain/nlp/aiAdapter'
+import { uid } from '../../lib/format'
 import { isNativeAndroid } from '../../lib/nativeAndroid'
 
 const ZHIPU_KEYS_URL = 'https://bigmodel.cn/usercenter/proj-mgmt/apikeys'
@@ -18,95 +40,301 @@ const PRESET_NOTE: Record<LocalPreset, string> = {
   model: '用在这台电脑上运行的模型，装好 Ollama、LM Studio 这类工具后填地址和模型名，那段话不出这台电脑。应用不会替你安装或下载模型。'
 }
 const PRESETS = [['magpie', 'Magpie DeepSeek'], ['model', '本地模型']] as const
-
+const PROVIDER_OPTIONS: ReadonlyArray<readonly [AIProviderKind, string]> = [
+  ['zhipu', '智谱'],
+  ['openai_compatible', '自定义接口'],
+  ['local_magpie', 'Magpie'],
+  ['local_model', '本地模型'],
+  ['rules', '本地规则']
+]
 const MODE_NAMES: Record<ParseMode, string> = { zhipu: '智谱', rules: '本地规则', local: '本机接口', custom: '自己的 Key' }
-const filled = (saved: AIConfig | undefined): AIConfig => saved ? { ...EMPTY_CONFIG, ...saved, mode: modeOf(saved), zhipu: zhipuPoint(saved) } : EMPTY_CONFIG
+
+function defaultProfile(providerKind: AIProviderKind, id: string, name?: string): AIProfile {
+  const baseName = name?.trim() || AI_PROVIDER_NAMES[providerKind]
+  const updatedAt = Date.now()
+  switch (providerKind) {
+    case 'zhipu':
+      return { id, name: baseName, providerKind, baseUrl: '', model: ZHIPU.model, imageModel: ZHIPU.imageModel, apiKey: '', updatedAt }
+    case 'local_magpie':
+      return { id, name: baseName, providerKind, baseUrl: MAGPIE.baseUrl, model: MAGPIE.model, apiKey: MAGPIE.apiKey, effort: MAGPIE.effort, updatedAt }
+    case 'local_model':
+      return { id, name: baseName, providerKind, baseUrl: OFFLINE.baseUrl, model: OFFLINE.model, apiKey: OFFLINE.apiKey, effort: OFFLINE.effort, updatedAt }
+    case 'rules':
+      return { id, name: baseName, providerKind, baseUrl: '', model: '', apiKey: '', updatedAt }
+    case 'openai_compatible':
+      return { id, name: baseName, providerKind, baseUrl: '', model: '', apiKey: '', updatedAt }
+  }
+}
+
+function providerOfMode(mode: ParseMode, preset: LocalPreset): AIProviderKind {
+  if (mode === 'custom') return 'openai_compatible'
+  if (mode === 'local') return preset === 'model' ? 'local_model' : 'local_magpie'
+  return mode
+}
+
+function modeForKind(kind: AIProviderKind): ParseMode {
+  if (kind === 'openai_compatible') return 'custom'
+  if (kind === 'local_magpie' || kind === 'local_model') return 'local'
+  return kind
+}
+
+function profileChanged(a: AIProfile, b: AIProfile): boolean {
+  return a.name !== b.name
+    || a.baseUrl !== b.baseUrl
+    || a.model !== b.model
+    || a.apiKey !== b.apiKey
+    || (a.imageModel ?? '') !== (b.imageModel ?? '')
+    || (a.effort ?? '') !== (b.effort ?? '')
+}
 
 export function ReadPanel() {
   const { snapshot, refresh, toast } = useApp()
   const known = snapshot.meta.find((item) => item.key === 'aiConfig')?.value as AIConfig | undefined
-  const [saved, setSaved] = useState<AIConfig>(() => filled(known))
-  const [config, setConfig] = useState<AIConfig>(() => filled(known))
+  const [saved, setSaved] = useState<NormalizedAIConfig>(() => normalizeAIConfig(known))
+  const [config, setConfig] = useState<NormalizedAIConfig>(() => normalizeAIConfig(known))
+  // 仅保存尚未点「保存」的字段草稿（按 profile id 隔离），写库永远基于最新持久化 NormalizedAIConfig
+  const [drafts, setDrafts] = useState<Record<string, AIProfile>>({})
   const [message, setMessage] = useState('')
   const [models, setModels] = useState(false)
-  // 另一个标签页可能刚改过：以库里的为准，免得保存时用旧的盖掉
+  const [adding, setAdding] = useState(false)
+  const [newName, setNewName] = useState('')
+  const [newKind, setNewKind] = useState<AIProviderKind>('openai_compatible')
+  const seqRef = useRef(0)
+
+  const knownKey = JSON.stringify(known ?? null)
+  // 另一个标签页或导入抽屉可能刚改过：以库里规范化后的为准
   useEffect(() => {
     let alive = true
+    const seq = seqRef.current
     void repository.getMeta<AIConfig>('aiConfig').then((latest) => {
-      if (alive && JSON.stringify(latest) !== JSON.stringify(known)) {
-        const next = filled(latest)
-        setSaved(next)
-        setConfig(next)
-      }
+      if (!alive || seqRef.current !== seq) return
+      const next = normalizeAIConfig(latest)
+      setSaved(next)
+      setConfig(next)
     })
     return () => { alive = false }
-  }, [])
-  const mode = modeOf(config)
-  const preset = config.preset ?? 'magpie'
-  const offline = mode === 'local' && preset === 'model'
-  const point = mode === 'local' ? localPoint(config) : config
-  const zhipu = { ...ZHIPU, ...config.zhipu }
-  const savedPreset = saved.preset ?? 'magpie'
-  const savedPoint = mode === 'local' ? localPoint({ ...saved, preset }) : saved
-  const savedZhipu = { ...ZHIPU, ...saved.zhipu }
-  const fieldsDirty = mode === 'zhipu'
-    ? zhipu.apiKey !== savedZhipu.apiKey || zhipu.model !== savedZhipu.model || zhipu.imageModel !== savedZhipu.imageModel
-    : mode === 'local'
-      ? preset !== savedPreset || point.baseUrl !== savedPoint.baseUrl || point.model !== savedPoint.model || point.apiKey !== savedPoint.apiKey || (point.effort ?? '') !== (savedPoint.effort ?? '')
-      : mode === 'custom'
-        ? config.baseUrl !== saved.baseUrl || config.model !== saved.model || config.apiKey !== saved.apiKey
-        : false
-  const put = (patch: Partial<AIConfig>) => { setConfig((current) => ({ ...current, ...patch })); setMessage('') }
-  const set = (patch: Partial<Endpoint>) => put(mode !== 'local' ? patch : { [offline ? 'offline' : 'local']: { ...point, ...patch } })
-  const setZhipu = (patch: Partial<typeof ZHIPU>) => put({ zhipu: { ...zhipu, ...patch } })
-  const switchMode = async (next: ParseMode) => {
-    setConfig((current) => ({ ...current, mode: next, enabled: next !== 'rules' }))
-    const latest = filled(await repository.getMeta<AIConfig>('aiConfig'))
-    const stored: AIConfig = { ...latest, mode: next, enabled: next !== 'rules' }
-    await repository.setMeta('aiConfig', stored)
-    setSaved(stored)
+  }, [knownKey])
+
+  const persist = async (next: NormalizedAIConfig, seq = ++seqRef.current): Promise<NormalizedAIConfig> => {
+    await repository.setMeta('aiConfig', next)
+    const persisted = normalizeAIConfig(await repository.getMeta<AIConfig>('aiConfig'))
+    if (seqRef.current === seq) {
+      setSaved(persisted)
+      setConfig(persisted)
+    }
     await refresh()
-    const tip = `已改用${MODE_NAMES[next]}`
+    return persisted
+  }
+
+  const savedActive = getActiveAIProfile(saved)
+  const activeBase = getActiveAIProfile(config)
+  const active = activeBase ? (drafts[activeBase.id] ?? activeBase) : undefined
+  const activeKind: AIProviderKind = active?.providerKind ?? 'rules'
+  const mode: ParseMode = active ? modeForKind(activeKind) : 'rules'
+  const preset: LocalPreset = activeKind === 'local_model' ? 'model' : 'magpie'
+  const offline = activeKind === 'local_model'
+  const fieldsDirty = Boolean(active && savedActive && active.id === savedActive.id && profileChanged(active, savedActive))
+    || Boolean(active && !savedActive)
+
+  const editActive = (patch: Partial<AIProfile>) => {
+    if (!active) return
+    const next: AIProfile = { ...active, ...patch }
+    setDrafts((current) => ({ ...current, [active.id]: next }))
+    setMessage('')
+  }
+
+  const clearDraft = (id: string) => {
+    setDrafts((current) => {
+      if (!(id in current)) return current
+      const copy = { ...current }
+      delete copy[id]
+      return copy
+    })
+  }
+
+  const switchProfile = async (profileId: string, tipPrefix?: string) => {
+    const seq = ++seqRef.current
+    // 同步切换受控表单态，避免 radio/select 在异步写库完成前看起来没有响应
+    setConfig((current) => setActiveAIProfile(current, profileId))
+    const latest = normalizeAIConfig(await repository.getMeta<AIConfig>('aiConfig'))
+    const next = setActiveAIProfile(latest, profileId)
+    const persisted = await persist(next, seq)
+    const switched = getActiveAIProfile(persisted)
+    if (switched && seqRef.current === seq) {
+      const tip = tipPrefix ?? `已切换到${switched.name}`
+      setMessage(tip)
+      toast(tip)
+    }
+  }
+
+  const switchProvider = async (kind: AIProviderKind, tipOverride?: string) => {
+    const seq = ++seqRef.current
+    setConfig((current) => {
+      const canonical = current.profiles.find((item) => item.id === kind && item.providerKind === kind)
+      const target = canonical ?? current.profiles.find((item) => item.providerKind === kind)
+      if (target) return setActiveAIProfile(current, target.id)
+      const created = defaultProfile(kind, kind)
+      return setActiveAIProfile(upsertAIProfile(current, created), created.id)
+    })
+    const latest = normalizeAIConfig(await repository.getMeta<AIConfig>('aiConfig'))
+    const canonical = latest.profiles.find((item) => item.id === kind && item.providerKind === kind)
+    const target = canonical ?? latest.profiles.find((item) => item.providerKind === kind)
+    let next: NormalizedAIConfig
+    if (target) {
+      next = setActiveAIProfile(latest, target.id)
+    } else {
+      const created = defaultProfile(kind, kind)
+      next = setActiveAIProfile(upsertAIProfile(latest, created), created.id)
+    }
+    const persisted = await persist(next, seq)
+    if (seqRef.current === seq) {
+      const tip = tipOverride ?? `已改用${MODE_NAMES[modeOf(persisted)]}`
+      setMessage(tip)
+      toast(tip)
+    }
+  }
+
+  const switchMode = async (nextMode: ParseMode) => {
+    const targetKind = providerOfMode(nextMode, config.preset === 'model' ? 'model' : 'magpie')
+    await switchProvider(targetKind, `已改用${MODE_NAMES[nextMode]}`)
+  }
+
+  const save = async () => {
+    if (!active) return
+    const trimmedName = active.name.trim() || AI_PROVIDER_NAMES[active.providerKind]
+    if (active.providerKind !== 'rules' && active.providerKind !== 'zhipu' && (!active.baseUrl.trim() || !active.model.trim())) {
+      setMessage('请先填写接口地址和模型名')
+      return
+    }
+    const latest = normalizeAIConfig(await repository.getMeta<AIConfig>('aiConfig'))
+    const cleaned: AIProfile = {
+      ...active,
+      name: trimmedName,
+      baseUrl: active.baseUrl.trim(),
+      model: active.providerKind === 'zhipu' ? (active.model.trim() || ZHIPU.model) : active.model.trim(),
+      imageModel: active.providerKind === 'zhipu' ? (active.imageModel?.trim() || ZHIPU.imageModel) : active.imageModel?.trim(),
+      apiKey: active.apiKey.trim(),
+      updatedAt: Date.now()
+    }
+    const next = setActiveAIProfile(upsertAIProfile(latest, cleaned), cleaned.id)
+    await persist(next)
+    clearDraft(active.id)
+    setMessage({
+      zhipu: cleaned.apiKey ? '已保存。之后先问智谱，没回应就用本地规则。' : '已保存。还没填智谱 API Key，先用本地规则。',
+      rules: '已保存，只用本地规则。',
+      local: '已保存。之后先问本机接口，没回应就用本地规则。',
+      custom: '已保存。之后先问你填的接口，没回应就用本地规则。'
+    }[mode])
+  }
+
+  const createProfile = async () => {
+    const latest = normalizeAIConfig(await repository.getMeta<AIConfig>('aiConfig'))
+    const id = uid('ai')
+    const profile = defaultProfile(newKind, id, newName)
+    const next = setActiveAIProfile(upsertAIProfile(latest, profile), id)
+    await persist(next)
+    setAdding(false)
+    setNewName('')
+    setMessage(`已新增「${profile.name}」`)
+    toast(`已新增「${profile.name}」`)
+  }
+
+  const duplicateCurrent = async () => {
+    if (!active) return
+    const latest = normalizeAIConfig(await repository.getMeta<AIConfig>('aiConfig'))
+    const newId = uid('ai')
+    const copyName = `${active.name} 副本`
+    const duped = duplicateAIProfile(latest, active.id, newId, copyName, Date.now())
+    const next = setActiveAIProfile(duped, newId)
+    await persist(next)
+    setMessage(`已复制为「${copyName}」`)
+    toast(`已复制为「${copyName}」`)
+  }
+
+  const deleteCurrent = async () => {
+    if (!active) return
+    const deletedId = active.id
+    const deletedName = active.name
+    const latest = normalizeAIConfig(await repository.getMeta<AIConfig>('aiConfig'))
+    const next = removeAIProfile(latest, deletedId)
+    const persisted = await persist(next)
+    clearDraft(deletedId)
+    const fallback = getActiveAIProfile(persisted)
+    const tip = fallback ? `已删除「${deletedName}」，已切到「${fallback.name}」` : `已删除「${deletedName}」，当前使用本地规则`
     setMessage(tip)
     toast(tip)
   }
-  const save = async () => {
-    if (mode !== 'rules' && mode !== 'zhipu' && (!point.baseUrl.trim() || !point.model.trim())) { setMessage('请先填写接口地址和模型名'); return }
-    const next: AIConfig = { ...config, mode, enabled: mode !== 'rules', zhipu: { ...zhipu, apiKey: zhipu.apiKey.trim() } }
-    await repository.setMeta('aiConfig', next)
-    setConfig(next)
-    setSaved(next)
-    await refresh()
-    setMessage({ zhipu: next.zhipu!.apiKey.trim() ? '已保存。之后先问智谱，没回应就用本地规则。' : '已保存。还没填智谱 API Key，先用本地规则。', rules: '已保存，只用本地规则。', local: '已保存。之后先问本机接口，没回应就用本地规则。', custom: '已保存。之后先问你填的接口，没回应就用本地规则。' }[mode])
+
+  const test = async () => {
+    if (!active) return
+    setMessage(offline ? '正在测试，第一次要等模型载入' : '正在测试')
+    const temp = setActiveAIProfile(upsertAIProfile(config, active), active.id)
+    setMessage((await testAIConnection(temp, mode)).message)
   }
-  const test = async () => { setMessage(offline ? '正在测试，第一次要等模型载入' : '正在测试'); setMessage((await testAIConnection(config, mode)).message) }
+
   const nativeAndroid = isNativeAndroid()
   const showLocal = (!nativeAndroid && typeof location !== 'undefined' && ['localhost', '127.0.0.1'].includes(location.hostname)) || mode === 'local'
   const modes = showLocal ? MODES : MODES.filter(([id]) => id !== 'local')
+  const providerOptions = showLocal ? PROVIDER_OPTIONS : PROVIDER_OPTIONS.filter(([id]) => id !== 'local_magpie' && id !== 'local_model')
   const localUnavailable = nativeAndroid && mode === 'local'
+
   return <>
+    <Card>
+      <div className="ai-head">
+        <label htmlFor="ai-profile-select" className="ai-head-label">当前 API 配置</label>
+        <AIProfileSelect id="ai-profile-select" config={config} label="当前 API 配置" onChange={(id) => void switchProfile(id)} />
+      </div>
+      <div className="do-row ai-profile-actions">
+        <Button onClick={() => setAdding((open) => !open)}>{adding ? '收起新增' : '新增'}</Button>
+        <Button disabled={!active} onClick={() => void duplicateCurrent()}>复制</Button>
+        <Button kind="danger" disabled={!active} onClick={() => void deleteCurrent()}>删除</Button>
+      </div>
+      {adding && <div className="ai-add-box">
+        <Row wide title="配置名" htmlFor="ai-new-name"><input id="ai-new-name" type="text" placeholder="例如：备用智谱 / 公司网关" value={newName} onChange={(event) => setNewName(event.target.value)} /></Row>
+        <Row wide title="提供商" htmlFor="ai-new-kind">
+          <span className="ai-sel-wrap">
+            <select id="ai-new-kind" className="ai-sel" aria-label="新配置提供商" value={newKind} onChange={(event) => setNewKind(event.target.value as AIProviderKind)}>
+              {providerOptions.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+            </select>
+            <span className="ai-sel-arrow" aria-hidden="true"><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M4 6l4 4 4-4" /></svg></span>
+          </span>
+        </Row>
+        <div className="do-row">
+          <Button kind="pri" onClick={() => void createProfile()}>确认新增</Button>
+          <Button onClick={() => { setAdding(false); setNewName('') }}>取消</Button>
+        </div>
+      </div>}
+    </Card>
     <Card><Pick name="read-mode" label="识别方式" value={mode} options={modes} onChange={(value) => void switchMode(value)} /></Card>
     {nativeAndroid && mode !== 'local' && <p className="aside">「本机接口」只在电脑运行网页时转发本机模型，安卓应用里不可用；手机上请使用「智谱」「本地规则」或「自己的 Key」。</p>}
     <Card>
       {localUnavailable && <p className="msg bad" role="alert">「本机接口」只在电脑运行网页时转发本机模型，安卓应用里不可用。请改选「智谱」「本地规则」或「自己的 Key」。</p>}
-      {mode === 'zhipu' && <>
-        <Row wide title="智谱 Key" hint="只存在这台设备上，不进备份和同步，其他设备要各填一次" htmlFor="ai-zhipu-key"><input id="ai-zhipu-key" type="password" autoComplete="off" placeholder="粘贴到这里" value={zhipu.apiKey} onChange={(event) => setZhipu({ apiKey: event.target.value })} /><a className="btn" href={ZHIPU_KEYS_URL} target="_blank" rel="noreferrer">去申请</a></Row>
+      {!active && <Row title="当前没有可用配置" hint="将使用本地规则，点上方「新增」或选识别方式即可恢复" />}
+      {active && <Row wide title="配置名" htmlFor="ai-profile-name"><input id="ai-profile-name" type="text" placeholder={AI_PROVIDER_NAMES[active.providerKind]} value={active.name} onChange={(event) => editActive({ name: event.target.value })} /></Row>}
+      {active && activeKind === 'zhipu' && <>
+        <Row wide title="智谱 Key" hint="默认仅存本机；可在「账号和同步」单独开启加密同步" htmlFor="ai-zhipu-key"><input id="ai-zhipu-key" type="password" autoComplete="off" placeholder="粘贴到这里" value={active.apiKey} onChange={(event) => editActive({ apiKey: event.target.value })} /><a className="btn" href={ZHIPU_KEYS_URL} target="_blank" rel="noreferrer">去申请</a></Row>
         <details open={models} onToggle={(event) => setModels(event.currentTarget.open)}><summary>换模型</summary>
-          <Row wide title="文字模型" htmlFor="ai-zhipu-model"><input id="ai-zhipu-model" type="text" placeholder={ZHIPU.model} value={zhipu.model} onChange={(event) => setZhipu({ model: event.target.value })} /></Row>
-          <Row wide title="图片模型" htmlFor="ai-zhipu-image"><input id="ai-zhipu-image" type="text" placeholder={ZHIPU.imageModel} value={zhipu.imageModel} onChange={(event) => setZhipu({ imageModel: event.target.value })} /></Row>
+          <Row wide title="文字模型" htmlFor="ai-zhipu-model"><input id="ai-zhipu-model" type="text" placeholder={ZHIPU.model} value={active.model} onChange={(event) => editActive({ model: event.target.value })} /></Row>
+          <Row wide title="图片模型" htmlFor="ai-zhipu-image"><input id="ai-zhipu-image" type="text" placeholder={ZHIPU.imageModel} value={active.imageModel ?? ZHIPU.imageModel} onChange={(event) => editActive({ imageModel: event.target.value })} /></Row>
         </details>
       </>}
-      {mode === 'rules' && <Row title="不用填任何东西" hint="识别不了图片" />}
-      {mode === 'local' && <Row wide title="预设" hint={PRESET_NOTE[preset]}><Seg label="本机接口预设" value={preset} options={PRESETS} onChange={(value) => put({ preset: value })} /></Row>}
-      {(mode === 'local' || mode === 'custom') && <>
-        <Row wide title="接口地址" htmlFor="ai-url"><input id="ai-url" type="url" placeholder={offline ? 'http://127.0.0.1:11434/v1' : mode === 'local' ? MAGPIE.baseUrl : 'https://api.example.com'} value={point.baseUrl} onChange={(event) => set({ baseUrl: event.target.value })} /></Row>
-        <Row wide title="模型名" htmlFor="ai-model"><input id="ai-model" type="text" placeholder={offline ? '工具里显示的模型名' : mode === 'local' ? MAGPIE.model : '模型名'} value={point.model} onChange={(event) => set({ model: event.target.value })} /></Row>
-        <Row wide title="Key" hint="只存在这台设备上，不进备份和同步" htmlFor="ai-key"><input id="ai-key" type="password" autoComplete="off" placeholder={mode === 'local' ? '可以不填' : '粘贴到这里'} value={point.apiKey} onChange={(event) => set({ apiKey: event.target.value })} /></Row>
-        {mode === 'local' && <Row wide title="思考强度" hint={offline ? '模型不支持就选「不指定」' : '越高越慢，默认「中」'}><Seg label="思考强度" value={point.effort ?? ''} options={offline ? OFFLINE_EFFORTS : DEEPSEEK_EFFORTS} onChange={(effort) => set({ effort })} /></Row>}
+      {active && activeKind === 'rules' && <Row title="不用填任何东西" hint="识别不了图片" />}
+      {active && mode === 'local' && <Row wide title="预设" hint={PRESET_NOTE[preset]}><Seg label="本机接口预设" value={preset} options={PRESETS} onChange={(value) => void switchProvider(value === 'model' ? 'local_model' : 'local_magpie', `已切换到${value === 'model' ? '本地模型' : 'Magpie DeepSeek'}`)} /></Row>}
+      {active && (mode === 'local' || mode === 'custom') && <>
+        <Row wide title="接口地址" htmlFor="ai-url"><input id="ai-url" type="url" placeholder={offline ? 'http://127.0.0.1:11434/v1' : mode === 'local' ? MAGPIE.baseUrl : 'https://api.example.com'} value={active.baseUrl} onChange={(event) => editActive({ baseUrl: event.target.value })} /></Row>
+        <Row wide title="模型名" htmlFor="ai-model"><input id="ai-model" type="text" placeholder={offline ? '工具里显示的模型名' : mode === 'local' ? MAGPIE.model : '模型名'} value={active.model} onChange={(event) => editActive({ model: event.target.value })} /></Row>
+        <Row wide title="Key" hint="默认仅存本机；可在「账号和同步」单独开启加密同步" htmlFor="ai-key"><input id="ai-key" type="password" autoComplete="off" placeholder={mode === 'local' ? '可以不填' : '粘贴到这里'} value={active.apiKey} onChange={(event) => editActive({ apiKey: event.target.value })} /></Row>
+        {mode === 'local' && <Row wide title="思考强度" hint={offline ? '模型不支持就选「不指定」' : '越高越慢，默认「中」'}><Seg label="思考强度" value={active.effort ?? ''} options={offline ? OFFLINE_EFFORTS : DEEPSEEK_EFFORTS} onChange={(effort) => editActive({ effort })} /></Row>}
       </>}
-      <div className="do-row">{fieldsDirty && <span className="mu sm unsaved">有改动还没保存</span>}<Button kind="pri" disabled={!fieldsDirty || localUnavailable} onClick={() => void save()}>保存</Button>{mode !== 'rules' && <Button disabled={localUnavailable} onClick={() => void test()}>测试连接</Button>}{mode === 'zhipu' && <Button onClick={() => { setZhipu({ model: ZHIPU.model, imageModel: ZHIPU.imageModel }); setModels(true); setMessage('已换回默认模型，点「保存」生效。') }}>恢复默认模型</Button>}{mode === 'local' && <Button onClick={() => put(offline ? { offline: OFFLINE } : { local: MAGPIE })}>{offline ? '清空' : '恢复默认'}</Button>}</div>
+      <div className="do-row">
+        {fieldsDirty && <span className="mu sm unsaved">有改动还没保存</span>}
+        <Button kind="pri" disabled={!fieldsDirty || localUnavailable || !active} onClick={() => void save()}>保存</Button>
+        {active && mode !== 'rules' && <Button disabled={localUnavailable} onClick={() => void test()}>测试连接</Button>}
+        {active && activeKind === 'zhipu' && <Button onClick={() => { editActive({ model: ZHIPU.model, imageModel: ZHIPU.imageModel }); setModels(true); setMessage('已换回默认模型，点「保存」生效。') }}>恢复默认模型</Button>}
+        {active && mode === 'local' && <Button onClick={() => editActive(offline ? { baseUrl: OFFLINE.baseUrl, model: OFFLINE.model, apiKey: OFFLINE.apiKey, effort: OFFLINE.effort } : { baseUrl: MAGPIE.baseUrl, model: MAGPIE.model, apiKey: MAGPIE.apiKey, effort: MAGPIE.effort })}>{offline ? '清空' : '恢复默认'}</Button>}
+      </div>
       {message && <p className="msg" role="status">{message}</p>}
-      {!message && mode === 'zhipu' && !zhipu.apiKey.trim() && <p className="msg" role="status">还没填智谱 API Key，先用本地规则。</p>}
+      {!message && active && activeKind === 'zhipu' && !active.apiKey.trim() && <p className="msg" role="status">还没填智谱 API Key，先用本地规则。</p>}
     </Card>
   </>
 }
