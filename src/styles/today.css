@@ -72,6 +72,9 @@
 .sidecol .echo b { display: block; font: var(--disp-w) var(--t-num)/1.6 var(--disp); margin-top: 4px; }
 .sidecol .echo button { display: block; width: 100%; font-size: var(--t-md); }
 .sidecol .echo button > span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; color: var(--mu); }
+.sidecol .quote .quote-next { font-size: var(--t-sm); font-weight: 500; color: var(--mu); min-height: 28px; padding: 0 6px; border-radius: var(--r-ctl); transition: color .12s, background .12s; }
+.sidecol .quote .quote-next:hover { color: var(--deep); background: var(--wash); }
+.sidecol .quote .quote-text { margin-top: 8px; font: var(--disp-w) var(--t-own)/1.65 var(--disp); color: var(--ink); }
 
 @media (max-width: 1180px) {
   .today { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto; gap: calc(14px * var(--gap)) 0; }

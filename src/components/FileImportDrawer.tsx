@@ -73,6 +73,7 @@ export function FileImportDrawer({ initialImages, onClose }: { initialImages?: B
   const [expectedEpoch, setExpectedEpoch] = useState<string>(() => snapshotEpoch(snapshot))
   const [extracting, setExtracting] = useState(false)
   const [aiBusy, setAiBusy] = useState(false)
+  const [busyMode, setBusyMode] = useState<'ai' | 'offline'>('ai')
   const [classifying, setClassifying] = useState(false)
   const [messyPrompt, setMessyPrompt] = useState(false)
   const [error, setError] = useState('')
@@ -193,28 +194,30 @@ export function FileImportDrawer({ initialImages, onClose }: { initialImages?: B
     }
   }
 
-  const startAiImport = async (allowMessyTableText = false) => {
+  const startAiImport = async (allowMessyTableText = false, forceOffline = false) => {
     if (!extraction || aiBusy) return
     cancelRequest()
     const controller = new AbortController()
     request.current = controller
+    const runOffline = forceOffline || !aiReady
+    setBusyMode(runOffline ? 'offline' : 'ai')
     setAiBusy(true)
     setError('')
     setMessyPrompt(false)
     try {
       const result = await runAIImport(extraction, {
-        config,
+        config: runOffline ? undefined : config,
         context: nlpContext,
-        allowMessyTableText,
+        allowMessyTableText: runOffline ? false : allowMessyTableText,
         signal: controller.signal
       })
       if (controller.signal.aborted) return
       enterReview(result.candidates, result.warnings)
     } catch (caught) {
       if (controller.signal.aborted) return
-      const message = caught instanceof Error ? caught.message : 'AI 识别失败，请稍后重试。'
+      const message = caught instanceof Error ? caught.message : (runOffline ? '离线解析失败，请核对文件格式。' : 'AI 识别失败，请稍后重试。')
       setError(message)
-      if (message.includes('表格全文')) setMessyPrompt(true)
+      if (!runOffline && message.includes('表格全文')) setMessyPrompt(true)
     } finally {
       if (request.current === controller) {
         request.current = null
@@ -394,7 +397,7 @@ export function FileImportDrawer({ initialImages, onClose }: { initialImages?: B
         <h3>已完成本地预检，等你确认</h3>
         <ul className="fimp-stats">
           {extraction.candidates.length > 0 && <li>本地确定性已解析 <b>{qty(extraction.candidates.length, '笔')}</b></li>}
-          {extraction.tables.length > 0 && <li>非标表格 <b>{extraction.tables.length} 张</b>（仅发脱敏前 5 行做列映射）</li>}
+          {extraction.tables.length > 0 && <li>非标表格 <b>{extraction.tables.length} 张</b>（仅发脱敏前 12 行做列映射）</li>}
           {extraction.texts.length > 0 && <li>文档 / 文本 <b>{extraction.texts.length} 段</b>（按 4000 字切片提取并带原文对照）</li>}
           {extraction.images.length > 0 && <li>图片 / 扫描页 <b>{extraction.images.length} 张</b>（调用视觉模型读实付金额）</li>}
         </ul>
@@ -404,13 +407,14 @@ export function FileImportDrawer({ initialImages, onClose }: { initialImages?: B
           <p>{hasOfflineInput ? '当前未配置可用的 AI 接口；纯文本与通用表格仍可离线解析并进入多日审核台核对，图片仍需支持视觉的接口。' : '当前未配置可用的 AI 接口，图片无法离线识别。标准微信 / 支付宝 XLSX、CSV 或粘贴文本可离线直接导入。'}</p>
           <Button small onClick={() => { handleClose(); go('settings', 'read') }}>去设置识别方式</Button>
         </div>}
-        {aiBusy && <div className="fimp-warn ai-busy" role="status"><span className="ai-track" aria-hidden="true"><i /></span><span>{aiReady ? '正在通过 AI 识别，请稍候…' : '正在本机离线解析，请稍候…'}</span><Button small onClick={cancelRequest}>取消识别</Button></div>}
+        {aiBusy && <div className="fimp-warn ai-busy" role="status"><span className="ai-track" aria-hidden="true"><i /></span><span>{busyMode === 'ai' ? '正在通过 AI 识别，请稍候…' : '正在本机离线解析，请稍候…'}</span><Button small onClick={cancelRequest}>取消识别</Button></div>}
         <div className="fimp-actions">
           <Button disabled={aiBusy || extracting} onClick={() => { resetAll() }}>重新导入</Button>
           {extraction.candidates.length > 0 && <Button disabled={aiBusy} onClick={() => enterReview(extraction.candidates, extraction.warnings)}>仅审核本地已解析的 {qty(extraction.candidates.length, '笔')}</Button>}
+          {aiReady && hasOfflineInput && !messyPrompt && <Button disabled={aiBusy} onClick={() => void startAiImport(false, true)}>直接离线解析</Button>}
           {messyPrompt && aiReady && <Button kind="pri" disabled={aiBusy} onClick={() => void startAiImport(true)}>允许发送脱敏表格全文并识别</Button>}
-          {aiReady && !messyPrompt && <Button kind="pri" disabled={aiBusy} onClick={() => void startAiImport(false)}>{aiBusy ? '识别中…' : '开始 AI 识别'}</Button>}
-          {!aiReady && hasOfflineInput && <Button kind="pri" disabled={aiBusy} onClick={() => void startAiImport(false)}>{aiBusy ? '解析中…' : '离线解析并核对'}</Button>}
+          {aiReady && !messyPrompt && <Button kind="pri" disabled={aiBusy} onClick={() => void startAiImport(false)}>{aiBusy && busyMode === 'ai' ? '识别中…' : '开始 AI 识别'}</Button>}
+          {!aiReady && hasOfflineInput && <Button kind="pri" disabled={aiBusy} onClick={() => void startAiImport(false, true)}>{aiBusy ? '解析中…' : '离线解析并核对'}</Button>}
         </div>
       </div>}
 

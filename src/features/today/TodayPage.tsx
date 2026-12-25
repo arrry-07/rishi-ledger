@@ -14,6 +14,7 @@ import { recurringToTransaction, type DueRule } from '../../domain/recurring/sch
 import { findHistoricalEcho } from '../../domain/report/echoes'
 import { backupAlert } from '../../lib/backup'
 import { addDays, dayLabel, longWeekday, monthLabel, todayISO, WEEKDAYS, weekday } from '../../lib/date'
+import { dailyQuoteOf } from '../../lib/dailyQuote'
 import { listAmount, qty, wholeYuan, yuan } from '../../lib/format'
 import { flow, net } from '../../lib/ledger'
 import { lunarLabel, solarTerm } from '../../lib/solarTerms'
@@ -94,6 +95,15 @@ function Echo({ date }: { date: string }) {
   const echo = findHistoricalEcho(ix.journals, date)
   if (!echo) return null
   return <Card className="echo" title={echoTitle(echo, date)}><button type="button" title="翻到那一天" onClick={() => openDay(echo.date)}><b>{echo.title}</b><span>{echoNote(echo, date)}</span></button></Card>
+}
+
+function DailyQuote({ date }: { date: string }) {
+  const [offset, setOffset] = useState(0)
+  useEffect(() => setOffset(0), [date])
+  const quote = dailyQuoteOf(date, offset)
+  return <Card className="quote" title="今日一句" extra={<button type="button" className="quote-next" onClick={() => setOffset((n) => n + 1)}>换一句</button>}>
+    <p className="quote-text">{quote}</p>
+  </Card>
 }
 
 const NEAR = 4
@@ -351,7 +361,7 @@ export function TodayPage({ date, setDate }: { date: string; setDate: (date: str
       </Rows>
       {backup && <Card className="notices" label="备份提醒"><div className="notice"><Duo name="backup" color="var(--bad)" /><span>{backup}</span><span className="do"><Button small onClick={() => go('settings', 'backup')}>去备份</Button></span></div></Card>}
     </div>
-    <aside className="sidecol" aria-label={`${Number(date.slice(5, 7))}月`}><Budget date={date} /><Week date={date} onPick={setDate} /><TodaySavings /><Echo date={date} /></aside>
+    <aside className="sidecol" aria-label={`${Number(date.slice(5, 7))}月`}><Budget date={date} /><Week date={date} onPick={setDate} /><TodaySavings /><Echo date={date} /><DailyQuote date={date} /></aside>
     <Past key={date} date={date} onPick={turn} />
     {confirmClear && <ConfirmDrawer title={`清空这台上的 ${qty(ix.tx.length, '笔账')}、${qty(ix.journals.length, '条记事')}？`} body={<p className="mu">除了演示数据，也会清空你自己记的全部记录、图片、个人设置和未入账草稿。账目、记事和图片 15 秒内可以撤销，建议先导出 ZIP；未入账草稿不在 ZIP 和撤销范围内。</p>} confirmLabel="清空这台" busy={busy} onExport={() => void exportZip()} onConfirm={runClear} onClose={() => { if (!busy) setConfirmClear(null) }} />}
   </div>
