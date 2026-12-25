@@ -11,6 +11,7 @@ import { Toast } from './components/toast'
 import { closeTopLayer, hasLayer, layerHistoryPending, navigate, Seg, setLayerLocked } from './components/ui'
 import { invalidateLocalDrafts } from './components/useLocalDraft'
 import { repository, snapshotEpoch, undoStack, type UndoAction } from './db/repository'
+import { AUTO_BOOK_PREFS_KEY, autoBookkeepingProcessor, normalizeAutoBookPrefs, type AutoBookPrefs } from './domain/autoBookkeeping'
 import { planRecurring, recurringToTransaction } from './domain/recurring/scheduler'
 import { openGoals } from './domain/savings/plan'
 import { lockChannel, type PinRecord } from './domain/security/pinLock'
@@ -28,6 +29,7 @@ import { LockScreen } from './features/shell/LockScreen'
 import { TodayPage } from './features/today/TodayPage'
 import { budgetFigures } from './features/today/figures'
 import { BUILD_APP_VERSION, checkForAppUpdate, dismissUpdateVersion, getDismissedUpdateVersion, getInstalledAppVersion, recordUpdateCheck, shouldAutoCheckUpdate, type UpdateCheckResult } from './lib/appUpdate'
+import { AutoBookkeeping } from './lib/autoBookkeepingNative'
 import { backupAlert } from './lib/backup'
 import { addDays, shiftMonth, todayISO } from './lib/date'
 import { getFeedbackPrefs, setFeedbackPrefs as saveFeedbackPrefs, triggerFeedback, type FeedbackPrefs } from './lib/feedback'
@@ -109,6 +111,13 @@ export default function App() {
   const noticeId = useRef(0)
   const wipeEpoch = useRef(0)
   const knownWipeEpoch = useRef<number | null>(null)
+  const mountedRef = useRef(true)
+  const drainingAutoRef = useRef(false)
+  const drainAgainRef = useRef(false)
+  useEffect(() => {
+    mountedRef.current = true
+    return () => { mountedRef.current = false }
+  }, [])
 
   const refresh = useCallback(async () => {
     const epoch = wipeEpoch.current
@@ -143,20 +152,118 @@ export default function App() {
     return () => { unsub(); detach() }
   }, [refresh])
 
+  const configureNativeAutoBook = useCallback(async () => {
+    try {
+      const raw = await repository.getMeta<AutoBookPrefs>(AUTO_BOOK_PREFS_KEY)
+      const prefs = normalizeAutoBookPrefs(raw)
+      await AutoBookkeeping.configure({
+        enabled: prefs.enabled,
+        packages: prefs.packages,
+        ignoreKeywords: prefs.ignoreKeywords
+      })
+    } catch {
+      // 忽略原生配置失败（Web 或未授权场景）
+    }
+  }, [])
+
+  const drainAutoBookkeeping = useCallback(async () => {
+    if (drainingAutoRef.current) {
+      drainAgainRef.current = true
+      return
+    }
+    drainingAutoRef.current = true
+    try {
+      do {
+        drainAgainRef.current = false
+        if (!mountedRef.current) break
+        const expectedEpoch = await repository.localEpoch()
+        const wipe = wipeEpoch.current
+        let items: Awaited<ReturnType<typeof AutoBookkeeping.drainPending>>['items']
+        try {
+          items = (await AutoBookkeeping.drainPending()).items
+        } catch {
+          console.warn('[auto-bookkeeping] 拉取待入账通知失败')
+          break
+        }
+        if (!items.length || !mountedRef.current) continue
+        try {
+          const result = await autoBookkeepingProcessor.processNotifications(items, expectedEpoch)
+          if (!mountedRef.current || wipeEpoch.current !== wipe) break
+          const batchUndoAction = result.posted > 0 && result.batchId ? undoStack.peek() : undefined
+          if (result.posted > 0 || result.pending > 0) {
+            await refresh()
+            if (!mountedRef.current || wipeEpoch.current !== wipe) break
+            if (result.posted > 0) {
+              const extra = result.pending > 0 ? `，另有 ${qty(result.pending, '条')}待确认` : ''
+              const next: Notice = {
+                id: ++noticeId.current,
+                message: `自动记账已入账 ${qty(result.posted, '笔')}${extra}`,
+                action: batchUndoAction
+              }
+              setNotice((current) => enqueueNotice(current, next, true))
+            } else {
+              toast(`有 ${qty(result.pending, '条')}自动记账待确认`, false, true)
+            }
+          }
+          void result.enrichment.then(async () => {
+            if (!mountedRef.current || wipeEpoch.current !== wipe) return
+            if (await repository.localEpoch() !== expectedEpoch) return
+            await refresh()
+            if (!mountedRef.current || wipeEpoch.current !== wipe) return
+            if (await repository.localEpoch() !== expectedEpoch) return
+            if (result.posted > 0) await cloudSync.schedule(expectedEpoch)
+          }).catch((error: unknown) => {
+            console.warn('[auto-bookkeeping] 后台补分类失败', error)
+          })
+        } catch (error) {
+          console.warn('[auto-bookkeeping] 处理待入账通知失败', error)
+        }
+      } while (drainAgainRef.current && mountedRef.current)
+    } finally {
+      drainingAutoRef.current = false
+    }
+  }, [refresh, toast])
+
   useEffect(() => subscribeSyncedPrefs(() => {
     setFeedbackPrefsState(getFeedbackPrefs())
     setShibaoPrefsState(getShibaoPrefs())
+    void configureNativeAutoBook()
     void refresh()
-  }), [refresh])
+  }), [configureNativeAutoBook, refresh])
 
   useEffect(() => {
     repository.ensureBasics()
       .then(async () => { knownWipeEpoch.current = await repository.getLocalWipeEpoch() })
       .then(refresh)
+      .then(() => {
+        void configureNativeAutoBook()
+        void drainAutoBookkeeping()
+      })
       .then(() => cloudSync.init())
       .then(() => { if (cloudSync.getState().enabled) return refresh() })
       .catch((error: unknown) => setFailure(error instanceof Error ? error.message : '未知原因'))
-  }, [refresh])
+  }, [configureNativeAutoBook, drainAutoBookkeeping, refresh])
+
+  useEffect(() => {
+    let alive = true
+    let removeHandle: (() => Promise<void>) | undefined
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') void drainAutoBookkeeping()
+    }
+    document.addEventListener('visibilitychange', onVisible)
+    // 事件仅作唤醒信号，禁止直接按 event.item 入账，统一走 drainPending()
+    void AutoBookkeeping.addListener('notificationReceived', () => {
+      void drainAutoBookkeeping()
+    }).then((handle) => {
+      if (alive) removeHandle = () => handle.remove()
+      else void handle.remove()
+    }).catch(() => {})
+    return () => {
+      alive = false
+      document.removeEventListener('visibilitychange', onVisible)
+      if (removeHandle) void removeHandle()
+    }
+  }, [drainAutoBookkeeping])
 
   // 设过 PIN 的话，刷新或重新打开页面也要先解锁
   const initialized = useRef(false)

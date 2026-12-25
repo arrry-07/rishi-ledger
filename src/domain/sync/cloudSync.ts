@@ -287,6 +287,46 @@ export class CloudSyncClient {
     }, this.debounceMs)
   }
 
+  /** 在不触发仓库 onChange 的直写（如自动记账后台补分类）完成后，持久化 pendingUpload 并调度防抖同步。 */
+  async schedule(expectedEpoch?: string): Promise<void> {
+    if (this.suppressChange) return
+    if (expectedEpoch !== undefined && await this.repo.localEpoch() !== expectedEpoch) return
+    const known = this.config
+    const active = known ?? await this.repo.getMeta<CloudSyncConfig>(CLOUD_SYNC_META_KEY)
+    if (!active?.enabled || !active.syncCode) return
+    if (expectedEpoch !== undefined && await this.repo.localEpoch() !== expectedEpoch) return
+    const nextConfig: CloudSyncConfig = { ...active, pendingUpload: true }
+    if (!await this.repo.updateCloudConnection(nextConfig.syncCode, nextConfig, expectedEpoch)) {
+      if (known && !await this.repo.getMeta<CloudSyncConfig>(CLOUD_SYNC_META_KEY)) {
+        this.forgetConnection(nextConfig.syncCode)
+      }
+      return
+    }
+    if (this.config && this.config.syncCode !== nextConfig.syncCode) return
+    const mergedConfig: CloudSyncConfig = {
+      ...nextConfig,
+      revision: Math.max(this.config?.revision ?? 0, nextConfig.revision ?? 0) || null
+    }
+    this.config = mergedConfig
+    this.setState({
+      enabled: true,
+      syncCode: mergedConfig.syncCode,
+      revision: mergedConfig.revision,
+      lastSyncedAt: mergedConfig.lastSyncedAt,
+      pendingChanges: true,
+      statusText: this.state.phase === 'offline' ? '还没同步（离线）' : '有改动待同步'
+    })
+    if (this.inFlight) {
+      this.rerunNeeded = true
+      return
+    }
+    this.clearDebounce()
+    this.debounceTimer = setTimeout(() => {
+      this.debounceTimer = null
+      void this.syncNow()
+    }, this.debounceMs)
+  }
+
   private async commitConnection(
     config: CloudSyncConfig,
     credentials: SyncCredentials,

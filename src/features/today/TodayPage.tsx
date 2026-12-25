@@ -9,6 +9,7 @@ import { ConfirmDrawer, MoodPicker, Rolling } from '../../components/ui'
 import { useSaveLock } from '../../components/useLocalDraft'
 import { db } from '../../db/database'
 import { LedgerRuleError, repository, snapshotEpoch, snapshotSyncCode } from '../../db/repository'
+import { autoBookkeepingProcessor, PAYMENT_PLATFORMS, type PendingAutoBookEntry } from '../../domain/autoBookkeeping'
 import { recurringToTransaction, type DueRule } from '../../domain/recurring/scheduler'
 import { findHistoricalEcho } from '../../domain/report/echoes'
 import { backupAlert } from '../../lib/backup'
@@ -111,6 +112,142 @@ function Past({ date, onPick }: { date: string; onPick: (date: string) => void }
   </Card>
 }
 
+function platformName(platformId: string): string {
+  return Object.values(PAYMENT_PLATFORMS).find((item) => item.id === platformId)?.name ?? platformId
+}
+
+function AutoBookPendingCard() {
+  const { snapshot, refresh, toast } = useApp()
+  const [items, setItems] = useState<PendingAutoBookEntry[]>([])
+  const [busyId, setBusyId] = useState<string | null>(null)
+  const [errors, setErrors] = useState<Record<string, string>>({})
+  const mountedRef = useRef(true)
+  useEffect(() => {
+    mountedRef.current = true
+    return () => { mountedRef.current = false }
+  }, [])
+
+  useEffect(() => {
+    let alive = true
+    void autoBookkeepingProcessor.getPending().then((list) => {
+      if (alive) setItems(list)
+    }).catch(() => {})
+    return () => { alive = false }
+  }, [snapshot])
+
+  if (!items.length) return null
+
+  const approve = async (item: PendingAutoBookEntry) => {
+    if (busyId) return
+    const expectedEpoch = snapshotEpoch(snapshot)
+    setBusyId(item.id)
+    setErrors((prev) => {
+      if (!(item.id in prev)) return prev
+      const next = { ...prev }
+      delete next[item.id]
+      return next
+    })
+    try {
+      const tx = await autoBookkeepingProcessor.approvePending(item.id, expectedEpoch)
+      const latest = await autoBookkeepingProcessor.getPending()
+      if (!mountedRef.current) return
+      setItems(latest)
+      if (tx) {
+        await refresh()
+        toast('已确认入账', true)
+      } else if (latest.some((row) => row.id === item.id)) {
+        const msg = `缺少对应账户（${item.accountName}）或分类（${item.categoryName || '未分类'}），已保留该项，请先去设置补充`
+        setErrors((prev) => ({ ...prev, [item.id]: msg }))
+        toast(msg)
+      } else {
+        await refresh()
+        toast('已存在相同账目，已跳过重复项')
+      }
+    } catch (error) {
+      if (!mountedRef.current) return
+      if (error instanceof LedgerRuleError && error.code === 'stale_epoch') {
+        await refresh()
+        const latest = await autoBookkeepingProcessor.getPending().catch(() => [])
+        if (mountedRef.current) {
+          setItems(latest)
+          setErrors({})
+          toast('账本已在别处更换，请刷新后重试')
+        }
+        return
+      }
+      const msg = error instanceof Error ? error.message : '确认入账失败，已保留该项'
+      setErrors((prev) => ({ ...prev, [item.id]: msg }))
+      toast(msg)
+    } finally {
+      if (mountedRef.current) setBusyId(null)
+    }
+  }
+
+  const dismiss = async (item: PendingAutoBookEntry) => {
+    if (busyId) return
+    const expectedEpoch = snapshotEpoch(snapshot)
+    setBusyId(item.id)
+    try {
+      await autoBookkeepingProcessor.dismissPending(item.id, expectedEpoch)
+      const latest = await autoBookkeepingProcessor.getPending()
+      if (!mountedRef.current) return
+      setItems(latest)
+      setErrors((prev) => {
+        if (!(item.id in prev)) return prev
+        const next = { ...prev }
+        delete next[item.id]
+        return next
+      })
+      await refresh()
+      toast('已忽略该条待确认通知')
+    } catch (error) {
+      if (!mountedRef.current) return
+      if (error instanceof LedgerRuleError && error.code === 'stale_epoch') {
+        await refresh()
+        const latest = await autoBookkeepingProcessor.getPending().catch(() => [])
+        if (mountedRef.current) {
+          setItems(latest)
+          setErrors({})
+          toast('账本已在别处更换，请刷新后重试')
+        }
+        return
+      }
+      toast(error instanceof Error ? error.message : '忽略失败，请重试')
+    } finally {
+      if (mountedRef.current) setBusyId(null)
+    }
+  }
+
+  return <Card className="autobook-queue" title="待确认自动记账" extra={<span className="mu sm">{qty(items.length, '条')}</span>}>
+    <div className="abq-list">
+      {items.map((item) => {
+        const busy = busyId === item.id
+        const err = errors[item.id]
+        const title = item.merchant || item.rawSummary || '未识别商户'
+        return <div className="abq-item" key={item.id}>
+          <div className="abq-main">
+            <div className="abq-top">
+              <span className="abq-tag">{platformName(item.platform)}</span>
+              <b className="abq-merchant">{title}</b>
+              <span className={`abq-amt num ${item.type === 'income' ? 'in' : ''}`}>
+                {item.type === 'income' ? '+' : '-'}{yuan(item.amountCents)}
+              </span>
+            </div>
+            <p className="abq-meta mu sm">
+              {item.date} {item.time} · {item.accountName} · {item.categoryName || '未分类'}
+            </p>
+            {err && <p className="abq-err msg bad" role="alert">{err}</p>}
+          </div>
+          <div className="abq-actions">
+            <Button small disabled={busy} onClick={() => void dismiss(item)}>忽略</Button>
+            <Button small kind="pri" disabled={busy} onClick={() => void approve(item)}>确认入账</Button>
+          </div>
+        </div>
+      })}
+    </div>
+  </Card>
+}
+
 export function TodayPage({ date, setDate }: { date: string; setDate: (date: string) => void }) {
   const { snapshot, ix, refresh, toast, go, syncState } = useApp()
   const today = todayISO()
@@ -201,6 +338,7 @@ export function TodayPage({ date, setDate }: { date: string; setDate: (date: str
       <Notices isToday={isToday} drafts={otherDrafts} onDraft={setDate} />
       <ComposerCard c={composer} placeholder={`${isToday ? '今天' : '这一天'}花了什么、遇到什么，写在一起就行。也可以问：本月餐饮花了多少`} />
       <QueryAnswer c={composer} />
+      <AutoBookPendingCard />
       <Rows scope={date} className="day" data-slip>
         {journals.length > 0 && <Grow id="notes"><Card className="list" title="记事"><Rows scope={date} className="rows">{journals.map((item) => <Grow key={item.id} id={item.id}><JournalRow item={item} fresh={fresh.includes(item.id)} /></Grow>)}</Rows></Card></Grow>}
         <Card className="list" title={`${isToday ? '今天' : '这天'}的账`} extra={items.length > 0 && <Rolling key={date} cents={spent} className="spent" format={(cents) => `¥${listAmount(cents)}`} />}>

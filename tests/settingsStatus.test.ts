@@ -17,8 +17,8 @@ const withMeta = (key: string, value: unknown): LedgerSnapshot => ({ ...demo, me
 const ownTx = (date: string): Transaction => ({ id: `own-${date}`, date, time: '08:00', type: 'expense', amountCents: 100, categoryId: 'cat-food', accountId: 'account-wechat', note: 'test', tags: [], worthy: false, source: 'manual', updatedAt: 1, deletedAt: null })
 
 describe('设置目录', () => {
-  it('十四项，地址不重复，每项都有当前状态', () => {
-    expect(SECTIONS.map((item) => item.id)).toEqual(['budget', 'accounts', 'repeat', 'read', 'backup', 'bin', 'sync', 'move', 'import', 'look', 'lock', 'keys', 'about', 'reset'])
+  it('十五项，地址不重复，每项都有当前状态', () => {
+    expect(SECTIONS.map((item) => item.id)).toEqual(['budget', 'accounts', 'repeat', 'read', 'autobook', 'backup', 'bin', 'sync', 'move', 'import', 'look', 'lock', 'keys', 'about', 'reset'])
     for (const item of SECTIONS) expect(status(item.id).text, item.name).not.toBe('')
     expect(sectionOf('没有这项')).toBeUndefined()
   })

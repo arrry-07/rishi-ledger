@@ -16,16 +16,16 @@ describe('剪纸图标', () => {
     expect(icons.every((name) => shape(name).length > 20)).toBe(true)
     expect(new Set(icons.map((name) => shape(name))).size).toBe(10)
   })
-  it('设置十四项、六个导航和五种账户各有图标，画出来互不相同', () => {
+  it('设置十五项、六个导航和五种账户各有图标，画出来互不相同', () => {
     const kinds = (['wechat', 'alipay', 'bank', 'cash', 'other'] as const).map((kind) => accountLook(kind).icon)
     for (const icons of [SECTIONS.map((item) => item.icon), [...ROUTES] as IconName[], kinds]) {
       expect(icons.every((name) => shape(name).length > 20)).toBe(true)
       expect(new Set(icons.map((name) => shape(name))).size).toBe(icons.length)
     }
-    expect(SECTIONS).toHaveLength(14)
+    expect(SECTIONS).toHaveLength(15)
     // 分类和设置放在一起也不撞
     const all = [...new Set([...Object.values(CATEGORY_LOOKS).map((item) => item.icon), ...SECTIONS.map((item) => item.icon)])]
-    expect(new Set(all.map((name) => shape(name))).size).toBe(24)
+    expect(new Set(all.map((name) => shape(name))).size).toBe(25)
   })
   it('剪影是实心镂空，不描边；小尺寸省掉细刻线，主形还在', () => {
     for (const name of [...Object.values(CATEGORY_LOOKS), ...SECTIONS].map((item) => item.icon)) {
