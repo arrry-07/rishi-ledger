@@ -115,11 +115,26 @@ describe('解析方式', () => {
     expect(spy.mock.calls.map(([, init]) => JSON.parse(String(init.body)).reasoning_effort)).toEqual(['none', 'high', undefined])
   })
 
-  it('自带 Key 直连填的地址', async () => {
+  it('自带 Key 的文字识别和测试连接走 /api/ai/chat 转发，读图保持直连', async () => {
     const spy = mock(() => reply({ kind: 'entry', transactions: [], journals: [{ title: '散步' }] }))
     await parseWithAIFallback('散步', custom, context)
-    expect(spy.mock.calls[0][0]).toBe('https://api.example.com/v1/chat/completions')
-    expect(spy.mock.calls[0][1].headers).toMatchObject({ Authorization: 'Bearer k' })
+    expect(spy.mock.calls[0][0]).toBe('/api/ai/chat')
+    expect(spy.mock.calls[0][1].headers).toMatchObject({ Authorization: 'Bearer k', 'X-AI-Base': 'https://api.example.com/v1' })
+
+    const conn = await testAIConnection({ ...custom, apiKey: '  k  ' })
+    expect(conn.ok).toBe(true)
+    expect(spy.mock.calls[1][0]).toBe('/api/ai/chat')
+    expect(spy.mock.calls[1][1].headers).toMatchObject({ Authorization: 'Bearer k', 'X-AI-Base': 'https://api.example.com/v1' })
+
+    expect(routeFor(custom, undefined, true)).toMatchObject({ url: 'https://api.example.com/v1/chat/completions' })
+    expect(routeFor(custom, undefined, true)?.headers).not.toHaveProperty('X-AI-Base')
+  })
+
+  it('自带 Key 没有转发服务时提示清楚', async () => {
+    mock(() => new Response('<html>', { headers: { 'content-type': 'text/html' } }))
+    const answer = await parseWithAIFallback('午餐26元', custom, context)
+    expect(answer.usedFallback).toBe(true)
+    expect(answer.error).toContain('没有转发服务')
   })
 
   it.each([

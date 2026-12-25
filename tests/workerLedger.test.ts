@@ -63,7 +63,7 @@ describe('Cloudflare Worker /api/ledger', () => {
     expect(res.body).toBeNull()
     expect(res.headers.get('Access-Control-Allow-Origin')).toBe(Origin)
     expect(res.headers.get('Access-Control-Allow-Methods')).toBe('GET, POST, PUT, DELETE, OPTIONS')
-    expect(res.headers.get('Access-Control-Allow-Headers')).toBe('Authorization, Content-Type, If-Match, If-None-Match, X-Setup-Code')
+    expect(res.headers.get('Access-Control-Allow-Headers')).toBe('Authorization, Content-Type, If-Match, If-None-Match, X-Setup-Code, X-AI-Base')
     expect(res.headers.get('Access-Control-Max-Age')).toBe('86400')
     expect(res.headers.get('Vary')).toBe('Origin')
   })

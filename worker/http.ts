@@ -12,7 +12,7 @@ export function withNativeCors(response: Response, origin: string, preflight: bo
   headers.append('Vary', 'Origin')
   if (preflight) {
     headers.set('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS')
-    headers.set('Access-Control-Allow-Headers', 'Authorization, Content-Type, If-Match, If-None-Match, X-Setup-Code')
+    headers.set('Access-Control-Allow-Headers', 'Authorization, Content-Type, If-Match, If-None-Match, X-Setup-Code, X-AI-Base')
     headers.set('Access-Control-Max-Age', '86400')
   } else {
     headers.set('Access-Control-Expose-Headers', 'ETag, X-Server-Time, Retry-After')

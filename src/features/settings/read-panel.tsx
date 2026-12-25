@@ -33,7 +33,7 @@ const MODES: ReadonlyArray<readonly [ParseMode, string, string]> = [
   ['zhipu', '智谱', '免费，更懂「AA 了 120 我出一半」。点「记下」时那段话、点「读取图片」时图片和文字会发给智谱，由本站转发，不保存。没填 Key 就一直用本地规则。'],
   ['rules', '本地规则', '不联网，什么都不发，边写边列。绕一点的说法会请你核对。'],
   ['local', '本机接口', '转发到这台电脑上的模型服务。要用 npm run dev 或 npm run preview 打开页面才能转发。'],
-  ['custom', '自己的 Key', '接任何兼容 OpenAI 格式、允许浏览器直连的接口。那段话会发给你填的接口。']
+  ['custom', '自己的 Key', '接任何兼容 OpenAI 格式的 HTTPS 接口。测试和文字识别经本站转发，不保存内容和 Key；读图仍由浏览器直连。']
 ]
 const PRESET_NOTE: Record<LocalPreset, string> = {
   magpie: '用这台电脑上 Magpie 里的 DeepSeek，不用填 Key。DeepSeek 在云端运行，那段话会由 Magpie 发出去。',

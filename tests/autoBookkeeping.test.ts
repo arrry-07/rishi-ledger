@@ -273,7 +273,8 @@ describe('automatic booking processor', () => {
     expect(result).toMatchObject({ posted: 2, skipped: 1 })
     expect(await database.transactions.get(id)).toMatchObject({ categoryId: 'cat-other' })
     await vi.waitFor(() => expect(fetcher).toHaveBeenCalledOnce())
-    expect(fetcher).toHaveBeenCalledWith('https://example.invalid/v1/chat/completions', expect.objectContaining({
+    expect(fetcher).toHaveBeenCalledWith('/api/ai/chat', expect.objectContaining({
+      headers: expect.objectContaining({ 'X-AI-Base': 'https://example.invalid/v1' }),
       body: expect.not.stringContaining('18.50')
     }))
     reply(Response.json({ choices: [{ message: { content: '餐饮' } }] }))

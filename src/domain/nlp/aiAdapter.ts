@@ -58,8 +58,8 @@ export const OFFLINE: Endpoint = { baseUrl: '', model: '', apiKey: '', effort: '
 export const OFFLINE_EFFORTS = [['', '不指定'], ['none', '关'], ['low', '低'], ['medium', '中'], ['high', '高']] as const
 /** 免费的 glm-4.7-flash 读文字，glm-4.6v-flash 读图。 */
 export const ZHIPU: ZhipuConfig = { apiKey: '', model: 'glm-4.7-flash', imageModel: 'glm-4.6v-flash' }
-/** 网页和原生壳都经 Worker 转发，避免直连智谱时被 CORS 拦截。 */
-const ZHIPU_URL = apiUrl('/api/ai/chat')
+/** 网页和原生壳都经 Worker 转发，避免直连智谱或未开跨域的自定义接口时被 CORS 拦截。 */
+const RELAY_URL = apiUrl('/api/ai/chat')
 export const EMPTY_CONFIG: AIConfig = { baseUrl: '', model: '', apiKey: '', enabled: false, mode: 'zhipu', preset: 'magpie', local: MAGPIE, offline: OFFLINE, zhipu: ZHIPU }
 
 /** 还没保存过配置时默认用智谱；已保存的选择不改。 */
@@ -87,7 +87,7 @@ const legacyNames: Record<AIProviderKind, string> = {
 function legacyProfile(config: AIConfig, providerKind: AIProviderKind): AIProfile {
   let endpoint: Endpoint
   switch (providerKind) {
-    case 'zhipu': endpoint = { baseUrl: ZHIPU_URL, ...ZHIPU, ...config.zhipu }; break
+    case 'zhipu': endpoint = { baseUrl: RELAY_URL, ...ZHIPU, ...config.zhipu }; break
     case 'local_magpie': endpoint = { ...MAGPIE, ...config.local }; break
     case 'local_model': endpoint = { ...OFFLINE, ...config.offline }; break
     case 'rules': endpoint = OFFLINE; break
@@ -229,7 +229,7 @@ export interface AIResponse {
   error?: string
 }
 
-interface Route { url: string; headers: Record<string, string>; model: string; timeoutMs: number; effort?: string; plain?: boolean; zhipu?: boolean }
+interface Route { url: string; headers: Record<string, string>; model: string; timeoutMs: number; effort?: string; plain?: boolean; zhipu?: boolean; relay?: boolean }
 
 /** image：读图用图片模型，其余用文字模型（目前只有智谱分两个）。 */
 export function routeFor(config: AIConfig | undefined, mode?: ParseMode, image = false): Route | undefined {
@@ -246,17 +246,19 @@ export function routeFor(config: AIConfig | undefined, mode?: ParseMode, image =
     const point = zhipuPoint(config)
     const key = point.apiKey.trim()
     if (!key) return undefined
-    return { url: ZHIPU_URL, headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` }, model: image ? point.imageModel : point.model, timeoutMs: 30_000, zhipu: true }
+    return { url: RELAY_URL, headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` }, model: image ? point.imageModel : point.model, timeoutMs: 30_000, zhipu: true }
   }
   const point = mode === 'local' ? localPoint(config) : config
-  if (mode === 'rules' || !point?.baseUrl || !point.model || mode === 'custom' && !point.apiKey) return undefined
+  if (mode === 'rules' || !point?.baseUrl || !point.model || mode === 'custom' && !point.apiKey.trim()) return undefined
   const trimmed = point.baseUrl.trim().replace(/\/+$/, '')
   const base = /\/v\d+$/.test(trimmed) ? trimmed : `${trimmed}/v1`
   const headers: Record<string, string> = { 'Content-Type': 'application/json' }
-  const key = mode === 'local' ? point.apiKey.trim() : point.apiKey
+  const key = point.apiKey.trim()
   if (key) headers.Authorization = `Bearer ${key}`
   // 本机接口没有 CORS 头，交给 vite.local-api.ts 转发。本地模型第一次要先载入，多等一会儿
   if (mode === 'local') return { url: '/local-api/chat/completions', headers: { ...headers, 'X-Local-Api-Base': base }, model: point.model.trim(), timeoutMs: config?.preset === 'model' ? 90_000 : 30_000, effort: point.effort || undefined, plain: config?.preset === 'model' }
+  // 自定义接口的测试连接和文字识别走本站 /api/ai/chat 转发，避免目标接口没开 CORS 被拦；读图保持原行为。
+  if (!image) return { url: RELAY_URL, headers: { ...headers, 'X-AI-Base': base }, model: point.model.trim(), timeoutMs: 20_000, relay: true }
   return { url: `${base}/chat/completions`, headers, model: point.model.trim(), timeoutMs: 20_000 }
 }
 
@@ -269,6 +271,7 @@ class HttpError extends Error {
 
 const NO_RELAY = '这个页面没有本机转发，请用 npm run dev 或 npm run preview 打开'
 const NO_ZHIPU_RELAY = '这个页面没有智谱转发，请用线上地址、npm run dev 或 npm run preview 打开'
+const NO_CUSTOM_RELAY = '这个页面没有转发服务，请用线上地址、npm run dev 或 npm run preview 打开'
 /** 智谱免费档并发很低，429 等一下再试一次。 */
 const ZHIPU_RETRY_MS = 1500
 
@@ -323,10 +326,10 @@ export async function chat(route: Route, body: Record<string, unknown>, timeoutM
         if (response.status === 429) throw new HttpError('接口返回 429，免费模型现在繁忙或达到限速，过一会儿再试', 429, code)
         if (response.status === 401) throw new HttpError('接口返回 401，智谱 API Key 不对或已失效，到「设置 → 识别方式」检查一下', 401, code)
       }
-      if ([404, 405].includes(response.status) && route.url.startsWith('/') && !isJson) throw new Error(NO_RELAY)
+      if ([404, 405].includes(response.status) && route.url.startsWith('/') && !isJson) throw new Error(route.relay ? NO_CUSTOM_RELAY : NO_RELAY)
       throw new HttpError(detail ? `接口返回 ${response.status}，${detail.slice(0, 80)}` : `接口返回 ${response.status}`, response.status, code)
     }
-    if (!isJson) throw new Error(route.zhipu ? NO_ZHIPU_RELAY : route.url.startsWith('/') ? NO_RELAY : '接口返回的不是 JSON')
+    if (!isJson) throw new Error(route.zhipu ? NO_ZHIPU_RELAY : route.relay ? NO_CUSTOM_RELAY : route.url.startsWith('/') ? NO_RELAY : '接口返回的不是 JSON')
     const payload = await response.json() as { choices?: Array<{ message?: { content?: unknown; reasoning_content?: unknown } }> }
     const message = payload?.choices?.[0]?.message
     const content = phrase(message?.content) || (wantsJson ? misplacedJson(message?.reasoning_content) : '')

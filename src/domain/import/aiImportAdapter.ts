@@ -166,7 +166,7 @@ export async function classifyMerchants(candidates: ImportCandidate[], options: 
 }
 
 function isInterfaceFailure(error: unknown): error is Error {
-  return error instanceof Error && ('status' in error || /连不上接口|没有回应|没有(?:本机|智谱)转发|接口(?:返回的|没有返回)/.test(error.message))
+  return error instanceof Error && ('status' in error || /连不上接口|没有回应|没有(?:本机|智谱)转发|没有转发服务|接口(?:返回的|没有返回)/.test(error.message))
 }
 
 /** 顺序请求，避免免费接口并发限速。后续页失败时，明确提示只完成了部分识别。 */

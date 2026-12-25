@@ -118,7 +118,7 @@ it('同步带 profiles 的配置后，旧设置页仍能保存端点并切到本
   const edited: AIConfig = {
     ...synced, baseUrl: 'https://edited.example.test', model: 'new-model', apiKey: 'edited-fixture', effort: 'high'
   }
-  expect.soft(routeFor(edited)).toMatchObject({ url: 'https://edited.example.test/v1/chat/completions', model: 'new-model', effort: 'high' })
+  expect.soft(routeFor(edited)).toMatchObject({ url: '/api/ai/chat', model: 'new-model', effort: 'high', headers: { 'X-AI-Base': 'https://edited.example.test/v1' } })
   await b.repo.setMeta('aiConfig', edited)
   const saved = (await b.repo.getMeta<AIConfig>('aiConfig'))!
   expect.soft(getActiveAIProfile(saved)).toMatchObject({ baseUrl: edited.baseUrl, model: edited.model, apiKey: edited.apiKey })

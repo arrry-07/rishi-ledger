@@ -233,6 +233,95 @@ describe('智谱转发规则', () => {
     expect(JSON.parse(text)).toEqual({ error: { message: expect.any(String) } })
   })
 
+  it('自定义接口通过 X-AI-Base 转发到目标 /chat/completions，不透传 X-AI-Base/Cookie/Origin 且报错打码 Key', async () => {
+    const send = vi.fn<typeof fetch>(async () => new Response('bad ' + KEY, {
+      status: 401, headers: { 'Content-Type': 'text/plain' }
+    }))
+    const request = make(
+      { 'X-AI-Base': 'https://api.megaseek.dev/v1/', Cookie: 'sid=1', 'X-Forwarded-For': '1.2.3.4' },
+      BODY
+    )
+    const response = await relayAI(request, send)
+    expect(response.status).toBe(401)
+    expect(await response.text()).not.toContain(KEY)
+    expect(send).toHaveBeenCalledTimes(1)
+    const [url, init] = send.mock.calls[0]
+    expect(url).toBe('https://api.megaseek.dev/v1/chat/completions')
+    expect(init?.redirect).toBe('manual')
+    expect(Object.fromEntries(new Headers(init?.headers).entries())).toEqual({
+      authorization: `Bearer ${KEY}`,
+      'content-type': 'application/json'
+    })
+  })
+
+  it('自定义接口无 Key 返回 401，且文案不误报智谱', async () => {
+    const send = okSend()
+    const request = make({ 'X-AI-Base': 'https://api.megaseek.dev/v1' })
+    request.headers.delete('Authorization')
+    const response = await relayAI(request, send)
+    expect(response.status).toBe(401)
+    expect(await errorMessage(response)).toBe('缺少 API Key')
+    expect(send).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['空白头不回退到智谱', '', 400],
+    ['HTTP 非 HTTPS', 'http://api.megaseek.dev/v1', 400],
+    ['非法 URL', 'not-a-url', 400],
+    ['带凭据', 'https://user:pass@api.megaseek.dev/v1', 400],
+    ['带查询参数', 'https://api.megaseek.dev/v1?x=1', 400],
+    ['带片段', 'https://api.megaseek.dev/v1#frag', 400],
+    ['localhost', 'https://localhost/v1', 403],
+    ['localhost 尾点', 'https://localhost./v1', 403],
+    ['子域 localhost', 'https://sub.localhost/v1', 403],
+    ['127.0.0.1', 'https://127.0.0.1/v1', 403],
+    ['127.1 简写', 'https://127.1/v1', 403],
+    ['十进制 127.0.0.1', 'https://2130706433/v1', 403],
+    ['十六进制 127.0.0.1', 'https://0x7f000001/v1', 403],
+    ['0.0.0.0', 'https://0.0.0.0/v1', 403],
+    ['10.0.0.1', 'https://10.0.0.1/v1', 403],
+    ['100.64.0.1 CGNAT', 'https://100.64.0.1/v1', 403],
+    ['169.254.169.254 元数据', 'https://169.254.169.254/v1', 403],
+    ['172.16.0.1', 'https://172.16.0.1/v1', 403],
+    ['192.168.1.1', 'https://192.168.1.1/v1', 403],
+    ['IPv6 ::1', 'https://[::1]/v1', 403],
+    ['IPv4-mapped IPv6 loopback', 'https://[::ffff:127.0.0.1]/v1', 403],
+    ['IPv4-mapped IPv6 metadata', 'https://[::ffff:169.254.169.254]/v1', 403],
+    ['NAT64 loopback', 'https://[64:ff9b::127.0.0.1]/v1', 403],
+    ['6to4 private', 'https://[2002:c0a8:0101::]/v1', 403],
+    ['IPv6 ULA', 'https://[fc00::1]/v1', 403],
+    ['IPv6 link-local', 'https://[fe80::1]/v1', 403],
+    ['.internal 域名', 'https://metadata.google.internal/v1', 403],
+    ['.local 域名', 'https://printer.local/v1', 403],
+    ['单标签主机名', 'https://redis/v1', 403]
+  ])('拒绝不安全的 X-AI-Base（%s）', async (_, base, status) => {
+    const send = okSend()
+    const response = await relayAI(make({ 'X-AI-Base': base }), send)
+    expect(response.status).toBe(status)
+    expect(send).not.toHaveBeenCalled()
+  })
+
+  it('自定义接口连不上时返回 502 且不误报智谱', async () => {
+    const send = vi.fn<typeof fetch>(async () => { throw new TypeError(`connect refused ${KEY}`) })
+    const response = await relayAI(make({ 'X-AI-Base': 'https://api.megaseek.dev/v1' }), send)
+    expect(response.status).toBe(502)
+    const msg = await errorMessage(response)
+    expect(msg).not.toContain('智谱')
+    expect(msg).not.toContain(KEY)
+  })
+
+  it('自定义接口成功响应和状态码原样返回', async () => {
+    const payload = '{"id":"1","choices":[{"message":{"content":"ok"}}]}'
+    const send = vi.fn<typeof fetch>(async () => new Response(payload, {
+      status: 200,
+      headers: { 'Content-Type': 'application/json', 'Set-Cookie': 'a=b' }
+    }))
+    const response = await relayAI(make({ 'X-AI-Base': 'https://api.megaseek.dev/v1' }), send)
+    expect(response.status).toBe(200)
+    expect(await response.text()).toBe(payload)
+    expect(response.headers.get('Set-Cookie')).toBeNull()
+  })
+
   it('自己产生的错误都不含 Key 和请求正文', async () => {
     const response = await relayAI(make({ 'Content-Type': 'text/plain' }), okSend())
     const text = await response.text()
