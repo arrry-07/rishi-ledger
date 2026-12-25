@@ -1141,4 +1141,55 @@ describe('CloudSyncClient', () => {
     expect(a3.sync.getState().enabled).toBe(false)
     expect(a3.sync.getState().phase).toBe('disabled')
   })
+
+  it('schedule(expectedEpoch) 在 init() 前仍持久化 pendingUpload，且同码换代后旧 expectedEpoch 不污染新代', async () => {
+    const server = createServer()
+    const a = createDevice(server.fetch, { debounceMs: 60000 })
+    await a.repo.putTransaction(makeTx('tx-sched-1', '初始', 100))
+    const enabled = await a.sync.enableNew(SETUP_CODE)
+    const syncCode = enabled.syncCode!
+    const oldEpoch = await a.repo.localEpoch()
+
+    // 模拟重启后未调用 init() 的新客户端实例
+    const cold = new CloudSyncClient({
+      repository: a.repo,
+      fetch: server.fetch,
+      endpoint: 'https://rishi-ledger.example/api/ledger',
+      isOnline: () => false,
+      debounceMs: 60000
+    })
+    try {
+      await cold.schedule(oldEpoch)
+      const savedAfterCold = await a.repo.getMeta<{ enabled: boolean; pendingUpload: boolean; syncCode: string }>('cloudSync')
+      expect(savedAfterCold?.pendingUpload).toBe(true)
+      expect(cold.getState().pendingChanges).toBe(true)
+
+      // 模拟同码换代：另一页清空本机再用同一 syncCode 重连（localEpoch 推进）
+      const tabB = new LedgerRepository(a.database, new UndoStack())
+      const syncB = new CloudSyncClient({
+        repository: tabB,
+        fetch: server.fetch,
+        endpoint: 'https://rishi-ledger.example/api/ledger',
+        isOnline: () => true,
+        debounceMs: 60000
+      })
+      try {
+        await tabB.clearLedger({ mode: 'local' })
+        await syncB.connectExisting(syncCode)
+        // 先清掉新代的 pendingUpload
+        await tabB.updateCloudConnection(syncCode, { enabled: true, syncCode, revision: 1, lastSyncedAt: Date.now(), pendingUpload: false } as never)
+        const newEpoch = await tabB.localEpoch()
+        expect(newEpoch).not.toBe(oldEpoch)
+
+        // 旧代次 schedule 不得把新代次的 pendingUpload 改回 true
+        await cold.schedule(oldEpoch)
+        const afterStale = await a.repo.getMeta<{ pendingUpload: boolean }>('cloudSync')
+        expect(afterStale?.pendingUpload).toBe(false)
+      } finally {
+        syncB.dispose()
+      }
+    } finally {
+      cold.dispose()
+    }
+  })
 })

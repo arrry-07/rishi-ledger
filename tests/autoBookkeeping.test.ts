@@ -220,6 +220,41 @@ describe('automatic booking processor', () => {
     expect(await processor.approvePending(id)).toMatchObject({ accountId: 'wechat' })
   })
 
+  it('rejects approvePending, dismissPending, and revertImportBatch with a stale expectedEpoch', async () => {
+    const { database, repository, processor } = await setup({ enabled: true, mode: 'review', useAiEnrich: false })
+    expect(await processor.processNotifications([pay])).toMatchObject({ pending: 1 })
+    const [{ id }] = await processor.getPending()
+    await expect(processor.approvePending(id, 'stale-epoch')).rejects.toMatchObject({ code: 'stale_epoch' })
+    await expect(processor.dismissPending(id, 'stale-epoch')).rejects.toMatchObject({ code: 'stale_epoch' })
+    expect(await processor.getPending()).toHaveLength(1)
+    expect(await database.transactions.count()).toBe(0)
+
+    const currentEpoch = await repository.localEpoch()
+    await repository.setMeta(AUTO_BOOK_PREFS_KEY, normalizeAutoBookPrefs({ enabled: true, mode: 'auto', useAiEnrich: false }), { recordUndo: false })
+    const posted = await processor.processNotifications([unknown], currentEpoch)
+    expect(posted.batchId).toBeTruthy()
+    expect(await repository.revertImportBatch(posted.batchId!, { expectedEpoch: 'stale-epoch' })).toBe(false)
+    expect((await database.transactions.get(posted.postedIds[0]))?.deletedAt).toBeNull()
+    expect(await repository.revertImportBatch(posted.batchId!, { expectedEpoch: currentEpoch })).toBe(true)
+    expect((await database.transactions.get(posted.postedIds[0]))?.deletedAt).toEqual(expect.any(Number))
+  })
+
+  it('stamps importBatchId on auto-posted transactions so reverting and re-importing isolates batches', async () => {
+    const { database, repository, processor } = await setup({ enabled: true, mode: 'auto', useAiEnrich: false })
+    const first = await processor.processNotifications([pay])
+    const txId = first.postedIds[0]
+    expect((await database.transactions.get(txId))?.importBatchId).toBe(first.batchId)
+    expect(await repository.revertImportBatch(first.batchId!)).toBe(true)
+
+    const second = await processor.processNotifications([pay])
+    expect(second.batchId).not.toBe(first.batchId)
+    expect((await database.transactions.get(txId))?.importBatchId).toBe(second.batchId)
+
+    // Reverting the old batch must NOT delete the transaction revived by the new batch
+    await repository.revertImportBatch(first.batchId!)
+    expect((await database.transactions.get(txId))?.deletedAt).toBeNull()
+  })
+
   it('does not write a drained batch to a different ledger epoch', async () => {
     const { database, processor } = await setup()
     await expect(processor.processNotifications([pay], 'stale-epoch')).rejects.toThrow()

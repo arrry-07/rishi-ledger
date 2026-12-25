@@ -139,6 +139,7 @@ function AutoBookPendingCard() {
 
   const approve = async (item: PendingAutoBookEntry) => {
     if (busyId) return
+    const expectedEpoch = snapshotEpoch(snapshot)
     setBusyId(item.id)
     setErrors((prev) => {
       if (!(item.id in prev)) return prev
@@ -147,7 +148,7 @@ function AutoBookPendingCard() {
       return next
     })
     try {
-      const tx = await autoBookkeepingProcessor.approvePending(item.id)
+      const tx = await autoBookkeepingProcessor.approvePending(item.id, expectedEpoch)
       const latest = await autoBookkeepingProcessor.getPending()
       if (!mountedRef.current) return
       setItems(latest)
@@ -164,6 +165,16 @@ function AutoBookPendingCard() {
       }
     } catch (error) {
       if (!mountedRef.current) return
+      if (error instanceof LedgerRuleError && error.code === 'stale_epoch') {
+        await refresh()
+        const latest = await autoBookkeepingProcessor.getPending().catch(() => [])
+        if (mountedRef.current) {
+          setItems(latest)
+          setErrors({})
+          toast('账本已在别处更换，请刷新后重试')
+        }
+        return
+      }
       const msg = error instanceof Error ? error.message : '确认入账失败，已保留该项'
       setErrors((prev) => ({ ...prev, [item.id]: msg }))
       toast(msg)
@@ -174,9 +185,10 @@ function AutoBookPendingCard() {
 
   const dismiss = async (item: PendingAutoBookEntry) => {
     if (busyId) return
+    const expectedEpoch = snapshotEpoch(snapshot)
     setBusyId(item.id)
     try {
-      await autoBookkeepingProcessor.dismissPending(item.id)
+      await autoBookkeepingProcessor.dismissPending(item.id, expectedEpoch)
       const latest = await autoBookkeepingProcessor.getPending()
       if (!mountedRef.current) return
       setItems(latest)
@@ -189,7 +201,18 @@ function AutoBookPendingCard() {
       await refresh()
       toast('已忽略该条待确认通知')
     } catch (error) {
-      if (mountedRef.current) toast(error instanceof Error ? error.message : '忽略失败，请重试')
+      if (!mountedRef.current) return
+      if (error instanceof LedgerRuleError && error.code === 'stale_epoch') {
+        await refresh()
+        const latest = await autoBookkeepingProcessor.getPending().catch(() => [])
+        if (mountedRef.current) {
+          setItems(latest)
+          setErrors({})
+          toast('账本已在别处更换，请刷新后重试')
+        }
+        return
+      }
+      toast(error instanceof Error ? error.message : '忽略失败，请重试')
     } finally {
       if (mountedRef.current) setBusyId(null)
     }

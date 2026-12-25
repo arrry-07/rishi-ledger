@@ -1599,10 +1599,11 @@ export class LedgerRepository {
     return transactions.length + journals.length
   }
 
-  async revertImportBatch(batchId: string): Promise<void> {
+  async revertImportBatch(batchId: string, options?: { expectedEpoch?: string }): Promise<boolean> {
     await this.ready()
     const reverted = await this.database.transaction('rw', [this.database.transactions, this.database.journalEntries, this.database.meta], async () => {
       const epoch = await this.readEpochInTx()
+      if (options?.expectedEpoch !== undefined && epoch !== options.expectedEpoch) return undefined
       const meta = await this.database.meta.get(`batch:${batchId}`)
       const value = meta?.value as { transactionIds?: string[]; journalIds?: string[] } | undefined
       if (!value) return undefined
@@ -1611,13 +1612,13 @@ export class LedgerRepository {
       const previousTransactions = (await this.database.transactions.bulkGet(txIds)).filter((item): item is Transaction =>
         Boolean(item && !item.deletedAt && (!item.importBatchId || item.importBatchId === batchId)))
       const previousJournals = (await this.database.journalEntries.bulkGet(journalIds)).filter((item): item is JournalEntry => Boolean(item && !item.deletedAt))
-      if (!previousTransactions.length && !previousJournals.length) return
+      if (!previousTransactions.length && !previousJournals.length) return undefined
       const stamp = nextStamp(...previousTransactions.map((item) => item.updatedAt), ...previousJournals.map((item) => item.updatedAt))
       await this.database.transactions.bulkPut(previousTransactions.map((item) => ({ ...item, deletedAt: stamp, updatedAt: stamp })))
       await this.database.journalEntries.bulkPut(previousJournals.map((item) => ({ ...item, deletedAt: stamp, updatedAt: stamp })))
       return { previousTransactions, previousJournals, stamp, epoch }
     })
-    if (!reverted) return
+    if (!reverted) return false
     this.stack.push({
       epoch: reverted.epoch,
       label: '导入批次已撤销',
@@ -1642,6 +1643,7 @@ export class LedgerRepository {
       }
     })
     this.notifyChanged()
+    return true
   }
 
   async softDeleteTransaction(id: string, options?: DeleteRecordOptions): Promise<void> {

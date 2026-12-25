@@ -159,7 +159,9 @@ export function createAutoBookkeepingProcessor(database: FolioDB = db, ledger = 
       skipped += pendingIds.size - pending
       if (pending || originalPending.length > PENDING_LIMIT) await writePending(retained, epoch)
       const batchId = batch.length ? `auto-notify-${crypto.randomUUID()}` : null
-      if (batchId) await ledger.putBatch(batch, [], batchId, [], undefined, { expectedEpoch: epoch })
+      if (batchId) {
+        await ledger.putBatch(batch.map(tx => ({ ...tx, importBatchId: batchId })), [], batchId, [], undefined, { expectedEpoch: epoch })
+      }
       const postedTargets = targets.filter(target => target.expectedUpdatedAt !== undefined)
       const saved = await database.transactions.bulkGet(postedTargets.map(target => target.id))
       // putBatch advances the timestamp when reviving a previously deleted deterministic ID.
@@ -212,9 +214,10 @@ export function createAutoBookkeepingProcessor(database: FolioDB = db, ledger = 
     }
   }
 
-  async function approvePending(id: string): Promise<Transaction | null> {
+  async function approvePending(id: string, expectedEpoch?: string): Promise<Transaction | null> {
     return database.transaction('rw', database.tables, async () => {
       const epoch = await ledger.localEpoch()
+      if (expectedEpoch !== undefined && epoch !== expectedEpoch) throw new LedgerRuleError('stale_epoch')
       const queue = await pendingQueue()
       const item = queue.find(row => row.id === id)
       if (!item) return null
@@ -228,9 +231,10 @@ export function createAutoBookkeepingProcessor(database: FolioDB = db, ledger = 
     })
   }
 
-  async function dismissPending(id: string): Promise<boolean> {
+  async function dismissPending(id: string, expectedEpoch?: string): Promise<boolean> {
     return database.transaction('rw', database.meta, async () => {
       const epoch = await ledger.localEpoch()
+      if (expectedEpoch !== undefined && epoch !== expectedEpoch) throw new LedgerRuleError('stale_epoch')
       const queue = await pendingQueue()
       const remaining = queue.filter(row => row.id !== id)
       if (remaining.length === queue.length) return false

@@ -114,7 +114,6 @@ export default function App() {
   const mountedRef = useRef(true)
   const drainingAutoRef = useRef(false)
   const drainAgainRef = useRef(false)
-  const autoBatchMapRef = useRef(new WeakMap<UndoAction, string>())
   useEffect(() => {
     mountedRef.current = true
     return () => { mountedRef.current = false }
@@ -179,19 +178,29 @@ export default function App() {
         if (!mountedRef.current) break
         const expectedEpoch = await repository.localEpoch()
         const wipe = wipeEpoch.current
-        const { items } = await AutoBookkeeping.drainPending()
+        let items: Awaited<ReturnType<typeof AutoBookkeeping.drainPending>>['items']
+        try {
+          items = (await AutoBookkeeping.drainPending()).items
+        } catch {
+          console.warn('[auto-bookkeeping] 拉取待入账通知失败')
+          break
+        }
         if (!items.length || !mountedRef.current) continue
         try {
           const result = await autoBookkeepingProcessor.processNotifications(items, expectedEpoch)
           if (!mountedRef.current || wipeEpoch.current !== wipe) break
+          const batchUndoAction = result.posted > 0 && result.batchId ? undoStack.peek() : undefined
           if (result.posted > 0 || result.pending > 0) {
             await refresh()
             if (!mountedRef.current || wipeEpoch.current !== wipe) break
             if (result.posted > 0) {
-              const latestAction = result.batchId ? undoStack.peek() : undefined
-              if (latestAction && result.batchId) autoBatchMapRef.current.set(latestAction, result.batchId)
               const extra = result.pending > 0 ? `，另有 ${qty(result.pending, '条')}待确认` : ''
-              toast(`自动记账已入账 ${qty(result.posted, '笔')}${extra}`, Boolean(latestAction), true)
+              const next: Notice = {
+                id: ++noticeId.current,
+                message: `自动记账已入账 ${qty(result.posted, '笔')}${extra}`,
+                action: batchUndoAction
+              }
+              setNotice((current) => enqueueNotice(current, next, true))
             } else {
               toast(`有 ${qty(result.pending, '条')}自动记账待确认`, false, true)
             }
@@ -200,7 +209,9 @@ export default function App() {
             if (!mountedRef.current || wipeEpoch.current !== wipe) return
             if (await repository.localEpoch() !== expectedEpoch) return
             await refresh()
-            if (result.posted > 0) cloudSync.schedule()
+            if (!mountedRef.current || wipeEpoch.current !== wipe) return
+            if (await repository.localEpoch() !== expectedEpoch) return
+            if (result.posted > 0) await cloudSync.schedule(expectedEpoch)
           }).catch((error: unknown) => {
             console.warn('[auto-bookkeeping] 后台补分类失败', error)
           })
@@ -447,21 +458,6 @@ export default function App() {
   const undo = async (action: UndoAction) => {
     const epoch = wipeEpoch.current
     setNotice(null)
-    const batchId = autoBatchMapRef.current.get(action)
-    if (batchId) {
-      autoBatchMapRef.current.delete(action)
-      if (action.epoch && action.epoch !== await repository.localEpoch()) {
-        await refresh()
-        if (wipeEpoch.current === epoch) toast('账本已在别处更换，没能撤销')
-        return
-      }
-      await repository.revertImportBatch(batchId)
-      if (wipeEpoch.current !== epoch) return
-      await refresh()
-      if (wipeEpoch.current !== epoch) return
-      toast('已撤销')
-      return
-    }
     const done = await undoStack.undo(action)
     if (wipeEpoch.current !== epoch) return
     await refresh()

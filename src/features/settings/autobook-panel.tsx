@@ -3,7 +3,7 @@ import { useApp } from '../../app-context'
 import { Button, Card, Row } from '../../components/kit'
 import { TxRow } from '../../components/records'
 import { Seg } from '../../components/ui'
-import { repository, snapshotEpoch } from '../../db/repository'
+import { LedgerRuleError, repository, snapshotEpoch } from '../../db/repository'
 import {
   AUTO_BOOK_PREFS_KEY,
   autoBookkeepingProcessor,
@@ -59,6 +59,7 @@ export function AutoBookPanel() {
   const [saving, setSaving] = useState(false)
   const [saveMessage, setSaveMessage] = useState('')
   const seqRef = useRef(0)
+  const preserveMsgOnEpochRef = useRef(false)
 
   // 模拟测试 state
   const [simPackage, setSimPackage] = useState<string>('com.tencent.mm')
@@ -77,7 +78,13 @@ export function AutoBookPanel() {
       setPrefs(next)
       setKeywordsText(next.ignoreKeywords.join(', '))
       setKeywordsDirty(false)
-      setSaveMessage('')
+      setSimPreview(undefined)
+      if (preserveMsgOnEpochRef.current) {
+        preserveMsgOnEpochRef.current = false
+      } else {
+        setSaveMessage('')
+        setSimMessage('')
+      }
       return
     }
     setPrefs(next)
@@ -116,20 +123,19 @@ export function AutoBookPanel() {
       const next = normalizeAutoBookPrefs({ ...latest, ...patch, updatedAt: Date.now() })
       const ok = await repository.setMeta(AUTO_BOOK_PREFS_KEY, next, { expectedEpoch: epochRef.current, recordUndo: false })
       if (!ok) {
-        const [freshEpoch, freshRaw] = await Promise.all([
-          repository.localEpoch(),
-          repository.getMeta<AutoBookPrefs>(AUTO_BOOK_PREFS_KEY)
-        ])
-        epochRef.current = freshEpoch
+        const freshRaw = await repository.getMeta<AutoBookPrefs>(AUTO_BOOK_PREFS_KEY)
         const fresh = normalizeAutoBookPrefs(freshRaw)
         if (mountedRef.current) {
           setPrefs(fresh)
           setKeywordsText(fresh.ignoreKeywords.join(', '))
           setKeywordsDirty(false)
+          setSimPreview(undefined)
+          setSimMessage('')
           const msg = '账本已在别处更换，请重新确认自动记账设置'
           setSaveMessage(msg)
           toast(msg)
         }
+        preserveMsgOnEpochRef.current = true
         await refresh()
         return null
       }
@@ -215,13 +221,12 @@ export function AutoBookPanel() {
       return
     }
     setSimBusy(true)
+    const expectedEpoch = epochRef.current
     try {
       const item = buildSimulatedItem()
       const parsed = parsePaymentNotification(item, snapshot.categories, prefs.ignoreKeywords)
       setSimPreview(parsed)
-      const expectedEpoch = await repository.localEpoch()
-      const wipePromise = autoBookkeepingProcessor.processNotifications([item], expectedEpoch)
-      const result = await wipePromise
+      const result = await autoBookkeepingProcessor.processNotifications([item], expectedEpoch)
       await refresh()
       if (result.posted > 0) {
         setSimMessage(`已自动入账 ${qty(result.posted, '笔')}${result.pending > 0 ? `，另有 ${qty(result.pending, '条')}进入待确认` : ''}`)
@@ -236,11 +241,22 @@ export function AutoBookPanel() {
         if (!mountedRef.current) return
         if (await repository.localEpoch() !== expectedEpoch) return
         await refresh()
-        if (result.posted > 0) cloudSync.schedule()
+        if (!mountedRef.current) return
+        if (await repository.localEpoch() !== expectedEpoch) return
+        if (result.posted > 0) await cloudSync.schedule(expectedEpoch)
       }).catch((error: unknown) => {
         console.warn('[auto-bookkeeping] 模拟入账后台补分类失败', error)
       })
     } catch (error) {
+      if (error instanceof LedgerRuleError && error.code === 'stale_epoch') {
+        setKeywordsDirty(false)
+        setSimPreview(undefined)
+        setSimMessage('账本已在别处更换，本次模拟已取消')
+        toast('账本已在别处更换，本次模拟已取消')
+        preserveMsgOnEpochRef.current = true
+        await refresh()
+        return
+      }
       setSimMessage(error instanceof Error ? error.message : '模拟入账失败，请重试')
     } finally {
       if (mountedRef.current) setSimBusy(false)
@@ -255,13 +271,17 @@ export function AutoBookPanel() {
   }, [snapshot.transactions])
 
   const recentBatches = useMemo(() => {
-    const aliveIds = new Set(snapshot.transactions.filter((tx) => !tx.deletedAt).map((tx) => tx.id))
+    const liveById = new Map(snapshot.transactions.filter((tx) => !tx.deletedAt).map((tx) => [tx.id, tx]))
     return snapshot.meta
       .filter((row) => row.key.startsWith('batch:auto-notify-'))
       .map((row) => {
+        const batchId = row.key.slice('batch:'.length)
         const value = row.value as { transactionIds?: string[]; createdAt?: number } | undefined
-        const txIds = (value?.transactionIds ?? []).filter((id) => aliveIds.has(id))
-        return { batchId: row.key.slice('batch:'.length), count: txIds.length, createdAt: value?.createdAt ?? row.updatedAt }
+        const txIds = (value?.transactionIds ?? []).filter((id) => {
+          const tx = liveById.get(id)
+          return Boolean(tx && tx.importBatchId === batchId)
+        })
+        return { batchId, count: txIds.length, createdAt: value?.createdAt ?? row.updatedAt }
       })
       .filter((item) => item.count > 0)
       .sort((a, b) => b.createdAt - a.createdAt)
@@ -269,7 +289,15 @@ export function AutoBookPanel() {
   }, [snapshot.meta, snapshot.transactions])
 
   const revertBatch = async (batchId: string) => {
-    await repository.revertImportBatch(batchId)
+    const reverted = await repository.revertImportBatch(batchId, { expectedEpoch: epochRef.current })
+    if (!reverted) {
+      setKeywordsDirty(false)
+      setSimPreview(undefined)
+      setSimMessage('')
+      await refresh()
+      toast('账本已在别处更换，未撤销')
+      return
+    }
     await refresh()
     toast('已撤销这一批自动入账', true)
   }
@@ -330,7 +358,7 @@ export function AutoBookPanel() {
       </Row>
       <Row
         title="启用当前 API 异步补分类"
-        hint="仅发送清洗后商户摘要与分类名，不发金额、日期或原通知"
+        hint="只发商户摘要与分类名，不发金额、日期或原文"
       >
         <button
           type="button"
