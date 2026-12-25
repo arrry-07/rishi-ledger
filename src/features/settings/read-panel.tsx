@@ -102,6 +102,7 @@ export function ReadPanel() {
   const [adding, setAdding] = useState(false)
   const [newName, setNewName] = useState('')
   const [newKind, setNewKind] = useState<AIProviderKind>('openai_compatible')
+  const [autoSavedId, setAutoSavedId] = useState<string | null>(null)
   const seqRef = useRef(0)
 
   const knownKey = JSON.stringify(known ?? null)
@@ -112,6 +113,7 @@ export function ReadPanel() {
     seqRef.current += 1
     draftVerRef.current = {}
     setDrafts({})
+    setAutoSavedId(null)
     const next = normalizeAIConfig(known)
     setSaved(next)
     setConfig(next)
@@ -170,11 +172,22 @@ export function ReadPanel() {
   const fieldsDirty = Boolean(active && savedActive && active.id === savedActive.id && profileChanged(active, savedActive))
     || Boolean(active && !savedActive)
 
+  useEffect(() => {
+    if (!fieldsDirty) return
+    const onBeforeUnload = (event: BeforeUnloadEvent) => {
+      event.preventDefault()
+      event.returnValue = ''
+    }
+    window.addEventListener('beforeunload', onBeforeUnload)
+    return () => window.removeEventListener('beforeunload', onBeforeUnload)
+  }, [fieldsDirty])
+
   const editActive = (patch: Partial<AIProfile>) => {
     if (!active) return
     draftVerRef.current[active.id] = (draftVerRef.current[active.id] ?? 0) + 1
     const next: AIProfile = { ...active, ...patch }
     setDrafts((current) => ({ ...current, [active.id]: next }))
+    setAutoSavedId(null)
     setMessage('')
   }
 
@@ -263,6 +276,7 @@ export function ReadPanel() {
     if ((draftVerRef.current[saveId] ?? 0) === saveVer) {
       clearDraft(saveId)
     }
+    setAutoSavedId(null)
     if (seqRef.current === seq) {
       setMessage({
         zhipu: cleaned.apiKey ? '已保存。之后先问智谱，没回应就用本地规则。' : '已保存。还没填智谱 API Key，先用本地规则。',
@@ -326,10 +340,33 @@ export function ReadPanel() {
   const test = async () => {
     if (!active) return
     const seq = ++seqRef.current
+    const testId = active.id
+    const testVer = draftVerRef.current[testId] ?? 0
+    const wasDirty = fieldsDirty
     setMessage(offline ? '正在测试，第一次要等模型载入' : '正在测试')
     const temp = setActiveAIProfile(upsertAIProfile(config, active), active.id)
     const result = await testAIConnection(temp, mode)
-    if (seqRef.current === seq) setMessage(result.message)
+    if (seqRef.current !== seq) return
+    if (result.ok && wasDirty) {
+      const cleaned: AIProfile = {
+        ...active,
+        name: active.name.trim() || AI_PROVIDER_NAMES[active.providerKind],
+        baseUrl: active.baseUrl.trim(),
+        model: active.providerKind === 'zhipu' ? (active.model.trim() || ZHIPU.model) : active.model.trim(),
+        imageModel: active.providerKind === 'zhipu' ? (active.imageModel?.trim() || ZHIPU.imageModel) : active.imageModel?.trim(),
+        apiKey: active.apiKey.trim(),
+        updatedAt: Date.now()
+      }
+      const latest = normalizeAIConfig(await repository.getMeta<AIConfig>('aiConfig'))
+      const next = setActiveAIProfile(upsertAIProfile(latest, cleaned), cleaned.id)
+      const persisted = await persist(next, seq)
+      if (!persisted || seqRef.current !== seq) return
+      if ((draftVerRef.current[testId] ?? 0) === testVer) clearDraft(testId)
+      setAutoSavedId(testId)
+      setMessage('连接正常，已自动保存到本机，可以开始用了')
+      return
+    }
+    setMessage(result.message)
   }
 
   const nativeAndroid = isNativeAndroid()
@@ -388,7 +425,7 @@ export function ReadPanel() {
       </>}
       <div className="do-row">
         {fieldsDirty && <span className="mu sm unsaved">有改动还没保存</span>}
-        <Button kind="pri" disabled={!fieldsDirty || localUnavailable || !active} onClick={() => void save()}>保存</Button>
+        <Button kind="pri" disabled={(!fieldsDirty && autoSavedId !== active?.id) || localUnavailable || !active} onClick={() => void save()}>保存</Button>
         {active && mode !== 'rules' && <Button disabled={localUnavailable} onClick={() => void test()}>测试连接</Button>}
         {active && activeKind === 'zhipu' && <Button onClick={() => { editActive({ model: ZHIPU.model, imageModel: ZHIPU.imageModel }); setModels(true); setMessage('已换回默认模型，点「保存」生效。') }}>恢复默认模型</Button>}
         {active && mode === 'local' && <Button onClick={() => editActive(offline ? { baseUrl: OFFLINE.baseUrl, model: OFFLINE.model, apiKey: OFFLINE.apiKey, effort: OFFLINE.effort } : { baseUrl: MAGPIE.baseUrl, model: MAGPIE.model, apiKey: MAGPIE.apiKey, effort: MAGPIE.effort })}>{offline ? '清空' : '恢复默认'}</Button>}
