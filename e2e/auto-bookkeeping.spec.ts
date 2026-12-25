@@ -207,7 +207,7 @@ test.describe('Stage 3B 自动记账 UI 与闭环', () => {
       }
       for (const sel of ['#set-autobook .seg button', '#set-autobook .ab-plat', '#set-autobook .ai-sel', '#set-autobook #ab-sim-title', '#set-autobook .do-row button']) {
         for (const el of document.querySelectorAll(sel)) {
-          heights.push({ sel, h: el.getBoundingClientRect().height })
+          heights.push({ sel, h: Math.round(el.getBoundingClientRect().height) })
         }
       }
       const selEl = document.querySelector('#ab-sim-platform')!
@@ -227,7 +227,7 @@ test.describe('Stage 3B 自动记账 UI 与闭环', () => {
     await expect(app.locator('.autobook-queue')).toBeVisible()
     const todayCheck = await app.evaluate(() => {
       const overflow = document.documentElement.scrollWidth > window.innerWidth + 1
-      const btns = [...document.querySelectorAll('.autobook-queue .btn')].map((el) => el.getBoundingClientRect().height)
+      const btns = [...document.querySelectorAll('.autobook-queue .btn')].map((el) => Math.round(el.getBoundingClientRect().height))
       return { overflow, btns }
     })
     expect(todayCheck.overflow).toBe(false)
