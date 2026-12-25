@@ -1,5 +1,6 @@
 import type { CloudSyncPhase } from '../domain/sync/cloudSync'
 import type { FeedbackKind } from './feedback'
+import { persistBrowserPreference } from '../domain/sync/settingsSync'
 
 export interface ShibaoPrefs {
   visible: boolean
@@ -24,6 +25,7 @@ export function getShibaoPrefs(): ShibaoPrefs {
 export function setShibaoPrefs(patch: Partial<ShibaoPrefs>): ShibaoPrefs {
   const next = { ...getShibaoPrefs(), ...patch }
   localStorage.setItem(KEY, JSON.stringify(next))
+  persistBrowserPreference('pref:shibao', next)
   return next
 }
 

@@ -141,7 +141,7 @@ test.describe('设置', () => {
     await app.reload()
     await expect(card.getByLabel('接口地址')).toHaveValue('https://api.example.com/v1')
     await expect(card.getByLabel('模型名')).toHaveValue('my-model')
-    await expect(app.locator('#row-read')).toContainText('自己的 Key')
+    await expect(app.locator('#row-read')).toContainText('自己的接口')
   })
 
   test('没填 Key 时测试连接，直接说缺什么', async ({ app }) => {

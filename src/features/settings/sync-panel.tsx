@@ -1,11 +1,14 @@
 import { useEffect, useState } from 'react'
 import { useApp } from '../../app-context'
-import { Button, Card, Pick, Row } from '../../components/kit'
-import { ConfirmDrawer } from '../../components/ui'
-import { LedgerRuleError, snapshotEpoch } from '../../db/repository'
+import { Button, Card, FootBar, Pick, Row } from '../../components/kit'
+import { ConfirmDrawer, Drawer } from '../../components/ui'
+import { invalidateLocalDrafts } from '../../components/useLocalDraft'
+import { LedgerRuleError, snapshotEpoch, undoStack } from '../../db/repository'
+import { account as accountClient } from '../../domain/sync/account'
 import { cloudSync } from '../../domain/sync/cloudSync'
+import { getSyncApiKeysOption, setSyncApiKeysOption } from '../../domain/sync/settingsSync'
 import { dayLabel, toISO } from '../../lib/date'
-import { AccountEntry, AccountSetup, ChoiceCard, CodeShare, exclusive, RecoveryStep, useAccount, type AccountFlow } from './account-panel'
+import { AccountEntry, AccountSetup, ChoiceCard, CodeShare, exclusive, RecoveryStep, resetAccountFlow, useAccount, type AccountFlow } from './account-panel'
 import { Camera, reason, saveZip } from './shared'
 
 function formatSyncTime(timestamp: number): string {
@@ -90,12 +93,16 @@ function CodeWay({ busy, onStart }: { busy: boolean; onStart: () => void }) {
 function Synced({ flow }: { flow: AccountFlow }) {
   const { snapshot, syncState, refresh, toast } = useApp()
   const [busy, setBusy] = useState(false)
+  const [keyBusy, setKeyBusy] = useState(false)
   const [exporting, setExporting] = useState(false)
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null)
+  const [confirmLogout, setConfirmLogout] = useState(false)
+  const [confirmDisableKeys, setConfirmDisableKeys] = useState(false)
   const [message, setMessage] = useState('')
   const [manualSync, setManualSync] = useState(false)
   const [syncNotice, setSyncNotice] = useState('')
   const syncing = manualSync || syncState.phase === 'syncing'
+  const syncApiKeys = getSyncApiKeysOption(snapshot)
   const { username } = flow
   const none = username === null
 
@@ -120,13 +127,73 @@ function Synced({ flow }: { flow: AccountFlow }) {
     }
   }
 
-  const disconnect = async () => {
+  const toggleSyncApiKeys = async () => {
+    if (locked || keyBusy) return
+    if (syncApiKeys) {
+      setConfirmDisableKeys(true)
+      return
+    }
+    setKeyBusy(true)
+    setMessage('')
+    try {
+      await setSyncApiKeysOption(true)
+      await refresh()
+      toast('已开启 API Key 独立加密同步')
+    } catch (error) {
+      setMessage(reason(error, '没能开启 API Key 加密同步'))
+    } finally {
+      setKeyBusy(false)
+    }
+  }
+
+  const disableSyncApiKeys = async (clearRemote: boolean) => {
+    if (locked || keyBusy) return
+    setConfirmDisableKeys(false)
+    setKeyBusy(true)
+    setMessage('')
+    try {
+      await setSyncApiKeysOption(false, { clearRemote })
+      if (clearRemote && syncState.enabled) {
+        const synced = await cloudSync.syncNow()
+        await refresh()
+        if (synced.phase === 'idle' && !synced.pendingChanges && !synced.error) {
+          toast('已关闭并清除云端 API Key 密文')
+        } else {
+          const tip = '已关闭并标记清除，但暂未连上云端，联网同步后将自动清除'
+          setMessage(synced.error ? `${tip}（${synced.error}）` : tip)
+          toast(tip)
+        }
+      } else {
+        await refresh()
+        toast(clearRemote ? '已关闭并标记清除，下次开启同步时生效' : '已关闭 API Key 加密同步，云端旧密文保留')
+      }
+    } catch (error) {
+      setMessage(reason(error, '没能关闭 API Key 加密同步'))
+    } finally {
+      setKeyBusy(false)
+    }
+  }
+
+  const disconnect = async (clearLocal: boolean) => {
+    setConfirmLogout(false)
     setBusy(true)
     setMessage('')
     try {
-      await cloudSync.disconnect()
-      flow.clear()
-      toast(none ? '已断开同步，本地和云端数据都保留' : '已退出，这台的账目保留')
+      if (clearLocal) {
+        await accountClient.logout({ clearLocal: true })
+        resetAccountFlow()
+        invalidateLocalDrafts()
+        undoStack.clear()
+        await refresh()
+        toast(none ? '已断开并清除本机全部数据' : '已退出并清除本机全部数据')
+      } else {
+        await accountClient.logout()
+        flow.clear()
+        await refresh()
+        toast(none ? '已断开同步，本地和云端数据都保留' : '已退出，这台的账目保留')
+      }
+    } catch (error) {
+      setMessage(reason(error, clearLocal ? '清除本机数据失败，请稍后再试' : '退出失败，请稍后再试'))
     } finally {
       setBusy(false)
     }
@@ -134,7 +201,7 @@ function Synced({ flow }: { flow: AccountFlow }) {
 
   const what = none ? '云端加密账本' : username ? '云端加密账本和账号' : '云端加密账本（设过账号的话一起删）'
   const fine = syncState.phase === 'idle' || syncState.phase === 'syncing'
-  const locked = busy || exporting || manualSync || Boolean(flow.busy)
+  const locked = busy || keyBusy || exporting || manualSync || Boolean(flow.busy)
   const exportZip = async () => {
     if (locked) return
     const expectedEpoch = confirmDelete ?? snapshotEpoch(snapshot)
@@ -184,10 +251,50 @@ function Synced({ flow }: { flow: AccountFlow }) {
         title={username ? '忘记密码时靠它重设' : '在另一台设备填这串码'}
         hint={username ? '密码和恢复码都丢了，云端那份就打不开' : username === undefined ? '丢了就解不开云端那份。设过账号的话，它也是恢复码' : '丢了就解不开云端那份，记得抄下来'} />
     </Card>}
+    <Card title="账号级设置与 Key 同步">
+      <Row title="已随云同步自动同步" hint="外观、声震、拾宝、API 配置元信息与自动记账偏好会自动加密同步到云端（不含照片与 API Key）。" />
+      <Row
+        title="单独加密同步 API Key"
+        hint="默认关闭。开启后用独立 HKDF 派生 RSV1 加密同步，导出 ZIP、JSON 与二维码不含 Key。"
+      >
+        <button
+          type="button"
+          role="switch"
+          aria-label="单独加密同步 API Key"
+          aria-checked={syncApiKeys}
+          className={`sw ${syncApiKeys ? 'on' : ''}`}
+          disabled={locked}
+          onClick={() => void toggleSyncApiKeys()}
+        >
+          <i aria-hidden="true" />
+        </button>
+      </Row>
+    </Card>
     <Card>
-      <Row title={none ? '断开同步' : '退出'} hint={none ? '这台和云端的数据都保留' : '停止同步，这台的账目保留'}><Button disabled={locked} onClick={() => void disconnect()}>{none ? '断开' : '退出'}</Button></Row>
+      <Row title={none ? '断开同步' : '退出'} hint={none ? '可选仅断开或同时清除本机全部数据' : '可选仅退出或同时清除本机全部数据'}><Button disabled={locked} onClick={() => setConfirmLogout(true)}>{none ? '断开' : '退出'}</Button></Row>
       <Row title="删除云端账本" hint={none ? '云端的删掉并断开，这台的数据保留' : username ? '账号会一起删掉，这台的数据保留' : '设过账号的话会一起删掉，这台的数据保留'}><Button kind="danger" disabled={locked} onClick={() => setConfirmDelete(snapshotEpoch(snapshot))}>删除…</Button></Row>
     </Card>
+    {confirmDisableKeys && <Drawer title="关闭 API Key 加密同步？" inlineFeedback={false} onClose={() => { if (!locked) setConfirmDisableKeys(false) }}>
+      <div className="confirm-body">
+        <p className="mu">关闭后不再随云上传 API Key。你也可以同时清除云端已保存的 API Key 密文，本机已填的 Key 会保留。</p>
+      </div>
+      <FootBar>
+        <Button disabled={locked} onClick={() => setConfirmDisableKeys(false)}>取消</Button>
+        <Button disabled={locked} onClick={() => void disableSyncApiKeys(false)}>仅关闭</Button>
+        <Button kind="danger" disabled={locked} onClick={() => void disableSyncApiKeys(true)}>关闭并清除云端密文</Button>
+      </FootBar>
+    </Drawer>}
+    {confirmLogout && <Drawer title={none ? '断开同步？' : '退出账号？'} inlineFeedback={false} onClose={() => { if (!locked) setConfirmLogout(false) }}>
+      <div className="confirm-body">
+        <p className="mu">云端账本会保留。请选择如何处理这台设备上的本机数据：</p>
+        <p className="mu sm">「清除本机全部数据」会删掉这台的账本、草稿、API Key、PIN 与偏好设置。</p>
+      </div>
+      <FootBar>
+        <Button disabled={locked} onClick={() => setConfirmLogout(false)}>取消</Button>
+        <Button disabled={locked} onClick={() => void disconnect(false)}>{none ? '仅断开（保留本机）' : '仅退出（保留本机）'}</Button>
+        <Button kind="danger" disabled={locked} onClick={() => void disconnect(true)}>{none ? '断开并清除本机全部数据' : '退出并清除本机全部数据'}</Button>
+      </FootBar>
+    </Drawer>}
     {confirmDelete && <ConfirmDrawer title={`删除${what}？`} body={<p className="mu">会删除{what}并断开这台设备的同步。这台设备上的账目和照片会保留，以后想再同步需要重新开启。</p>} confirmLabel="确认删除" busy={locked} onExport={() => void exportZip()} onConfirm={() => void deleteCloud()} onClose={() => { if (!locked) setConfirmDelete(null) }} />}
   </>
 }

@@ -11,12 +11,21 @@ import type { JournalDraft, NLPContext, ParseResult, QueryDSL, TransactionDraft 
 export type ParseMode = 'zhipu' | 'rules' | 'local' | 'custom'
 /** 本机接口的两个预设：Magpie 转接的云端 DeepSeek，或者真正在这台电脑上跑的模型。 */
 export type LocalPreset = 'magpie' | 'model'
+export type AIProviderKind = 'zhipu' | 'openai_compatible' | 'local_magpie' | 'local_model' | 'rules'
 export interface Endpoint {
   baseUrl: string
   model: string
   apiKey: string
   /** 思考强度，原样放进 reasoning_effort；空着就不传，由接口自己决定 */
   effort?: string
+}
+
+export interface AIProfile extends Endpoint {
+  id: string
+  name: string
+  providerKind: AIProviderKind
+  imageModel?: string
+  updatedAt: number
 }
 
 /** 智谱：文字和读图各一个模型，Key 由用户自己申请 */
@@ -31,6 +40,13 @@ export interface AIConfig extends Endpoint {
   local?: Endpoint
   offline?: Endpoint
   zhipu?: ZhipuConfig
+  profiles?: AIProfile[]
+  activeProfileId?: string | null
+}
+
+export interface NormalizedAIConfig extends AIConfig {
+  profiles: AIProfile[]
+  activeProfileId: string | null
 }
 
 /** Magpie 在本机的网关，兼容 OpenAI 的 chat/completions，默认不用 Key。 */
@@ -58,6 +74,155 @@ export function zhipuPoint(config: AIConfig | undefined): ZhipuConfig {
   return { apiKey: saved?.apiKey ?? '', model: saved?.model?.trim() || ZHIPU.model, imageModel: saved?.imageModel?.trim() || ZHIPU.imageModel }
 }
 
+function legacyProfileId(config: AIConfig | undefined, mode = modeOf(config)): AIProviderKind {
+  if (mode === 'custom') return 'openai_compatible'
+  if (mode === 'local') return config?.preset === 'model' ? 'local_model' : 'local_magpie'
+  return mode
+}
+
+const legacyNames: Record<AIProviderKind, string> = {
+  zhipu: '智谱', openai_compatible: '自己的接口', local_magpie: 'Magpie', local_model: '本地模型', rules: '本地规则'
+}
+
+function legacyProfile(config: AIConfig, providerKind: AIProviderKind): AIProfile {
+  let endpoint: Endpoint
+  switch (providerKind) {
+    case 'zhipu': endpoint = { baseUrl: ZHIPU_URL, ...ZHIPU, ...config.zhipu }; break
+    case 'local_magpie': endpoint = { ...MAGPIE, ...config.local }; break
+    case 'local_model': endpoint = { ...OFFLINE, ...config.offline }; break
+    case 'rules': endpoint = OFFLINE; break
+    case 'openai_compatible': endpoint = config; break
+  }
+  return {
+    id: providerKind, providerKind, name: legacyNames[providerKind],
+    baseUrl: endpoint.baseUrl ?? '', model: endpoint.model ?? '', apiKey: endpoint.apiKey ?? '', effort: endpoint.effort,
+    imageModel: providerKind === 'zhipu' ? config.zhipu?.imageModel ?? ZHIPU.imageModel : undefined,
+    updatedAt: 0
+  }
+}
+
+function absorbLegacy(raw: AIConfig, profile: AIProfile): AIProfile {
+  switch (profile.providerKind) {
+    case 'rules': return profile
+    case 'zhipu': {
+      if (!raw.zhipu) return profile
+      const { model, apiKey, imageModel } = legacyProfile(raw, 'zhipu')
+      return { ...profile, model, apiKey, imageModel }
+    }
+    case 'local_magpie':
+      if (!raw.local) return profile
+      break
+    case 'local_model':
+      if (!raw.offline) return profile
+      break
+  }
+  const { baseUrl, model, apiKey, effort } = legacyProfile(raw, profile.providerKind)
+  return { ...profile, baseUrl, model, apiKey, effort }
+}
+
+export function normalizeAIConfig(raw: AIConfig | undefined): NormalizedAIConfig {
+  const base = raw ?? EMPTY_CONFIG
+  if (!raw?.profiles) {
+    const profiles = (Object.keys(legacyNames) as AIProviderKind[]).map(kind => legacyProfile(base, kind))
+    const activeProfileId = legacyProfileId(raw)
+    return mirrorProfile({ ...base, profiles, activeProfileId }, profiles.find(profile => profile.id === activeProfileId))
+  }
+  const profiles = raw.profiles
+  const active = raw.activeProfileId === null ? undefined : getActiveAIProfile(raw) ?? profiles[0]
+  const mirrored = mirrorProfile({ ...raw, profiles, activeProfileId: active?.id ?? null }, active)
+  const modeChanged = raw.mode !== undefined && raw.mode !== mirrored.mode
+  const enabledChanged = raw.enabled !== mirrored.enabled
+  const presetChanged = mirrored.mode === 'local' && (raw.mode === 'local' || raw.preset !== undefined)
+    && (raw.preset ?? 'magpie') !== mirrored.preset
+  let selected = active
+  if (modeChanged || enabledChanged || presetChanged) {
+    const mode = modeChanged ? modeOf(raw) : enabledChanged ? (raw.enabled ? modeOf(raw) : 'rules') : 'local'
+    const kind = legacyProfileId(raw, mode)
+    const legacy = legacyProfile(raw, kind)
+    const candidates = profiles.filter(profile => profile.providerKind === kind)
+    selected = candidates.find(profile => profile.baseUrl === legacy.baseUrl && profile.model === legacy.model && profile.apiKey === legacy.apiKey)
+      ?? candidates.find(profile => profile.id === kind) ?? candidates[0]
+    if (!selected) {
+      let id = legacy.id
+      for (let suffix = 2; profiles.some(profile => profile.id === id); suffix += 1) id = `${legacy.id}-${suffix}`
+      const added = { ...legacy, id }
+      return mirrorProfile({ ...mirrored, profiles: [...profiles, added], activeProfileId: id }, added)
+    }
+  } else if (raw.mode === undefined || !selected) {
+    return mirrored
+  }
+  const updated = absorbLegacy(raw, selected)
+  return mirrorProfile({
+    ...mirrored, profiles: profiles.map(profile => profile === selected ? updated : profile), activeProfileId: updated.id
+  }, updated)
+}
+
+function mirrorProfile(config: NormalizedAIConfig, active: AIProfile | undefined): NormalizedAIConfig {
+  const pick = (kind: AIProviderKind) => {
+    if (active?.providerKind === kind) return active
+    return config.profiles.find(profile => profile.id === kind && profile.providerKind === kind)
+      ?? config.profiles.find(profile => profile.providerKind === kind)
+  }
+  const endpoint = (profile: AIProfile | undefined): Endpoint | undefined => profile && ({
+    baseUrl: profile.baseUrl, model: profile.model, apiKey: profile.apiKey, effort: profile.effort
+  })
+  const custom = endpoint(pick('openai_compatible'))
+  const zhipu = pick('zhipu')
+  const mode = modeForProvider[active?.providerKind ?? 'rules']
+  const preset = active?.providerKind === 'local_model' ? 'model' : active?.providerKind === 'local_magpie' ? 'magpie' : config.preset
+  return {
+    ...config,
+    baseUrl: custom?.baseUrl ?? '', model: custom?.model ?? '', apiKey: custom?.apiKey ?? '', effort: custom?.effort,
+    zhipu: zhipu && { model: zhipu.model, apiKey: zhipu.apiKey, imageModel: zhipu.imageModel ?? ZHIPU.imageModel },
+    local: endpoint(pick('local_magpie')),
+    offline: endpoint(pick('local_model')),
+    mode, enabled: mode !== 'rules', preset
+  }
+}
+
+const modeForProvider: Record<AIProviderKind, ParseMode> = {
+  zhipu: 'zhipu', openai_compatible: 'custom', local_magpie: 'local', local_model: 'local', rules: 'rules'
+}
+
+export function getActiveAIProfile(config: AIConfig | undefined): AIProfile | undefined {
+  return config?.profiles?.find(profile => profile.id === config.activeProfileId)
+}
+
+export function upsertAIProfile(config: AIConfig | undefined, profile: AIProfile): NormalizedAIConfig {
+  const base = normalizeAIConfig(config)
+  const profiles = base.profiles.some(item => item.id === profile.id)
+    ? base.profiles.map(item => item.id === profile.id ? { ...profile } : item)
+    : [...base.profiles, { ...profile }]
+  const next = { ...base, profiles }
+  return mirrorProfile(next, getActiveAIProfile(next))
+}
+
+export function removeAIProfile(config: AIConfig | undefined, id: string): NormalizedAIConfig {
+  const base = normalizeAIConfig(config)
+  const remaining = base.profiles.filter(profile => profile.id !== id)
+  const next = { ...base, profiles: remaining, activeProfileId: base.activeProfileId === id ? remaining[0]?.id ?? null : base.activeProfileId }
+  return mirrorProfile(next, getActiveAIProfile(next))
+}
+
+export function duplicateAIProfile(config: AIConfig | undefined, id: string, newId: string, name?: string, updatedAt?: number): NormalizedAIConfig {
+  const base = normalizeAIConfig(config)
+  const profile = base.profiles.find(item => item.id === id)
+  if (!profile || !newId || base.profiles.some(item => item.id === newId)) return base
+  return upsertAIProfile(base, { ...profile, id: newId, name: name ?? `${profile.name} 副本`, updatedAt: updatedAt ?? profile.updatedAt })
+}
+
+export function setActiveAIProfile(config: AIConfig | undefined, id: string | null): NormalizedAIConfig {
+  const base = normalizeAIConfig(config)
+  const profile = base.profiles.find(profile => profile.id === id)
+  if (id !== null && !profile) return base
+  return mirrorProfile({ ...base, activeProfileId: id }, profile)
+}
+
+export function stripAIProfileSecrets(profile: AIProfile): Omit<AIProfile, 'apiKey'> {
+  const { id, name, providerKind, baseUrl, model, imageModel, effort, updatedAt } = profile
+  return { id, name, providerKind, baseUrl, model, imageModel, effort, updatedAt }
+}
+
 export interface AIResponse {
   result: ParseResult
   usedFallback: boolean
@@ -67,7 +232,16 @@ export interface AIResponse {
 interface Route { url: string; headers: Record<string, string>; model: string; timeoutMs: number; effort?: string; plain?: boolean; zhipu?: boolean }
 
 /** image：读图用图片模型，其余用文字模型（目前只有智谱分两个）。 */
-export function routeFor(config: AIConfig | undefined, mode = modeOf(config), image = false): Route | undefined {
+export function routeFor(config: AIConfig | undefined, mode?: ParseMode, image = false): Route | undefined {
+  if (mode === undefined && config?.profiles) {
+    const normalized = normalizeAIConfig(config)
+    const active = getActiveAIProfile(normalized)
+    if (!active) return undefined
+    const route = routeFor(normalized, modeOf(normalized), image)
+    if (!route || route.zhipu) return route
+    return { ...route, model: image ? active.imageModel?.trim() || route.model : route.model, effort: active.effort || undefined }
+  }
+  mode ??= modeOf(config)
   if (mode === 'zhipu') {
     const point = zhipuPoint(config)
     const key = point.apiKey.trim()
@@ -344,7 +518,7 @@ async function dataUrl(blob: Blob): Promise<string> {
  * 失败就抛出能直接给人看的原因；本地规则看不了图片，所以没有兜底结果。
  */
 export async function readImageEntries(images: Blob[], note: string, config: AIConfig | undefined, context: NLPContext = {}, timeoutMs?: number, signal?: AbortSignal) {
-  const route = routeFor(config, modeOf(config), true)
+  const route = routeFor(config, undefined, true)
   if (!route) throw new Error(modeOf(config) === 'zhipu' ? '读图需要智谱 API Key，请到「设置 → 识别方式」填写' : '先到「设置 → 识别方式」选好接口，并把地址、模型和 Key 填完整')
   if (!images.length) throw new Error('先附上图片')
   if (images.length > IMAGE_MAX_COUNT) throw new Error(`一次最多读 ${IMAGE_MAX_COUNT} 张图片，现在有 ${images.length} 张，去掉几张再读`)

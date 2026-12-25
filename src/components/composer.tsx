@@ -1,7 +1,7 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { useApp } from '../app-context'
 import { LedgerRuleError, repository, undoStack } from '../db/repository'
-import { isReady, modeOf, parseWithAIFallback, readImages, type AIConfig, type ParseMode } from '../domain/nlp/aiAdapter'
+import { isReady, modeOf, normalizeAIConfig, parseWithAIFallback, readImages, setActiveAIProfile, type AIConfig, type AIProfile, type AIProviderKind, type ParseMode } from '../domain/nlp/aiAdapter'
 import { findAmounts } from '../domain/nlp/amount'
 import { parseNaturalLanguage } from '../domain/nlp/localParser'
 import { queryTransactions, type QueryResult } from '../domain/nlp/queryEngine'
@@ -30,6 +30,43 @@ const TAG = /#([^\s#，。,.；;！!？?]+)/g
 /** #标签 先摘出来，剩下的原样交给解析器。 */
 function takeTags(input: string): { text: string; tags: string[] } {
   return { text: input.replace(TAG, '').trim(), tags: [...new Set([...input.matchAll(TAG)].map((match) => match[1]))] }
+}
+
+export const AI_PROVIDER_NAMES: Record<AIProviderKind, string> = {
+  zhipu: '智谱',
+  openai_compatible: '自定义接口',
+  local_magpie: 'Magpie',
+  local_model: '本地模型',
+  rules: '本地规则'
+}
+
+export function aiProfileKeyStatus(profile: AIProfile): string {
+  if (profile.providerKind === 'rules') return '本地规则'
+  return profile.apiKey.trim() ? '已填Key' : '未填Key'
+}
+
+export function aiProfileOptionLabel(profile: AIProfile): string {
+  const model = profile.providerKind === 'rules' ? '无需模型' : (profile.model.trim() || '未填模型')
+  return `${profile.name} · ${AI_PROVIDER_NAMES[profile.providerKind]} · ${model} · ${aiProfileKeyStatus(profile)}`
+}
+
+export function AIProfileSelect({ id, config, label = '当前 API 配置', className = '', disabled, onChange }: {
+  id?: string
+  config: AIConfig | undefined
+  label?: string
+  className?: string
+  disabled?: boolean
+  onChange: (profileId: string) => void
+}) {
+  const normalized = normalizeAIConfig(config)
+  const value = normalized.activeProfileId ?? ''
+  return <span className={`ai-sel-wrap ${className}`.trim()}>
+    <select id={id} className="ai-sel" aria-label={label} value={value} disabled={disabled} onChange={(event) => { if (event.target.value) onChange(event.target.value) }}>
+      {!value && <option value="">未选择配置（本地规则）</option>}
+      {normalized.profiles.map((profile) => <option key={profile.id} value={profile.id}>{aiProfileOptionLabel(profile)}</option>)}
+    </select>
+    <span className="ai-sel-arrow" aria-hidden="true"><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M4 6l4 4 4-4" /></svg></span>
+  </span>
 }
 
 export interface Saved { date: string; ids: string[] }
@@ -278,8 +315,17 @@ export function useComposer(initial: string, onSaved: (saved: Saved) => void, dr
     return () => setBusyActivity({ recognizing: false })
   }, [busy, reading, setBusyActivity])
 
+  const switchProfile = async (profileId: string) => {
+    const latest = normalizeAIConfig(await repository.getMeta<AIConfig>('aiConfig'))
+    const next = setActiveAIProfile(latest, profileId)
+    await repository.setMeta('aiConfig', next)
+    await refresh()
+    const active = next.profiles.find((item) => item.id === next.activeProfileId)
+    if (active) toast(`已切换到${active.name}`)
+  }
+
   const setDate = (next: string) => local.change({ date: next, draft: draft ? { ...draft, date: next } : null })
-  return { ready: local.ready, dirty: local.dirty && hasPendingEntry(local.value), reset, clearDraft, saving, cancel, setDate, date, mode, setMode, input, setInput, busy, listening, listen, live, draft, setDraft, answer, setAnswer, photos, setPhotos, addFiles, recognize, commit, manual, setManual, saveManual, parseMode, canRead, readPhotos, reading, imageError, imageDropped }
+  return { ready: local.ready, dirty: local.dirty && hasPendingEntry(local.value), reset, clearDraft, saving, cancel, setDate, date, mode, setMode, input, setInput, busy, listening, listen, live, draft, setDraft, answer, setAnswer, photos, setPhotos, addFiles, recognize, commit, manual, setManual, saveManual, config, parseMode, canRead, switchProfile, readPhotos, reading, imageError, imageDropped }
 }
 
 export type Composer = ReturnType<typeof useComposer>
@@ -374,6 +420,10 @@ export function ComposerCard({ c, bare, placeholder }: { c: Composer; bare?: boo
   }
   const sends = c.canRead && !manual && !listed && !c.busy && c.live !== null
   return <section className={`say composer ${bare ? 'bare' : 'card'}`} aria-label="记一笔" inert={c.saving} onKeyDown={onKey}>
+    <div className="api-strip">
+      <span className="mu xs">接口</span>
+      <AIProfileSelect config={c.config} label="记账栏 API 配置" disabled={c.busy || c.reading || c.saving} onChange={(id) => void c.switchProfile(id)} />
+    </div>
     {manual ? <Manual c={c} bare={bare} amountError={manualError} amountErrorId={amountErrId} /> : <div className="paper"><Mirror text={c.input || placeholder} highlight={Boolean(c.input)} /><textarea id={id} data-autofocus aria-label="写一段话" rows={2} value={c.input} onChange={(event) => c.setInput(event.target.value)} placeholder={placeholder} /></div>}
     <Photos c={c} />
     {(c.busy || c.reading) && <div className="hintline ai-busy" role="status"><span className="ai-track" aria-hidden="true"><i /></span><span>{c.reading ? '正在读图片，要等一会儿' : '正在识别'}</span><Button small onClick={c.cancel}>取消识别</Button>{c.live && <Button small onClick={() => void c.recognize(true)}>先用本地结果</Button>}</div>}

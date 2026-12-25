@@ -4,7 +4,7 @@ import { sha256Hex } from './accountProtocol'
 import { AccountError, htmlResponseError, type LoginChoice } from './accountTypes'
 import { withoutUnchangedDemo } from '../../db/demoSeed'
 import { repository as defaultRepository, type ClearLedgerOptions, type LedgerRepository } from '../../db/repository'
-import type { LedgerSnapshot, SavingsDeposit, SavingsGoal } from '../types'
+import type { AppMetaRecord, LedgerSnapshot, SavingsDeposit, SavingsGoal } from '../types'
 import {
   decryptLedgerSnapshot,
   deriveSyncCredentials,
@@ -17,6 +17,8 @@ import {
 } from './cloudCrypto'
 import { mergeLedgers } from './mergeEngine'
 import { LedgerRuleError } from '../ledgerRules'
+import { API_KEYS_VAULT_KEY, SYNC_OPTIONS_KEY, type SyncOptions } from './ledgerInput'
+import { getSyncApiKeysOption, prepareLocalSettingsForCloud } from './settingsSync'
 
 export const CLOUD_SYNC_META_KEY = 'cloudSync'
 export const CLOCK_SKEW_WARN_MS = 5 * 60 * 1000
@@ -290,13 +292,14 @@ export class CloudSyncClient {
     credentials: SyncCredentials,
     remote?: Partial<LedgerSnapshot>,
     login?: 'check' | LoginChoice,
-    expectedEpoch?: string
+    expectedEpoch?: string,
+    uploadedVault?: AppMetaRecord
   ) {
     const ledgerId = await sha256Hex(credentials.accessToken)
     const local = await this.repo.commitCloudConnection(
       { key: CLOUD_SYNC_META_KEY, value: config, updatedAt: this.now() },
       remote,
-      { ledgerId, login, expectedEpoch }
+      { ledgerId, login, expectedEpoch, secretsVaultKey: credentials.secretsVaultKey, uploadedVault }
     )
     this.credentials = credentials
     this.config = config
@@ -368,11 +371,21 @@ export class CloudSyncClient {
       const credentials = await deriveSyncCredentials(syncCode)
       this.setState({ phase: 'syncing', statusText: '正在开启云同步', error: null })
 
-      const local = withoutUnchangedDemo(await this.repo.snapshot())
+      const before = withoutUnchangedDemo(await this.repo.snapshot())
+      let local = await prepareLocalSettingsForCloud(
+        { ...before, meta: before.meta.filter(row => row.key !== API_KEYS_VAULT_KEY) },
+        credentials.secretsVaultKey
+      )
       if (await this.repo.localEpoch() !== expectedEpoch) {
         throw new AccountError('connection_changed')
       }
-      const body = await encryptLedgerSnapshot(local, credentials.encryptionKey)
+      let body = await encryptLedgerSnapshot(local, credentials.encryptionKey)
+      if (getSyncApiKeysOption(local) && !(await this.repo.getMeta<SyncOptions>(SYNC_OPTIONS_KEY))?.syncApiKeys) {
+        const newest = withoutUnchangedDemo(await this.repo.snapshot())
+        local = { ...newest, meta: newest.meta.filter(row => row.key !== API_KEYS_VAULT_KEY) }
+        body = await encryptLedgerSnapshot(local, credentials.encryptionKey)
+      }
+      await this.ensureEpoch(expectedEpoch)
       const response = await this.fetchFn(this.endpoint, {
         method: 'PUT',
         headers: this.authHeaders(credentials.accessToken, {
@@ -400,7 +413,8 @@ export class CloudSyncClient {
         credentials,
         undefined,
         undefined,
-        expectedEpoch
+        expectedEpoch,
+        local.meta.find(row => row.key === API_KEYS_VAULT_KEY)
       )
       // 首次上传期间仍可记账，有差异立即走正常增量同步。
       if (hasUploadableDiff(local, committed)) {
@@ -479,7 +493,7 @@ export class CloudSyncClient {
       if (!this.config) this.setState(DISABLED_STATE)
       if (error instanceof TypeError) throw new AccountError('offline')
       if (error instanceof SyncHttpError) throw new AccountError(error.status === 404 ? 'ledger_missing' : 'sync_failed')
-      if (error instanceof SyncCryptoError) throw new AccountError('decrypt_failed')
+      if (error instanceof SyncCryptoError && !error.code.startsWith('vault_')) throw new AccountError('decrypt_failed')
       if (error instanceof DOMException || error instanceof Dexie.DexieError) throw new AccountError('storage_error')
       throw error
     }
@@ -586,7 +600,8 @@ export class CloudSyncClient {
         const localAfterMerge = await this.repo.mergeSnapshot(remoteSnapshot, {
           recordUndo: false,
           expectedSyncCode: config.syncCode,
-          expectedEpoch
+          expectedEpoch,
+          secretsVaultKey: credentials.secretsVaultKey
         })
         if (!localAfterMerge) return this.abortStaleSync(config.syncCode)
         const localCloud = prepareCloudSnapshot(localAfterMerge)
@@ -611,6 +626,11 @@ export class CloudSyncClient {
 
         const encrypted = await encryptLedgerSnapshot(localAfterMerge, credentials.encryptionKey)
         if (!await this.isCurrent(config.syncCode, expectedEpoch)) return this.abortStaleSync(config.syncCode)
+        if (getSyncApiKeysOption(localCloud)
+            && !(await this.repo.getMeta<SyncOptions>(SYNC_OPTIONS_KEY))?.syncApiKeys) {
+          this.rerunNeeded = true
+          return this.setState({ phase: 'idle', statusText: '有改动待同步', pendingChanges: true })
+        }
         const putRes = await this.fetchFn(this.endpoint, {
           method: 'PUT',
           headers: this.authHeaders(credentials.accessToken, {
@@ -662,6 +682,13 @@ export class CloudSyncClient {
     const code = this.config?.syncCode
     if (code) await this.repo.updateCloudConnection(code)
     return this.forgetConnection(code)
+  }
+
+  async clearLocalOnLogout(): Promise<CloudSyncState> {
+    const epoch = await this.repo.localEpoch()
+    const code = await this.accountSyncCode()
+    await this.repo.clearLocalForLogout(epoch, code)
+    return this.getState()
   }
 
   /** 重置已提交，仅清理本页，保留其他页刚建立的连接。 */

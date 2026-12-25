@@ -2,7 +2,7 @@ import { createElement, type ReactNode } from 'react'
 import { useApp } from '../../app-context'
 import type { IconName } from '../../components/icons'
 import type { CloudSyncState } from '../../domain/sync/cloudSync'
-import { isReady, modeOf, type AIConfig } from '../../domain/nlp/aiAdapter'
+import { getActiveAIProfile, isReady, modeOf, normalizeAIConfig, type AIConfig } from '../../domain/nlp/aiAdapter'
 import { recentlyDeleted } from '../../db/repository'
 import { netWorthCents } from '../../domain/money'
 import type { LedgerSnapshot } from '../../domain/types'
@@ -68,9 +68,12 @@ export function statusOf(id: SectionId, { snapshot, ix, look, hasPin, syncState,
     case 'accounts': return { text: `${qty(ix.accounts.length, '个')}，共 ${wholeYuan(netWorthCents(snapshot.accounts, snapshot.transactions))}` }
     case 'repeat': { const count = snapshot.recurringRules.filter((item) => !item.deletedAt).length; return { text: count ? qty(count, '条') : '没有' } }
     case 'read': {
-      const config = snapshot.meta.find((item) => item.key === 'aiConfig')?.value as AIConfig | undefined
+      const raw = snapshot.meta.find((item) => item.key === 'aiConfig')?.value as AIConfig | undefined
+      const config = normalizeAIConfig(raw)
+      const active = getActiveAIProfile(config)
       const mode = modeOf(config)
-      return { text: `${MODE_NAMES[mode]}${mode === 'rules' || isReady(config) ? '' : mode === 'zhipu' ? '，没填 Key，先用本地规则' : '，没填完，先用本地规则'}` }
+      const label = active ? active.name : MODE_NAMES[mode]
+      return { text: `${label}${mode === 'rules' || isReady(config) ? '' : mode === 'zhipu' ? '，没填 Key，先用本地规则' : '，没填完，先用本地规则'}` }
     }
     case 'backup': { const alert = backupAlert(snapshot, now, syncState.enabled); return { text: alert.label, bad: alert.stale } }
     case 'bin': { const count = [...snapshot.transactions, ...snapshot.journalEntries].filter((item) => recentlyDeleted(item, now)).length; return { text: count ? qty(count, '条') : '空的' } }

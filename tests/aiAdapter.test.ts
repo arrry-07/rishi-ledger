@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { MAGPIE, IMAGE_MAX_BYTES, IMAGE_MAX_COUNT, ZHIPU, EMPTY_CONFIG, modeOf, zhipuPoint, isReady, parseWithAIFallback, readImages, systemPrompt, testAIConnection, type AIConfig } from '../src/domain/nlp/aiAdapter'
 import { toJpeg } from '../src/domain/media/imageCompressor'
+import { duplicateAIProfile, getActiveAIProfile, normalizeAIConfig, removeAIProfile, routeFor, setActiveAIProfile, stripAIProfileSecrets, upsertAIProfile, type AIProfile } from '../src/domain/nlp/aiAdapter'
 
 vi.mock('../src/domain/media/imageCompressor', () => ({ toJpeg: vi.fn(async () => new Blob([new Uint8Array([9, 9])], { type: 'image/jpeg' })) }))
 
@@ -10,6 +11,61 @@ const custom: AIConfig = { baseUrl: 'https://api.example.com', model: 'm', apiKe
 const reply = (content: unknown, init: ResponseInit = {}) => new Response(JSON.stringify({ choices: [{ message: { content: typeof content === 'string' ? content : JSON.stringify(content) } }] }), { headers: { 'content-type': 'application/json' }, ...init })
 const mock = (response: () => Response | Promise<Response>) => { const spy = vi.fn((_url: string, _init: RequestInit) => Promise.resolve().then(response)); vi.stubGlobal('fetch', spy); return spy }
 afterEach(() => { vi.unstubAllGlobals() })
+
+it('旧配置保留所有端点和 Key，隐式路由跟随原模式，显式模式保留旧行为', () => {
+  const saved: AIConfig = {
+    ...custom,
+    mode: 'local',
+    preset: 'model',
+    local: { ...MAGPIE, apiKey: 'magpie-fixture' },
+    offline: { baseUrl: 'http://localhost:11434', model: 'local-text', apiKey: 'local-fixture' },
+    zhipu: { ...ZHIPU, apiKey: 'zhipu-fixture' }
+  }
+  const normalized = normalizeAIConfig(saved)
+  expect(normalized).toMatchObject(saved)
+  expect(getActiveAIProfile(normalized)?.id).toBe('local_model')
+  expect(normalized.profiles?.map(profile => profile.apiKey)).toEqual(['zhipu-fixture', 'k', 'magpie-fixture', 'local-fixture', ''])
+  expect(routeFor(normalized)).toEqual(routeFor(saved))
+  expect(routeFor(normalized, 'custom')).toEqual(routeFor(saved, 'custom'))
+  expect(normalizeAIConfig(normalized)).toEqual(normalized)
+})
+
+it('配置可复制、编辑、切换和删除，且独立选择图像模型及思考强度', () => {
+  const profile: AIProfile = {
+    id: 'second', providerKind: 'openai_compatible', name: '另一个接口',
+    baseUrl: 'https://new.example.com/v2', model: 'text', imageModel: 'vision', apiKey: 'fixture', effort: 'high', updatedAt: 1
+  }
+  const added = upsertAIProfile(custom, profile)
+  const copied = duplicateAIProfile(added, profile.id, 'copy', '副本', 2)
+  const active = setActiveAIProfile(copied, 'copy')
+  expect(routeFor(active, undefined, true)).toMatchObject({ model: 'vision', effort: 'high', url: 'https://new.example.com/v2/chat/completions' })
+  expect(routeFor(active)).toMatchObject({ model: 'text' })
+  expect(routeFor(active, 'rules')).toBeUndefined()
+  expect(getActiveAIProfile(upsertAIProfile(active, { ...profile, id: 'copy', model: 'edited' }))?.model).toBe('edited')
+  expect(getActiveAIProfile(removeAIProfile(active, 'copy'))?.id).not.toBe('copy')
+  expect(routeFor(setActiveAIProfile(active, null))).toBeUndefined()
+  expect(copied.profiles?.find(item => item.id === 'second')).toEqual(profile)
+  expect(stripAIProfileSecrets(profile)).not.toHaveProperty('apiKey')
+})
+
+it('编辑非激活项也刷新旧通道槽位，纯切换保留更新后的配置', () => {
+  const initial = normalizeAIConfig(custom)
+  const edits = initial.profiles.filter(profile => profile.id !== 'rules').map(profile => ({
+    ...profile, model: `edited-${profile.id}`, apiKey: `fixture-${profile.id}`
+  }))
+  const updated = edits.reduce(upsertAIProfile, initial)
+  expect.soft(updated.zhipu).toMatchObject({ model: 'edited-zhipu', apiKey: 'fixture-zhipu' })
+  expect.soft(updated.local).toMatchObject({ model: 'edited-local_magpie', apiKey: 'fixture-local_magpie' })
+  expect.soft(updated.offline).toMatchObject({ model: 'edited-local_model', apiKey: 'fixture-local_model' })
+  expect.soft(updated).toMatchObject({ model: 'edited-openai_compatible', apiKey: 'fixture-openai_compatible' })
+  const switched = normalizeAIConfig({ ...updated, mode: 'zhipu', enabled: true })
+  expect(getActiveAIProfile(switched)).toEqual(edits.find(profile => profile.id === 'zhipu'))
+  const alternative = { ...edits.find(profile => profile.id === 'openai_compatible')!, id: 'other', apiKey: 'other-fixture' }
+  const withOther = upsertAIProfile(switched, alternative)
+  expect(withOther.apiKey).toBe('fixture-openai_compatible')
+  expect(setActiveAIProfile(withOther, 'other').apiKey).toBe('other-fixture')
+  expect(removeAIProfile(withOther, 'openai_compatible').apiKey).toBe('other-fixture')
+})
 
 describe('解析方式', () => {
   it('本机 Key 只去掉首尾空白，全空白按未填处理', async () => {

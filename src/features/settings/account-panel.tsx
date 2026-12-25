@@ -3,6 +3,7 @@ import { useApp } from '../../app-context'
 import { Button, Card, Pick, Row, submit } from '../../components/kit'
 import { LedgerRuleError, snapshotEpoch } from '../../db/repository'
 import { account, AccountError, type AccountErrorCode, type LoginChoice, type LoginResult } from '../../domain/sync/account'
+import { SyncCryptoError } from '../../domain/sync/cloudCrypto'
 import { cloudSync } from '../../domain/sync/cloudSync'
 import { qrDataUrl } from '../../domain/sync/qrTransfer'
 import { reason, saveZip } from './shared'
@@ -32,7 +33,14 @@ const MESSAGES: Record<Exclude<AccountErrorCode, 'locked'>, string> = {
   sync_failed: '同步没成功。本机的账还在，稍后再试。'
 }
 
+const VAULT_MESSAGES: Partial<Record<SyncCryptoError['code'], string>> = {
+  vault_invalid: '云端 API Key 密文格式不正确或已损坏，未覆盖本机 Key。请核对同步状态或重新开启并保存。',
+  vault_decrypt_failed: '云端 API Key 密文无法解密（密钥不匹配或密文已损坏），未覆盖本机 Key。',
+  vault_encrypt_failed: 'API Key 独立加密失败，未上传本机 Key，请稍后重试。'
+}
+
 function explain(error: unknown): string {
+  if (error instanceof SyncCryptoError && VAULT_MESSAGES[error.code]) return VAULT_MESSAGES[error.code]!
   if (!(error instanceof AccountError)) return '没成功。本机的账还在，过一会儿再试。'
   if (error.code !== 'locked') return MESSAGES[error.code] + (error.detail ? `（${error.detail}）` : '')
   const minutes = Math.ceil(error.retryAfter! / 60)

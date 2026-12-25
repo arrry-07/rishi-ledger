@@ -374,6 +374,7 @@ test.describe('云同步界面', () => {
     await expect(card.getByRole('alert')).toContainText('5 分钟')
 
     await card.getByRole('button', { name: '断开', exact: true }).click()
+    await app.getByRole('dialog', { name: '断开同步？' }).getByRole('button', { name: '仅断开（保留本机）' }).click()
     await openSyncCode(card)
     await expect(card.getByRole('radio', { name: '这是第一台设备' })).toBeVisible()
   })
@@ -521,6 +522,7 @@ test.describe('云同步界面', () => {
     await card.getByRole('button', { name: '二维码' }).click()
     const codeImage = (await card.locator('.qr img').getAttribute('src'))!
     await card.getByRole('button', { name: '断开', exact: true }).click()
+    await app.getByRole('dialog', { name: '断开同步？' }).getByRole('button', { name: '仅断开（保留本机）' }).click()
 
     // 用画布当相机：画面里是上面那张二维码；同时去掉原生识别，走解码库
     const fakeCamera = (source: string) => app.evaluate(async (url) => {

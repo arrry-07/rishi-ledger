@@ -1,5 +1,87 @@
 import { Inflate } from 'fflate'
-import { ledgerCollections, type LedgerSnapshot } from '../types'
+import { ledgerCollections, type AppMetaRecord, type LedgerSnapshot } from '../types'
+import type { AIProfile } from '../nlp/aiAdapter'
+
+export const AI_PROFILES_KEY = 'pref:aiProfiles'
+export const SYNC_OPTIONS_KEY = 'pref:syncOptions'
+export const API_KEYS_VAULT_KEY = 'secret:aiKeys'
+export const BROWSER_PREFS = {
+  'pref:look': 'rishi-look', 'pref:feedback': 'rishi-feedback', 'pref:shibao': 'rishi-shibao'
+} as const
+export type BrowserPrefKey = keyof typeof BROWSER_PREFS
+export interface SyncedAIProfiles { activeProfileId: string | null; profiles: Array<Omit<AIProfile, 'apiKey'>> }
+export interface SyncOptions { syncApiKeys: boolean }
+export type ApiKeysVault = { v: 1; cipher: string; cleared?: never } | { v: 1; cleared: true; cipher?: never }
+
+const settingsMetaKeys = new Set<string>([...Object.keys(BROWSER_PREFS), AI_PROFILES_KEY, SYNC_OPTIONS_KEY, API_KEYS_VAULT_KEY, 'pref:autoBook'])
+export function isSettingsMetaKey(key: string): boolean { return settingsMetaKeys.has(key) }
+export function isLedgerMetaKey(key: string): boolean { return key === 'monthlyBudgetCents' || key.startsWith('day:') }
+
+export class SettingsMetaError extends Error {
+  constructor(key: string) { super(`同步设置格式有误（${key}）`) }
+}
+
+/** 重建已知字段，避免外部快照夹带本机字段或明文凭据。 */
+export function normalizeSettingsMeta(row: AppMetaRecord): AppMetaRecord {
+  const { key, updatedAt } = row
+  const value = row.value as Record<string, unknown> | null
+  function valid(condition: unknown): asserts condition {
+    if (!condition) throw new SettingsMetaError(key)
+  }
+  valid(stamp(updatedAt) && value && typeof value === 'object' && !Array.isArray(value))
+  switch (key) {
+    case 'pref:look': {
+      const { skin, accent, rs, fs, gap, slim } = value
+      valid(typeof skin === 'string' && ['paper', 'swiss', 'night', 'auto'].includes(skin)
+        && typeof accent === 'number' && Number.isInteger(accent) && Number.isFinite(rs) && Number.isFinite(fs)
+        && Number.isFinite(gap) && typeof slim === 'boolean')
+      return { key, updatedAt, value: { skin, accent, rs, fs, gap, slim } }
+    }
+    case 'pref:feedback': {
+      const { soundEnabled, hapticsEnabled } = value
+      valid(typeof soundEnabled === 'boolean' && typeof hapticsEnabled === 'boolean')
+      return { key, updatedAt, value: { soundEnabled, hapticsEnabled } }
+    }
+    case 'pref:shibao': {
+      const { visible, quiet } = value
+      valid(typeof visible === 'boolean' && typeof quiet === 'boolean')
+      return { key, updatedAt, value: { visible, quiet } }
+    }
+    case 'pref:autoBook': {
+      const { enabled, mode, useAiEnrich, packages, ignoreKeywords, updatedAt: changedAt } = value
+      valid(typeof enabled === 'boolean' && (mode === 'auto' || mode === 'review') && typeof useAiEnrich === 'boolean'
+        && strings(packages) && strings(ignoreKeywords) && typeof changedAt === 'number' && stamp(changedAt))
+      return { key, updatedAt, value: { enabled, mode, useAiEnrich, packages, ignoreKeywords, updatedAt: changedAt } }
+    }
+    case SYNC_OPTIONS_KEY:
+      valid(typeof value.syncApiKeys === 'boolean')
+      return { key, updatedAt, value: { syncApiKeys: value.syncApiKeys } }
+    case API_KEYS_VAULT_KEY:
+      valid(value.v === 1)
+      if (value.cleared === true) return { key, updatedAt, value: { v: 1, cleared: true } satisfies ApiKeysVault }
+      valid(value.cleared === undefined && typeof value.cipher === 'string' && /^[A-Za-z0-9_-]+$/.test(value.cipher))
+      return { key, updatedAt, value: { v: 1, cipher: value.cipher } satisfies ApiKeysVault }
+    case AI_PROFILES_KEY: {
+      const { activeProfileId, profiles } = value
+      valid((activeProfileId === null || typeof activeProfileId === 'string') && Array.isArray(profiles))
+      const ids = new Set<string>()
+      const clean = profiles.map(profile => {
+        valid(profile && typeof profile === 'object')
+        const { id, name, providerKind, baseUrl, model, imageModel, effort, updatedAt: changedAt } = profile
+        valid(typeof id === 'string' && id && !ids.has(id) && typeof name === 'string'
+          && ['zhipu', 'openai_compatible', 'local_magpie', 'local_model', 'rules'].includes(providerKind)
+          && typeof baseUrl === 'string' && typeof model === 'string' && stamp(changedAt)
+          && (imageModel === undefined || typeof imageModel === 'string') && (effort === undefined || typeof effort === 'string'))
+        ids.add(id)
+        return { id, name, providerKind, baseUrl, model, imageModel, effort, updatedAt: changedAt }
+      })
+      valid(activeProfileId === null || ids.has(activeProfileId))
+      return { key, updatedAt, value: { activeProfileId, profiles: clean } satisfies SyncedAIProfiles }
+    }
+    default:
+      throw new Error('未知同步设置')
+  }
+}
 
 export const MAX_LEDGER_BYTES = 32 * 1024 * 1024
 export const MAX_ARCHIVE_BYTES = 256 * 1024 * 1024
@@ -97,12 +179,18 @@ export function normalizeLedger(input: Partial<LedgerSnapshot>): LedgerSnapshot 
   }
   book.assets = book.assets.filter((item) => item.blob instanceof Blob && item.thumbBlob instanceof Blob)
   check(input.meta === undefined || Array.isArray(input.meta))
+  const settingsKeys = new Set<string>()
   for (const row of input.meta ?? []) {
     check(row && typeof row.key === 'string')
     if (row.key === 'monthlyBudgetCents') check(row.value === null || cents(row.value))
     else if (row.key.startsWith('day:')) {
       const day = row.value as { line: string; mood: number }
       check(day && typeof day.line === 'string' && Number.isInteger(day.mood))
+    } else if (isSettingsMetaKey(row.key)) {
+      if (settingsKeys.has(row.key)) throw new SettingsMetaError(row.key)
+      settingsKeys.add(row.key)
+      book.meta.push(normalizeSettingsMeta(row))
+      continue
     } else continue
     check(stamp(row.updatedAt))
     book.meta.push(row)

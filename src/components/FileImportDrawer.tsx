@@ -21,11 +21,12 @@ import {
   type ReviewSession
 } from '../domain/import'
 import { inputCents, toCents } from '../domain/money'
-import { isReady, type AIConfig } from '../domain/nlp/aiAdapter'
+import { isReady, normalizeAIConfig, setActiveAIProfile, type AIConfig } from '../domain/nlp/aiAdapter'
 import type { FlowType } from '../domain/types'
 import { triggerFeedback } from '../lib/feedback'
 import { listAmount, qty, yuan } from '../lib/format'
 import { accountFor, pickable } from '../lib/ledger'
+import { AIProfileSelect } from './composer'
 import { Icon, Tile } from './icons'
 import { Button, FootBar } from './kit'
 import { Drawer, Seg } from './ui'
@@ -82,6 +83,29 @@ export function FileImportDrawer({ initialImages, onClose }: { initialImages?: B
   const [batchAccountId, setBatchAccountId] = useState('')
   const [amountTexts, setAmountTexts] = useState<Record<string, string>>({})
   const [changedCategoryIds, setChangedCategoryIds] = useState<Record<string, true>>({})
+  const [pastedText, setPastedText] = useState('')
+
+  const switchProfile = async (profileId: string) => {
+    const latest = normalizeAIConfig(await repository.getMeta<AIConfig>('aiConfig'))
+    const next = setActiveAIProfile(latest, profileId)
+    await repository.setMeta('aiConfig', next)
+    await refresh()
+    const active = next.profiles.find((item) => item.id === next.activeProfileId)
+    if (active) toast(`已切换到${active.name}`)
+  }
+
+  const submitPastedText = () => {
+    const text = pastedText.trim()
+    if (!text) return
+    cancelRequest()
+    setError('')
+    setWarnings([])
+    setMessyPrompt(false)
+    setSession(null)
+    setExpectedEpoch(snapshotEpoch(snapshot))
+    setFileNames(['粘贴文本'])
+    setExtraction({ candidates: [], tables: [], texts: [text], images: [], warnings: [] })
+  }
 
   useEffect(() => {
     setBusyActivity({ importing: extracting || aiBusy || classifying || saving })
@@ -119,6 +143,7 @@ export function FileImportDrawer({ initialImages, onClose }: { initialImages?: B
     setListed(PAGE_SIZE)
     setAmountTexts({})
     setChangedCategoryIds({})
+    setPastedText('')
   }
 
   const enterReview = (candidates: Extraction['candidates'], extraWarnings: string[]) => {
@@ -136,6 +161,7 @@ export function FileImportDrawer({ initialImages, onClose }: { initialImages?: B
     setListed(PAGE_SIZE)
     setAmountTexts({})
     setChangedCategoryIds({})
+    setPastedText('')
   }
 
   const onFiles = async (files: File[]) => {
@@ -322,12 +348,17 @@ export function FileImportDrawer({ initialImages, onClose }: { initialImages?: B
   }
 
   const hasAiInput = Boolean(extraction && (extraction.tables.length > 0 || extraction.texts.length > 0 || extraction.images.length > 0))
+  const hasOfflineInput = Boolean(extraction && (extraction.tables.length > 0 || extraction.texts.length > 0))
   const jumpToNeedsCheck = () => {
     setFilter('needs_check')
     requestAnimationFrame(() => document.querySelector<HTMLElement>('.fimp-row.needs')?.scrollIntoView({ block: 'center' }))
   }
 
   return <Drawer wide title="导入文件" sub={fileNames.length ? fileNames.join('、') : '支持账单、票据、文档和图片'} onClose={handleClose}>
+    <div className="fimp-api-bar">
+      <span className="mu sm">识别接口</span>
+      <AIProfileSelect config={config} label="导入抽屉 API 配置" disabled={aiBusy || classifying || saving} onChange={(id) => void switchProfile(id)} />
+    </div>
     <input ref={fileInput} id="import-file-input" type="file" multiple accept={ACCEPT} hidden onChange={(event) => {
       const picked = [...event.target.files ?? []]
       event.target.value = ''
@@ -335,12 +366,29 @@ export function FileImportDrawer({ initialImages, onClose }: { initialImages?: B
     }} />
 
     {!session && <div className="fimp-stage">
-      {!extraction && <div className="fimp-drop">
-        <Tile name="bill" color="var(--ac)" />
-        <h3>选择账单、票据或文档</h3>
-        <p className="mu sm">支持 XLSX、XLS、CSV、TSV、未加密 ZIP、PDF、DOCX、TXT、MD、JSON 与图片。所有文件先在本机预检，不会自动外发。</p>
-        <Button kind="pri" disabled={extracting} onClick={() => fileInput.current?.click()}>{extracting ? '正在本机预检…' : '选择文件'}</Button>
-      </div>}
+      {!extraction && <>
+        <div className="fimp-drop">
+          <Tile name="bill" color="var(--ac)" />
+          <h3>选择账单、票据或文档</h3>
+          <p className="mu sm">支持 XLSX、XLS、CSV、TSV、未加密 ZIP、PDF、DOCX、TXT、MD、JSON 与图片。所有文件先在本机预检，不会自动外发。</p>
+          <Button kind="pri" disabled={extracting} onClick={() => fileInput.current?.click()}>{extracting ? '正在本机预检…' : '选择文件'}</Button>
+        </div>
+        <div className="card fimp-paste">
+          <h3>或粘贴账单 / 聊天文本</h3>
+          <p className="mu sm">无 API 时也可离线解析多日文本，进入审核台逐笔核对后再入库。</p>
+          <textarea
+            className="box"
+            aria-label="粘贴账单或聊天文本"
+            rows={4}
+            placeholder={'例如：\n2026-12-18 食堂午饭 15.50 微信\n2026-12-19 地铁 4 元 支付宝'}
+            value={pastedText}
+            onChange={(event) => setPastedText(event.target.value)}
+          />
+          <div className="fimp-actions">
+            <Button disabled={!pastedText.trim() || extracting} onClick={submitPastedText}>预检文本</Button>
+          </div>
+        </div>
+      </>}
 
       {extraction && hasAiInput && <div className="card fimp-confirm">
         <h3>已完成本地预检，等你确认</h3>
@@ -350,18 +398,19 @@ export function FileImportDrawer({ initialImages, onClose }: { initialImages?: B
           {extraction.texts.length > 0 && <li>文档 / 文本 <b>{extraction.texts.length} 段</b>（按 4000 字切片提取并带原文对照）</li>}
           {extraction.images.length > 0 && <li>图片 / 扫描页 <b>{extraction.images.length} 张</b>（调用视觉模型读实付金额）</li>}
         </ul>
-        <p className="mu sm">自动剔除订单号、卡号、身份证和手机号等敏感列。只有点击下方按钮才会发送到你在「设置 → 识别方式」配置的接口。</p>
+        <p className="mu sm">自动剔除订单号、卡号、身份证和手机号等敏感列。{aiReady ? '只有点击下方按钮才会发送到你在「设置 → 识别方式」配置的接口。' : '当前未配置可用 AI 接口，文本和表格将在本机离线解析。'}</p>
         {extraction.warnings.map((text, index) => <p className="msg" key={index} role="status">{text}</p>)}
         {!aiReady && <div className="fimp-warn" role="status">
-          <p>当前未配置可用的 AI 接口，暂时无法识别非标表格、PDF 或文档。标准微信 / 支付宝 XLSX、CSV 仍可离线直接导入。</p>
+          <p>{hasOfflineInput ? '当前未配置可用的 AI 接口；纯文本与通用表格仍可离线解析并进入多日审核台核对，图片仍需支持视觉的接口。' : '当前未配置可用的 AI 接口，图片无法离线识别。标准微信 / 支付宝 XLSX、CSV 或粘贴文本可离线直接导入。'}</p>
           <Button small onClick={() => { handleClose(); go('settings', 'read') }}>去设置识别方式</Button>
         </div>}
-        {aiBusy && <div className="fimp-warn ai-busy" role="status"><span className="ai-track" aria-hidden="true"><i /></span><span>正在通过 AI 识别，请稍候…</span><Button small onClick={cancelRequest}>取消识别</Button></div>}
+        {aiBusy && <div className="fimp-warn ai-busy" role="status"><span className="ai-track" aria-hidden="true"><i /></span><span>{aiReady ? '正在通过 AI 识别，请稍候…' : '正在本机离线解析，请稍候…'}</span><Button small onClick={cancelRequest}>取消识别</Button></div>}
         <div className="fimp-actions">
-          <Button disabled={aiBusy || extracting} onClick={() => fileInput.current?.click()}>重新选文件</Button>
+          <Button disabled={aiBusy || extracting} onClick={() => { resetAll() }}>重新导入</Button>
           {extraction.candidates.length > 0 && <Button disabled={aiBusy} onClick={() => enterReview(extraction.candidates, extraction.warnings)}>仅审核本地已解析的 {qty(extraction.candidates.length, '笔')}</Button>}
           {messyPrompt && aiReady && <Button kind="pri" disabled={aiBusy} onClick={() => void startAiImport(true)}>允许发送脱敏表格全文并识别</Button>}
           {aiReady && !messyPrompt && <Button kind="pri" disabled={aiBusy} onClick={() => void startAiImport(false)}>{aiBusy ? '识别中…' : '开始 AI 识别'}</Button>}
+          {!aiReady && hasOfflineInput && <Button kind="pri" disabled={aiBusy} onClick={() => void startAiImport(false)}>{aiBusy ? '解析中…' : '离线解析并核对'}</Button>}
         </div>
       </div>}
 

@@ -1,6 +1,11 @@
 /* 记一笔的输入框、确认清单、查账结果、账目和记事行：今日页、抽屉和回顾共用 */
 .say { background: var(--sf-hi); border-radius: var(--r-say); border-color: var(--edge); box-shadow: var(--float); padding: 14px 16px 10px; transition: border-color .15s, box-shadow .18s; }
 .say:focus-within { border-color: var(--ac); box-shadow: var(--float), 0 0 0 3px rgba(var(--ac-rgb), .12); }
+.api-strip { display: flex; align-items: center; gap: 8px; padding: 0 2px 8px; margin-bottom: 6px; border-bottom: 1px solid var(--ln); }
+.api-strip > span:first-child { font-size: var(--t-xs); white-space: nowrap; flex: none; }
+.api-strip .ai-sel-wrap { flex: 1 1 auto; min-width: 0; max-width: 100%; }
+.api-strip .ai-sel { height: 34px; font-size: var(--t-sm); background: var(--sf2); border-color: var(--ln); color: var(--ink); padding: 0 32px 0 10px; }
+.api-strip .ai-sel:focus { border-color: var(--ac); background: var(--sf); }
 [data-look='swiss'] .say:focus-within { box-shadow: none; }
 .say.bare { border: 0; box-shadow: none; background: none; padding: 0; }
 .say.bare:focus-within { box-shadow: none; }
@@ -221,6 +226,11 @@
 }
 
 /* 多日文件导入审核台 */
+.fimp-api-bar { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; }
+.fimp-api-bar > span:first-child { white-space: nowrap; flex: none; }
+.fimp-api-bar .ai-sel-wrap { flex: 1 1 auto; min-width: 0; }
+.fimp-api-bar .ai-sel { height: 38px; font-size: var(--t-md); }
+.fimp-paste { display: grid; gap: 8px; }
 .fimp-stage { display: grid; gap: 12px; }
 .fimp-drop { display: grid; justify-items: center; gap: 10px; text-align: center; padding: 28px 18px; border: 1.5px dashed var(--ctl); border-radius: var(--r-card); background: var(--sf); }
 .fimp-confirm { display: grid; gap: 10px; }
@@ -255,6 +265,9 @@
 .fimp-bar-sum { margin-bottom: 8px; }
 .footbar .rva { justify-content: flex-end; }
 @media (max-width: 600px) {
+  .api-strip { padding: 0 0 6px; margin-bottom: 4px; }
+  .api-strip .ai-sel, .fimp-api-bar .ai-sel { min-height: 44px; height: 44px; font-size: max(16px, var(--t-md)); padding: 0 34px 0 10px; }
+  .fimp-paste .btn, .fimp-actions .btn { min-height: 44px; }
   .fimp-row { padding: 10px; }
   .fimp-row-head { grid-template-columns: 28px 30px minmax(0, 1fr); }
   .fimp-amt { grid-column: 1 / -1; height: 38px; text-align: right; }

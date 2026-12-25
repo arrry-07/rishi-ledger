@@ -1,4 +1,5 @@
 import type { AppMetaRecord, LedgerCollection, LedgerSnapshot, SavingsDeposit, SavingsGoal, SyncFields } from '../types'
+import { API_KEYS_VAULT_KEY, SYNC_OPTIONS_KEY, isLedgerMetaKey, isSettingsMetaKey, normalizeSettingsMeta, type ApiKeysVault, type SyncOptions } from './ledgerInput'
 
 export interface MergeStats {
   inserted: number
@@ -53,13 +54,25 @@ function mergeCollection<T extends SyncFields>(local: T[], remote: T[]): { recor
   return { records: [...byId.values()], stats }
 }
 
-/** 只合并每日心情和月预算；备份时间、AI 设置、PIN 属于本机，不跟着走。 */
+function winsMetaTie(local: AppMetaRecord, remote: AppMetaRecord): boolean {
+  if (remote.key === SYNC_OPTIONS_KEY) {
+    return (local.value as SyncOptions).syncApiKeys && !(remote.value as SyncOptions).syncApiKeys
+  }
+  if (remote.key === API_KEYS_VAULT_KEY) {
+    const cleared = (row: AppMetaRecord) => (row.value as ApiKeysVault).cleared === true
+    if (cleared(local) !== cleared(remote)) return cleared(remote)
+  }
+  return JSON.stringify(remote.value) > JSON.stringify(local.value)
+}
+
 function mergeMeta(local: AppMetaRecord[], remote: AppMetaRecord[]): AppMetaRecord[] {
   const byKey = new Map(local.map((item) => [item.key, item]))
-  for (const incoming of remote) {
-    if (!incoming.key.startsWith('day:') && incoming.key !== 'monthlyBudgetCents') continue
+  for (const row of remote) {
+    const setting = isSettingsMetaKey(row.key)
+    if (!setting && !isLedgerMetaKey(row.key)) continue
+    const incoming = setting ? normalizeSettingsMeta(row) : row
     const current = byKey.get(incoming.key)
-    if (!current || incoming.updatedAt > current.updatedAt || (incoming.updatedAt === current.updatedAt && winsTie(current, incoming))) byKey.set(incoming.key, incoming)
+    if (!current || incoming.updatedAt > current.updatedAt || (incoming.updatedAt === current.updatedAt && winsMetaTie(current, incoming))) byKey.set(incoming.key, incoming)
   }
   return [...byKey.values()]
 }

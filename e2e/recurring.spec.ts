@@ -184,6 +184,7 @@ test('另一台已处理过的那期：没对完账不补，连不上时改为�
   await expect(notice(other)).toContainText('2月22日的还没记')
   await go(other, 'settings', 'sync')
   await second.getByRole('button', { name: '断开' }).click()
+  await other.getByRole('dialog', { name: '断开同步？' }).getByRole('button', { name: '仅断开（保留本机）' }).click()
   await expect.poll(() => posted(other)).toEqual(['2027-02-22'])
   await context.close()
 })

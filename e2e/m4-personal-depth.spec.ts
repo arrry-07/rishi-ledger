@@ -222,7 +222,10 @@ test.describe('M4 双主题原图（390x844）', () => {
     await app.screenshot({ path: path.join(ARTIFACT_DIR, 'insights-annual-paper-390x844.png') })
 
     await go(app, 'settings', 'look')
-    await app.locator('#set-look').getByRole('radio', { name: /夜读/ }).check()
+    await app.evaluate(() => Promise.all(document.getAnimations().map((item) => item.finished.catch(() => undefined))))
+    const nightRadio = app.locator('#set-look').getByRole('radio', { name: /夜读/ })
+    await nightRadio.click()
+    await expect(nightRadio).toBeChecked()
     await expect(app.locator('html')).toHaveAttribute('data-look', 'night')
     await app.reload()
     await expect(app.locator('html')).toHaveAttribute('data-look', 'night')

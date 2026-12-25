@@ -15,6 +15,7 @@ import { planRecurring, recurringToTransaction } from './domain/recurring/schedu
 import { openGoals } from './domain/savings/plan'
 import { lockChannel, type PinRecord } from './domain/security/pinLock'
 import { cloudSync, CLOUD_SYNC_META_KEY, type CloudSyncConfig, type CloudSyncState } from './domain/sync/cloudSync'
+import { subscribeSyncedPrefs } from './domain/sync/settingsSync'
 import type { LedgerSnapshot } from './domain/types'
 import { CalendarPage, ComposeDrawer, DayDrawer } from './features/calendar/CalendarPage'
 import { InsightsPage } from './features/insights/InsightsPage'
@@ -141,6 +142,12 @@ export default function App() {
     const detach = cloudSync.attachLifecycleListeners()
     return () => { unsub(); detach() }
   }, [refresh])
+
+  useEffect(() => subscribeSyncedPrefs(() => {
+    setFeedbackPrefsState(getFeedbackPrefs())
+    setShibaoPrefsState(getShibaoPrefs())
+    void refresh()
+  }), [refresh])
 
   useEffect(() => {
     repository.ensureBasics()
@@ -494,7 +501,7 @@ export default function App() {
         <div className="tab-fade" aria-hidden="true" />
         <nav ref={bottom} className="tab" aria-label="底部导航">{tab('today')}{tab('calendar')}<Button kind="pri" className="rec" aria-label="记一笔" onClick={write}><Icon name="plus" /></Button>{tab('insights')}{tab('review')}</nav>
       </div>
-      <ShibaoCompanion snapshot={shibaoSnapshot} />
+      {(route !== 'settings' || place.section === 'look') && <ShibaoCompanion snapshot={shibaoSnapshot} />}
       {layers.map((layer, index) => {
         const close = () => setLayers((current) => current.filter((item) => item !== layer))
         if (layer.kind === 'day') return <DayDrawer key={index} date={layer.date} onClose={close} />

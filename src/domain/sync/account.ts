@@ -1,7 +1,7 @@
 import { apiUrl } from '../../lib/apiBase'
 import { decodeBase64Url, decodeEnvelope, MAGIC, normalizedUsername, toBase64Url } from './accountProtocol'
 import { deriveSyncCredentials, normalizeSyncCode } from './cloudCrypto'
-import { cloudSync, type CloudSyncClient } from './cloudSync'
+import { cloudSync, type CloudSyncClient, type CloudSyncState } from './cloudSync'
 import { AccountError, ChoiceRequired, htmlResponseError, type LoginChoice, type LoginResult } from './accountTypes'
 export { AccountError, type AccountErrorCode, type LoginChoice, type LoginResult } from './accountTypes'
 
@@ -212,7 +212,8 @@ export class AccountClient {
     return this.signIn(keys, expectedEpoch)
   }
 
-  logout() {
+  logout(options: { clearLocal?: boolean } = {}): Promise<CloudSyncState> {
+    if (options.clearLocal) return this.sync.clearLocalOnLogout()
     return this.sync.disconnect()
   }
 }
