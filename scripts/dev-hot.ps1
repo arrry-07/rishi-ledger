@@ -1,0 +1,110 @@
+param(
+  [int]$Port = 4173,
+  [switch]$Mumu,
+  [switch]$Lan,
+  [switch]$NoBrowser,
+  [switch]$Restart,
+  [string]$MumuSerial = '127.0.0.1:16384'
+)
+
+$ErrorActionPreference = 'Stop'
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+
+$RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
+Set-Location $RepoRoot
+
+$branch = ''
+try { $branch = (git rev-parse --abbrev-ref HEAD 2>$null).Trim() } catch {}
+$url = "http://127.0.0.1:$Port/"
+
+function Get-PortPid([int]$TargetPort) {
+  try {
+    $conn = Get-NetTCPConnection -LocalPort $TargetPort -State Listen -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($conn) { return [int]$conn.OwningProcess }
+  } catch {}
+  return $null
+}
+
+function Get-LanIp {
+  try {
+    $ips = Get-NetIPAddress -AddressFamily IPv4 -ErrorAction SilentlyContinue |
+      Where-Object {
+        $_.IPAddress -notlike '127.*' -and
+        $_.IPAddress -notlike '169.254.*' -and
+        $_.InterfaceAlias -notmatch 'Loopback|WSL|vEthernet|Docker|Meta|Mihomo|Clash|Tailscale'
+      } |
+      Select-Object -ExpandProperty IPAddress
+    return ($ips | Select-Object -First 1)
+  } catch {
+    return $null
+  }
+}
+
+function Setup-MumuReverse([int]$TargetPort, [string]$Serial) {
+  $adb = Get-Command adb -ErrorAction SilentlyContinue
+  if (-not $adb) {
+    Write-Warning '未在 PATH 中找到 adb，已跳过 MuMu 端口转发（电脑浏览器仍可正常热更新）。'
+    return
+  }
+  $devices = & adb devices 2>$null
+  if ($devices -notmatch [regex]::Escape($Serial)) {
+    & adb connect $Serial 2>$null | Out-Null
+    $devices = & adb devices 2>$null
+  }
+  if ($devices -match "$([regex]::Escape($Serial))\s+device") {
+    & adb -s $Serial reverse "tcp:$TargetPort" "tcp:$TargetPort" | Out-Null
+    Write-Host "[MuMu] 已完成端口转发：模拟器浏览器访问 $url 即可实时热更新" -ForegroundColor Green
+  } else {
+    Write-Warning "[MuMu] 未检测到在线模拟器 $Serial，已跳过端口转发。"
+  }
+}
+
+Write-Host "=== 日拾本地热更新 (HMR) ===" -ForegroundColor Cyan
+Write-Host "目录：$RepoRoot"
+if ($branch) { Write-Host "分支：$branch" }
+Write-Host "固定端口：$Port（固定端口可保证浏览器 API Key 与本地设置不串库）"
+
+if ($Mumu) {
+  Setup-MumuReverse -TargetPort $Port -Serial $MumuSerial
+}
+
+$existingPid = Get-PortPid -TargetPort $Port
+if ($existingPid) {
+  if ($Restart) {
+    Write-Host "端口 $Port 已被进程 PID=$existingPid 占用，正在重启热更新服务…" -ForegroundColor Yellow
+    Stop-Process -Id $existingPid -Force -ErrorAction SilentlyContinue
+    Start-Sleep -Milliseconds 600
+  } else {
+    Write-Host "端口 $Port 已有热更新服务在运行（PID=$existingPid）。" -ForegroundColor Yellow
+    Write-Host "若需切换到当前目录重启，请加参数：-Restart" -ForegroundColor DarkGray
+    if (-not $NoBrowser) {
+      Start-Process $url
+    }
+    exit 0
+  }
+}
+
+if (-not (Test-Path (Join-Path $RepoRoot 'node_modules'))) {
+  Write-Error '当前目录缺少 node_modules，请先运行 npm install。'
+  exit 1
+}
+
+node scripts/copy-pdf-vendor.mjs
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+$bindHost = if ($Lan) { '0.0.0.0' } else { '127.0.0.1' }
+Write-Host "本地地址：$url" -ForegroundColor Green
+if ($Lan) {
+  $lanIp = Get-LanIp
+  if ($lanIp) { Write-Host "局域网地址：http://${lanIp}:${Port}/" -ForegroundColor Green }
+}
+Write-Host "提示：按 Ctrl+C 即可停止；若浏览器残留旧版缓存，按 Ctrl+Shift+R 硬刷新。" -ForegroundColor DarkGray
+
+$viteBin = Join-Path $RepoRoot 'node_modules\.bin\vite.cmd'
+$viteArgs = @('--host', $bindHost, '--port', "$Port", '--strictPort')
+if (-not $NoBrowser) {
+  $viteArgs += '--open'
+}
+
+& $viteBin @viteArgs
+exit $LASTEXITCODE
