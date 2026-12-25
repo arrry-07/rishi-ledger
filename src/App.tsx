@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
-import { AppContext, ROUTE_NAMES, ROUTES, type AppContextValue, type Layer, type Route } from './app-context'
+import { AppContext, ROUTE_NAMES, ROUTES, type AppContextValue, type InAppUpdateState, type Layer, type Route } from './app-context'
 import { FileImportDrawer } from './components/FileImportDrawer'
 import { Icon, Logo, type IconName } from './components/icons'
 import { Button, quiet, Tool, useGlide } from './components/kit'
@@ -8,6 +8,7 @@ import { Lightbox } from './components/photos'
 import { JournalEditor, TxEditor } from './components/records'
 import { ShibaoCompanion } from './components/ShibaoCompanion'
 import { Toast } from './components/toast'
+import { UpdateDrawer } from './components/UpdateDrawer'
 import { closeTopLayer, hasLayer, layerHistoryPending, navigate, Seg, setLayerLocked } from './components/ui'
 import { invalidateLocalDrafts } from './components/useLocalDraft'
 import { repository, snapshotEpoch, undoStack, type UndoAction } from './db/repository'
@@ -28,7 +29,7 @@ import { CommandPalette } from './features/shell/CommandPalette'
 import { LockScreen } from './features/shell/LockScreen'
 import { TodayPage } from './features/today/TodayPage'
 import { budgetFigures } from './features/today/figures'
-import { BUILD_APP_VERSION, checkForAppUpdate, dismissUpdateVersion, getDismissedUpdateVersion, getInstalledAppVersion, recordUpdateCheck, shouldAutoCheckUpdate, type UpdateCheckResult } from './lib/appUpdate'
+import { BUILD_APP_VERSION, cancelNativeUpdateDownload, canUseInAppNativeInstaller, checkForAppUpdate, dismissUpdateVersion, downloadAndInstallUpdate, getDismissedUpdateVersion, getInstalledAppVersion, installDownloadedApk, markMajorUpdatePushed, openInstallPermissionSettings, recordUpdateCheck, shouldAutoCheckUpdate, shouldPushMajorUpdateOnHome, type ReleaseInfo, type UpdateCheckResult } from './lib/appUpdate'
 import { AutoBookkeeping } from './lib/autoBookkeepingNative'
 import { backupAlert } from './lib/backup'
 import { addDays, shiftMonth, todayISO } from './lib/date'
@@ -43,6 +44,14 @@ import { NARROW, settleDetail } from './lib/settingsHistory'
 import { getShibaoPrefs, setShibaoPrefs as saveShibaoPrefs, type ShibaoPrefs, type ShibaoSnapshot } from './lib/shibaoState'
 
 const CYCLE = SKINS.filter((item) => item.id !== 'auto')
+const INITIAL_UPDATE_INSTALL_STATE: InAppUpdateState = {
+  phase: 'idle',
+  version: null,
+  progress: null,
+  filePath: null,
+  fileName: null,
+  error: ''
+}
 
 export default function App() {
   const [place, setPlace] = useState(() => readPlace(location.hash))
@@ -105,6 +114,10 @@ export default function App() {
   const [appUpdate, setAppUpdate] = useState<UpdateCheckResult | null>(null)
   const [checkingUpdate, setCheckingUpdate] = useState(false)
   const [dismissedUpdateVersion, setDismissedUpdateVersion] = useState<string | null>(() => getDismissedUpdateVersion())
+  const [updateInstallState, setUpdateInstallState] = useState<InAppUpdateState>(INITIAL_UPDATE_INSTALL_STATE)
+  const updateInstallStateRef = useRef(updateInstallState)
+  updateInstallStateRef.current = updateInstallState
+  const updateAbortRef = useRef<AbortController | null>(null)
   const checkingUpdateRef = useRef(false)
   /** 哪天和云端对过账 */
   const [syncedOn, setSyncedOn] = useState('')
@@ -116,7 +129,11 @@ export default function App() {
   const drainAgainRef = useRef(false)
   useEffect(() => {
     mountedRef.current = true
-    return () => { mountedRef.current = false }
+    return () => {
+      mountedRef.current = false
+      updateAbortRef.current?.abort()
+      updateAbortRef.current = null
+    }
   }, [])
 
   const refresh = useCallback(async () => {
@@ -471,6 +488,10 @@ export default function App() {
     }
   }, [pin])
 
+  const openUpdateDrawer = useCallback((options?: { pushed?: boolean }) => {
+    setLayers((current) => current.some((item) => item.kind === 'update') ? current : [...current, { kind: 'update', pushed: options?.pushed }])
+  }, [])
+
   const checkUpdate = useCallback(async ({ silent = false }: { silent?: boolean } = {}): Promise<UpdateCheckResult> => {
     if (checkingUpdateRef.current) {
       return appUpdate ?? { status: 'no-release', currentVersion: appVersion, currentBuild: appBuild, releasesUrl: '', checkedAt: Date.now() }
@@ -482,7 +503,7 @@ export default function App() {
       setAppUpdate(result)
       recordUpdateCheck(result.checkedAt)
       if (!silent) {
-        if (result.status === 'update-available') toast(`发现新版本 v${result.latest.version}`)
+        if (result.status === 'update-available') toast(result.isMajor ? `发现重大更新 v${result.latest.version}` : `发现新版本 v${result.latest.version}`)
         else if (result.status === 'up-to-date') toast(`当前已是最新版本（v${result.currentVersion}）`)
         else if (result.status === 'no-release') toast('暂时还没有发布新版本')
         else toast(result.message)
@@ -499,6 +520,136 @@ export default function App() {
     setDismissedUpdateVersion(getDismissedUpdateVersion())
   }, [])
 
+  const startInAppUpdate = useCallback(async (release?: ReleaseInfo) => {
+    const target = release ?? (appUpdate?.status === 'update-available' ? appUpdate.latest : null)
+    if (!target || updateInstallStateRef.current.phase === 'downloading') return
+    if (!target.apk) {
+      toast('当前版本暂未附带可直接下载的安装包')
+      return
+    }
+    const controller = new AbortController()
+    updateAbortRef.current = controller
+    const apkSize = target.apk.size
+    const apkName = target.apk.name
+    setUpdateInstallState({
+      phase: 'downloading',
+      version: target.version,
+      progress: { receivedBytes: 0, totalBytes: apkSize, percent: apkSize > 0 ? 0 : null },
+      filePath: null,
+      fileName: apkName,
+      error: ''
+    })
+    try {
+      const outcome = await downloadAndInstallUpdate(target, {
+        signal: controller.signal,
+        onProgress: (progress) => {
+          if (!mountedRef.current || updateAbortRef.current !== controller) return
+          setUpdateInstallState((current) => current.phase === 'downloading' && current.version === target.version
+            ? { ...current, progress }
+            : current)
+        }
+      })
+      if (!mountedRef.current || updateAbortRef.current !== controller) return
+      if (outcome.status === 'cancelled') {
+        setUpdateInstallState(INITIAL_UPDATE_INSTALL_STATE)
+        toast('已取消下载')
+        return
+      }
+      if (outcome.status === 'installer-launched') {
+        setUpdateInstallState({
+          phase: 'installer-launched',
+          version: target.version,
+          progress: { receivedBytes: apkSize, totalBytes: apkSize, percent: 100 },
+          filePath: outcome.filePath,
+          fileName: apkName,
+          error: ''
+        })
+        toast('已唤起系统安装界面')
+        return
+      }
+      if (outcome.status === 'permission-required') {
+        setUpdateInstallState({
+          phase: 'permission-required',
+          version: target.version,
+          progress: { receivedBytes: apkSize, totalBytes: apkSize, percent: 100 },
+          filePath: outcome.filePath,
+          fileName: apkName,
+          error: ''
+        })
+        toast('请先在系统设置允许安装未知来源应用')
+        return
+      }
+      setUpdateInstallState({
+        phase: 'web-downloaded',
+        version: target.version,
+        progress: { receivedBytes: apkSize, totalBytes: apkSize, percent: 100 },
+        filePath: null,
+        fileName: outcome.fileName,
+        error: ''
+      })
+      toast(`更新包 ${outcome.fileName} 已下载到本机`)
+    } catch (error) {
+      if (!mountedRef.current || updateAbortRef.current !== controller) return
+      if (controller.signal.aborted) {
+        setUpdateInstallState(INITIAL_UPDATE_INSTALL_STATE)
+        return
+      }
+      const message = error instanceof Error && error.message.trim() ? error.message.trim() : '下载更新包失败，请检查网络后重试'
+      setUpdateInstallState({
+        phase: 'error',
+        version: target.version,
+        progress: null,
+        filePath: null,
+        fileName: apkName,
+        error: message
+      })
+      toast(message)
+    } finally {
+      if (updateAbortRef.current === controller) updateAbortRef.current = null
+    }
+  }, [appUpdate, toast])
+
+  const cancelInAppUpdate = useCallback(() => {
+    const controller = updateAbortRef.current
+    updateAbortRef.current = null
+    controller?.abort()
+    void cancelNativeUpdateDownload().catch(() => undefined)
+    setUpdateInstallState(INITIAL_UPDATE_INSTALL_STATE)
+    toast('已取消下载')
+  }, [toast])
+
+  const openInstallPermission = useCallback(async () => {
+    try {
+      await openInstallPermissionSettings()
+    } catch (error) {
+      toast(error instanceof Error && error.message.trim() ? error.message.trim() : '无法打开安装权限设置')
+    }
+  }, [toast])
+
+  const retryInAppInstall = useCallback(async () => {
+    const current = updateInstallStateRef.current
+    if (!current.filePath) {
+      if (appUpdate?.status === 'update-available') await startInAppUpdate(appUpdate.latest)
+      return
+    }
+    try {
+      const result = await installDownloadedApk(current.filePath)
+      if (!mountedRef.current) return
+      if (result.status === 'installer-launched') {
+        setUpdateInstallState((prev) => ({ ...prev, phase: 'installer-launched', error: '' }))
+        toast('已唤起系统安装界面')
+      } else {
+        setUpdateInstallState((prev) => ({ ...prev, phase: 'permission-required', error: '' }))
+        toast('尚未开启安装未知应用权限，请开启后再点击继续安装')
+      }
+    } catch (error) {
+      if (!mountedRef.current) return
+      const message = error instanceof Error && error.message.trim() ? error.message.trim() : '唤起系统安装失败，请重新下载重试'
+      setUpdateInstallState((prev) => ({ ...prev, phase: 'error', error: message }))
+      toast(message)
+    }
+  }, [appUpdate, startInAppUpdate, toast])
+
   useEffect(() => {
     let alive = true
     let timer = 0
@@ -506,7 +657,8 @@ export default function App() {
       if (!alive) return
       setAppVersion(version)
       setAppBuild(build)
-      if (!isNativeAndroid() || !shouldAutoCheckUpdate()) return
+      const isLocalWeb = !canUseInAppNativeInstaller() && (location.hostname === 'localhost' || location.hostname === '127.0.0.1')
+      if (isLocalWeb || !shouldAutoCheckUpdate()) return
       timer = window.setTimeout(() => {
         if (!alive || checkingUpdateRef.current) return
         checkingUpdateRef.current = true
@@ -521,10 +673,18 @@ export default function App() {
           checkingUpdateRef.current = false
           if (alive) setCheckingUpdate(false)
         })
-      }, 1500)
+      }, isNativeAndroid() ? 800 : 120)
     })
     return () => { alive = false; window.clearTimeout(timer) }
   }, [])
+
+  useEffect(() => {
+    if (locked !== false || route !== 'today') return
+    if (!shouldPushMajorUpdateOnHome(appUpdate, dismissedUpdateVersion)) return
+    if (appUpdate?.status !== 'update-available') return
+    markMajorUpdatePushed(appUpdate.latest.version)
+    openUpdateDrawer({ pushed: true })
+  }, [locked, route, appUpdate, dismissedUpdateVersion, openUpdateDrawer])
 
   const ix = useMemo(() => snapshot && buildIndex(snapshot), [snapshot])
   const shibaoSnapshot = useMemo<ShibaoSnapshot>(() => {
@@ -546,7 +706,7 @@ export default function App() {
       savingsReached
     }
   }, [snapshot, ix, today, busyActivity, syncState.enabled, syncState.phase])
-  const context = useMemo<AppContextValue | null>(() => snapshot && ix && { snapshot, ix, look, setLook, feedbackPrefs, setFeedbackPrefs, shibaoPrefs, setShibaoPrefs, setBusyActivity, refresh, toast, feedback: feedbackMessage(notice), go, openDay, open, lock, hasPin: Boolean(pin), syncState, dueRules: recurring.ask, appVersion, appBuild, appUpdate, checkingUpdate, dismissedUpdateVersion, checkUpdate, dismissUpdate }, [snapshot, ix, look, setLook, feedbackPrefs, setFeedbackPrefs, shibaoPrefs, setShibaoPrefs, setBusyActivity, refresh, toast, go, openDay, open, lock, pin, syncState, recurring, notice, appVersion, appBuild, appUpdate, checkingUpdate, dismissedUpdateVersion, checkUpdate, dismissUpdate])
+  const context = useMemo<AppContextValue | null>(() => snapshot && ix && { snapshot, ix, look, setLook, feedbackPrefs, setFeedbackPrefs, shibaoPrefs, setShibaoPrefs, setBusyActivity, refresh, toast, feedback: feedbackMessage(notice), go, openDay, open, lock, hasPin: Boolean(pin), syncState, dueRules: recurring.ask, appVersion, appBuild, appUpdate, checkingUpdate, dismissedUpdateVersion, updateInstallState, checkUpdate, dismissUpdate, startInAppUpdate, cancelInAppUpdate, retryInAppInstall, openInstallPermission, openUpdateDrawer }, [snapshot, ix, look, setLook, feedbackPrefs, setFeedbackPrefs, shibaoPrefs, setShibaoPrefs, setBusyActivity, refresh, toast, go, openDay, open, lock, pin, syncState, recurring, notice, appVersion, appBuild, appUpdate, checkingUpdate, dismissedUpdateVersion, updateInstallState, checkUpdate, dismissUpdate, startInAppUpdate, cancelInAppUpdate, retryInAppInstall, openInstallPermission, openUpdateDrawer])
 
   useEffect(() => {
     const listener = (event: KeyboardEvent) => {
@@ -616,6 +776,7 @@ export default function App() {
         if (layer.kind === 'import') return <FileImportDrawer key={index} initialImages={layer.initialImages} onClose={close} />
         if (layer.kind === 'tx') return <TxEditor key={index} record={layer.record} onClose={close} />
         if (layer.kind === 'journal') return <JournalEditor key={index} record={layer.record} onClose={close} />
+        if (layer.kind === 'update') return <UpdateDrawer key={index} pushed={layer.pushed} onClose={close} />
         return <Lightbox key={index} ids={layer.ids} index={layer.index} onClose={close} />
       })}
       {palette && <CommandPalette undo={() => {

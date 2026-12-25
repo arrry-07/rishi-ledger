@@ -23,12 +23,12 @@ import { TodaySavings } from '../savings/SavingsPage'
 import { budgetFigures, echoNote, echoTitle, pastDays, syncReminder, weekSpending } from './figures'
 
 function Notices({ isToday, drafts, onDraft }: { isToday: boolean; drafts: string[]; onDraft: (date: string) => void }) {
-  const { refresh, toast, go, syncState, dueRules, appUpdate, dismissedUpdateVersion, dismissUpdate } = useApp()
+  const { refresh, toast, go, syncState, dueRules, appUpdate, dismissedUpdateVersion, dismissUpdate, openUpdateDrawer } = useApp()
   const today = todayISO()
   const due = isToday ? dueRules : []
   const sync = isToday ? syncReminder(syncState) : null
   const update = isToday && appUpdate?.status === 'update-available' && dismissedUpdateVersion !== appUpdate.latest.version
-    ? appUpdate.latest
+    ? appUpdate
     : null
   const post = async ({ rule, dates }: DueRule) => {
     let saved = 0
@@ -40,7 +40,7 @@ function Notices({ isToday, drafts, onDraft }: { isToday: boolean; drafts: strin
   const ask = (dates: string[]) => dates.length > 1 ? `${dayLabel(dates[0])}到${dayLabel(dates[dates.length - 1])}有 ${qty(dates.length, '期')}没记，要补上吗？` : dates[0] === today ? '今天要记入吗？' : `${dayLabel(dates[0])}的还没记，要补上吗？`
   if (!due.length && !sync && !drafts.length && !update) return null
   return <Card className="notices" label="提醒">
-    {update && <div className="notice"><Duo name="update" color="var(--i-plum)" /><span>发现新版本 <b>v{update.version}</b>，可前往下载更新</span><span className="do"><Button small onClick={() => dismissUpdate(update.version)}>稍后</Button><Button small kind="pri" onClick={() => go('settings', 'about')}>查看更新</Button></span></div>}
+    {update && <div className="notice"><Duo name="update" color="var(--i-plum)" /><span>{update.isMajor ? '发现重大更新 ' : '发现新版本 '}<b>v{update.latest.version}</b>，可在应用内直接下载安装</span><span className="do"><Button small onClick={() => dismissUpdate(update.latest.version)}>稍后</Button><Button small kind="pri" onClick={() => openUpdateDrawer()}>立即更新</Button></span></div>}
     {drafts.length > 0 && <div className="notice"><Icon name="write" /><span>其他日期还有未入账的草稿</span><span className="do">{drafts.map((day) => <Button small key={day} onClick={() => onDraft(day)}>{day.slice(0, 4) === today.slice(0, 4) ? '' : `${day.slice(0, 4)}年`}{dayLabel(day)}的草稿</Button>)}</span></div>}
     {due.map((item) => <div className="notice" key={item.rule.id}><Duo name="repeat" color="var(--i-gold)" /><span><b>{item.rule.title}</b> {item.dates.length > 1 && '每期 '}{yuan(item.rule.amountCents)}，{ask(item.dates)}</span><span className="do"><Button small onClick={() => void skip(item)}>{item.dates.length > 1 ? '都跳过' : '跳过'}</Button><Button small kind="pri" onClick={() => void post(item)}>{item.dates.length > 1 ? '都入账' : '入账'}</Button></span></div>)}
     {sync && <div className="notice"><Duo name="sync" color="var(--i-teal)" /><span>{sync}</span><span className="do"><Button small onClick={() => go('settings', 'sync')}>查看</Button></span></div>}
