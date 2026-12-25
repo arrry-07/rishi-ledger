@@ -231,6 +231,10 @@
 .ab-plat input { width: 16px; height: 16px; flex: none; margin: 0; accent-color: var(--ac); }
 .ab-plat span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ab-plat.on { background: var(--wash); border-color: rgba(var(--ac-rgb), .38); color: var(--deep); font-weight: 500; }
+.ab-bank-more { padding: 0 0 12px; }
+.ab-bank-more > summary { font-size: var(--t-sm); color: var(--mu); cursor: pointer; user-select: none; padding: 4px 2px; }
+.ab-bank-more[open] > summary { color: var(--deep); }
+.ab-bank-more .ab-platforms { padding: 8px 0 2px; }
 .ab-field { display: grid; gap: 6px; padding: 10px 0 12px; }
 .ab-field textarea { width: 100%; min-width: 0; min-height: 76px; resize: vertical; padding: 10px 12px; font: var(--t-md)/1.5 var(--body); color: var(--ink); background: var(--sf); border: 1px solid var(--edge); border-radius: var(--r-ctl); }
 .ab-field textarea:focus { outline: none; border-color: var(--ac); }

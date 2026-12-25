@@ -20,10 +20,33 @@ import { qty, yuan } from '../../lib/format'
 import { AutoBookkeeping, type AutoBookkeepingStatus } from '../../lib/autoBookkeepingNative'
 
 const PLATFORM_ENTRIES = Object.entries(PAYMENT_PLATFORMS) as Array<[keyof typeof PAYMENT_PLATFORMS, { id: string; name: string }]>
+const WECHAT_PKG = 'com.tencent.mm' as const
+const ALIPAY_PKG = 'com.eg.android.AlipayGphone' as const
+const BANK_ENTRIES = PLATFORM_ENTRIES.filter(([pkg]) => pkg !== WECHAT_PKG && pkg !== ALIPAY_PKG)
+const BANK_PACKAGES = BANK_ENTRIES.map(([pkg]) => pkg)
+
+const BANK_PATTERNS: Array<[keyof typeof PAYMENT_PLATFORMS, RegExp]> = [
+  ['com.unionpay', /云闪付|银联/],
+  ['cmb.pb', /招商银行|招行|CMB(?![A-Z])/i],
+  ['com.icbc', /工商银行|工行|ICBC(?![A-Z])/i],
+  ['com.chinamworld.bocmbci', /中国银行|中行|BOC(?![A-Z])/i],
+  ['com.chinamworld.main', /建设银行|建行|CCB(?![A-Z])/i],
+  ['com.android.bankabc', /农业银行|农行|ABC(?![A-Z])/i],
+  ['com.bankcomm.Bankcomm', /交通银行|交行|BOCOM(?![A-Z])/i],
+  ['com.pingan.paces.ccms', /平安银行|平安信用卡/],
+  ['com.ecitic.bank.mobile', /中信银行|中信信用卡/]
+]
+
+const SIM_SOURCE_OPTIONS = [
+  ['auto', '自动识别（按通知内容）'],
+  [WECHAT_PKG, '微信'],
+  [ALIPAY_PKG, '支付宝'],
+  ['bank', '银行（自动识别具体银行）']
+] as const
 
 const DEFAULT_TITLES: Partial<Record<string, string>> = {
-  'com.tencent.mm': '微信支付',
-  'com.eg.android.AlipayGphone': '支付宝'
+  [WECHAT_PKG]: '微信支付',
+  [ALIPAY_PKG]: '支付宝'
 }
 
 const MODE_OPTIONS = [
@@ -37,6 +60,20 @@ function parseKeywords(raw: string): string[] {
 
 function platformLabel(platformId: string): string {
   return PLATFORM_ENTRIES.find(([, info]) => info.id === platformId)?.[1].name ?? platformId
+}
+
+function inferSimPackage(selected: string, title: string, text: string, enabledPackages: readonly string[]): keyof typeof PAYMENT_PLATFORMS {
+  if (selected === WECHAT_PKG || selected === ALIPAY_PKG) return selected
+  const combined = `${title}\n${text}`
+  if (selected === 'auto') {
+    if (/微信|零钱(?:通)?/.test(combined)) return WECHAT_PKG
+    if (/支付宝|花呗|余额宝|余利宝|小荷包/.test(combined)) return ALIPAY_PKG
+  }
+  const matchedBank = BANK_PATTERNS.find(([, pattern]) => pattern.test(combined))?.[0]
+  if (matchedBank) return matchedBank
+  const enabledBank = BANK_PACKAGES.find((pkg) => enabledPackages.includes(pkg)) ?? 'com.unionpay'
+  if (selected === 'bank' || /银行|储蓄卡|信用卡|借记卡|尾号|刷卡|银联/.test(combined)) return enabledBank
+  return WECHAT_PKG
 }
 
 export function AutoBookPanel() {
@@ -62,7 +99,7 @@ export function AutoBookPanel() {
   const preserveMsgOnEpochRef = useRef(false)
 
   // 模拟测试 state
-  const [simPackage, setSimPackage] = useState<string>('com.tencent.mm')
+  const [simPackage, setSimPackage] = useState<string>('auto')
   const [simTitle, setSimTitle] = useState<string>('')
   const [simText, setSimText] = useState<string>('')
   const [simPreview, setSimPreview] = useState<ParsedPaymentNotification | null | undefined>(undefined)
@@ -176,16 +213,26 @@ export function AutoBookPanel() {
     void persist({ packages }, `已${exists ? '取消' : '勾选'}监听${PAYMENT_PLATFORMS[pkg as keyof typeof PAYMENT_PLATFORMS].name}`)
   }
 
+  const enabledBankCount = BANK_PACKAGES.filter((pkg) => prefs.packages.includes(pkg)).length
+  const anyBankEnabled = enabledBankCount > 0
+  const toggleAllBanks = () => {
+    const packages = anyBankEnabled
+      ? prefs.packages.filter((pkg) => !BANK_PACKAGES.includes(pkg as typeof BANK_PACKAGES[number]))
+      : [...new Set([...prefs.packages, ...BANK_PACKAGES])]
+    void persist({ packages }, anyBankEnabled ? '已取消监听银行与银联通知' : '已开启监听银行与银联通知')
+  }
+
   const saveKeywords = () => {
     const ignoreKeywords = parseKeywords(keywordsText)
     void persist({ ignoreKeywords }, ignoreKeywords.length ? `已保存 ${qty(ignoreKeywords.length, '个')}忽略关键词` : '已清空忽略关键词')
   }
 
   const buildSimulatedItem = (): PaymentNotification => {
-    const fallbackTitle = DEFAULT_TITLES[simPackage] ?? PAYMENT_PLATFORMS[simPackage as keyof typeof PAYMENT_PLATFORMS]?.name ?? ''
+    const resolvedPackage = inferSimPackage(simPackage, simTitle.trim(), simText.trim(), prefs.packages)
+    const fallbackTitle = DEFAULT_TITLES[resolvedPackage] ?? PAYMENT_PLATFORMS[resolvedPackage]?.name ?? ''
     return {
       key: `sim-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
-      packageName: simPackage,
+      packageName: resolvedPackage,
       title: simTitle.trim() || fallbackTitle,
       text: simText.trim(),
       postedAt: Date.now()
@@ -375,23 +422,55 @@ export function AutoBookPanel() {
       {saveMessage && <p className="msg" role="status">{saveMessage}</p>}
     </Card>
 
-    <Card title="监听平台" extra={<span className="mu sm">已选 {prefs.packages.length} / {PLATFORM_ENTRIES.length}</span>}>
+    <Card title="监听平台" extra={<span className="mu sm">已选 {[prefs.packages.includes(WECHAT_PKG), prefs.packages.includes(ALIPAY_PKG), anyBankEnabled].filter(Boolean).length} / 3 类</span>}>
       <div className="ab-platforms" role="group" aria-label="监听平台">
-        {PLATFORM_ENTRIES.map(([pkg, info]) => {
-          const checked = prefs.packages.includes(pkg)
-          return (
-            <label key={pkg} className={`ab-plat ${checked ? 'on' : ''}`}>
-              <input
-                type="checkbox"
-                checked={checked}
-                disabled={saving}
-                onChange={() => togglePlatform(pkg)}
-              />
-              <span>{info.name}</span>
-            </label>
-          )
-        })}
+        <label className={`ab-plat ${prefs.packages.includes(WECHAT_PKG) ? 'on' : ''}`}>
+          <input
+            type="checkbox"
+            checked={prefs.packages.includes(WECHAT_PKG)}
+            disabled={saving}
+            onChange={() => togglePlatform(WECHAT_PKG)}
+          />
+          <span>微信</span>
+        </label>
+        <label className={`ab-plat ${prefs.packages.includes(ALIPAY_PKG) ? 'on' : ''}`}>
+          <input
+            type="checkbox"
+            checked={prefs.packages.includes(ALIPAY_PKG)}
+            disabled={saving}
+            onChange={() => togglePlatform(ALIPAY_PKG)}
+          />
+          <span>支付宝</span>
+        </label>
+        <label className={`ab-plat ${anyBankEnabled ? 'on' : ''}`}>
+          <input
+            type="checkbox"
+            checked={anyBankEnabled}
+            disabled={saving}
+            onChange={toggleAllBanks}
+          />
+          <span>{enabledBankCount > 0 && enabledBankCount < BANK_PACKAGES.length ? `银行（${enabledBankCount}/${BANK_PACKAGES.length}）` : '银行（自动识别）'}</span>
+        </label>
       </div>
+      <details className="ab-bank-more">
+        <summary>按具体银行微调（默认自动识别主流银行与云闪付）</summary>
+        <div className="ab-platforms" role="group" aria-label="具体银行监听">
+          {BANK_ENTRIES.map(([pkg, info]) => {
+            const checked = prefs.packages.includes(pkg)
+            return (
+              <label key={pkg} className={`ab-plat ${checked ? 'on' : ''}`}>
+                <input
+                  type="checkbox"
+                  checked={checked}
+                  disabled={saving}
+                  onChange={() => togglePlatform(pkg)}
+                />
+                <span>{info.name}</span>
+              </label>
+            )
+          })}
+        </div>
+      </details>
     </Card>
 
     <Card title="忽略关键词">
@@ -425,7 +504,7 @@ export function AutoBookPanel() {
             value={simPackage}
             onChange={(event) => { setSimPackage(event.target.value); setSimPreview(undefined); setSimMessage('') }}
           >
-            {PLATFORM_ENTRIES.map(([pkg, info]) => <option key={pkg} value={pkg}>{info.name}</option>)}
+            {SIM_SOURCE_OPTIONS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
           </select>
           <span className="ai-sel-arrow" aria-hidden="true">
             <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M4 6l4 4 4-4" /></svg>
@@ -436,7 +515,7 @@ export function AutoBookPanel() {
         <input
           id="ab-sim-title"
           type="text"
-          placeholder={DEFAULT_TITLES[simPackage] ?? PAYMENT_PLATFORMS[simPackage as keyof typeof PAYMENT_PLATFORMS]?.name}
+          placeholder={simPackage === 'auto' ? '留空则按通知内容自动识别来源' : simPackage === 'bank' ? '留空则按通知内容自动识别银行' : (DEFAULT_TITLES[simPackage] ?? '')}
           value={simTitle}
           onChange={(event) => { setSimTitle(event.target.value); setSimPreview(undefined) }}
         />
