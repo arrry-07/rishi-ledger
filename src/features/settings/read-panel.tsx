@@ -3,7 +3,7 @@ import { useApp } from '../../app-context'
 import { AI_PROVIDER_NAMES, AIProfileSelect } from '../../components/composer'
 import { Button, Card, Pick, Row } from '../../components/kit'
 import { Seg } from '../../components/ui'
-import { repository } from '../../db/repository'
+import { repository, snapshotEpoch } from '../../db/repository'
 import {
   DEEPSEEK_EFFORTS,
   duplicateAIProfile,
@@ -89,11 +89,14 @@ function profileChanged(a: AIProfile, b: AIProfile): boolean {
 
 export function ReadPanel() {
   const { snapshot, refresh, toast } = useApp()
+  const epoch = snapshotEpoch(snapshot)
+  const epochRef = useRef(epoch)
   const known = snapshot.meta.find((item) => item.key === 'aiConfig')?.value as AIConfig | undefined
   const [saved, setSaved] = useState<NormalizedAIConfig>(() => normalizeAIConfig(known))
   const [config, setConfig] = useState<NormalizedAIConfig>(() => normalizeAIConfig(known))
   // 仅保存尚未点「保存」的字段草稿（按 profile id 隔离），写库永远基于最新持久化 NormalizedAIConfig
   const [drafts, setDrafts] = useState<Record<string, AIProfile>>({})
+  const draftVerRef = useRef<Record<string, number>>({})
   const [message, setMessage] = useState('')
   const [models, setModels] = useState(false)
   const [adding, setAdding] = useState(false)
@@ -102,6 +105,19 @@ export function ReadPanel() {
   const seqRef = useRef(0)
 
   const knownKey = JSON.stringify(known ?? null)
+  // 账本代次变化（如别处清空/换账本）：立即重置旧配置与未保存草稿
+  useEffect(() => {
+    if (epochRef.current === epoch) return
+    epochRef.current = epoch
+    seqRef.current += 1
+    draftVerRef.current = {}
+    setDrafts({})
+    const next = normalizeAIConfig(known)
+    setSaved(next)
+    setConfig(next)
+    setMessage('')
+  }, [epoch, knownKey])
+
   // 另一个标签页或导入抽屉可能刚改过：以库里规范化后的为准
   useEffect(() => {
     let alive = true
@@ -115,8 +131,26 @@ export function ReadPanel() {
     return () => { alive = false }
   }, [knownKey])
 
-  const persist = async (next: NormalizedAIConfig, seq = ++seqRef.current): Promise<NormalizedAIConfig> => {
-    await repository.setMeta('aiConfig', next)
+  const persist = async (next: NormalizedAIConfig, seq = ++seqRef.current): Promise<NormalizedAIConfig | null> => {
+    const ok = await repository.setMeta('aiConfig', next, { expectedEpoch: epochRef.current })
+    if (!ok) {
+      seqRef.current += 1
+      draftVerRef.current = {}
+      setDrafts({})
+      const [latestEpoch, latest] = await Promise.all([
+        repository.localEpoch(),
+        repository.getMeta<AIConfig>('aiConfig')
+      ])
+      epochRef.current = latestEpoch
+      const fresh = normalizeAIConfig(latest)
+      setSaved(fresh)
+      setConfig(fresh)
+      await refresh()
+      const tip = '账本已在别处更换或清除，旧草稿未写入，请重新确认'
+      setMessage(tip)
+      toast(tip)
+      return null
+    }
     const persisted = normalizeAIConfig(await repository.getMeta<AIConfig>('aiConfig'))
     if (seqRef.current === seq) {
       setSaved(persisted)
@@ -138,6 +172,7 @@ export function ReadPanel() {
 
   const editActive = (patch: Partial<AIProfile>) => {
     if (!active) return
+    draftVerRef.current[active.id] = (draftVerRef.current[active.id] ?? 0) + 1
     const next: AIProfile = { ...active, ...patch }
     setDrafts((current) => ({ ...current, [active.id]: next }))
     setMessage('')
@@ -159,6 +194,7 @@ export function ReadPanel() {
     const latest = normalizeAIConfig(await repository.getMeta<AIConfig>('aiConfig'))
     const next = setActiveAIProfile(latest, profileId)
     const persisted = await persist(next, seq)
+    if (!persisted) return
     const switched = getActiveAIProfile(persisted)
     if (switched && seqRef.current === seq) {
       const tip = tipPrefix ?? `已切换到${switched.name}`
@@ -187,6 +223,7 @@ export function ReadPanel() {
       next = setActiveAIProfile(upsertAIProfile(latest, created), created.id)
     }
     const persisted = await persist(next, seq)
+    if (!persisted) return
     if (seqRef.current === seq) {
       const tip = tipOverride ?? `已改用${MODE_NAMES[modeOf(persisted)]}`
       setMessage(tip)
@@ -206,6 +243,10 @@ export function ReadPanel() {
       setMessage('请先填写接口地址和模型名')
       return
     }
+    const saveId = active.id
+    const saveVer = draftVerRef.current[saveId] ?? 0
+    const saveMode = mode
+    const seq = ++seqRef.current
     const latest = normalizeAIConfig(await repository.getMeta<AIConfig>('aiConfig'))
     const cleaned: AIProfile = {
       ...active,
@@ -217,59 +258,78 @@ export function ReadPanel() {
       updatedAt: Date.now()
     }
     const next = setActiveAIProfile(upsertAIProfile(latest, cleaned), cleaned.id)
-    await persist(next)
-    clearDraft(active.id)
-    setMessage({
-      zhipu: cleaned.apiKey ? '已保存。之后先问智谱，没回应就用本地规则。' : '已保存。还没填智谱 API Key，先用本地规则。',
-      rules: '已保存，只用本地规则。',
-      local: '已保存。之后先问本机接口，没回应就用本地规则。',
-      custom: '已保存。之后先问你填的接口，没回应就用本地规则。'
-    }[mode])
+    const persisted = await persist(next, seq)
+    if (!persisted) return
+    if ((draftVerRef.current[saveId] ?? 0) === saveVer) {
+      clearDraft(saveId)
+    }
+    if (seqRef.current === seq) {
+      setMessage({
+        zhipu: cleaned.apiKey ? '已保存。之后先问智谱，没回应就用本地规则。' : '已保存。还没填智谱 API Key，先用本地规则。',
+        rules: '已保存，只用本地规则。',
+        local: '已保存。之后先问本机接口，没回应就用本地规则。',
+        custom: '已保存。之后先问你填的接口，没回应就用本地规则。'
+      }[saveMode])
+    }
   }
 
   const createProfile = async () => {
+    const seq = ++seqRef.current
     const latest = normalizeAIConfig(await repository.getMeta<AIConfig>('aiConfig'))
     const id = uid('ai')
     const profile = defaultProfile(newKind, id, newName)
     const next = setActiveAIProfile(upsertAIProfile(latest, profile), id)
-    await persist(next)
+    const persisted = await persist(next, seq)
+    if (!persisted) return
     setAdding(false)
     setNewName('')
-    setMessage(`已新增「${profile.name}」`)
-    toast(`已新增「${profile.name}」`)
+    if (seqRef.current === seq) {
+      setMessage(`已新增「${profile.name}」`)
+      toast(`已新增「${profile.name}」`)
+    }
   }
 
   const duplicateCurrent = async () => {
     if (!active) return
+    const seq = ++seqRef.current
     const latest = normalizeAIConfig(await repository.getMeta<AIConfig>('aiConfig'))
     const newId = uid('ai')
     const copyName = `${active.name} 副本`
     const duped = duplicateAIProfile(latest, active.id, newId, copyName, Date.now())
     const next = setActiveAIProfile(duped, newId)
-    await persist(next)
-    setMessage(`已复制为「${copyName}」`)
-    toast(`已复制为「${copyName}」`)
+    const persisted = await persist(next, seq)
+    if (!persisted) return
+    if (seqRef.current === seq) {
+      setMessage(`已复制为「${copyName}」`)
+      toast(`已复制为「${copyName}」`)
+    }
   }
 
   const deleteCurrent = async () => {
     if (!active) return
+    const seq = ++seqRef.current
     const deletedId = active.id
     const deletedName = active.name
     const latest = normalizeAIConfig(await repository.getMeta<AIConfig>('aiConfig'))
     const next = removeAIProfile(latest, deletedId)
-    const persisted = await persist(next)
+    const persisted = await persist(next, seq)
+    if (!persisted) return
     clearDraft(deletedId)
     const fallback = getActiveAIProfile(persisted)
-    const tip = fallback ? `已删除「${deletedName}」，已切到「${fallback.name}」` : `已删除「${deletedName}」，当前使用本地规则`
-    setMessage(tip)
-    toast(tip)
+    if (seqRef.current === seq) {
+      const tip = fallback ? `已删除「${deletedName}」，已切到「${fallback.name}」` : `已删除「${deletedName}」，当前使用本地规则`
+      setMessage(tip)
+      toast(tip)
+    }
   }
 
   const test = async () => {
     if (!active) return
+    const seq = ++seqRef.current
     setMessage(offline ? '正在测试，第一次要等模型载入' : '正在测试')
     const temp = setActiveAIProfile(upsertAIProfile(config, active), active.id)
-    setMessage((await testAIConnection(temp, mode)).message)
+    const result = await testAIConnection(temp, mode)
+    if (seqRef.current === seq) setMessage(result.message)
   }
 
   const nativeAndroid = isNativeAndroid()

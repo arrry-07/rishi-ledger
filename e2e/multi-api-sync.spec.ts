@@ -55,11 +55,12 @@ test.describe('Stage 2B 多 API 配置与同步增强', () => {
     expect(afterDeleteValue).toBeTruthy()
     expect(afterDeleteValue).not.toBe('')
 
-    // 删除全部直到无剩余：关闭激活并显示本地规则兜底提示
+    // 删除全部直到无剩余：等待每次异步删完再点下一项，避免与按钮禁用竞态
     for (let i = 0; i < 10; i++) {
-      const del = card.getByRole('button', { name: '删除' })
-      if (await del.isDisabled()) break
-      await del.click()
+      const currentValue = await select.inputValue()
+      if (!currentValue) break
+      await card.getByRole('button', { name: '删除' }).click()
+      await expect(select).not.toHaveValue(currentValue)
     }
     await expect(select).toHaveValue('')
     await expect(card).toContainText('当前没有可用配置')
@@ -195,7 +196,25 @@ test.describe('Stage 2B 多 API 配置与同步增强', () => {
     await expect(keySwitch).toHaveAttribute('aria-checked', 'true')
     await expect(app.locator('.toast')).toContainText('已开启 API Key 独立加密同步')
 
-    // 关闭并清除云端密文
+    // 关闭并清除云端密文：先模拟云端 PUT 503，绝不误报已清除
+    const failPut503 = async (route: import('@playwright/test').Route) => {
+      if (route.request().method() === 'PUT') {
+        return route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ error: 'unavailable' }) })
+      }
+      return route.fallback()
+    }
+    await app.route('**/api/ledger', failPut503)
+    await keySwitch.click()
+    const disableDrawer503 = app.getByRole('dialog', { name: '关闭 API Key 加密同步？' })
+    await disableDrawer503.getByRole('button', { name: '关闭并清除云端密文' }).click()
+    await expect(keySwitch).toHaveAttribute('aria-checked', 'false')
+    await expect(card.getByRole('status')).toContainText('暂未连上云端，联网同步后将自动清除')
+    await expect(app.locator('.toast')).not.toContainText('已关闭并清除云端 API Key 密文')
+
+    // 恢复云端 200，重新开启再关闭并清除云端密文，确认实际 PUT 成功后提示已清除
+    await app.unroute('**/api/ledger', failPut503)
+    await keySwitch.click()
+    await expect(keySwitch).toHaveAttribute('aria-checked', 'true')
     await keySwitch.click()
     const disableDrawer = app.getByRole('dialog', { name: '关闭 API Key 加密同步？' })
     await disableDrawer.getByRole('button', { name: '关闭并清除云端密文' }).click()
@@ -234,7 +253,49 @@ test.describe('Stage 2B 多 API 配置与同步增强', () => {
     await expect(app.locator('#cin')).toHaveValue('')
   })
 
-  test('360px 移动端热区 >=44px 且零横向溢出', async ({ app }) => {
+  test('别处清本机推进 localEpoch 后，原 ReadPanel 保存拒绝回写旧 Key 并提示', async ({ emptyApp: app }) => {
+    await go(app, 'settings', 'read')
+    const card = app.locator('#set-read')
+    await card.locator('#ai-zhipu-key').fill('stale-old-key')
+
+    // 模拟另一标签页清本机并推进 localEpoch
+    await app.evaluate(() => new Promise<void>((resolve, reject) => {
+      const req = indexedDB.open('folio-db')
+      req.onerror = () => reject(req.error)
+      req.onsuccess = () => {
+        const db = req.result
+        const tx = db.transaction('meta', 'readwrite')
+        const meta = tx.objectStore('meta')
+        meta.put({ key: 'localEpoch', value: 'epoch-wiped-elsewhere', updatedAt: Date.now() })
+        meta.delete('aiConfig')
+        tx.oncomplete = () => { db.close(); resolve() }
+        tx.onerror = () => { db.close(); reject(tx.error) }
+      }
+    }))
+
+    await card.getByRole('button', { name: '保存' }).click()
+    await expect(card.getByRole('status')).toContainText('账本已在别处更换或清除，旧草稿未写入，请重新确认')
+    await expect(card.locator('#ai-zhipu-key')).toHaveValue('')
+
+    const storedKey = await app.evaluate(() => new Promise<string>((resolve, reject) => {
+      const req = indexedDB.open('folio-db')
+      req.onerror = () => reject(req.error)
+      req.onsuccess = () => {
+        const db = req.result
+        const tx = db.transaction('meta', 'readonly')
+        const get = tx.objectStore('meta').get('aiConfig')
+        get.onsuccess = () => {
+          const val = get.result?.value as { zhipu?: { apiKey?: string } } | undefined
+          resolve(val?.zhipu?.apiKey ?? '')
+          db.close()
+        }
+        get.onerror = () => { db.close(); reject(get.error) }
+      }
+    }))
+    expect(storedKey).toBe('')
+  })
+
+  test('360px 移动端热区 >=44px、无拾宝遮挡且零横向溢出', async ({ app }) => {
     await app.setViewportSize({ width: 360, height: 844 })
     await cloud(app)
 
@@ -244,11 +305,17 @@ test.describe('Stage 2B 多 API 配置与同步增强', () => {
     const composerBox = await app.getByLabel('记账栏 API 配置').boundingBox()
     expect(composerBox!.height).toBeGreaterThanOrEqual(44)
 
-    // 设置 → 识别方式
+    // 设置 → 外观：拾宝保留预览
+    await go(app, 'settings', 'look')
+    await expect(app.locator('[data-shibao="stage"]')).toHaveCount(1)
+
+    // 设置 → 识别方式：无拾宝遮挡，按钮、下拉与本机预设 seg 热区 >=44px
     await go(app, 'settings', 'read')
+    await expect(app.locator('[data-shibao="stage"]')).toHaveCount(0)
+    await app.locator('#set-read').getByRole('radio', { name: '本机接口', exact: true }).check()
     const readCheck = await app.evaluate(() => {
       const overflow = document.documentElement.scrollWidth > window.innerWidth + 1
-      const heights = ['#ai-profile-select', '#set-read .ai-profile-actions button', '#set-read .do-row button'].flatMap((sel) =>
+      const heights = ['#ai-profile-select', '#set-read .ai-profile-actions button', '#set-read .do-row button', '#set-read .seg button'].flatMap((sel) =>
         [...document.querySelectorAll(sel)].map((el) => {
           const rect = el.getBoundingClientRect()
           return { sel, h: rect.height, w: rect.width }
@@ -257,12 +324,14 @@ test.describe('Stage 2B 多 API 配置与同步增强', () => {
       return { overflow, heights }
     })
     expect(readCheck.overflow).toBe(false)
+    expect(readCheck.heights.some((item) => item.sel === '#set-read .seg button')).toBe(true)
     for (const item of readCheck.heights) {
       expect(item.h, item.sel).toBeGreaterThanOrEqual(44)
     }
 
-    // 设置 → 账号和同步（已登录态检查开关热区与零溢出）
+    // 设置 → 账号和同步（已登录态检查无拾宝遮挡、开关热区与零溢出）
     await go(app, 'settings', 'sync')
+    await expect(app.locator('[data-shibao="stage"]')).toHaveCount(0)
     await registerAccount(app.locator('#set-sync'), 'mobileuser')
     const syncCheck = await app.evaluate(() => {
       const overflow = document.documentElement.scrollWidth > window.innerWidth + 1

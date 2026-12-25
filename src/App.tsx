@@ -501,7 +501,7 @@ export default function App() {
         <div className="tab-fade" aria-hidden="true" />
         <nav ref={bottom} className="tab" aria-label="底部导航">{tab('today')}{tab('calendar')}<Button kind="pri" className="rec" aria-label="记一笔" onClick={write}><Icon name="plus" /></Button>{tab('insights')}{tab('review')}</nav>
       </div>
-      <ShibaoCompanion snapshot={shibaoSnapshot} />
+      {(route !== 'settings' || place.section === 'look') && <ShibaoCompanion snapshot={shibaoSnapshot} />}
       {layers.map((layer, index) => {
         const close = () => setLayers((current) => current.filter((item) => item !== layer))
         if (layer.kind === 'day') return <DayDrawer key={index} date={layer.date} onClose={close} />

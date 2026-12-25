@@ -18,6 +18,8 @@
   .ai-profile-actions { padding: 8px 0 10px; gap: 8px; }
   .ai-head .ai-sel, .ai-profile-actions .btn, .ai-add-box .btn, .ai-add-box .ai-sel, #set-read .do-row .btn { min-height: 44px; height: 44px; font-size: var(--t-md); }
   .ai-head .ai-sel { padding: 0 36px 0 12px; }
+  .det .seg button { min-height: 44px; }
+  .det { padding-bottom: 24px; }
 }
 
 .set { display: grid; grid-template-columns: minmax(0, 372px) minmax(0, 652px); gap: 0 36px; align-items: start; }

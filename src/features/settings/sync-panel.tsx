@@ -153,8 +153,20 @@ function Synced({ flow }: { flow: AccountFlow }) {
     setMessage('')
     try {
       await setSyncApiKeysOption(false, { clearRemote })
-      await refresh()
-      toast(clearRemote ? '已关闭并清除云端 API Key 密文' : '已关闭 API Key 加密同步，云端旧密文保留')
+      if (clearRemote && syncState.enabled) {
+        const synced = await cloudSync.syncNow()
+        await refresh()
+        if (synced.phase === 'idle' && !synced.pendingChanges && !synced.error) {
+          toast('已关闭并清除云端 API Key 密文')
+        } else {
+          const tip = '已关闭并标记清除，但暂未连上云端，联网同步后将自动清除'
+          setMessage(synced.error ? `${tip}（${synced.error}）` : tip)
+          toast(tip)
+        }
+      } else {
+        await refresh()
+        toast(clearRemote ? '已关闭并标记清除，下次开启同步时生效' : '已关闭 API Key 加密同步，云端旧密文保留')
+      }
     } catch (error) {
       setMessage(reason(error, '没能关闭 API Key 加密同步'))
     } finally {
@@ -243,7 +255,7 @@ function Synced({ flow }: { flow: AccountFlow }) {
       <Row title="已随云同步自动同步" hint="外观、声震、拾宝、API 配置元信息与自动记账偏好会自动加密同步到云端（不含照片与 API Key）。" />
       <Row
         title="单独加密同步 API Key"
-        hint="默认关闭。开启后使用独立 HKDF 派生的 RSV1 AES-256-GCM 密文同步；ZIP、JSON 与二维码绝不包含 Key。"
+        hint="默认关闭。开启后用独立 HKDF 派生 RSV1 加密同步，导出 ZIP、JSON 与二维码不含 Key。"
       >
         <button
           type="button"
