@@ -2,6 +2,28 @@
 
 同步码和[账号登录](#最简登录客户端交接)均已上线，入口在「设置 → 账号和同步」。现有生产库已建 `accounts`，无需重复执行迁移。未完成的实测见[长期规划](ROADMAP.md#32-做了但没有实测)。
 
+## 2026-12-25 批量合入（M2/M3/M4、登录修复、多 API 同步与自动记账）
+
+以下 6 个 PR 均已通过跨厂商审查（L2 正式独审或快审）与 GitHub Actions CI 全绿并合并至 `master`（[`16cdc27`](https://github.com/arrry-07/rishi-ledger/commit/16cdc27)）。**未升 `package.json` 版本号（仍为 `0.2.2`）、未打 Tag、未触发 `release.yml`、未改动 D1 / `DB` 绑定 / `SETUP_CODE`**。
+
+| PR | 合入 SHA | 内容摘要 | 审查记录 |
+| --- | --- | --- | --- |
+| PR #33 | `036bada` | M3 离线/无 API 导入增强（8 银行 + 3 平台、商户规则、多日文本降级） | `gemini-helium high` 快审拦截 3 P1，`d5a9235` 修复合入 |
+| PR #35 | `f104803` | M2 暖纸朱印视觉重塑、弹簧物理手势、声震开关与「拾宝」小兽 | `gpt-6.2-sol high` 复审拦截 P0/P1，`25418f2`/`365e2cc` 修复合入 |
+| PR #34 | `25f431e` | 修复登录/注册吞错、锁定兜底、重编码长度误杀与 5xx HTML 诊断 | `gemini-4-neon high` L2 独审拦截 1 P1，`0643849` 复审 PASS；线上 `workers.dev` 4 个接口只读核验正常 |
+| PR #36 | `80ee824` | M4 个人深度（UTF-8 BOM CSV 导出、年度报告与 PNG 海报、回顾高级筛选） | `gpt-6.2-sol high` 快审拦截 5 P1，`2a80446` 修复合入 |
+| PR #37 | `6b9694c` | 多 API 下拉与 CRUD、账号级偏好同步、`RSV1` AES-256-GCM 独立加密 Key 保险箱（默认 `false` + 清除墓碑）、退出保留/清本机抽屉、M3 离线导入接缝（含 `9700efb` 修复两处 E2E 竞态） | 2A `gemini-4-neon high` L2 独审三轮核销；2B `gpt-6.2-sol high` + 双主题审图合批修复 `48cac8c` |
+| PR #38 | `16cdc27` | Android 11 包白名单与 Keystore 密封队列通知监听、TS 解析去重与脱敏 AI 补分类、`#settings/autobook` 设置页、今日页待确认队列卡片、`cloudSync.schedule(expectedEpoch)` | 3A `gemini-4-neon high` L2 独审两轮 PASS；3B `gpt-6.2-sol high` + 双主题审图合批修复 `0681685` |
+
+- **主干 `16cdc27` 本地串行验收结果**：
+  - `npm run typecheck`：PASS（`tsc -b`）
+  - `npm test`：PASS（47 files, 1186 passed | 3 skipped, 19.79s）
+  - `npm run build`：PASS（1.99s；`dist/assets/index-BfvgdAri.js` 1,023.14 kB / gzip 353.46 kB；`dist/assets/index-BoyBSGq4.css` 305.64 kB / gzip 98.31 kB；`public/vendor/pdf-engine/` 保持独立按需静态文件：`pdf-reader.mjs`、`pdf.min.mjs`、`pdf.worker.min.mjs`）
+  - `npx cap sync android`：PASS（0.152s）
+  - `android/gradlew.bat :app:assembleDebug --offline --max-workers=1 --no-daemon --console=plain`：PASS（`BUILD SUCCESSFUL in 12s`，`app-debug.apk` 15,027,719 bytes；注：未指定 `:app:` 的全子工程 `assembleDebug --offline` 会因 `capacitor-cordova-android-plugins` 缺 `kotlinx-coroutines-core-jvm-1.6.4.jar` 离线缓存失败）
+- **已知偶发测试备注**：`e2e/regression.spec.ts:495` 在 CI 断网模拟期间懒加载 `/icons/rishi.svg` 偶发 `net::ERR_INTERNET_DISCONNECTED`（`master` run `51637922137` 与 PR #38 首轮均偶现，重跑即绿）；`e2e/composer.spec.ts:98` 与 `e2e/m4-personal-depth.spec.ts:226` 已在 `9700efb` 根治。
+- **未测项与边界**：Android 真机通知监听授权/后台唤醒/API 7–10 运行时/Keystore 跨机恢复/真实支付推送样式、B2/B4/B5/B7、Android 声震/系统返回/CSV 原生分享、Firefox/WebKit 跨浏览器 E2E、真实线上多设备跨机 Key 保险箱轮换；邀请码 D1 表与 >2MB 照片云同步因 D1/免费额度边界暂缓。
+
 ## 2026-12-23 界面审查上线（PR #25）
 
 [PR #25](https://github.com/arrry-07/rishi-ledger/pull/25) 将界面审查全部 13 个改动包（87 项，分三批提交 `f6704d6`、`fec081c`、`2a9a313`）合入 `master`（[`918d4be`](https://github.com/arrry-07/rishi-ledger/commit/918d4be)），同步移除已被 [ROADMAP.md](ROADMAP.md) 取代的旧 `docs/IMPLEMENTATION_PLAN.md`。本次无 D1 迁移、无 Worker 接口或云端密文格式改动。
