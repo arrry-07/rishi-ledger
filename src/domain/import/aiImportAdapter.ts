@@ -5,7 +5,7 @@ import { safeColumnIndexes, tableSample } from './extractor'
 import { maskIdentifiers } from './localFields'
 import { classifyMerchantLocally } from './merchantRules'
 import { extractOfflineText } from './offlineTextExtractor'
-import type { AIImportOptions, Extraction, ImportCandidate, ImportResult } from './types'
+import type { AIDuplicateResult, AIImportOptions, Extraction, ImportCandidate, ImportResult, ReviewRow } from './types'
 
 async function ask(options: AIImportOptions, instruction: string, input: string) {
   const route = routeFor(options.config)
@@ -112,6 +112,68 @@ async function extractTable(rows: string[][], options: AIImportOptions, result: 
 
 function lacksAIRoute(options: AIImportOptions) {
   return !routeFor(options.config) || globalThis.navigator?.onLine === false
+}
+
+function redactDuplicateText(value: string) {
+  return maskIdentifiers(value.normalize('NFKC'))
+    .replace(/\{\{[^{}]*\}\}|[\w.+-]+@[\w.-]+\.[a-z]{2,}/gi, '***')
+    .replace(/(?:单号|订单号|交易号|交易编号|单据号|流水号|卡号|尾号|手机号|电话号码|证件号|凭证号|参考号|账号|账户号)\s*[:#=]?\s*[a-z0-9._-]+/gi, '***')
+    .replace(/(?:订单|交易|流水|卡|手机|电话|证件|凭证|参考|账户)(?:编号|号码|号|ID)?\s*[:#=]\s*[a-z0-9._-]+/gi, '***')
+    .replace(/\b(?:order|transaction|card|phone|mobile|account)[ _-]?(?:id|no|number)\s*[:#=]?\s*[a-z0-9._-]+/gi, '***')
+    .replace(/\b[\w.-]*\d[\w.-]*\b/g, '***')
+    .replace(/[零〇一二三四五六七八九]{7,}/g, '***')
+    .slice(0, 100)
+}
+
+function duplicateSummary(row: Pick<ReviewRow, 'date' | 'time' | 'amountCents' | 'note'>, type: ReviewRow['type'], account = '') {
+  return {
+    date: day(row.date) ?? '', time: /^([01]\d|2[0-3]):[0-5]\d$/.test(row.time) ? row.time : '',
+    type, amountYuan: row.amountCents / 100, account: redactDuplicateText(account), note: redactDuplicateText(row.note)
+  }
+}
+
+/** 由调用方在用户同意后执行，整批最多提交 25 对待核对候选。 */
+export async function screenDuplicatesWithAI(rows: ReviewRow[], options: AIImportOptions = {}): Promise<{
+  results: AIDuplicateResult[]; warnings: string[]
+}> {
+  const pairs = rows.flatMap(row => row.duplicateKind === 'soft' && row.duplicateOf ? [{ row, other: row.duplicateOf }] : [])
+  if (!pairs.length) return { results: [], warnings: [] }
+  if (lacksAIRoute(options)) return { results: [], warnings: ['AI 接口不可用，请在审核中核对疑似重复。'] }
+  if (options.signal?.aborted) return { results: [], warnings: ['已取消 AI 去重筛查，请在审核中核对疑似重复。'] }
+  const batch = pairs.slice(0, 25)
+  const request = batch.map(({ row, other }, index) => ({
+    id: 'row-' + index,
+    current: duplicateSummary(row, row.type, row.candidate.account),
+    other: duplicateSummary(other, row.type, other.accountName)
+  }))
+  try {
+    const reply = await ask(options,
+      '逐对判断是否同一笔账。综合同额同方向、时间邻近（含跨午夜）、商户简称、消费语义和支付渠道。'
+      + '外卖平台与餐食、打车公司与通勤、银行与快捷支付可能是同一笔，但这些线索单独不能证明重复。'
+      + '结合明确信息给简短中文依据；证据不足返回 uncertain。返回 {"results":[{"id":"请求中的 id","verdict":"duplicate|distinct|uncertain","reason":"简短中文依据"}]}。',
+      JSON.stringify(request))
+    if (!Array.isArray(reply.results)) return { results: [], warnings: ['AI 去重未返回有效的筛查列表，请手动核对。'] }
+    const byId = new Map<string, AIDuplicateResult>()
+    const repeats = new Set<string>()
+    for (const item of reply.results) {
+      const result = record(item)
+      const id = result?.id
+      const verdict = typeof result?.verdict === 'string' ? result.verdict.trim().toLowerCase() : undefined
+      const reason = typeof result?.reason === 'string' ? redactDuplicateText(result.reason.trim()) : ''
+      if (typeof id !== 'string' || !reason || (verdict !== 'duplicate' && verdict !== 'distinct' && verdict !== 'uncertain')) continue
+      if (byId.has(id)) repeats.add(id)
+      else byId.set(id, { id, verdict, reason })
+    }
+    const results = request.flatMap(({ id }, index) => {
+      const result = byId.get(id)
+      return result && !repeats.has(id) ? [{ ...result, id: batch[index].row.id }] : []
+    })
+    const warnings = results.length < batch.length ? ['部分疑似重复未收到有效 AI 结论，请手动核对。'] : []
+    if (batch.length < pairs.length) warnings.push('本次仅筛查前 25 对，剩余疑似重复可继续手动核对。')
+    return { results, warnings }
+  } catch {
+    return { results: [], warnings: [options.signal?.aborted ? '已取消 AI 去重筛查，请手动核对。' : 'AI 去重筛查未完成，请手动核对疑似重复。'] }
+  }
 }
 
 /** 由调用方在用户同意后单独执行。商户分类只发送去重后的名称，不附带日期、金额或备注。 */

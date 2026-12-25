@@ -41,7 +41,17 @@ export function weekSpending(ix: LedgerIndex, date: string): Array<{ date: strin
   return Array.from({ length: 7 }, (_, index) => addDays(date, index - 6)).map((day) => ({ date: day, cents: flow(ix.txOn(day), 'expense') }))
 }
 
-export interface PastDay { date: string; title: string; note: string; own: boolean; expenseCents: number; incomeCents: number; empty: boolean }
+export interface PastDay {
+  date: string
+  title: string
+  note: string
+  own: boolean
+  expenseCents: number
+  incomeCents: number
+  txCount: number
+  transferCount: number
+  empty: boolean
+}
 
 /**
  * 「前几天」：紧挨着的三天就算空着也列出来，好补记；再往前只列有记录的日子。
@@ -60,7 +70,8 @@ export function pastDays(ix: LedgerIndex, date: string, limit: number): { days: 
     return {
       date: day, own: Boolean(journal), empty: !items.length && !journal,
       title: journal?.title ?? lead?.note ?? '没有记录', note: journal && lead ? lead.note : '',
-      expenseCents: flow(items, 'expense'), incomeCents: flow(items, 'income')
+      expenseCents: flow(items, 'expense'), incomeCents: flow(items, 'income'),
+      txCount: items.length, transferCount: items.filter(item => item.type === 'transfer').length
     }
   })
   return { days, more: all.length > limit }

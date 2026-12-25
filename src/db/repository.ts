@@ -1562,21 +1562,71 @@ export class LedgerRepository {
         if (draft.remaining === undefined) await this.database.drafts.delete(draft.key)
         else await this.database.drafts.put({ key: draft.key, value: draft.remaining })
       }
-      const existingTx = await this.database.transactions.bulkGet(transactions.map((item) => item.id))
-      // 导入预览期间别的标签可能已保存甚至编辑同一笔。
-      const prevTx: Array<Transaction | undefined> = []
-      transactions = transactions.flatMap((item, index) => {
-        const previous = existingTx[index]
-        if (item.fingerprint && previous && !previous.deletedAt) return []
-        prevTx.push(previous)
-        if (item.fingerprint && previous) {
-          return [{ ...item, deletedAt: null, updatedAt: nextStamp(previous.updatedAt, previous.deletedAt, item.updatedAt) }]
+      const txTable = this.database.transactions
+      const journalTable = this.database.journalEntries
+      const batchKey = `batch:${batchId}`
+      const previousBatch = (await this.database.meta.get(batchKey))?.value as { transactionIds?: string[]; journalIds?: string[]; createdAt?: number } | undefined
+      const fingerprints = [...new Set(transactions.flatMap(item => item.fingerprint ? [item.fingerprint] : []))]
+      const [existingTx, existingJournals, fingerprintRows, existingAssets] = await Promise.all([
+        txTable.bulkGet(transactions.map(item => item.id)),
+        journalTable.bulkGet(journals.map(item => item.id)),
+        fingerprints.length ? txTable.where('fingerprint').anyOf(fingerprints).toArray() : [],
+        this.database.assets.bulkGet(assets.map(item => item.id))
+      ])
+      const seenFingerprints = new Set(fingerprintRows.flatMap(item => item.fingerprint && !item.deletedAt ? [item.fingerprint] : []))
+      const allocated = (items: SyncFields[]) => new Set(items.map(item => item.id))
+      const txIds = allocated(transactions), journalIds = allocated(journals)
+      const remapTx = new Map<string, string>(), remapJournal = new Map<string, string>()
+      const savedTx = new Set(previousBatch?.transactionIds), savedJournals = new Set(previousBatch?.journalIds)
+      const replacementId = async (id: string, index: number, reserved: Set<string>, saved: Set<string>, get: (id: string) => PromiseLike<SyncFields | undefined>) => {
+        let replacement = `${id}-${batchId}-${index}`
+        while (true) {
+          const occupied = await get(replacement)
+          if (occupied && !occupied.deletedAt && saved.has(replacement)) return
+          if (!occupied && !reserved.has(replacement)) {
+            reserved.add(replacement)
+            return replacement
+          }
+          replacement = crypto.randomUUID()
         }
-        return [item]
+      }
+      // 检查、分配和写入在同一个事务中，避免其他标签页抢先入账时覆盖原记录。
+      const prevTx: Array<Transaction | undefined> = []
+      const nextTx: Transaction[] = []
+      const usedTx = new Set<string>()
+      for (const [index, item] of transactions.entries()) {
+        const previous = existingTx[index]
+        if (item.fingerprint && seenFingerprints.has(item.fingerprint)) continue
+        if (previous && !previous.deletedAt && savedTx.has(item.id)) continue
+        const restoring = item.fingerprint && previous?.fingerprint === item.fingerprint && previous.deletedAt
+        const collision = (previous && !restoring) || usedTx.has(item.id)
+        const id = collision ? await replacementId(item.id, index, txIds, savedTx, id => txTable.get(id)) : item.id
+        if (!id) continue
+        if (!usedTx.has(item.id) && id !== item.id) remapTx.set(item.id, id)
+        usedTx.add(item.id)
+        if (item.fingerprint) seenFingerprints.add(item.fingerprint)
+        prevTx.push(restoring ? previous : undefined)
+        nextTx.push(restoring ? { ...item, id, deletedAt: null, updatedAt: nextStamp(previous.updatedAt, previous.deletedAt, item.updatedAt) } : { ...item, id })
+      }
+      const nextJournals: JournalEntry[] = []
+      const usedJournals = new Set<string>()
+      for (const [index, item] of journals.entries()) {
+        const previous = existingJournals[index]
+        if (previous && !previous.deletedAt && savedJournals.has(item.id)) continue
+        const id = previous || usedJournals.has(item.id)
+          ? await replacementId(item.id, index, journalIds, savedJournals, id => journalTable.get(id)) : item.id
+        if (!id) continue
+        if (!usedJournals.has(item.id) && id !== item.id) remapJournal.set(item.id, id)
+        usedJournals.add(item.id)
+        nextJournals.push({ ...item, id })
+      }
+      transactions = nextTx.map(item => {
+        const linkedJournalId = item.linkedJournalId && remapJournal.get(item.linkedJournalId)
+        return linkedJournalId ? { ...item, linkedJournalId } : item
       })
+      journals = nextJournals.map(item => remapTx.size
+        ? { ...item, linkedTxIds: item.linkedTxIds.map(id => remapTx.get(id) ?? id) } : item)
       if (!transactions.length && !journals.length) return
-      const existingJournals = await this.database.journalEntries.bulkGet(journals.map((item) => item.id))
-      const existingAssets = await this.database.assets.bulkGet(assets.map((item) => item.id))
       const freshAssets = assets.flatMap((item, index) => {
         const prior = existingAssets[index]
         if (!prior) return [item]
@@ -1586,14 +1636,18 @@ export class LedgerRepository {
       await this.database.journalEntries.bulkPut(journals)
       await this.database.assets.bulkPut(freshAssets)
       await this.database.meta.put({
-        key: `batch:${batchId}`,
-        value: { transactionIds: transactions.map((item) => item.id), journalIds: journals.map((item) => item.id), createdAt: Date.now() },
+        key: batchKey,
+        value: {
+          transactionIds: [...new Set([...savedTx, ...transactions.map(item => item.id)])],
+          journalIds: [...new Set([...savedJournals, ...journals.map(item => item.id)])],
+          createdAt: previousBatch?.createdAt ?? Date.now()
+        },
         updatedAt: nextStamp()
       })
-      return { prevTx, prevJournals: existingJournals, fresh: freshAssets, epoch }
+      return { prevTx, fresh: freshAssets, epoch }
     })
     if (!result) return 0
-    const { prevTx, prevJournals, fresh, epoch } = result
+    const { prevTx, fresh, epoch } = result
     this.stack.push({
       epoch,
       label: `${transactions.length + journals.length} 条记录已保存`,
@@ -1617,10 +1671,7 @@ export class LedgerRepository {
             const prev = prevTx[idx]
             return prev ? { ...prev, updatedAt: stamp } : { ...(curTx[idx] ?? item), deletedAt: stamp, updatedAt: stamp }
           }))
-          await this.database.journalEntries.bulkPut(journals.map((item, idx) => {
-            const prev = prevJournals[idx]
-            return prev ? { ...prev, updatedAt: stamp } : { ...(curJournals[idx] ?? item), deletedAt: stamp, updatedAt: stamp }
-          }))
+          await this.database.journalEntries.bulkPut(journals.map((item, idx) => ({ ...(curJournals[idx] ?? item), deletedAt: stamp, updatedAt: stamp })))
           await this.database.assets.bulkPut(fresh.map((item, idx) => ({ ...(curAssets[idx] ?? item), deletedAt: stamp, updatedAt: stamp })))
           return true
         })

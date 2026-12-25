@@ -30,6 +30,27 @@ describe('预算', () => {
 })
 
 describe('七天和前几天', () => {
+  it('跨年仍按本地日期和月边界聚合，计入转账笔数但排除转账金额', () => {
+    const items: Transaction[] = [
+      spend('一月支出', '2030-01-01', 940),
+      { ...spend('十二月转账', '2029-12-31', 900000), type: 'transfer', targetAccountId: 'account-bank' },
+      { ...spend('十二月收入', '2029-12-31', 6750), type: 'income' },
+      spend('十二月支出', '2029-12-31', 1305),
+      { ...spend('转账一天', '2029-12-29', 700000), type: 'transfer', targetAccountId: 'account-bank' },
+      { ...spend('已删除', '2029-12-31', 80000), deletedAt: 1 }
+    ]
+    const mixed = buildIndex({ ...demo, transactions: items, journalEntries: [] })
+    expect(budgetFigures(mixed, '2029-12', '2030-01-01')).toMatchObject({ spentCents: 1305, daysLeft: 0 })
+    expect(budgetFigures(mixed, '2030-01', '2030-01-01')).toMatchObject({ spentCents: 940, daysLeft: 31 })
+    expect(weekSpending(mixed, '2030-01-01').map(({ date, cents }) => [date, cents])).toEqual([
+      ['2029-12-26', 0], ['2029-12-27', 0], ['2029-12-28', 0], ['2029-12-29', 0], ['2029-12-30', 0], ['2029-12-31', 1305], ['2030-01-01', 940]
+    ])
+    expect(pastDays(mixed, '2030-01-01', 3)).toMatchObject({ days: [
+      { date: '2029-12-31', title: '十二月收入', expenseCents: 1305, incomeCents: 6750, txCount: 3, transferCount: 1 },
+      { date: '2029-12-30', empty: true, expenseCents: 0, incomeCents: 0, txCount: 0, transferCount: 0 },
+      { date: '2029-12-29', empty: false, expenseCents: 0, incomeCents: 0, txCount: 1, transferCount: 1 }
+    ], more: false })
+  })
   it('七天止于这一天，转账不算', () => {
     expect(weekSpending(ix, '2026-12-22').map((item) => item.cents / 100)).toEqual([0, 118, 0, 28, 0, 73, 26])
   })

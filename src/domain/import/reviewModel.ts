@@ -4,8 +4,9 @@ import { MAX_CLOUD_PAYLOAD_BYTES } from '../sync/cloudCrypto'
 import type { AccountKind, Category, FlowType, Transaction } from '../types'
 import { bankPayment } from './bankTemplateParser'
 import { markDuplicates } from './dedup'
+import { classifyImportFlow } from './flowClassifier'
 import { classifyMerchantLocally } from './merchantRules'
-import type { CommitPayload, ImportCandidate, ReviewBucket, ReviewLedger, ReviewRow, ReviewSession } from './types'
+import type { AIDuplicateResult, CommitPayload, ImportCandidate, ReviewBucket, ReviewLedger, ReviewRow, ReviewSession } from './types'
 
 function matchesFlow(category: Category, type: FlowType) {
   const transfer = category.id === 'cat-transfer' || category.name === '内部转账'
@@ -15,9 +16,15 @@ function matchesFlow(category: Category, type: FlowType) {
 const accountAliases: [RegExp, AccountKind, string][] = [
   [bankPayment, 'bank', '银行卡'],
   [/微信|零钱/, 'wechat', '微信'],
-  [/支付宝|花呗|余额宝|^余额$/, 'alipay', '支付宝'],
+  [/支付宝|花呗|余额宝|余利宝|小荷包|^余额$/, 'alipay', '支付宝'],
   [/现金/, 'cash', '现金']
 ]
+
+function categoryForFlow(categories: Category[], type: FlowType, category?: string) {
+  const available = categories.filter(c => !c.deletedAt && matchesFlow(c, type))
+  const fallback = type === 'income' ? '其他收入' : '其他'
+  return available.find(c => c.name === category) ?? available.find(c => c.name === fallback) ?? available[0]
+}
 
 export function createReviewSession(candidates: ImportCandidate[], ledger: ReviewLedger, defaultAccountId?: string): ReviewSession {
   const accounts = ledger.accounts.filter(account => !account.deletedAt)
@@ -33,21 +40,27 @@ export function createReviewSession(candidates: ImportCandidate[], ledger: Revie
     return accounts.find(item => item.kind === kind || item.name.includes(label))?.id
   }
   const rows = candidates.map((input, index): ReviewRow => {
-    const candidate = input.source === 'file_ai' ? input : classifyMerchantLocally(input, { categoryRows: categories })
+    const sourceAccountId = account(input.account)
+    const targetAccountId = account(input.targetAccount)
+    const flow = classifyImportFlow(input, sourceAccountId, targetAccountId)
+    const adjusted = flow && (flow.type !== input.type || flow.needsCheck) ? {
+      ...input, type: flow.type, check: [input.check, flow.needsCheck && flow.reason].filter(Boolean).join('；') || undefined
+    } : input
+    const candidate = adjusted.source === 'file_ai' ? adjusted : classifyMerchantLocally(adjusted, { categoryRows: categories })
     const { date, time, amountCents, type, note } = candidate
-    const available = categories.filter(c => matchesFlow(c, type))
-    const fallback = type === 'income' ? '其他收入' : '其他'
-    const category = available.find(c => c.name === candidate.category) ?? available.find(c => c.name === fallback) ?? available[0]
+    const category = categoryForFlow(categories, type, candidate.category)
+    const resolvedTarget = 'platform' in input && (!flow?.selected || flow.needsCheck) ? undefined : targetAccountId
     const row: ReviewRow = {
       id: 'row-' + index, candidate, date, time, amountCents, type, note,
-      accountId: account(candidate.account) ?? defaultAccountId ?? accounts[0]?.id ?? '',
-      targetAccountId: type === 'transfer' ? account(candidate.targetAccount) : undefined,
-      categoryId: category?.id ?? '', selected: true, confirmed: !candidate.check
+      accountId: (flow?.reverseAccounts ? targetAccountId : sourceAccountId) ?? defaultAccountId ?? accounts[0]?.id ?? '',
+      targetAccountId: flow?.reverseAccounts ? sourceAccountId : resolvedTarget,
+      categoryId: category?.id ?? '', selected: flow?.selected ?? true, confirmed: !candidate.check,
+      flowReviewKind: flow?.kind, flowReviewReason: flow?.reason
     }
     if (reviewErrors(row, ledger).length) row.confirmed = false
     return row
   })
-  return { rows: markDuplicates(rows, ledger.transactions), ledger }
+  return { rows: markDuplicates(rows, ledger.transactions, accounts), ledger }
 }
 
 export function reviewErrors(row: ReviewRow, ledger: ReviewLedger): string[] {
@@ -81,7 +94,7 @@ export function canCommitSession(session: ReviewSession): boolean {
   return selected.length > 0 && selected.every(row => reviewBucket(row, session.ledger) === 'ready')
 }
 
-type Edit = Partial<Omit<ReviewRow, 'id' | 'candidate' | 'duplicateKind' | 'confirmed'>>
+type Edit = Partial<Pick<ReviewRow, 'date' | 'time' | 'type' | 'amountCents' | 'categoryId' | 'accountId' | 'targetAccountId' | 'note' | 'selected'>>
 
 export function editReviewRow(session: ReviewSession, id: string, changes: Edit): ReviewSession {
   const rows = session.rows.map(row => {
@@ -89,10 +102,14 @@ export function editReviewRow(session: ReviewSession, id: string, changes: Edit)
     const edited = { ...row, ...changes }
     // 异步商户分类以候选对象定位，手改分类或方向后旧结果应失效。
     if (edited.categoryId !== row.categoryId || edited.type !== row.type) edited.candidate = { ...row.candidate }
-    if (edited.type !== 'transfer') edited.targetAccountId = undefined
+    if (edited.note !== row.note || edited.amountCents !== row.amountCents || edited.date !== row.date
+      || edited.time !== row.time || edited.type !== row.type || edited.accountId !== row.accountId) {
+      edited.aiDupVerdict = edited.aiDupReason = undefined
+    }
+    if (edited.type !== 'transfer' && edited.type !== row.type) edited.targetAccountId = undefined
     return edited
   })
-  return { ...session, rows: markDuplicates(rows, session.ledger.transactions) }
+  return { ...session, rows: markDuplicates(rows, session.ledger.transactions, session.ledger.accounts) }
 }
 
 export function confirmReviewRow(session: ReviewSession, id: string): ReviewSession {
@@ -112,7 +129,50 @@ export function recategorizeSameName(session: ReviewSession, id: string, categor
 
 export function setBatchAccount(session: ReviewSession, accountId: string): ReviewSession {
   const rows = session.rows.map(row => row.duplicateKind === 'hard' ? row : { ...row, accountId })
-  return { ...session, rows: markDuplicates(rows, session.ledger.transactions) }
+  return { ...session, rows: markDuplicates(rows, session.ledger.transactions, session.ledger.accounts) }
+}
+
+export function applyAIDuplicateResults(session: ReviewSession, results: AIDuplicateResult[]): ReviewSession {
+  const byId = new Map(results.map(result => [result.id, result]))
+  return { ...session, rows: session.rows.map(row => {
+    const result = byId.get(row.id)
+    if (!result || row.duplicateKind !== 'soft' || !row.duplicateOf) return row
+    const evidence = { aiDupVerdict: result.verdict, aiDupReason: result.reason }
+    if (result.verdict === 'distinct') return { ...row, ...evidence, duplicateKind: undefined, selected: true }
+    if (result.verdict === 'uncertain') return { ...row, ...evidence, selected: true, confirmed: false }
+    return { ...row, ...evidence, selected: false }
+  }) }
+}
+
+export type FlowReviewAction = 'skip_internal' | 'confirm_expense' | 'confirm_income' | 'confirm_transfer'
+
+export function resolveFlowReview(session: ReviewSession, rowId: string, action: FlowReviewAction, applySameName = false): ReviewSession {
+  const source = session.rows.find(row => row.id === rowId)
+  if (!source?.flowReviewKind || source.duplicateKind === 'hard') return session
+  const name = (row: ReviewRow) => row.note.normalize('NFKC').trim().replace(/\s+/g, ' ').toLowerCase()
+  const sourceName = name(source)
+  const resolvedIds = new Set<string>()
+  const rows = session.rows.map(row => {
+    if (row.duplicateKind === 'hard') return row
+    if (row !== source && !(applySameName && sourceName && name(row) === sourceName
+      && row.flowReviewKind === source.flowReviewKind && row.type === source.type && !row.confirmed)) return row
+    resolvedIds.add(row.id)
+    if (action === 'skip_internal') return {
+      ...row, selected: false, confirmed: true, flowReviewKind: 'internal_transfer' as const,
+      flowReviewReason: '已确认属于内部资金划转，不计入真实收支'
+    }
+    const type = action === 'confirm_expense' ? 'expense' : action === 'confirm_income' ? 'income' : 'transfer'
+    const categoryId = row.type === type ? row.categoryId : categoryForFlow(session.ledger.categories, type)?.id ?? ''
+    const check = row.candidate.check?.replace('；' + row.flowReviewReason, '')
+    const candidate = { ...row.candidate, check: check === row.flowReviewReason ? undefined : check }
+    const edited: ReviewRow = { ...row, candidate, type, categoryId, selected: true, confirmed: false }
+    edited.confirmed = !candidate.check && !reviewErrors(edited, session.ledger).length
+      && (row.aiDupVerdict !== 'uncertain' || row.confirmed)
+    return edited
+  })
+  const deduped = markDuplicates(rows, session.ledger.transactions, session.ledger.accounts)
+  return { ...session, rows: action === 'skip_internal' ? deduped : deduped.map(row =>
+    resolvedIds.has(row.id) && row.duplicateKind === 'soft' ? { ...row, selected: true } : row) }
 }
 
 export function sessionToCommitPayload(session: ReviewSession, currentCloudBytes = 0, importBatchId = 'import-' + crypto.randomUUID()): CommitPayload {
@@ -123,7 +183,7 @@ export function sessionToCommitPayload(session: ReviewSession, currentCloudBytes
     const { fingerprint, source } = candidate
     return {
       id: fingerprint ? 'import-' + fingerprint.slice(0, 16) : importBatchId + '-' + row.id,
-      date, time, type, amountCents, categoryId, accountId, targetAccountId, note,
+      date, time, type, amountCents, categoryId, accountId, targetAccountId: type === 'transfer' ? targetAccountId : undefined, note,
       tags: ['账单导入'], worthy: false, source, fingerprint, importBatchId, updatedAt: now + index, deletedAt: null
     }
   })

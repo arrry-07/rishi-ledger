@@ -26,9 +26,9 @@ const aliases = {
   category: ['分类', '消费类型', '账目分类', '收支分类', '类别', '一级分类', '行业分类', 'industrytype', 'category', 'subcategory'],
   targetAccount: ['转入账户', '目标账户', 'targetaccount', 'toaccount'],
   kind: ['交易类型', '交易类别', '交易分类', '业务类型', '业务名称', '交易名称', '账单类型'],
-  counterparty: ['交易对方', '交易对方名称', '对方户名', '对方账户名', '对方账户名称', '对方名称', '对手户名', '收款人户名', '付款人户名', '商户', '商户名', '商户名称', '商家名称', '交易商户', 'merchant', 'payee', 'counterparty'],
+  counterparty: ['交易对方', '交易对方名称', '交易对象', '对方户名', '对方账户名', '对方账户名称', '对方名称', '对手户名', '收款人户名', '付款人户名', '商户', '商户名', '商户名称', '商家名称', '交易商户', 'merchant', 'payee', 'counterparty'],
   note: ['摘要', '交易摘要', '摘要说明', '交易说明', '交易描述', '商品说明', '商品名称', '商品', '订单描述', '订单说明', '用途', '附言', '备注', '交易备注', '详情', '名称', '消费名称', '项目', '账目名称', '事由', '说明', 'name', 'title', 'description', 'remark', 'note', 'memo'],
-  payment: ['支付方式', '付款方式', '交易卡号', '卡号', '银行卡号', '本方账号', '交易账号', '支付账户', '付款账户', '账户', '卡号/账号', '账户名称', '资金账户', '收付款方式', '转出账户', 'paytype', 'account', 'payment', 'wallet', 'fromaccount'],
+  payment: ['支付方式', '付款方式', '交易卡号', '卡号', '银行卡号', '本方账号', '交易账号', '支付账户', '付款账户', '账户', '卡号/账号', '账户名称', '资金账户', '支付渠道', '收付款方式', '转出账户', 'paytype', 'account', 'payment', 'wallet', 'fromaccount'],
   status: ['交易状态', '支付状态', '当前状态', '订单状态', '业务状态', '结果', '交易结果', '状态', 'status', 'state'],
   order: ['交易单号', '交易流水号', '业务流水号', '银行流水号', '流水号', '交易流水', '交易序号', '交易编号', '交易参考号', '参考号', '交易订单号', '支付单号', '交易号', '订单号', '凭证号', 'orderid', 'orderno', 'transactionid'],
   refund: ['退款金额', '退货金额', '已退款金额', '累计退款金额'],
@@ -38,7 +38,7 @@ const aliases = {
 
 const normalize = (value: string) => value.normalize('NFKC').toLowerCase().replace(/[\s_-]/g, '').replace(/(?:\((?:人民币)?元\)|\((?:人民币|CNY|RMB)\)|:元|:)$/i, '')
 const headerLabels = new Set(Object.values(aliases).flat())
-export const isTableLabel = (value: string) => headerLabels.has(normalize(value))
+export const isTableLabel = (value: string) => headerLabels.has(normalize(value)) || normalize(value) === '账本'
 
 const isSummary = /^(?:(?:本页|本期|本日|本月|交易|收入|支出|人民币)?(?:小计|合计|总计|汇总|共计)|期[初末]余额|期[初末]结转|(?:制表|打印)时间|注[:：]|第\s*\d+\s*页)/
 const income = /^(?:收|贷|入|C|CR)$|收入|入账|收款|转入|贷方|存入|存款|奖金|工资|利息收入|income|credit|inflow/i
@@ -85,27 +85,36 @@ export async function parseBankTemplate(rows: string[][], options: { filename?: 
   const cashbook = ['记录时间', '收支类型', '金额'].every(name => header.headers.includes(name))
   if ((preamble.includes('支付宝') && preamble.includes('记账'))
     || (cashbook && /支付宝|cashbook/i.test(preamble + ' ' + (options.filename ?? '')))) {
-    return parseTableRows(rows, header, { institution: '支付宝' })
+    return parseTableRows(rows, header, { institution: '支付宝', tableOrigin: 'alipay-cashbook' })
+  }
+  const vivo = /(?:vivo|iqoo).{0,12}(?:记账|账单)|(?:记账|账单).{0,12}(?:vivo|iqoo)/i
+  if (vivo.test(preamble + ' ' + (options.filename ?? ''))
+    || (header.headers.includes('账本') && header.headers.includes('收支')
+      && ['资金账户', '支付渠道'].some(name => header.headers.includes(name))
+      && ['消费时间', '交易对象'].some(name => header.headers.includes(name)))) {
+    return parseTableRows(rows, header, { tableOrigin: 'vivo' })
   }
   const institution = institutions.find(([, pattern]) => pattern.test(preamble))?.[0]
     ?? institutions.find(([, pattern]) => pattern.test(options.filename ?? ''))?.[0]
   if (!institution && !options.allowUnbranded) return
-  return parseTableRows(rows, header, { institution })
+  return parseTableRows(rows, header, { institution, tableOrigin: institution })
 }
 
 export async function parseTableRows(rows: string[][], header: ReturnType<typeof tableHeader>,
-  { institution, mappedColumns }: { institution?: string; mappedColumns?: number[] }) {
+  { institution, mappedColumns, tableOrigin }: { institution?: string; mappedColumns?: number[]; tableOrigin?: string }) {
   const candidates: ImportCandidate[] = []
   const keepAccountName = !institution && !/号/.test(header.headers[header.payment] ?? '')
   for (const row of rows.slice(header.index + 1)) {
     const get = (index: number) => row[index]?.trim() ?? ''
     const rawDate = get(header.date)
+    const rawTime = get(header.time)
     const label = get(header.kind)
     const status = get(header.status)
     const direction = get(header.direction).normalize('NFKC')
     const memo = get(header.note)
     if (skippedStatus.test(`${status} ${direction} ${label}`) || row.every(cell => !cell.trim())) continue
-    const when = readLocalDateTime(rawDate, get(header.time))
+    const when = readLocalDateTime(rawDate, rawTime)
+    const timeEstimated = !rawTime && !/(?:[ T]\d{1,2}:\d{2}|^\d{10}$|^\d{13}$)/i.test(rawDate.normalize('NFKC'))
     if (!when.date && (row.some(cell => isSummary.test(cell.trim()))
       || normalize(rawDate) === header.headers[header.date])) continue
     const order = get(header.order)
@@ -154,9 +163,10 @@ export async function parseTableRows(rows: string[][], header: ReturnType<typeof
       })
       const fallback = flow === 'income' ? '其他收入' : flow === 'transfer' ? '内部转账' : '其他'
       const category = kind === 'principal' || refundOnly || isFee ? get(header.category) || (mappedColumns ? fallback : '') : ''
-      const targetAccount = flow === 'transfer' ? maskIdentifiers(get(header.targetAccount)) : undefined
+      const targetAccount = maskIdentifiers(get(header.targetAccount)) || (flow === 'transfer' ? '' : undefined)
       const snippet = mappedColumns ? mappedColumns.map(get) : [rawDate, note, String(value / 100)]
       candidates.push({ ...when, source: 'file_local', type: flow, amountCents: value, account, targetAccount, counterparty, note, category,
+        flowDetails: label ? maskIdentifiers(label) : undefined, timeEstimated: timeEstimated || undefined, tableOrigin,
         fingerprint, check: reason || undefined, sourceSnippet: maskIdentifiers(snippet.filter(Boolean).join(' ')).slice(0, 300) })
     }
     await append(refundOnly ? 'refund' : isFee ? 'fee' : 'principal', type, foreign ? 0 : cents, check)

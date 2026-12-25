@@ -1,5 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { classifyMerchants, extractFile, runAIImport, type Extraction, type ImportCandidate } from '../src/domain/import'
+import { createDemoLedger } from '../src/db/demoSeed'
+import {
+  applyAIDuplicateResults, classifyMerchants, createReviewSession, editReviewRow, extractFile, groupReviewRows, runAIImport,
+  screenDuplicatesWithAI, sessionToCommitPayload, type Extraction, type ImportCandidate
+} from '../src/domain/import'
 import { EMPTY_CONFIG, readImages, ZHIPU } from '../src/domain/nlp/aiAdapter'
 
 const options = { config: { ...EMPTY_CONFIG, zhipu: { ...ZHIPU, apiKey: 'test-only' } } }
@@ -20,6 +24,74 @@ const tx = (counterparty: string): ImportCandidate => ({
 afterEach(() => {
   vi.useRealTimers()
   vi.unstubAllGlobals()
+})
+
+describe('AI 疑似重复审核', () => {
+  const ledger = { ...createDemoLedger(), transactions: [] }
+  const base = { ...tx('蓝松书店'), note: '图书 · 蓝松书店' }
+  const { transactions } = sessionToCommitPayload(createReviewSession(
+    Array.from({ length: 27 }, (_, index) => ({ ...base, amountCents: base.amountCents + index })), ledger
+  ))
+  const review = (count: number) => createReviewSession([
+    { ...base, amountCents: 321, fingerprint: 'not-a-candidate' },
+    ...Array.from({ length: count }, (_, index) => ({
+      ...base, amountCents: base.amountCents + index, time: '12:13', note: '蓝松书店 order_id: DEMO-ABC 手机：13 100 000 000 卡号 1234567890123456 单号：TOKENXYZ',
+      account: '银行卡 SAMPLE001'
+    }))
+  ], { ...ledger, transactions })
+
+  it('只发配对摘要并正确应用重复、不同、无法确定，保留人工路径', async () => {
+    const session = review(3)
+    const fetch = fake(() => ({ results: [
+        { id: 'row-0', verdict: 'duplicate', reason: '金额与商户吻合' },
+        { id: 'row-1', verdict: ' DISTINCT ', reason: '两次消费' },
+        { id: 'row-2', verdict: 'uncertain', reason: '仍要核对' },
+        { id: 'unknown', verdict: 'duplicate', reason: '请求外的行' }
+      ] }))
+    const { results, warnings } = await screenDuplicatesWithAI(session.rows, options)
+    const sent = JSON.parse(String(fetch.mock.calls[0][1].body)).messages[1].content
+    expect(sent).not.toMatch(/DEMO-ABC|13 100 000 000|1234567890123456|TOKENXYZ|SAMPLE001|not-a-candidate|fingerprint|sourceSnippet/)
+    const pairs = JSON.parse(sent)
+    expect(pairs).toHaveLength(3)
+    expect(pairs[0]).toMatchObject({ id: 'row-0', current: { amountYuan: 5, time: '12:13' }, other: { amountYuan: 5, time: '12:00', account: '微信' } })
+    expect(warnings).toEqual([])
+    const updated = applyAIDuplicateResults(session, results)
+    const grouped = groupReviewRows(updated)
+    expect(grouped.duplicate).toMatchObject([{ id: 'row-1', aiDupVerdict: 'duplicate', aiDupReason: '金额与商户吻合', selected: false }])
+    expect(grouped.ready).toContainEqual(expect.objectContaining({ id: 'row-2', aiDupVerdict: 'distinct', selected: true, duplicateKind: undefined }))
+    expect(grouped.needs_check).toMatchObject([{ id: 'row-3', aiDupVerdict: 'uncertain', aiDupReason: '仍要核对', selected: true, confirmed: false }])
+    const restored = editReviewRow(updated, 'row-1', { selected: true })
+    expect(restored.rows[1].selected).toBe(true)
+    expect(restored.rows[2].duplicateKind).toBeUndefined()
+    expect(session.rows[3].selected).toBe(false)
+  })
+
+  it('单批限 25 对，坏结论或接口失败降级，本地判断保留', async () => {
+    const session = review(27)
+    const fetch = fake(sent => {
+      expect(JSON.parse(sent)).toHaveLength(25)
+      return { results: [{ id: 'row-0', verdict: 'skip', reason: '不支持' }] }
+    })
+    expect(await screenDuplicatesWithAI(session.rows, options)).toMatchObject({ results: [], warnings: [expect.any(String), expect.stringContaining('25')] })
+    expect(fetch).toHaveBeenCalledOnce()
+    expect(await screenDuplicatesWithAI(session.rows, {})).toMatchObject({ results: [], warnings: [expect.stringContaining('不可用')] })
+    vi.stubGlobal('navigator', { onLine: false })
+    expect(await screenDuplicatesWithAI(session.rows, options)).toMatchObject({ results: [], warnings: [expect.stringContaining('不可用')] })
+    expect(fetch).toHaveBeenCalledOnce()
+    vi.stubGlobal('navigator', { onLine: true })
+    fake(() => Response.json({ error: '模拟失败' }, { status: 503 }))
+    expect(await screenDuplicatesWithAI(session.rows, options)).toMatchObject({ results: [], warnings: [expect.stringContaining('未完成')] })
+    expect(session.rows[1]).toMatchObject({ duplicateKind: 'soft', selected: false })
+  })
+
+  it('AI 映射得到的小荷包转入进入相同的资金流核对', async () => {
+    fake(() => ({ headerRow: 0, date: 0, amount: 1, type: 2, note: 3, account: 4 }))
+    const mapped = await runAIImport(data({ tables: [[['发生日期', '金额', '收支', '摘要', '账户'],
+      ['2030-04-17 14:12', '4.50', '支出', '支付宝小荷包转入', '支付宝']]] }), options)
+    expect(groupReviewRows(createReviewSession(mapped.candidates, ledger)).needs_check).toMatchObject([
+      { flowReviewKind: 'uncertain_transfer', selected: true, confirmed: false }
+    ])
+  })
 })
 
 describe('导入 AI 外发范围', () => {
