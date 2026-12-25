@@ -272,13 +272,15 @@ class HttpError extends Error {
 const NO_RELAY = '这个页面没有本机转发，请用 npm run dev 或 npm run preview 打开'
 const NO_ZHIPU_RELAY = '这个页面没有智谱转发，请用线上地址、npm run dev 或 npm run preview 打开'
 const NO_CUSTOM_RELAY = '这个页面没有转发服务，请用线上地址、npm run dev 或 npm run preview 打开'
-/** 智谱免费档并发很低，429 等一下再试一次。 */
-const ZHIPU_RETRY_MS = 1500
+/** 智谱免费档遇到 429 最多退避两次，共用原请求的超时。 */
+const ZHIPU_RETRY_MS = [1500, 3000]
 
 /** 等一会儿，但和请求共用同一个超时：中途被中止就立刻结束。 */
 const pause = (ms: number, signal: AbortSignal) => new Promise<void>((resolve, reject) => {
-  const timer = setTimeout(resolve, ms)
-  signal.addEventListener('abort', () => { clearTimeout(timer); reject(new DOMException('', 'AbortError')) }, { once: true })
+  signal.throwIfAborted()
+  const abort = () => { clearTimeout(timer); reject(new DOMException('', 'AbortError')) }
+  const timer = setTimeout(() => { signal.removeEventListener('abort', abort); resolve() }, ms)
+  signal.addEventListener('abort', abort, { once: true })
 })
 
 /** DeepSeek 经 Magpie 偶尔把完整的 JSON 放进 reasoning_content，content 是空的。整段就是 JSON 才用，普通的思考过程不算。 */
@@ -301,9 +303,10 @@ export async function chat(route: Route, body: Record<string, unknown>, timeoutM
     // 智谱默认开思考，4.7 还会强制思考，很慢，关掉
     const first = route.zhipu ? { ...body, response_format: undefined, thinking: { type: 'disabled' } } : { reasoning_effort: route.effort, ...body }
     let response = await send(first)
-    if (route.zhipu && response.status === 429) {
+    for (const delay of ZHIPU_RETRY_MS) {
+      if (!route.zhipu || response.status !== 429) break
       await response.body?.cancel()
-      await pause(ZHIPU_RETRY_MS, controller.signal)
+      await pause(delay, controller.signal)
       response = await send(first)
     }
     // 有的本地服务不认 response_format 或 reasoning_effort，去掉再试一次；返回内容反正要逐项校验
@@ -469,10 +472,22 @@ export function normalizeAIResult(value: unknown, text: string, context: NLPCont
 }
 
 export function readJson(content: string): unknown {
-  const start = content.indexOf('{')
-  const end = content.lastIndexOf('}')
-  if (start < 0 || end < start) throw new Error('接口返回的不是 JSON')
-  try { return JSON.parse(content.slice(start, end + 1)) } catch { throw new Error('接口返回的 JSON 不完整') }
+  const text = content.match(/```json\s*([\s\S]*?)```/i)?.[1] ?? content
+  const start = text.indexOf('{')
+  if (start < 0) throw new Error('接口返回的不是 JSON')
+  let depth = 0, quoted = false
+  for (let i = start; i < text.length; i++) {
+    const char = text[i]
+    if (quoted && char === '\\') { i++; continue }
+    if (char === '"') quoted = !quoted
+    if (quoted) continue
+    if (char === '{') depth++
+    if (char === '}' && --depth === 0) {
+      try { return JSON.parse(text.slice(start, i + 1)) }
+      catch { throw new Error('接口返回的 JSON 格式无效') }
+    }
+  }
+  throw new Error('接口返回的 JSON 不完整')
 }
 
 /** 先备好本地结果，模型出任何问题都退回它。 */

@@ -18,6 +18,16 @@ function candidate(changes: Partial<Extract<ImportCandidate, { source: 'file_loc
 }
 
 describe('文件预检', () => {
+  it('仅按表头排除敏感列，正文即使等于敏感列名也保留并掩码', () => {
+    const keep = ['日期', '金额', '账户', '支付方式', '付款账户', '商品', '备注', '名称', 'account', 'payType', 'name', 'description', 'remark']
+    const body = ['2026-12-25', '20', '银行卡', '校园卡', '账号', '手机', '外卖订单', '手机话费', 'card', 'phone', '订单号', '12345678901', 'a'.repeat(70)]
+    const drop = ['交易单号', '流水号', '银行卡号', '证件号', '身份证号', '对方账号', 'order_id', 'card_no', 'phone', 'account_number']
+    const rows = [['账本交易流水'], [...keep, ...drop], [...body, ...drop.map(() => 'private')]]
+    expect(redactTableSample(rows).slice(1)).toEqual([keep, [...body.slice(0, -2), '***', 'a'.repeat(60)]])
+    const noDate = [['账户', '备注'], ['card', '手机'], ['校园卡', '外卖订单']]
+    expect(redactTableSample(noDate)).toEqual(noDate)
+  })
+
   it('分类并拒绝未知类型', async () => {
     for (const name of ['xlsx', 'xls', 'csv', 'tsv', 'zip', 'pdf', 'docx', 'txt', 'md', 'json']) expect(classifyFile('A.' + name.toUpperCase())).toBe(name)
     expect(classifyFile('a.jpg')).toBe('image')
@@ -49,9 +59,9 @@ describe('文件预检', () => {
     expect(result.warnings[0]).toContain('60')
   })
 
-  it('只给前五行，订单、卡号、身份证和电话列不会被发送', () => {
-    const rows = [['交易订单号', '银行卡号', '身份证号码', '手机号', '备注'], ...Array(7).fill(['abc', 'abc', 'abc', 'abc', '电话 12345678901'])]
-    expect(redactTableSample(rows)).toEqual([['备注'], ...Array(4).fill(['电话 ***'])])
+  it('仅发前十二行，订单、卡号、身份证和电话列不会被发送', () => {
+    const rows = [['交易订单号', '银行卡号', '身份证号码', '手机号', '备注'], ...Array(13).fill(['abc', 'abc', 'abc', 'abc', '电话 12345678901'])]
+    expect(redactTableSample(rows)).toEqual([['备注'], ...Array(11).fill(['电话 ***'])])
   })
 })
 

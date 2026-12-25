@@ -1,9 +1,7 @@
-import { sha256Hex } from '../csv/deduplicator'
-import { toCents } from '../money'
 import { chat, day, modelCents, phrase, readImageEntries, readJson, record, routeFor } from '../nlp/aiAdapter'
 import { categoryNames } from '../nlp/categories'
-import { parseBankTemplate } from './bankTemplateParser'
-import { redactTableSample, safeColumnIndexes } from './extractor'
+import { findHeader, parseBankTemplate, parseTableRows, tableHeader } from './bankTemplateParser'
+import { safeColumnIndexes, tableSample } from './extractor'
 import { maskIdentifiers } from './localFields'
 import { classifyMerchantLocally } from './merchantRules'
 import { extractOfflineText } from './offlineTextExtractor'
@@ -65,19 +63,17 @@ async function extractTextChunk(chunk: string, options: AIImportOptions, result:
   }
 }
 
-const mappingPrompt = '识别表格列，不要输出账目。返回 {"headerRow":0,"date":0,"time":null,"amount":1,"type":2,"counterparty":3,"note":4,"account":null,"targetAccount":null,"status":null}。行列从 0 开始，无表头 headerRow 为 -1，缺少的列填 null。amount 是实付元数，不得用余额。仅在表格没有固定列、无法按列提取时返回 {"messy":true}。'
+const mappingPrompt = '识别表格列，不要输出账目。输入数组从第 0 行开始，每行对象的键是脱敏后的列号，值是单元格。按键返回列号，不要重新计数。返回 {"headerRow":0,"date":0,"time":null,"amount":1,"debit":null,"credit":null,"type":2,"category":3,"counterparty":4,"note":5,"account":6,"targetAccount":null,"status":null}。headerRow 为表头行号，无表头为 -1。缺少的列填 null。amount 是实付元数，不得用余额；支出、收入分列时填 debit、credit。type 是收支方向，category 是原分类，account 是付款账户，targetAccount 是转入账户。仅在表格没有固定列、无法按列提取时返回 {"messy":true}。'
 
-function localDateTime(raw: string, time: string) {
-  const parsed = raw.trim().match(/^(\d{4})[-/.年](\d{1,2})[-/.月](\d{1,2})日?(?:[ T]+(\d{1,2}:\d{2}(?::\d{2})?))?$/)
-  const date = parsed ? [parsed[1], parsed[2].padStart(2, '0'), parsed[3].padStart(2, '0')].join('-') : ''
-  const clock = (time || parsed?.[4] || '12:00').match(/^(\d{1,2}):(\d{2})(?::[0-5]\d)?$/)
-  return { date, time: clock ? clock[1].padStart(2, '0') + ':' + clock[2] : '' }
+function integerIndex(value: unknown) {
+  if (typeof value === 'string' && /^-?\d+$/.test(value.trim())) value = Number(value)
+  return typeof value === 'number' && Number.isSafeInteger(value) ? value : NaN
 }
 
 async function extractTable(rows: string[][], options: AIImportOptions, result: ImportResult) {
-  const columns = safeColumnIndexes(rows)
+  const { columns, sample } = tableSample(rows)
   if (!columns.length) throw new Error('脱敏后没有可识别的列。')
-  const mapping = await ask(options, mappingPrompt, JSON.stringify(redactTableSample(rows)))
+  const mapping = await ask(options, mappingPrompt, JSON.stringify(sample.map(row => ({ ...row }))))
   if (mapping.messy === true) {
     if (!options.allowMessyTableText) throw new Error('表格没有固定列，需要允许发送脱敏后的表格全文才能继续识别。')
     const safe = safeColumnIndexes(rows, true)
@@ -86,43 +82,31 @@ async function extractTable(rows: string[][], options: AIImportOptions, result: 
     for (const chunk of chunks(lines.join('\n'))) await extractTextChunk(chunk.text, options, result)
     return
   }
-  const header = mapping.headerRow
-  if (typeof header !== 'number' || !Number.isInteger(header) || header < -1 || header >= Math.min(rows.length, 5)) {
-    throw new Error('AI 返回的表头行号无效。')
+  const header = mapping.headerRow == null ? findHeader(sample)?.index : integerIndex(mapping.headerRow)
+  if (header === undefined || !Number.isInteger(header) || header < -1 || header >= sample.length) {
+    throw new Error('AI 返回的表头行号无效，请核对表头位置。')
   }
   function index(key: string) {
-    const value = mapping[key]
-    if (value == null) return -1
-    if (typeof value !== 'number' || !Number.isInteger(value) || columns[value] === undefined) throw new Error('AI 返回的列号超出脱敏样本范围。')
-    return columns[value]
+    if (mapping[key] == null) return -1
+    const original = columns[integerIndex(mapping[key])]
+    if (original === undefined) throw new Error('AI 返回的列号超出脱敏样本范围（' + key + '）。')
+    return original
   }
-  const date = index('date'), amount = index('amount')
-  if (date < 0 || amount < 0 || amount === date) throw new Error('表格未能区分日期列和金额列。')
-  const time = index('time'), flow = index('type'), party = index('counterparty'), note = index('note')
-  const account = index('account'), target = index('targetAccount'), status = index('status')
-  // 单号只在本机用于指纹，不传给列映射模型，也不写入备注。
-  const order = rows[header]?.findIndex(label => /^(交易单号|交易订单号|交易号|订单号|流水号)$/.test(label)) ?? -1
-  for (const row of rows.slice(header + 1)) {
-    const direction = row[flow] ?? ''
-    if (/关闭|失败|撤销|取消|已全额退款|不计收支/.test((row[status] ?? '') + direction)) continue
-    const value = (row[amount] ?? '').replace(/^[¥￥]|元$/g, '').trim()
-    const valid = /^[+-]?(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d{1,2})?$/.test(value)
-    const cents = valid ? toCents(value) : 0
-    const income = /收入|入账|退款|收款|贷|income/i.test(direction)
-    const expense = /支出|付款|消费|借|expense/i.test(direction)
-    const type = /转账|transfer/i.test(direction) ? 'transfer' : income || (!expense && value.startsWith('+')) ? 'income' : 'expense'
-    const uncertain = type !== 'transfer' && (!expense && !income && !/^[+-]/.test(value) || income && cents < 0 || expense && value.startsWith('+'))
-    const counterparty = row[party] ?? ''
-    result.candidates.push({
-      source: 'file_local', ...localDateTime(row[date] ?? '', row[time] ?? ''), amountCents: Math.abs(cents), type,
-      note: [row[note], counterparty].filter(Boolean).join(' · '), counterparty,
-      category: type === 'income' ? '其他收入' : type === 'transfer' ? '内部转账' : '其他',
-      account: row[account] ?? '', targetAccount: row[target],
-      fingerprint: row[order] ? await sha256Hex('file|' + type + '|' + row[order]) : undefined,
-      check: uncertain ? '请核对收支方向' : undefined,
-      sourceSnippet: columns.map(i => maskIdentifiers(row[i] ?? '')).join(' ').slice(0, 300)
-    })
+  const date = index('date'), amount = index('amount'), debit = index('debit'), credit = index('credit')
+  const money = [amount, debit, credit].filter(i => i >= 0)
+  if (date < 0 || !money.length || new Set([date, ...money]).size !== money.length + 1) {
+    throw new Error('AI 表格映射未能区分日期、金额或收入支出列。')
   }
+
+  // 只用 AI 返回的列号，金额、日期、单号指纹等均按本地表格规则处理。
+  const fields = tableHeader(rows[header] ?? [], header)
+  const local = await parseTableRows(rows, {
+    ...fields, date, amount, debit, credit, time: index('time'), direction: index('type'),
+    category: mapping.category == null ? fields.category : index('category'), counterparty: index('counterparty'), note: index('note'),
+    payment: index('account'), targetAccount: index('targetAccount'), status: index('status'),
+    kind: -1, refund: -1, fee: -1
+  }, { mappedColumns: columns })
+  for (const candidate of local) result.candidates.push(candidate)
 }
 
 function lacksAIRoute(options: AIImportOptions) {
@@ -176,11 +160,18 @@ export async function runAIImport(input: Extraction, options: AIImportOptions): 
   const checkCancelled = () => {
     if (options.signal?.aborted) throw new Error('已取消文件识别。')
   }
-  const degrade = (error: unknown) => {
+  let aiFailure = ''
+  const offlineFailures = new Set<string>()
+  const warnOffline = (message: string) => {
+    offlineFailures.add(message)
+    result.warnings.push(message)
+  }
+  const degrade = (error: unknown, stage: string) => {
     checkCancelled()
     if (!isInterfaceFailure(error)) throw error
     offline = true
-    result.warnings.push('AI 只完成部分识别，剩余内容改用本地规则。' + error.message)
+    aiFailure = 'AI ' + stage + '失败（' + error.message + '）'
+    result.warnings.push((result.candidates.length ? 'AI 只完成部分识别。' : '') + aiFailure + '，剩余内容改用本地规则。')
   }
 
   try {
@@ -192,12 +183,12 @@ export async function runAIImport(input: Extraction, options: AIImportOptions): 
           await extractTable(rows, options, result)
           continue
         } catch (error) {
-          degrade(error)
+          degrade(error, '表格识别')
           if (result.candidates.length > initialCount) continue
         }
       }
       const local = await parseBankTemplate(rows, { allowUnbranded: true })
-      if (!local?.length) result.warnings.push('有一张表格未能离线读到账目，请核对表头和交易状态。')
+      if (!local?.length) warnOffline('有一张表格未能离线读到账目，请核对表头和交易状态。')
       for (const candidate of local ?? []) result.candidates.push(candidate)
     }
     for (const text of input.texts) {
@@ -210,22 +201,22 @@ export async function runAIImport(input: Extraction, options: AIImportOptions): 
             await extractTextChunk(chunk.text, options, result)
           }
           continue
-        } catch (error) { degrade(error) }
+        } catch (error) { degrade(error, '文字识别') }
       }
       for (const candidate of extractOfflineText(text, options.context, offset)) result.candidates.push(candidate)
     }
     for (const image of input.images) {
       checkCancelled()
       if (offline) {
-        result.warnings.push('离线无法读取图片，可将已有 OCR 文本保存为文本文件后导入。')
+        warnOffline('离线无法读取图片，可将已有 OCR 文本保存为文本文件后导入。')
         break
       }
       let parsed: Awaited<ReturnType<typeof readImageEntries>>
       try {
         parsed = await readImageEntries([image], '', options.config, options.context, options.timeoutMs, options.signal)
       } catch (error) {
-        degrade(error)
-        result.warnings.push('剩余图片无法离线读取，请在接口恢复后重试。')
+        degrade(error, '图片识别')
+        warnOffline('剩余图片无法离线读取，请在接口恢复后重试。')
         break
       }
       if (!Array.isArray(parsed.transactions) || !parsed.transactions.length) throw new Error('没有从图片中读到账目。')
@@ -241,7 +232,11 @@ export async function runAIImport(input: Extraction, options: AIImportOptions): 
     result.warnings.push('文件只完成部分识别，请核对遗漏。' + error.message)
   }
   checkCancelled()
-  if (offline && !result.candidates.length) throw new Error(result.warnings.at(-1) ?? '没有读到可离线核对的账目。')
+  if (offline && !result.candidates.length) {
+    if (!aiFailure) throw new Error(result.warnings.at(-1) ?? '没有读到可离线核对的账目。')
+    const reason = [...offlineFailures].join('') || '离线解析也未读到账目，请核对文件或稍后重试。'
+    throw new Error(aiFailure + '。' + reason)
+  }
   if (offline) result.candidates = result.candidates.map(row => classifyMerchantLocally(row, options.context))
   return result
 }

@@ -4,6 +4,41 @@ import { createDemoLedger } from '../src/db/demoSeed'
 import { parseAlipayCsv } from '../src/domain/csv/alipayParser'
 import { parseWechatCsv } from '../src/domain/csv/wechatParser'
 import { createReviewSession, extractFile, parseBankTemplate, reviewBucket } from '../src/domain/import'
+import { readLocalDateTime, readLocalMoney } from '../src/domain/import/localFields'
+
+describe('通用记账软件', () => {
+  it.each([
+    ['交易日期', '支出', '收入', '消费类型', '资金账户', '转入账户', '类型', '事由'],
+    ['transaction_date', 'expense', 'income', 'sub_category', 'wallet', 'target_account', 'type', 'memo'],
+    ['created_at', 'outflow', 'inflow', 'category', 'payment', 'to_account', 'direction', 'description'],
+    ['Date', 'Debit', 'Credit', 'IndustryType', 'Account', 'TargetAccount', 'FlowType', 'Title']
+  ])('按 %s 与拆分金额解析转账、收入、支出', async (...header) => {
+    const parsed = await parseBankTemplate([header,
+      ['2026-01-01', '15', '', '内部转账', '现金', '微信', 'transfer', '存入'],
+      ['2026-01-02', '', '2', '兼职', '现金', '', '', '收款'],
+      ['2026-01-03', '3', '', '交通', '现金', '', '', '公交']
+    ], { allowUnbranded: true })
+    expect(parsed).toMatchObject([
+      { type: 'transfer', amountCents: 1500, account: '现金', targetAccount: '微信', note: '存入' },
+      { type: 'income', category: '兼职', amountCents: 200 },
+      { type: 'expense', category: '交通', amountCents: 300 }
+    ])
+  })
+
+  it('秒、毫秒时间戳按本地时间读取，保留 ISO 原账单时钟且不接受非法日期', () => {
+    const stamp = new Date(2026, 11, 25, 16, 2, 36).getTime()
+    for (const value of [String(stamp), String(stamp / 1000), '2026-12-25T16:02:36.123+08:00', '2026-12-25 16:02:36']) {
+      expect(readLocalDateTime(value)).toEqual({ date: '2026-12-25', time: '16:02' })
+    }
+    expect(readLocalDateTime('2026-02-29T10:12:00Z').date).toBe('')
+    expect(readLocalDateTime('2026-02-28', '25:80').time).toBe('')
+  })
+
+  it('精确按十进制舍入，拒绝非法分组、重复符号和指数', () => {
+    expect(['-¥12.50', '¥-12.50', 'CNY 12.50', '(12.50)', '1,234.0051', '1.0049', '1,23.45', '-¥-2', '1e5']
+      .map(value => readLocalMoney(value).cents)).toEqual([-1250, -1250, 1250, -1250, 123401, 100, 0, 0, 0])
+  })
+})
 
 describe('离线机构表头（合成样本）', () => {
   it.each([

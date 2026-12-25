@@ -1,6 +1,6 @@
 import { decodeLedgerFile, parseCsvRows, type DetectedEncoding } from '../csv/encoding'
 import { parseStandardBillRows, type CsvParseOptions } from '../csv/sharedParser'
-import { parseBankTemplate } from './bankTemplateParser'
+import { findHeader, isTableLabel, parseBankTemplate } from './bankTemplateParser'
 import { maskIdentifiers } from './localFields'
 import { archiveBudget, isOle, readDocx, readXlsx, unpackZip } from './ooxml'
 import { extractPdf } from './pdfLoader'
@@ -49,20 +49,43 @@ function standardOptions(rows: string[][]): { options: CsvParseOptions; identifi
   }
 }
 
-const sensitive = /订单|单号|流水(?:号|编号)?|交易(?:号|编号|序号|参考号)|参考号|凭证号|卡号|账号|帐号|身份证|证件|手机号码?|手机$|电话(?:号码)?$|联系方式|order(?:id|no|number)|card|phone|mobile|identity|idnumber|accountnumber/i
+const TABLE_SAMPLE_ROWS = 12
+const sensitiveZh = /(?:单号|订单(?:号|编号|ID)|流水(?:号|编号)?|交易(?:号|编号|序号|参考号|ID)|参考号|凭证号|卡号码?|账号|帐号|身份证(?:号码?)?|证件(?:号码?)?|手机(?:号码?)?|电话(?:号码?)?|联系方式)$/i
+const sensitiveEn = /^(?:(?:order|transaction|account|bankaccount|identity|id)(?:id|no|number)|(?:bank|credit|debit)?card(?:no|number|id)?|(?:mobile|phone|telephone|mobilephone)(?:no|number)?|identity)$/i
 
-// 返回原列号，避免删列后错把卡号等敏感列当作金额。
+function isSensitiveLabel(cell: string) {
+  const label = cell.normalize('NFKC').replace(/[\s_.:-]/g, '').replace(/\([^()]*\)$/, '')
+  return sensitiveZh.test(label) || sensitiveEn.test(label)
+}
+
+// 样本和全文均可能包含多段表头。只检查列名行，不因“支出、手机”等交易正文删列。
 export function safeColumnIndexes(rows: string[][], entireTable = false) {
-  const head = rows.slice(0, 5)
+  const head = rows.slice(0, TABLE_SAMPLE_ROWS)
   const width = Math.max(0, ...head.map(row => row.length))
   const inspect = entireTable ? rows : head
-  return Array.from({ length: width }, (_, i) => i).filter(i =>
-    !inspect.some(row => sensitive.test((row[i] ?? '').replace(/[\s_-]/g, ''))))
+  const header = findHeader(inspect)?.index ?? inspect.findIndex(row =>
+    row.length > 1 && row.some(isTableLabel))
+  const excluded = new Set<number>()
+  for (const [index, row] of inspect.entries()) {
+    if (index < header && row.filter(Boolean).length < 2) continue
+    if (index !== header && row.some(cell => /^\s*[+-]?[¥￥]?\d/.test(cell))) continue
+    const sensitive = row.flatMap((cell, i) => isSensitiveLabel(cell) ? [i] : [])
+    if (!sensitive.length) continue
+    if (header >= 0 && index > header && !row.some(cell => isTableLabel(cell) && !isSensitiveLabel(cell))) continue
+    for (const i of sensitive) excluded.add(i)
+  }
+  return Array.from({ length: width }, (_, i) => i).filter(i => !excluded.has(i))
+}
+
+export function tableSample(rows: string[][]) {
+  const columns = safeColumnIndexes(rows)
+  const sample = rows.slice(0, TABLE_SAMPLE_ROWS).map(row => columns.map(i =>
+    maskIdentifiers(row[i] ?? '').slice(0, 60).replace(/[\uD800-\uDBFF]$/, '')))
+  return { columns, sample }
 }
 
 export function redactTableSample(rows: string[][]) {
-  const indexes = safeColumnIndexes(rows)
-  return rows.slice(0, 5).map(row => indexes.map(i => maskIdentifiers(row[i] ?? '')))
+  return tableSample(rows).sample
 }
 
 async function loadXls(): Promise<NonNullable<ImportEngines['xls']>> {

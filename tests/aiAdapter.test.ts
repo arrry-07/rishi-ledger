@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { MAGPIE, IMAGE_MAX_BYTES, IMAGE_MAX_COUNT, ZHIPU, EMPTY_CONFIG, modeOf, zhipuPoint, isReady, parseWithAIFallback, readImages, systemPrompt, testAIConnection, type AIConfig } from '../src/domain/nlp/aiAdapter'
+import { MAGPIE, IMAGE_MAX_BYTES, IMAGE_MAX_COUNT, ZHIPU, EMPTY_CONFIG, modeOf, zhipuPoint, isReady, readJson, parseWithAIFallback, readImages, systemPrompt, testAIConnection, type AIConfig } from '../src/domain/nlp/aiAdapter'
 import { toJpeg } from '../src/domain/media/imageCompressor'
 import { duplicateAIProfile, getActiveAIProfile, normalizeAIConfig, removeAIProfile, routeFor, setActiveAIProfile, stripAIProfileSecrets, upsertAIProfile, type AIProfile } from '../src/domain/nlp/aiAdapter'
 
@@ -194,6 +194,16 @@ describe('本地模型预设', () => {
 })
 
 describe('模型结果的校验', () => {
+  it('优先读取 JSON 代码块，忽略前后示例', () => {
+    expect(readJson('示例 {}\n```json\n{"date":2}\n```\n说明 {}')).toEqual({ date: 2 })
+  })
+
+  it('提取首个完整对象时跳过引号内的括号、转义引号和反斜杠', () => {
+    const value = { list: [{ note: 'a"}\\{' }, { note: '\\' }] }
+    expect(readJson('结果 ' + JSON.stringify(value) + ' 补充 {}')).toEqual(value)
+    expect(() => readJson('{"date":1, "secret":')).toThrow('JSON 不完整')
+  })
+
   const parse = async (text: string, content: unknown) => { mock(() => reply(content)); return (await parseWithAIFallback(text, local, context)).result }
 
   it('十进制金额按半分进位，拒绝非十进制和不安全分值', async () => {
@@ -457,7 +467,7 @@ describe('智谱', () => {
   })
 
   describe('429', () => {
-    const run = async (task: () => Promise<unknown>) => { vi.useFakeTimers(); try { const out = task(); await vi.advanceTimersByTimeAsync(1600); return await out } finally { vi.useRealTimers() } }
+    const run = async (task: () => Promise<unknown>) => { vi.useFakeTimers(); try { const out = task(); await vi.advanceTimersByTimeAsync(4500); return await out } finally { vi.useRealTimers() } }
 
     it('等一会儿重试一次，成功就用结果', async () => {
       let calls = 0
@@ -467,23 +477,39 @@ describe('智谱', () => {
       expect(spy).toHaveBeenCalledTimes(2)
     })
 
-    it('两次都 429 就退回本地，只请求两次', async () => {
+    it('三次都 429 就退回本地，只请求三次', async () => {
       const spy = mock(limited)
       const answer = await run(() => parseWithAIFallback('午餐26元', zhipu, context)) as Awaited<ReturnType<typeof parseWithAIFallback>>
       expect(answer.usedFallback).toBe(true)
       expect(answer.error).toContain('繁忙或达到限速')
-      expect(spy).toHaveBeenCalledTimes(2)
+      expect(spy).toHaveBeenCalledTimes(3)
     })
 
-    it('等待重试时超时，立刻以超时结束', async () => {
+    it('第二次退避再等 3 秒才重试，第三次成功', async () => {
+      vi.useFakeTimers()
+      try {
+        let calls = 0
+        const spy = mock(() => ++calls === 3 ? reply(entry) : limited())
+        const answer = parseWithAIFallback('午餐26元', zhipu, context)
+        await vi.advanceTimersByTimeAsync(1499)
+        expect(spy).toHaveBeenCalledTimes(1)
+        await vi.advanceTimersByTimeAsync(3000)
+        expect(spy).toHaveBeenCalledTimes(2)
+        await vi.advanceTimersByTimeAsync(1)
+        expect((await answer).usedFallback).toBe(false)
+        expect(spy).toHaveBeenCalledTimes(3)
+      } finally { vi.useRealTimers() }
+    })
+
+    it.each([[500, 1], [2000, 2]])('退避共用 %i ms 超时', async (timeout, calls) => {
       const spy = mock(limited)
       vi.useFakeTimers()
       try {
-        const out = parseWithAIFallback('午餐26元', zhipu, context, 500)
-        await vi.advanceTimersByTimeAsync(600)
-        expect((await out).error).toBe('等了 1 秒没有回应')
+        const out = parseWithAIFallback('午餐26元', zhipu, context, timeout)
+        await vi.advanceTimersByTimeAsync(timeout)
+        expect((await out).error).toBe('等了 ' + Math.round(timeout / 1000) + ' 秒没有回应')
       } finally { vi.useRealTimers() }
-      expect(spy).toHaveBeenCalledTimes(1)
+      expect(spy).toHaveBeenCalledTimes(calls)
     })
 
     it('其他方式 429 不重试', async () => {
