@@ -4,7 +4,7 @@
 
 ## 2026-12-25 批量合入（M2/M3/M4、登录修复、多 API 同步与自动记账）
 
-以下 6 个 PR 均已通过跨厂商审查（L2 正式独审或快审）与 GitHub Actions CI 全绿并合并至 `master`（[`16cdc27`](https://github.com/arrry-07/rishi-ledger/commit/16cdc27)）。**未升 `package.json` 版本号（仍为 `0.2.2`）、未打 Tag、未触发 `release.yml`、未改动 D1 / `DB` 绑定 / `SETUP_CODE`**。
+以下 6 个功能 PR 与文档 PR #39 均已通过审查与 GitHub Actions CI 全绿并合并至 `master`（[`20861a7`](https://github.com/arrry-07/rishi-ledger/commit/20861a7)），随后跟进本收口 PR 修复 `e2e/regression.spec.ts:494` 偶发并同步文档。**未升 `package.json` 版本号（仍为 `0.2.2`）、未打 Tag、未触发 `release.yml`、未改动 D1 / `DB` 绑定 / `SETUP_CODE`**。
 
 | PR | 合入 SHA | 内容摘要 | 审查记录 |
 | --- | --- | --- | --- |
@@ -14,6 +14,7 @@
 | PR #36 | `80ee824` | M4 个人深度（UTF-8 BOM CSV 导出、年度报告与 PNG 海报、回顾高级筛选） | `gpt-6.2-sol high` 快审拦截 5 P1，`2a80446` 修复合入 |
 | PR #37 | `6b9694c` | 多 API 下拉与 CRUD、账号级偏好同步、`RSV1` AES-256-GCM 独立加密 Key 保险箱（默认 `false` + 清除墓碑）、退出保留/清本机抽屉、M3 离线导入接缝（含 `9700efb` 修复两处 E2E 竞态） | 2A `gemini-4-neon high` L2 独审三轮核销；2B `gpt-6.2-sol high` + 双主题审图合批修复 `48cac8c` |
 | PR #38 | `16cdc27` | Android 11 包白名单与 Keystore 密封队列通知监听、TS 解析去重与脱敏 AI 补分类、`#settings/autobook` 设置页、今日页待确认队列卡片、`cloudSync.schedule(expectedEpoch)` | 3A `gemini-4-neon high` L2 独审两轮 PASS；3B `gpt-6.2-sol high` + 双主题审图合批修复 `0681685` |
+| PR #39 | `20861a7` | 文档收口：补录 PR #33–#38、`16cdc27` 串行验收与未测项 | PR CI `51713526699` 2/2 通过；主干 CI `51714919414` 全绿；`Workers Builds: rishi-ledger` 已成功 |
 
 - **主干 `16cdc27` 本地串行验收结果**：
   - `npm run typecheck`：PASS（`tsc -b`）
@@ -21,8 +22,9 @@
   - `npm run build`：PASS（1.99s；`dist/assets/index-BfvgdAri.js` 1,023.14 kB / gzip 353.46 kB；`dist/assets/index-BoyBSGq4.css` 305.64 kB / gzip 98.31 kB；`public/vendor/pdf-engine/` 保持独立按需静态文件：`pdf-reader.mjs`、`pdf.min.mjs`、`pdf.worker.min.mjs`）
   - `npx cap sync android`：PASS（0.152s）
   - `android/gradlew.bat :app:assembleDebug --offline --max-workers=1 --no-daemon --console=plain`：PASS（`BUILD SUCCESSFUL in 12s`，`app-debug.apk` 15,027,719 bytes；注：未指定 `:app:` 的全子工程 `assembleDebug --offline` 会因 `capacitor-cordova-android-plugins` 缺 `kotlinx-coroutines-core-jvm-1.6.4.jar` 离线缓存失败）
-- **已知偶发测试备注**：`e2e/regression.spec.ts:495` 在 CI 断网模拟期间懒加载 `/icons/rishi.svg` 偶发 `net::ERR_INTERNET_DISCONNECTED`（`master` run `51637922137` 与 PR #38 首轮均偶现，重跑即绿）；`e2e/composer.spec.ts:98` 与 `e2e/m4-personal-depth.spec.ts:226` 已在 `9700efb` 根治。
-- **未测项与边界**：Android 真机通知监听授权/后台唤醒/API 7–10 运行时/Keystore 跨机恢复/真实支付推送样式、B2/B4/B5/B7、Android 声震/系统返回/CSV 原生分享、Firefox/WebKit 跨浏览器 E2E、真实线上多设备跨机 Key 保险箱轮换；邀请码 D1 表与 >2MB 照片云同步因 D1/免费额度边界暂缓。
+- **线上 `workers.dev` 只读复核（2026-12-25）**：`Workers Builds: rishi-ledger` 在 `16cdc27` 与 `20861a7` 均 `success`；`GET /` 返回 `200`（主产物 `/assets/index-BfvgdAri.js`、`index-BoyBSGq4.css` 与本地 `16cdc27` 构建一致），`/icons/rishi.svg` 与 `/vendor/pdf-engine/pdf-reader.mjs` 返回 `200`，未登录 `/api/account` 与 `/api/ledger` 返回 `401`（`no-store`），`GET /api/account/login` 返回 `405`，`GET /api/unknown` 返回 `404`（`no-store`），带 `Origin: http://localhost` 的 `OPTIONS /api/account` 返回 `204`（未带 `Origin` 返回 `405`）。
+- **偶发测试修复备注**：本收口 PR 已在 `e2e/regression.spec.ts:494` 断网前补齐 `networkidle` 与 `document.images` 落稳等待，根治模拟断网期间延迟请求 `/icons/rishi.svg` 引发的 `net::ERR_INTERNET_DISCONNECTED` 偶发（此前 `master` run `51637922137` 与 PR #38 首轮曾偶现）；`e2e/composer.spec.ts:98` 与 `e2e/m4-personal-depth.spec.ts:226` 已在 `9700efb` 根治。
+- **本机受限与未测项**：本机资源预检 `AvailableGiB=1.08`（`HeavyStartOK=False`），本轮跳过本地 `wrangler dev` 多端保险箱回环与 Firefox/WebKit 定向 E2E；`host-check.ps1 adb -Port 5037` 报 `Unexpected listener owner`，按护栏未触碰运行中的 `emulator-5556`。其余未测：Android 真机通知监听授权/后台唤醒/API 7–10 运行时/Keystore 跨机恢复/真实支付推送样式、B1/B2/B4/B5/B6/B7、Android 声震/系统返回/CSV 原生分享、iPhone Safari、真实线上多设备跨机 Key 保险箱轮换；邀请码 D1 表、服务端停删账号与 >2MB 照片云同步因 D1/免费额度边界暂缓。
 
 ## 2026-12-23 界面审查上线（PR #25）
 
