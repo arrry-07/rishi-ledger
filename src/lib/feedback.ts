@@ -1,5 +1,6 @@
 import { Capacitor, registerPlugin } from '@capacitor/core'
 import { isNativeAndroid } from './nativeAndroid'
+import { readStored } from './localSettingsStore'
 import { persistBrowserPreference } from '../domain/sync/settingsSync'
 
 export type FeedbackKind =
@@ -14,7 +15,7 @@ export interface FeedbackPrefs {
 const KEY = 'rishi-feedback'
 
 export function getFeedbackPrefs(): FeedbackPrefs {
-  const raw = globalThis.localStorage?.getItem(KEY)
+  const raw = readStored(KEY)
   let saved: Partial<FeedbackPrefs> | null = null
   if (raw) {
     try {
@@ -28,7 +29,6 @@ export function getFeedbackPrefs(): FeedbackPrefs {
 
 export function setFeedbackPrefs(patch: Partial<FeedbackPrefs>): FeedbackPrefs {
   const next = { ...getFeedbackPrefs(), ...patch }
-  localStorage.setItem(KEY, JSON.stringify(next))
   persistBrowserPreference('pref:feedback', next)
   return next
 }

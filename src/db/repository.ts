@@ -3,6 +3,7 @@ import Dexie, { type Table } from 'dexie'
 import { db, openDatabase } from './database'
 import { availableName, LedgerRuleError, nextOrder, unusedByRules } from '../domain/ledgerRules'
 import { initialBalanceFor } from '../domain/money'
+import { hydrateLocalSettings, localSettingKeys, mirrorLocalSetting } from '../lib/localSettingsStore'
 import { todayISO } from '../lib/date'
 import { createDemoLedger, withoutUnchangedDemo } from './demoSeed'
 import { SCHEMA_VERSION, type FolioDB } from './schema'
@@ -553,7 +554,7 @@ export class LedgerRepository {
         ...current.savingsGoals.flatMap((g) => g.deposits.map((d) => d.updatedAt)),
         ...current.meta.map((i) => i.updatedAt)
       )
-      await this.writeAllTables({
+      const restored = {
         accounts: restoreCollectionAsNewChanges(current.accounts, target.accounts, baseStamp),
         categories: restoreCollectionAsNewChanges(current.categories, target.categories, baseStamp),
         transactions: restoreCollectionAsNewChanges(current.transactions, target.transactions, baseStamp),
@@ -565,11 +566,14 @@ export class LedgerRepository {
           ...restoreMetaAsNewChanges(current.meta, target.meta, baseStamp).filter((item) => item.key !== 'cloudSync' && item.key !== LOCAL_EPOCH && item.key !== LOCAL_WIPE_EPOCH),
           ...current.meta.filter((item) => item.key === 'cloudSync' || item.key === LOCAL_EPOCH || item.key === LOCAL_WIPE_EPOCH)
         ]
-      })
-      return true
+      }
+      await this.writeAllTables(restored)
+      return restored
     })
-    if (changed) this.notifyChanged()
-    return changed
+    if (!changed) return false
+    await applySyncedPrefsToLocal(changed, { epoch: expectedEpoch, resetMissing: true })
+    this.notifyChanged()
+    return true
   }
 
   private async ensureBasicsInTx(): Promise<void> {
@@ -726,6 +730,7 @@ export class LedgerRepository {
       ])
     })
     if (previous) {
+      await applySyncedPrefsToLocal({ meta: [] }, { resetMissing: true })
       await options.disconnectSync?.()
       this.rememberUndo('演示账本已载入', previous.before, previous.applied, previous.epoch)
     }
@@ -737,6 +742,31 @@ export class LedgerRepository {
     await this.database.transaction('rw', [this.database.accounts, this.database.categories], async () => {
       await this.ensureBasicsInTx()
     })
+    await hydrateLocalSettings(this)
+  }
+
+  /** 恢复时原子地检查代次和缺项，保留原时间戳，不创建撤销或触发上传。 */
+  async restoreMissingSettings(candidates: AppMetaRecord[], epoch: string, sourceEpoch?: string) {
+    return this.database.transaction('rw', this.database.meta, async () => {
+      if (await this.readEpochInTx() !== epoch) return
+      const table = this.database.meta
+      const rows = (await table.bulkGet(localSettingKeys)).filter((row): row is AppMetaRecord => !!row)
+      // 空库没有代次，允许从原生文件恢复。换账本后只接受本代次的镜像。
+      if (sourceEpoch && epoch !== INITIAL_EPOCH && sourceEpoch !== epoch) return rows
+      for (const row of candidates) {
+        if (!localSettingKeys.some(key => key === row.key) || rows.some(saved => saved.key === row.key)) continue
+        if (row.key === 'aiConfig') {
+          const profiles = aiProfilesPref(row.value as AIConfig)
+          if (!sourceEpoch && epoch !== INITIAL_EPOCH) continue
+          const existing = await table.get(AI_PROFILES_KEY)
+          if (existing && !sameJson(existing.value, profiles)) continue
+          if (!existing) await table.put({ key: AI_PROFILES_KEY, value: profiles, updatedAt: row.updatedAt })
+        }
+        await table.put(row)
+        rows.push(row)
+      }
+      return rows
+    })
   }
 
   /** 把撤销点设在整份账本上，用于连续几步的整体替换。 */
@@ -746,21 +776,14 @@ export class LedgerRepository {
 
   /** 锁屏「忘了 PIN」：同事务清空本机全部数据/草稿/PIN/同步状态并推进归属代次，作废旧撤销与在途接入。 */
   async resetLocalForForgottenPin(options: ResetForForgottenPinOptions = {}): Promise<void> {
-    await this.resetLocalData(options.expectedEpoch)
-    if (options.disconnectSync) await options.disconnectSync()
-    this.notifyReset()
+    await this.resetLocalData(options)
   }
 
   async clearLocalForLogout(expectedEpoch: string, expectedSyncCode: string | null): Promise<void> {
-    await this.resetLocalData(expectedEpoch, expectedSyncCode)
-    try {
-      applySyncedPrefsToLocal({ meta: [] }, { resetMissing: true })
-    } finally {
-      this.notifyReset()
-    }
+    await this.resetLocalData({ expectedEpoch }, expectedSyncCode)
   }
 
-  private async resetLocalData(expectedEpoch?: string, expectedSyncCode?: string | null): Promise<void> {
+  private async resetLocalData({ expectedEpoch, disconnectSync }: ResetForForgottenPinOptions, expectedSyncCode?: string | null): Promise<void> {
     await this.ready()
     await this.database.transaction('rw', this.database.tables, async () => {
       if (expectedEpoch !== undefined) await this.assertEpochInTx(expectedEpoch)
@@ -780,6 +803,12 @@ export class LedgerRepository {
       await this.ensureBasicsInTx()
     })
     this.stack.clear()
+    try {
+      await applySyncedPrefsToLocal({ meta: [] }, { resetMissing: true })
+    } finally {
+      await disconnectSync?.()
+      this.notifyReset()
+    }
   }
 
   async clearLedger(options: ClearLedgerOptions = {}): Promise<void> {
@@ -857,9 +886,13 @@ export class LedgerRepository {
       await this.writeAllTables(cleared)
       return { applied: cleared, epoch }
     })
-    if (mode === 'local' && options.disconnectSync) {
-      await options.disconnectSync()
-    }
+    if (mode === 'local') {
+      try {
+        await applySyncedPrefsToLocal({ meta: [] }, { resetMissing: true })
+      } finally {
+        await options.disconnectSync?.()
+      }
+    } else await applySyncedPrefsToLocal(applied, { epoch })
     this.rememberUndo('本地账本已清空', previous, applied, epoch)
     this.notifyChanged()
   }
@@ -897,7 +930,7 @@ export class LedgerRepository {
       const incoming = remote && normalizeLedger(remote)
       const replaceSettings = Boolean(incoming && (replace || last && options?.ledgerId !== last))
       const key = options?.secretsVaultKey
-      if (replaceSettings && key) {
+      if (replaceSettings) {
         local.meta = local.meta.filter(row => row.key !== 'aiConfig' && !isSettingsMetaKey(row.key))
       } else if (key && incoming) {
         seedLocalSettings(local)
@@ -940,11 +973,11 @@ export class LedgerRepository {
         || Boolean(options?.ledgerId && last && last !== options.ledgerId)
         || Boolean(options?.ledgerId && lastClearEpoch === currentEpoch)
       const resetUndo = switched || replace || local !== latest
-      if (resetUndo) await this.advanceEpochInTx(config.updatedAt)
-      return { merged, resetUndo, replaceSettings }
+      const epoch = resetUndo ? await this.advanceEpochInTx(config.updatedAt) : currentEpoch
+      return { merged, resetUndo, replaceSettings, epoch }
     })
     if (result.resetUndo) this.stack.clear()
-    if (remote && options?.secretsVaultKey) applySyncedPrefsToLocal(result.merged, { resetMissing: result.replaceSettings })
+    await applySyncedPrefsToLocal(result.merged, { resetMissing: result.replaceSettings, epoch: result.epoch })
     return result.merged
   }
 
@@ -992,7 +1025,7 @@ export class LedgerRepository {
       this.rememberUndo('同步合并已完成', local, outcome.merged, outcome.epoch)
       this.notifyChanged()
     }
-    if (outcome && options.secretsVaultKey) applySyncedPrefsToLocal(outcome.merged)
+    if (outcome) await applySyncedPrefsToLocal(outcome.merged, { epoch: outcome.epoch })
     return outcome?.merged
   }
 
@@ -1687,7 +1720,11 @@ export class LedgerRepository {
 
   async deleteMeta(key: string): Promise<void> {
     await this.ready()
-    await this.database.meta.delete(key)
+    const epoch = await this.database.transaction('rw', this.database.meta, async () => {
+      await this.database.meta.delete(key)
+      return this.readEpochInTx()
+    })
+    await mirrorLocalSetting(key, undefined, nextStamp(), epoch)
   }
 
   async setSyncApiKeysOption(enabled: boolean, { clearRemote = false }: { clearRemote?: boolean } = {}): Promise<void> {
@@ -1718,17 +1755,20 @@ export class LedgerRepository {
       const stamp = nextStamp(existing?.updatedAt, previousProfiles?.updatedAt, vault?.updatedAt)
       const aiConfig = key === 'aiConfig' ? normalizeAIConfig(rawAI) : undefined
       const row = { key, value: rawAI?.profiles ? aiConfig : value, updatedAt: stamp }
-      await this.database.meta.put(isSettingsMetaKey(key) ? normalizeSettingsMeta(row) : row)
+      const written = isSettingsMetaKey(key) ? normalizeSettingsMeta(row) : row
+      await this.database.meta.put(written)
       if (aiConfig) {
         const profiles = aiProfilesPref(aiConfig)
         if (!sameJson(previousProfiles?.value, profiles)) {
           await this.database.meta.put({ key: AI_PROFILES_KEY, value: profiles, updatedAt: stamp })
         }
       }
-      return { previous: existing, previousProfiles, writeStamp: stamp, epoch }
+      return { previous: existing, previousProfiles, writeStamp: stamp, epoch, written }
     })
     if (!result) return false
+    const saved = mirrorLocalSetting(key, result.written.value, result.writeStamp, result.epoch)
     if (recordUndo === false) {
+      await saved
       if (syncsMetaChanges(key)) this.notifyChanged()
       return true
     }
@@ -1737,8 +1777,8 @@ export class LedgerRepository {
       epoch,
       scope: 'settings', label: '设置已更新',
       undo: async () => {
-        const changed = await this.database.transaction('rw', this.database.meta, async () => {
-          if (await this.readEpochInTx() !== epoch) return false
+        const restoredAt = await this.database.transaction('rw', this.database.meta, async () => {
+          if (await this.readEpochInTx() !== epoch) return
           const latest = await this.database.meta.get(key)
           const vault = key === 'aiConfig' ? await this.database.meta.get(API_KEYS_VAULT_KEY) : undefined
           const undoStamp = nextStamp(latest?.updatedAt, writeStamp, previous?.updatedAt, vault?.updatedAt)
@@ -1752,12 +1792,15 @@ export class LedgerRepository {
               await this.database.meta.put({ key: AI_PROFILES_KEY, value, updatedAt: nextStamp(undoStamp, profiles?.updatedAt) })
             }
           }
-          return true
+          return undoStamp
         })
-        if (changed && syncsMetaChanges(key)) this.notifyChanged()
-        return changed
+        if (!restoredAt) return false
+        await mirrorLocalSetting(key, previous?.value, restoredAt, epoch)
+        if (syncsMetaChanges(key)) this.notifyChanged()
+        return true
       }
     })
+    await saved
     if (syncsMetaChanges(key)) this.notifyChanged()
     return true
   }
