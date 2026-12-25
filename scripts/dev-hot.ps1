@@ -1,9 +1,12 @@
-param(
+﻿param(
   [int]$Port = 4173,
   [switch]$Mumu,
   [switch]$Lan,
   [switch]$NoBrowser,
+  [switch]$NoApi,
   [switch]$Restart,
+  [int]$ApiPort = 8787,
+  [string]$SetupCode = 'dev-local-setup',
   [string]$MumuSerial = '127.0.0.1:16384'
 )
 
@@ -120,5 +123,73 @@ if (-not $NoBrowser) {
   $viteArgs += '--open'
 }
 
-& $viteBin @viteArgs
-exit $LASTEXITCODE
+$wranglerProc = $null
+try {
+  if (-not $NoApi) {
+    $localWrangler = Join-Path $RepoRoot 'node_modules\.bin\wrangler.cmd'
+    $wranglerExe = $null
+    $wranglerPrefix = @()
+    if (Test-Path $localWrangler) {
+      $wranglerExe = $localWrangler
+    } elseif (Get-Command wrangler -ErrorAction SilentlyContinue) {
+      $wranglerExe = (Get-Command wrangler).Source
+    } elseif (Get-Command npx.cmd -ErrorAction SilentlyContinue) {
+      $wranglerExe = (Get-Command npx.cmd).Source
+      $wranglerPrefix = @('--no-install', 'wrangler')
+    } elseif (Get-Command npx -ErrorAction SilentlyContinue) {
+      $wranglerExe = (Get-Command npx).Source
+      $wranglerPrefix = @('--no-install', 'wrangler')
+    }
+    $d1Dir = Join-Path $RepoRoot '.wrangler\rishi-local-d1'
+    $apiPid = Get-PortPid -TargetPort $ApiPort
+    if (-not $apiPid -and $wranglerExe) {
+      Write-Host "正在初始化本地 D1 数据库并启动账号/同步接口（127.0.0.1:$ApiPort）…" -ForegroundColor Cyan
+      $migArgs = @($wranglerPrefix) + @('d1', 'migrations', 'apply', 'DB', '--local', '--persist-to', $d1Dir)
+      & $wranglerExe @migArgs 2>&1 | Out-Null
+      if ($LASTEXITCODE -ne 0 -and $wranglerPrefix.Count -gt 0) {
+        $wranglerPrefix = @('-y', 'wrangler')
+        $migArgs = @($wranglerPrefix) + @('d1', 'migrations', 'apply', 'DB', '--local', '--persist-to', $d1Dir)
+        & $wranglerExe @migArgs 2>&1 | Out-Null
+      }
+      if ($LASTEXITCODE -eq 0) {
+        $inspectorPort = $ApiPort + 100
+        $devArgs = @($wranglerPrefix) + @(
+          'dev', '--local', '--ip', '127.0.0.1', '--port', "$ApiPort",
+          '--inspector-port', "$inspectorPort", '--persist-to', $d1Dir,
+          '--var', "SETUP_CODE:$SetupCode"
+        )
+        $wranglerProc = Start-Process -FilePath $wranglerExe -ArgumentList $devArgs -WorkingDirectory $RepoRoot -PassThru -WindowStyle Hidden
+        $apiReady = $false
+        for ($i = 0; $i -lt 60; $i++) {
+          Start-Sleep -Milliseconds 400
+          if (Get-PortPid -TargetPort $ApiPort) { $apiReady = $true; break }
+        }
+        if ($apiReady) {
+          $env:VITE_DEV_API_PROXY = "http://127.0.0.1:$ApiPort"
+          Write-Host "本地账号与 D1 云同步已就绪（首次创建本地测试账本开启口令：$SetupCode）" -ForegroundColor Green
+        } else {
+          Write-Warning '本地 D1 接口启动超时，本次仅启动前端与 AI 转发。'
+        }
+      } else {
+        Write-Warning '本地 D1 迁移执行失败，本次仅启动前端与 AI 转发。'
+      }
+    } elseif ($apiPid) {
+      $env:VITE_DEV_API_PROXY = "http://127.0.0.1:$ApiPort"
+      Write-Host "已复用本地账号/D1 接口（127.0.0.1:$ApiPort，PID=$apiPid）" -ForegroundColor Green
+    } else {
+      Write-Warning '未找到 wrangler / npx，本次仅启动前端与 AI 转发。'
+    }
+  }
+  & $viteBin @viteArgs
+  exit $LASTEXITCODE
+} finally {
+  if ($wranglerProc) {
+    if (-not $wranglerProc.HasExited) {
+      & taskkill /PID $wranglerProc.Id /T /F 2>$null | Out-Null
+    }
+    foreach ($p in @($ApiPort, ($ApiPort + 100))) {
+      $childApiPid = Get-PortPid -TargetPort $p
+      if ($childApiPid) { & taskkill /PID $childApiPid /T /F 2>$null | Out-Null }
+    }
+  }
+}

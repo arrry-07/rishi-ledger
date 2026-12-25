@@ -106,19 +106,57 @@ function DailyQuote({ date }: { date: string }) {
   </Card>
 }
 
-const NEAR = 4
+const NEAR = 6
 function Past({ date, onPick }: { date: string; onPick: (date: string) => void }) {
   const { ix } = useApp()
   const [limit, setLimit] = useState(NEAR)
   const { days, more } = pastDays(ix, date, limit)
   if (!days.length) return null
-  return <Card className="list past" title="前几天">
-    <div className="rows">{days.map((item) => <button type="button" key={item.date} className={`tx ${item.empty ? 'off' : ''}`} onClick={() => onPick(item.date)}>
-      <span className="d">{Number(item.date.slice(8))}</span>
-      <span><span className={`nt ${item.own ? 'own' : ''}`}>{item.title}</span><span className="meta">{item.date.slice(0, 7) === date.slice(0, 7) ? '' : `${item.date.slice(0, 4) === date.slice(0, 4) ? '' : `${item.date.slice(0, 4)}年`}${Number(item.date.slice(5, 7))}月，`}{longWeekday(item.date)}{item.note && `，${item.note}`}</span></span>
-      {item.empty ? <span className="add">补一条</span> : item.expenseCents ? <span className="amt">{listAmount(item.expenseCents)}</span> : item.incomeCents ? <span className="amt in">{listAmount(item.incomeCents, true)}</span> : <span />}
-    </button>)}</div>
-    {more && <button type="button" className="more" onClick={() => setLimit(limit + 7)}>再往前翻</button>}
+  const groups: Array<{ month: string; items: typeof days }> = []
+  for (const item of days) {
+    const month = item.date.slice(0, 7)
+    const last = groups.at(-1)
+    if (last && last.month === month) last.items.push(item)
+    else groups.push({ month, items: [item] })
+  }
+  return <Card className="list past" title="近期每日明细" extra={<span className="mu sm">按日期分组 · 点击查看当天全部</span>}>
+    <div className="past-groups">
+      {groups.map((group) => <section key={group.month} className="past-month">
+        <h3 className="past-month-head">{monthLabel(group.month)}</h3>
+        <div className="rows">{group.items.map((item) => {
+          const dayTx = ix.txOn(item.date)
+          const previewNotes = dayTx.slice(0, 2).map((tx) => tx.note).filter(Boolean)
+          const sources = [...new Set(dayTx.map((tx) => ix.account(tx.accountId)?.name).filter(Boolean))]
+          return <button type="button" key={item.date} className={`tx past-day ${item.empty ? 'off' : ''}`} onClick={() => onPick(item.date)}>
+            <span className="past-date-col">
+              <span className="d">{Number(item.date.slice(5, 7))}/{Number(item.date.slice(8))}</span>
+              <span className="past-wk">{WEEKDAYS[weekday(item.date)]}</span>
+            </span>
+            <span className="past-body">
+              <span className="past-title-line">
+                <span className={`nt ${item.own ? 'own' : ''}`}>{item.title}</span>
+                {item.txCount > 0 && <span className="past-count">{qty(item.txCount, '笔')}</span>}
+              </span>
+              <span className="meta past-meta">
+                {item.empty
+                  ? `${dayLabel(item.date)} · 暂无记录`
+                  : [
+                      previewNotes.length > 1 ? previewNotes.join(' / ') + (item.txCount > 2 ? ` 等 ${qty(item.txCount, '笔')}` : '') : (item.note || `${dayLabel(item.date)}`),
+                      sources.length ? sources.join(' · ') : '',
+                      item.transferCount > 0 ? `含 ${qty(item.transferCount, '笔')}转账` : ''
+                    ].filter(Boolean).join(' · ')}
+              </span>
+            </span>
+            {item.empty ? <span className="add">补一条</span> : <span className="past-amts">
+              {item.expenseCents > 0 && <span className="amt">{listAmount(item.expenseCents)}</span>}
+              {item.incomeCents > 0 && <span className="amt in">{listAmount(item.incomeCents, true)}</span>}
+              {!item.expenseCents && !item.incomeCents && <span className="mu sm">转账</span>}
+            </span>}
+          </button>
+        })}</div>
+      </section>)}
+    </div>
+    {more && <button type="button" className="more" onClick={() => setLimit(limit + 10)}>再往前翻更多日期</button>}
   </Card>
 }
 
@@ -351,7 +389,7 @@ export function TodayPage({ date, setDate }: { date: string; setDate: (date: str
       <AutoBookPendingCard />
       <Rows scope={date} className="day" data-slip>
         {journals.length > 0 && <Grow id="notes"><Card className="list" title="记事"><Rows scope={date} className="rows">{journals.map((item) => <Grow key={item.id} id={item.id}><JournalRow item={item} fresh={fresh.includes(item.id)} /></Grow>)}</Rows></Card></Grow>}
-        <Card className="list" title={`${isToday ? '今天' : '这天'}的账`} extra={items.length > 0 && <Rolling key={date} cents={spent} className="spent" format={(cents) => `¥${listAmount(cents)}`} />}>
+        <Card className="list" title={`${date.slice(0, 4) === today.slice(0, 4) ? '' : `${date.slice(0, 4)}年`}${dayLabel(date)}的账${isToday ? ' · 今天' : ''}`} extra={items.length > 0 && <span className="day-head-sum"><span className="mu sm">{qty(items.length, '笔')}</span><Rolling key={date} cents={spent} className="spent" format={(cents) => `¥${listAmount(cents)}`} /></span>}>
           <Rows scope={date} className="rows">
             {items.map((item) => <Grow key={item.id} id={item.id}><TxRow item={item} photos fresh={fresh.includes(item.id)} /></Grow>)}
             {!items.length && <Grow id="none"><p className="none">没有记账。想起来了，写在上面就能补。</p></Grow>}

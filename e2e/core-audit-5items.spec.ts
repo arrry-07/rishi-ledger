@@ -1,0 +1,195 @@
+import { strToU8, zipSync } from 'fflate'
+import { expect, go, test } from './app'
+import type { Page } from '@playwright/test'
+
+function buildWechatXlsx(rows: string[][]) {
+  const xml = rows
+    .map((row) => '<row>' + row.map((cell) => `<c t="inlineStr"><is><t>${cell}</t></is></c>`).join('') + '</row>')
+    .join('')
+  return Buffer.from(zipSync({ 'xl/worksheets/sheet1.xml': strToU8(`<worksheet>${xml}</worksheet>`) }))
+}
+
+async function seedZhipu(page: Page) {
+  await go(page, 'settings', 'read')
+  const card = page.locator('#set-read')
+  await card.getByLabel('智谱 Key').fill('test-zhipu-key')
+  await card.getByRole('button', { name: '保存' }).click()
+  await expect(card.getByRole('status')).toContainText('已保存')
+  await go(page, 'today')
+}
+
+const ALIPAY_CASHBOOK = [
+  '特别提示：',
+  '1.本记账单内容可表明支付宝受理了相应记账明细申请。',
+  '2.请勿作为发货凭据。',
+  '3.注意避免重复记账。',
+  '4.涂改无效。',
+  '5.部分计为不计收支。',
+  '6.禁止非法用途。',
+  '7.仅展示当前记录。',
+  '8.仅供个人记账。',
+  '记录时间,分类,收支类型,金额,备注,账户,来源,标签,',
+  '2026-12-20 12:05:00,餐饮,支出,26.50,美团外卖午餐,余额宝,账单同步,,',
+  '2026-12-19 18:10:00,生活日用,支出,40.00,校园超市日用品,中国农业银行,账单同步,,',
+  '2026-12-19 09:00:00,工资,收入,500.00,实验助教补贴,余额,账单同步,,',
+  '2026-12-20 13:00:00,转账,支出,10.00,支付宝小荷包-自动攒,余额宝,账单同步,,',
+  '2026-12-20 14:00:00,转账,支出,100.00,支付宝小荷包转入,余额宝,账单同步,,',
+  '2026-12-20 14:30:00,转账,支出,100.00,支付宝小荷包转入,余额宝,账单同步,,',
+  '2026-12-20 15:00:00,转账,支出,60.00,情侣共同支付宝小荷包转入,余额宝,账单同步,,'
+].join('\n')
+
+const WECHAT_ROWS = [
+  ['微信支付账单明细'],
+  ['交易时间', '交易类型', '交易对方', '商品', '收/支', '金额(元)', '当前状态', '交易单号'],
+  ['2026-12-20 08:15:00', '商户消费', '早餐铺', '豆浆油条', '支出', '8.50', '支付成功', 'WX2026122001'],
+  ['2026-12-19 20:00:00', '商户消费', '地铁出行', '晚间通勤', '支出', '5.00', '支付成功', 'WX2026121901']
+]
+
+test.describe('核心数据正确性、多来源共存、AI 去重与首页排版', () => {
+  test('小荷包内部划转默认不计收支、不确定项交用户批量确认，首页按日期清晰分组且支出收入同显', async ({ emptyApp: app }) => {
+    await app.locator('.composer').getByLabel('导入文件').click()
+    const drawer = app.getByRole('dialog', { name: '导入文件' })
+    await drawer.locator('#import-file-input').setInputFiles({
+      name: 'cashbook_record_test.csv',
+      mimeType: 'text/csv',
+      buffer: Buffer.from(ALIPAY_CASHBOOK)
+    })
+
+    // 自动攒进入已忽略（内部划转不计收支），2 笔普通小荷包转入 + 1 笔共同小荷包进入待核对
+    await expect(drawer.getByText('待核对 3')).toBeVisible()
+    await expect(drawer.getByText('已忽略 1')).toBeVisible()
+
+    // 一键将同名 2 笔「支付宝小荷包转入」全部按内部划转不计收支处理
+    const uncertainRow = drawer.locator('.fimp-row', { hasText: '小荷包归属 · 待确认' }).first()
+    await uncertainRow.getByRole('button', { name: /同名 2\s*笔全按内部划转/ }).click()
+
+    // 共同小荷包确认按真实支出入账
+    const sharedRow = drawer.locator('.fimp-row', { hasText: '共同小荷包 · 待确认' })
+    await sharedRow.getByRole('button', { name: '按真实支出', exact: true }).click()
+
+    // 最终真实入库：12-25 午饭 26.5 + 共同小荷包 60 + 12-24 超市 40 + 12-24 工资 500 = 4 笔（3 笔内部划转不计收支）
+    await drawer.getByRole('button', { name: /确认入库 4\s*笔/ }).click()
+    await expect(app.locator('.toast')).toContainText('导入了 4')
+
+    // 核对首页：具体日期标题 + 笔数 + 清晰排版（不含重复 #账单导入 噪音）+ 12/19 同时显示支出 40 和收入 +500
+    await expect(app.locator('.day .list > h2')).toContainText('12月20日')
+    await expect(app.locator('.day .tx').first().locator('.tx-meta')).not.toContainText('#账单导入')
+    await expect(app.locator('.past')).toContainText('近期每日明细')
+    await expect(app.locator('.past .past-month-head')).toContainText('2026年12月')
+    const day19 = app.locator('.past .past-day', { hasText: '12/19' })
+    await expect(day19).toContainText('2 笔')
+    await expect(day19).toContainText('40.00')
+    await expect(day19).toContainText('+500.00')
+  })
+
+  test('多来源双向导入（先支付宝再微信 & 先微信再支付宝）完整共存，跨来源备注不一致触发疑似重复并支持 AI 筛查不误删不确定项', async ({ emptyApp: app }) => {
+    await seedZhipu(app)
+
+    // 先导入支付宝（2 笔：12-20 午饭 26.50、12-19 超市 40.00）
+    const alipaySimple = [
+      '特别提示：',
+      '1.支付宝记账单明细。',
+      '记录时间,分类,收支类型,金额,备注,账户,来源,标签,',
+      '2026-12-20 12:05:00,餐饮,支出,26.50,上海拉扎斯外卖,余额宝,账单同步,,',
+      '2026-12-19 18:10:00,生活日用,支出,40.00,超市购物,中国农业银行,账单同步,,'
+    ].join('\n')
+    await app.locator('.composer').getByLabel('导入文件').click()
+    const d1 = app.getByRole('dialog', { name: '导入文件' })
+    await d1.locator('#import-file-input').setInputFiles({ name: 'alipay.csv', mimeType: 'text/csv', buffer: Buffer.from(alipaySimple) })
+    await d1.getByRole('button', { name: /确认入库 2\s*笔/ }).click()
+    await expect(app.locator('.toast')).toContainText('导入了 2')
+
+    // 再导入微信（含 1 笔与支付宝 12:05 同金额但备注完全不同的 12:08「午饭外卖」，以及 2 笔独立新账目）
+    const wechatWithCrossDup = buildWechatXlsx([
+      ...WECHAT_ROWS,
+      ['2026-12-20 12:08:00', '商户消费', '外卖平台', '午饭外卖', '支出', '26.50', '支付成功', 'WX2026122099']
+    ])
+
+    await app.route('**/api/ai/chat', async (route) => {
+      const reqBody = JSON.parse(route.request().postData() ?? '{}') as { messages?: Array<{ content?: string }> }
+      const rawPairs = reqBody.messages?.[1]?.content ?? '[]'
+      expect(rawPairs).toContain('上海拉扎斯外卖')
+      expect(rawPairs).toContain('午饭外卖')
+      const pairs = JSON.parse(rawPairs) as Array<{ id: string }>
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          choices: [{
+            message: {
+              content: JSON.stringify({
+                results: pairs.map((p) => ({
+                  id: p.id,
+                  verdict: 'uncertain',
+                  reason: '金额同为26.50元且时间仅差3分钟，商户与备注写法不同，请人工确认是否同一笔外卖'
+                }))
+              })
+            }
+          }]
+        })
+      })
+    })
+
+    await app.locator('.composer').getByLabel('导入文件').click()
+    const d2 = app.getByRole('dialog', { name: '导入文件' })
+    await d2.locator('#import-file-input').setInputFiles({
+      name: 'wechat.xlsx',
+      mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      buffer: wechatWithCrossDup
+    })
+
+    // 跨来源备注不一致的 26.50 命中疑似重复，且展示对应已有账目与多维判断依据
+    await expect(d2.getByText('疑似重复 1')).toBeVisible()
+    await d2.getByRole('button', { name: /AI 筛查重复/ }).click()
+    await expect(app.locator('.toast')).toContainText('1 笔待你确认')
+
+    // AI 判为 uncertain 后自动升级到「待核对」，绝不擅自删除或默默跳过，展示跨来源依据供用户拍板
+    await expect(d2.getByText('待核对 1')).toBeVisible()
+    await expect(d2.locator('.fimp-evidence')).toContainText('上海拉扎斯外卖')
+    await expect(d2.locator('.fimp-evidence')).toContainText('AI 复核')
+    await expect(d2.locator('.fimp-pill.bad', { hasText: 'AI 不确定' })).toBeVisible()
+
+    // 用户确认该笔确实重复后点击「跳过（确认重复）」，再入库 2 笔非重复微信账目
+    await d2.locator('.fimp-evidence').getByRole('button', { name: '跳过（确认重复）' }).click()
+    await d2.getByRole('button', { name: /确认入库 2\s*笔/ }).click()
+    await expect(app.locator('.toast')).toContainText('导入了 2')
+
+    // 核对共存与汇总金额：12-20 应同时有支付宝 26.50 + 微信 8.50 = 35.00；12-19 应同时有支付宝 40.00 + 微信 5.00 = 45.00
+    await expect(app.locator('.day .tx')).toHaveCount(2)
+    await expect(app.locator('.day .list > h2')).toContainText('35.00')
+    const day19 = app.locator('.past .past-day', { hasText: '12/19' })
+    await expect(day19).toContainText('2 笔')
+    await expect(day19).toContainText('45.00')
+  })
+
+  test('反向顺序（先微信再支付宝）同样完整共存且金额汇总准确', async ({ emptyApp: app }) => {
+    await app.locator('.composer').getByLabel('导入文件').click()
+    const d1 = app.getByRole('dialog', { name: '导入文件' })
+    await d1.locator('#import-file-input').setInputFiles({
+      name: 'wechat-first.xlsx',
+      mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      buffer: buildWechatXlsx(WECHAT_ROWS)
+    })
+    await d1.getByRole('button', { name: /确认入库 2\s*笔/ }).click()
+    await expect(app.locator('.toast')).toContainText('导入了 2')
+
+    const alipaySecond = [
+      '特别提示：',
+      '1.支付宝记账单明细。',
+      '记录时间,分类,收支类型,金额,备注,账户,来源,标签,',
+      '2026-12-20 12:30:00,餐饮,支出,20.00,校内午饭,余额宝,账单同步,,',
+      '2026-12-19 18:10:00,学习,支出,30.00,专业书籍,中国农业银行,账单同步,,'
+    ].join('\n')
+    await app.locator('.composer').getByLabel('导入文件').click()
+    const d2 = app.getByRole('dialog', { name: '导入文件' })
+    await d2.locator('#import-file-input').setInputFiles({ name: 'alipay-second.csv', mimeType: 'text/csv', buffer: Buffer.from(alipaySecond) })
+    await d2.getByRole('button', { name: /确认入库 2\s*笔/ }).click()
+    await expect(app.locator('.toast')).toContainText('导入了 2')
+
+    await expect(app.locator('.day .tx')).toHaveCount(2)
+    await expect(app.locator('.day .list > h2')).toContainText('28.50')
+    const day19 = app.locator('.past .past-day', { hasText: '12/19' })
+    await expect(day19).toContainText('2 笔')
+    await expect(day19).toContainText('35.00')
+  })
+})

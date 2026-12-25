@@ -9,6 +9,7 @@
     "predev": "npm run vendor:pdf",
     "dev": "vite",
     "dev:open": "pwsh -NoLogo -NoProfile -ExecutionPolicy Bypass -File scripts/dev-hot.ps1",
+    "dev:noapi": "pwsh -NoLogo -NoProfile -ExecutionPolicy Bypass -File scripts/dev-hot.ps1 -NoApi",
     "dev:mumu": "pwsh -NoLogo -NoProfile -ExecutionPolicy Bypass -File scripts/dev-hot.ps1 -Mumu",
     "dev:lan": "pwsh -NoLogo -NoProfile -ExecutionPolicy Bypass -File scripts/dev-hot.ps1 -Lan",
     "prebuild": "npm run vendor:pdf",

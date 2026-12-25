@@ -22,7 +22,9 @@ export function TxRow({ item, fresh, photos, gallery, dated }: { item: Transacti
   const account = ix.account(item.accountId)?.name ?? '账户'
   const move = item.type === 'transfer'
   const badge = ix.badge(item.categoryId, move ? 'transfer' : undefined)
-  const where = [dated && dayLabel(item.date), move ? `${account} 转到 ${ix.account(item.targetAccountId ?? '')?.name ?? '其他账户'}` : `${ix.category(item.categoryId)?.name ?? '其他'}，${account}`, item.time].filter(Boolean).join('，')
+  const categoryName = ix.category(item.categoryId)?.name ?? '其他'
+  const visibleTags = item.tags.filter((tag) => tag !== '账单导入')
+  const targetName = move ? (ix.account(item.targetAccountId ?? '')?.name ?? '其他账户') : ''
   const toggleWorthy = () => void run(async () => {
     const expectedEpoch = snapshotEpoch(snapshot)
     const nextWorthy = !item.worthy
@@ -64,7 +66,17 @@ export function TxRow({ item, fresh, photos, gallery, dated }: { item: Transacti
       <button type="button" className={`tx has-bar ${fresh ? 'fresh' : ''}`} style={cssVars({ '--bar': badge.color })} onClick={() => open({ kind: 'tx', record: item })} title="编辑这笔">
         <i className="sem-bar" aria-hidden="true" />
         <Tile name={badge.icon} color={badge.color} />
-        <span><span className="nt">{item.note}</span><span className="meta">{item.worthy && <Icon name="star" />}{where}{item.tags.map((tag) => ` #${tag}`)}</span></span>
+        <span>
+          <span className="nt">{item.note}</span>
+          <span className="meta tx-meta">
+            {item.worthy && <Icon name="star" />}
+            {dated && <span className="tx-chip date">{dayLabel(item.date)}</span>}
+            <span className={`tx-chip ${move ? 'move' : 'cat'}`}>{move ? `${account} 转到 ${targetName}` : categoryName}</span>
+            {!move && <span className="tx-acct">{account}</span>}
+            {item.time && <span className="tx-time">{item.time}</span>}
+            {visibleTags.map((tag) => <span key={tag} className="tx-tag">#{tag}</span>)}
+          </span>
+        </span>
         <span className={`amt ${item.type === 'income' ? 'in' : move ? 'mu' : ''}`}>{listAmount(Math.abs(item.amountCents), item.type === 'income')}</span>
       </button>
     </SwipeRow>
