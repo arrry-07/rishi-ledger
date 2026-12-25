@@ -23,6 +23,28 @@ afterEach(() => {
 })
 
 describe('导入 AI 外发范围', () => {
+  it.each([1, null])('长前言样本剔除敏感列并把表头 %s 映回原表', async headerRow => {
+    const rows = [...Array.from({ length: 25 }, (_, i) => ['说明' + i]), ['日期', '订单号', '金额', '收支'],
+      ...Array.from({ length: 14 }, (_, i) => ['2030-03-01 08:00', 'hidden-' + i, String(i + 1), '支出'])]
+    const fetch = fake(() => ({ headerRow, date: 0, amount: 1, type: 2 }))
+    const result = await runAIImport(data({ tables: [rows] }), options)
+    const sent = JSON.parse(String(fetch.mock.calls[0][1].body)).messages[1].content
+    expect(sent).not.toMatch(/订单号|hidden-/)
+    const sample = JSON.parse(sent)
+    expect(sample).toHaveLength(12)
+    expect(sample[0][0]).toBe('说明24')
+    expect(sample[1]).toEqual({ 0: '日期', 1: '金额', 2: '收支' })
+    expect(result.candidates).toHaveLength(14)
+    expect(result.candidates.at(-1)).toMatchObject({ amountCents: 1400, fingerprint: expect.any(String) })
+  })
+
+  it('无表头时即使采样窗口后移也从原表首行读取', async () => {
+    const rows = Array.from({ length: 6 }, (_, i) => ['2030-03-01 08:00', String(i + 1), i < 4 ? '' : '支出'])
+    fake(() => ({ headerRow: -1, date: 0, amount: 1, type: 2 }))
+    const result = await runAIImport(data({ tables: [rows] }), options)
+    expect(result.candidates.map(row => row.amountCents)).toEqual([100, 200, 300, 400, 500, 600])
+  })
+
   it.each([
     ['记录时间,消费金额,类型,分类,账户名称,名称,商户,状态', '2026-12-25T16:02:36.000Z,-¥12.505,支出,通讯,校园卡,手机话费,营业厅,成功'],
     ['record_time,money,flow_type,industry_type,pay_type,name,merchant,state', '2026-12-25T16:02:36+08:00,¥-12.505,expense,通讯,校园卡,手机话费,营业厅,completed']
@@ -52,14 +74,14 @@ describe('导入 AI 外发范围', () => {
     await expect(runAIImport(input, options)).rejects.toThrow(/表格.*JSON/)
   })
 
-  it.each([undefined, '6'])('表头在说明后，使用脱敏列号和拆分金额，headerRow 为 %s', async headerRow => {
+  it.each([undefined, '1'])('表头在说明后，使用脱敏列号和拆分金额，headerRow 为 %s', async headerRow => {
     const rows = [...Array(6).fill(['导出说明']), ['日期', 'order_id', '支出', '收入', '分类', '账户', '备注', '状态'],
       ['20261225', 'private', '(1,234.565)', '', '餐饮', '银行卡', '外卖订单', '成功'],
       ['2026年1月2日', 'private', '', 'CNY 5.005', '红包', '校园卡', '手机', '成功'],
       ['2026/1/3', 'private', '', '80', '工资', '现金', 'x'.repeat(100), '未支付']]
     fake(sample => {
       expect(sample).not.toMatch(/order_id|private|x{61}/)
-      expect(JSON.parse(sample)[6]).toMatchObject({ 0: '日期', 1: '支出', 2: '收入', 3: '分类' })
+      expect(JSON.parse(sample)[1]).toMatchObject({ 0: '日期', 1: '支出', 2: '收入', 3: '分类' })
       return { headerRow, date: '0', debit: '1', credit: '2', category: '3', account: '4', note: '5', status: '6' }
     })
     const { candidates } = await runAIImport(data({ tables: [rows] }), options)

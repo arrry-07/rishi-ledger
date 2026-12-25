@@ -64,11 +64,16 @@ export function findHeader(rows: string[][]) {
   }
 }
 
+export const bankPayment = /银行|储蓄卡|信用卡|借记卡|银联|云闪付/
+
 function readAccount(payment: string, fallback: string) {
+  const institution = institutions.find(([, pattern]) => pattern.test(payment))?.[0]
+  // 组合支付优先保留银行卡，未知银行也不应退回钱包。
+  if (bankPayment.test(payment)) return institution ?? '银行卡'
   const known = payment.match(/微信(?:零钱|支付)?|支付宝|现金/)
   if (known) return known[0].startsWith('微信') ? '微信' : known[0]
-  return institutions.find(([, pattern]) => pattern.test(payment))?.[0]
-    ?? (fallback || (/[\d*]/.test(payment) || /^(?:-|\/|无)$/.test(payment) ? '' : payment))
+  if (/花呗|余额宝|^余额$/.test(payment)) return '支付宝'
+  return institution ?? (fallback || (/[\d*]/.test(payment) || /^(?:-|\/|无)$/.test(payment) ? '' : payment))
 }
 
 /** 无机构标识的表格仅在调用方选择离线时按通用列处理。 */
@@ -76,7 +81,12 @@ export async function parseBankTemplate(rows: string[][], options: { filename?: 
   const header = findHeader(rows)
   if (!header) return
   const preamble = rows.slice(0, header.index).flat().join(' ')
-  if (/微信(?:支付|账单)|支付宝/.test(preamble)) return
+  if (!options.allowUnbranded && header.headers.includes('交易时间') && /微信(?:支付|账单)|支付宝/.test(preamble)) return
+  const cashbook = ['记录时间', '收支类型', '金额'].every(name => header.headers.includes(name))
+  if ((preamble.includes('支付宝') && preamble.includes('记账'))
+    || (cashbook && /支付宝|cashbook/i.test(preamble + ' ' + (options.filename ?? '')))) {
+    return parseTableRows(rows, header, { institution: '支付宝' })
+  }
   const institution = institutions.find(([, pattern]) => pattern.test(preamble))?.[0]
     ?? institutions.find(([, pattern]) => pattern.test(options.filename ?? ''))?.[0]
   if (!institution && !options.allowUnbranded) return

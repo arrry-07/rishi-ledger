@@ -1,7 +1,8 @@
 import { deflateSync, strToU8 } from 'fflate'
 import { day } from '../nlp/aiAdapter'
 import { MAX_CLOUD_PAYLOAD_BYTES } from '../sync/cloudCrypto'
-import type { Category, FlowType, Transaction } from '../types'
+import type { AccountKind, Category, FlowType, Transaction } from '../types'
+import { bankPayment } from './bankTemplateParser'
 import { markDuplicates } from './dedup'
 import { classifyMerchantLocally } from './merchantRules'
 import type { CommitPayload, ImportCandidate, ReviewBucket, ReviewLedger, ReviewRow, ReviewSession } from './types'
@@ -11,10 +12,26 @@ function matchesFlow(category: Category, type: FlowType) {
   return type === 'transfer' ? transfer : !transfer && category.flow === type
 }
 
+const accountAliases: [RegExp, AccountKind, string][] = [
+  [bankPayment, 'bank', '银行卡'],
+  [/微信|零钱/, 'wechat', '微信'],
+  [/支付宝|花呗|余额宝|^余额$/, 'alipay', '支付宝'],
+  [/现金/, 'cash', '现金']
+]
+
 export function createReviewSession(candidates: ImportCandidate[], ledger: ReviewLedger, defaultAccountId?: string): ReviewSession {
   const accounts = ledger.accounts.filter(account => !account.deletedAt)
   const categories = ledger.categories.filter(category => !category.deletedAt)
-  const account = (name?: string) => accounts.find(item => item.name.trim() === name?.trim())?.id
+  const account = (name = '') => {
+    const value = name.trim()
+    if (!value) return
+    const exact = accounts.find(item => item.name.trim() === value)
+    if (exact) return exact.id
+    const alias = accountAliases.find(([pattern]) => pattern.test(value))
+    if (!alias) return
+    const [, kind, label] = alias
+    return accounts.find(item => item.kind === kind || item.name.includes(label))?.id
+  }
   const rows = candidates.map((input, index): ReviewRow => {
     const candidate = input.source === 'file_ai' ? input : classifyMerchantLocally(input, { categoryRows: categories })
     const { date, time, amountCents, type, note } = candidate

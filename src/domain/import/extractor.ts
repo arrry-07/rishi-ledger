@@ -58,11 +58,20 @@ function isSensitiveLabel(cell: string) {
   return sensitiveZh.test(label) || sensitiveEn.test(label)
 }
 
+function sampleWindow(rows: string[][]) {
+  const header = findHeader(rows)?.index ?? rows.findIndex(row => row.filter(cell => cell.trim()).length >= 3)
+  const sampleStart = header >= 4 ? header - 1 : 0
+  const window = rows.slice(sampleStart, sampleStart + TABLE_SAMPLE_ROWS)
+  return { sampleStart, window, width: Math.max(0, ...window.map(row => row.length)) }
+}
+
 // 样本和全文均可能包含多段表头。只检查列名行，不因“支出、手机”等交易正文删列。
 export function safeColumnIndexes(rows: string[][], entireTable = false) {
-  const head = rows.slice(0, TABLE_SAMPLE_ROWS)
-  const width = Math.max(0, ...head.map(row => row.length))
-  const inspect = entireTable ? rows : head
+  const { window, width } = sampleWindow(rows)
+  return safeColumns(entireTable ? rows : window, width)
+}
+
+function safeColumns(inspect: string[][], width: number) {
   const header = findHeader(inspect)?.index ?? inspect.findIndex(row =>
     row.length > 1 && row.some(isTableLabel))
   const excluded = new Set<number>()
@@ -78,10 +87,11 @@ export function safeColumnIndexes(rows: string[][], entireTable = false) {
 }
 
 export function tableSample(rows: string[][]) {
-  const columns = safeColumnIndexes(rows)
-  const sample = rows.slice(0, TABLE_SAMPLE_ROWS).map(row => columns.map(i =>
+  const { sampleStart, window, width } = sampleWindow(rows)
+  const columns = safeColumns(window, width)
+  const sample = window.map(row => columns.map(i =>
     maskIdentifiers(row[i] ?? '').slice(0, 60).replace(/[\uD800-\uDBFF]$/, '')))
-  return { columns, sample }
+  return { columns, sample, sampleStart }
 }
 
 export function redactTableSample(rows: string[][]) {

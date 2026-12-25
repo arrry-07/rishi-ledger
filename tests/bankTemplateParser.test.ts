@@ -7,6 +7,31 @@ import { createReviewSession, extractFile, parseBankTemplate, reviewBucket } fro
 import { readLocalDateTime, readLocalMoney } from '../src/domain/import/localFields'
 
 describe('通用记账软件', () => {
+  it('支付宝记账本直接读取钱包和组合支付，排除不计收支', async () => {
+    const payments = ['花呗', '余额宝', '余额', '余额|余额宝', '', '中国农业银行', '余额宝|招商银行', '某某银行']
+    const csv = ['支付宝记账本合成样例', ...Array(8).fill('模拟说明'),
+      '记录时间,分类,收支类型,金额,备注,账户,来源,标签,',
+      ...payments.map(payment => '2030-03-01 12:00,交通,支出,2,合成,' + payment + ',,,'),
+      '2030-03-02 12:00,工资,收入,3,,,,,', '2030-03-03 12:00,其他,不计收支,4,,,,,']
+    const result = await extractFile({ name: '模拟.csv', bytes: strToU8(csv.join('\n')) })
+    expect(result.tables).toHaveLength(0)
+    expect(result.candidates.map(row => row.account)).toEqual([
+      ...Array(5).fill('支付宝'), '农业银行', '招商银行', '银行卡', '支付宝'
+    ])
+    expect(result.candidates.at(-1)).toMatchObject({ type: 'income', category: '工资' })
+  })
+
+  it('按文件名和特征列识别无前言记账本，通用表仍需主动选择离线', async () => {
+    const rows = [['记录时间', '收支类型', '金额'], ['2030-03-01', '收入', '2']]
+    expect(await parseBankTemplate(rows, { filename: 'cashbook_record_test.csv' })).toMatchObject([{ account: '支付宝' }])
+    expect(await parseBankTemplate(rows)).toBeUndefined()
+    for (const title of ['微信支付', '支付宝']) {
+      const bill = [[title], ['交易时间', '收/支', '金额'], rows[1]]
+      expect(await parseBankTemplate(bill)).toBeUndefined()
+      expect(await parseBankTemplate(bill, { allowUnbranded: true })).toMatchObject([{ type: 'income' }])
+    }
+  })
+
   it.each([
     ['交易日期', '支出', '收入', '消费类型', '资金账户', '转入账户', '类型', '事由'],
     ['transaction_date', 'expense', 'income', 'sub_category', 'wallet', 'target_account', 'type', 'memo'],

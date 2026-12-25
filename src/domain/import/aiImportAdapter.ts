@@ -71,7 +71,7 @@ function integerIndex(value: unknown) {
 }
 
 async function extractTable(rows: string[][], options: AIImportOptions, result: ImportResult) {
-  const { columns, sample } = tableSample(rows)
+  const { columns, sample, sampleStart } = tableSample(rows)
   if (!columns.length) throw new Error('脱敏后没有可识别的列。')
   const mapping = await ask(options, mappingPrompt, JSON.stringify(sample.map(row => ({ ...row }))))
   if (mapping.messy === true) {
@@ -82,10 +82,11 @@ async function extractTable(rows: string[][], options: AIImportOptions, result: 
     for (const chunk of chunks(lines.join('\n'))) await extractTextChunk(chunk.text, options, result)
     return
   }
-  const header = mapping.headerRow == null ? findHeader(sample)?.index : integerIndex(mapping.headerRow)
-  if (header === undefined || !Number.isInteger(header) || header < -1 || header >= sample.length) {
+  const sampleHeader = mapping.headerRow == null ? findHeader(sample)?.index : integerIndex(mapping.headerRow)
+  if (sampleHeader === undefined || !Number.isInteger(sampleHeader) || sampleHeader < -1 || sampleHeader >= sample.length) {
     throw new Error('AI 返回的表头行号无效，请核对表头位置。')
   }
+  const header = sampleHeader < 0 ? -1 : sampleStart + sampleHeader
   function index(key: string) {
     if (mapping[key] == null) return -1
     const original = columns[integerIndex(mapping[key])]
