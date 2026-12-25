@@ -27,13 +27,14 @@ test.describe('本地设置与 API Key 持久化及自动恢复', () => {
     await lookCard.getByRole('switch', { name: '声音反馈' }).click()
     await lookCard.getByRole('switch', { name: '拾宝安静模式' }).click()
 
-    // 3) 修改自动记账开关
+    // 3) 修改自动记账开关（等待异步写入数据库与本机镜像落盘后再刷新）
     await go(app, 'settings', 'autobook')
     const autoCard = app.locator('#set-autobook')
     await autoCard.getByRole('switch', { name: '启用自动记账' }).click()
     await expect(autoCard.getByRole('switch', { name: '启用自动记账' })).toHaveAttribute('aria-checked', 'true')
+    await expect(autoCard.getByRole('status')).toContainText('已启用自动记账')
 
-    // 等待本机镜像落盘后刷新页面
+    // 刷新页面验证全部持久化恢复
     await app.reload()
     await expect(app.locator('html')).toHaveAttribute('data-look', 'night')
     await expect(app.locator('html')).toHaveAttribute('data-accent', '3')
