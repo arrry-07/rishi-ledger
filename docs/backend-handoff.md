@@ -2,6 +2,16 @@
 
 同步码和[账号登录](#最简登录客户端交接)均已上线，入口在「设置 → 账号和同步」。现有生产库已建 `accounts`，无需重复执行迁移。未完成的实测见[长期规划](ROADMAP.md#32-做了但没有实测)。
 
+## 2026-12-27 Android 15 实测体验修复（PR #44，v0.2.6）
+
+- **已合入 `master`（`d393e85` / 提交 `ecdf717`）并触发发布 `v0.2.6` 正式签名 Android APK**：
+  - **P1 软键盘避让双保险**：`MainActivity.java` 通过 `OnGlobalLayoutListener` + `WindowInsetsCompat.Type.ime()` 向 WebView 派发 `rishi-native-ime` 事件，`src/App.tsx` 与 `src/styles/base.css` 结合原生 IME 事件与 `visualViewport`/`focusin` 同步切换 `html[data-kb-open]` 隐藏 `.tab` / `.tab-fade` / `.shibao-stage`。
+  - **P2 覆装首启白条与旧 SW 缓存根治**：`vite.config.ts` 改为 `injectRegister: false` 并显式保留 `workbox.skipWaiting: true` 与 `clientsClaim: true`；`src/main.tsx` 仅网页/PWA 注册 `/sw.js`，安卓原生壳主动注销旧 SW 并清缓存；`MainActivity.java` 在 WebView 初始化前清理遗留 `Service Worker` 目录（不触碰 IndexedDB 与 Local Storage），自动把 v0.2.4 纸本 `#ffffff` 导航条迁回 `#faf7f2`，并在 `decorView.post` 补刷 `SplitSystemBarsDrawable` 避免首帧被 Capacitor `SystemBars.setStyle()` 覆盖。
+  - **P2 拾宝右缘竖拖**：`SystemBarThemePlugin.java` / `MainActivity.java` 暴露局部 `setGestureExclusionRects`，`ShibaoCompanion.tsx` 仅对 `44dp` 拾宝按钮区域申报排除区并放宽边缘竖拖水平抖动容差，保留屏幕其余边缘系统返回手势。
+  - **P3 拾宝避让图表与抽屉状态栏压暗**：`ShibaoCompanion.tsx` 未手动拖动时自动检测「最近七天」`.wk` 重叠并停靠至图表卡片上方留白；`src/lib/look.ts` 新增 `pushAndroidBarScrim(alpha, dimNav)`（`persist: false`），`Drawer`（`0.34`）、`CommandPalette`（`0.30`）、`Lightbox`（`0.90`）打开时临时压暗安卓状态栏、关闭即恢复。
+- **验证统计（PR #44，`ecdf717`）**：`npm run typecheck` 0 错；Vitest `51/51` 文件（`1307 passed | 3 skipped`）；`PDF_VENDOR_CHECK_BUILD=1` `5 passed`；Chrome / Firefox / WebKit 三浏览器定向回归（`m2-craft.spec.ts` + `offline.spec.ts`）均 `11/11 passed`；Chromium 全量 E2E 通过；PR #44 GitHub Actions CI `2/2 passed`；隔离 Android 15 AVD `cx-journal-iso35` 实测覆盖旧 `#ffffff`+SW 迁移首启、今日页/抽屉软键盘避让、拾宝图表避让与 `x=1031` 右缘竖拖上移 566px、抽屉状态栏 `#a5a3a0` 无缝压暗、`font_scale=1.35` 锁定并恢复 `1.0`、夜读强停持久化与 `logcat` 零 JS/FATAL 报错。
+- **未测项**：物理安卓真机（不同厂商 ROM WebView、物理声震马达、真实支付通知自动记账与应用内更新下载安装全流程）待真机覆装复核。
+
 ## 2026-12-26 迭代收口与移动端缩放修复（PR #40–#43，v0.2.3–v0.2.5）
 
 - **已合入 `master`（`3e74bb7`）与已发布 Release**：
