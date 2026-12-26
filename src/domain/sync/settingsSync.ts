@@ -40,7 +40,7 @@ export async function setSyncApiKeysOption(enabled: boolean, options: { clearRem
 
 export function persistBrowserPreference(key: BrowserPrefKey, value: Look | FeedbackPrefs | ShibaoPrefs): void {
   // 云端回写不能盖掉已显示、尚未提交的本机点击。
-  void mirrorLocalSetting(key, value, Date.now())
+  void mirrorLocalSetting(key, value, Date.now(), undefined, { pending: true })
   if (typeof indexedDB === 'undefined') return
   pendingBrowserPrefs.set(key, value)
   void repository.localEpoch().then(async epoch => {

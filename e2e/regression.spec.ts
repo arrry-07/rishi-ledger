@@ -497,9 +497,10 @@ test.describe('云同步界面', () => {
     const card = await enableSync(app)
     const button = card.getByRole('button', { name: '立即同步' })
 
-    // 等切页后的低优先级图标与图片请求落稳再断网，避免 Chromium 延迟请求 /icons/rishi.svg 触发断网控制台报错
-    await app.waitForLoadState('networkidle')
+    // 等切页后的低优先级图标、字体与图片请求落稳再断网，避免 Chromium 延迟请求 /icons/rishi.svg 触发断网控制台报错（不用 networkidle，避免配合 page.clock 超时）
     await app.evaluate(async () => {
+      await document.fonts?.ready
+      await fetch('/icons/rishi.svg').then((response) => response.text()).catch(() => undefined)
       await Promise.all([...document.images].map((img) => img.complete ? Promise.resolve() : new Promise<void>((resolve) => {
         img.addEventListener('load', () => resolve(), { once: true })
         img.addEventListener('error', () => resolve(), { once: true })

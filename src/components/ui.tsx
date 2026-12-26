@@ -271,7 +271,7 @@ export function Drawer({ title, sub, wide, inlineFeedback = true, onClose, child
 
   return <div ref={scrim} className="scrim" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose() }}>
     <div ref={ref} className={`drw ${wide ? 'wide' : ''}`} role="dialog" aria-modal="true" aria-label={title} tabIndex={-1}>
-      <div className="drw-handle" aria-hidden="true" onPointerDown={onPullDown}><i /></div>
+      <div className="drw-handle" aria-hidden="true" onMouseDown={(event) => event.preventDefault()} onPointerDown={onPullDown}><i /></div>
       <div className="dh" onPointerDown={onPullDown}><div>{sub && <p className="mu">{sub}</p>}<h2>{title}</h2></div><button type="button" className="ib" aria-label="关闭" onClick={onClose}><Icon name="close" /></button></div>
       {children}
       {inlineFeedback && <InlineFeedback />}

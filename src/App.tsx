@@ -379,6 +379,53 @@ export default function App() {
     return () => document.removeEventListener('visibilitychange', listener)
   }, [pin])
 
+  // 移动端软键盘弹起时隐藏悬浮底栏与拾宝，避免被 adjustResize 顶起遮挡输入区
+  useEffect(() => {
+    const root = document.documentElement
+    const isTextInput = (el: Element | null) => {
+      if (!el) return false
+      if (el.tagName === 'TEXTAREA') return true
+      if (el.getAttribute('contenteditable') === 'true') return true
+      if (el.tagName === 'INPUT') {
+        const type = (el as HTMLInputElement).type?.toLowerCase() ?? 'text'
+        return !['checkbox', 'radio', 'range', 'button', 'submit', 'reset', 'file', 'color', 'hidden'].includes(type)
+      }
+      return false
+    }
+    let lastWidth = window.innerWidth
+    let baselineHeight = window.innerHeight
+    let raf = 0
+    const sync = () => {
+      if (window.innerWidth !== lastWidth) {
+        lastWidth = window.innerWidth
+        baselineHeight = window.innerHeight
+      } else {
+        baselineHeight = Math.max(baselineHeight, window.innerHeight)
+      }
+      const currentHeight = Math.min(window.innerHeight, window.visualViewport?.height ?? window.innerHeight)
+      const open = matchMedia('(max-width: 860px)').matches && isTextInput(document.activeElement) && (baselineHeight - currentHeight >= 120)
+      root.toggleAttribute('data-kb-open', open)
+    }
+    const scheduleSync = () => {
+      cancelAnimationFrame(raf)
+      raf = requestAnimationFrame(sync)
+    }
+    sync()
+    const viewport = window.visualViewport
+    window.addEventListener('focusin', sync)
+    window.addEventListener('focusout', scheduleSync)
+    window.addEventListener('resize', sync)
+    viewport?.addEventListener('resize', sync)
+    return () => {
+      cancelAnimationFrame(raf)
+      window.removeEventListener('focusin', sync)
+      window.removeEventListener('focusout', scheduleSync)
+      window.removeEventListener('resize', sync)
+      viewport?.removeEventListener('resize', sync)
+      root.removeAttribute('data-kb-open')
+    }
+  }, [])
+
   // 漏掉的那几期可能已在另一台设备处理过，开了云同步就等当天对过账再补
   const today = todayISO()
   const linked = (snapshot?.meta.find((item) => item.key === CLOUD_SYNC_META_KEY)?.value as CloudSyncConfig | undefined)?.enabled

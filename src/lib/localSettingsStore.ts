@@ -15,7 +15,7 @@ const fields = {
 } as const
 type Key = keyof typeof fields
 export const localSettingKeys = Object.keys(fields) as Key[]
-type Entry = Pick<AppMetaRecord, 'value' | 'updatedAt'>
+type Entry = Pick<AppMetaRecord, 'value' | 'updatedAt'> & { pending?: boolean }
 export type LocalSettingsMirror = { v: 1; epoch?: string } & Partial<Record<typeof fields[Key], Entry>>
 
 export function readStored(key: string): string | null {
@@ -51,7 +51,12 @@ function parseMirror(raw: string | null): LocalSettingsMirror {
         normalizeSettingsMeta({ key: AI_PROFILES_KEY, value: aiProfilesPref(ai), updatedAt })
         result[field] = { value, updatedAt }
       } else {
-        result[field] = { value: normalizeSettingsMeta({ key, value, updatedAt }).value, updatedAt }
+        const pending = Object.hasOwn(BROWSER_PREFS, key) && (entry as Entry).pending === true
+        result[field] = {
+          value: normalizeSettingsMeta({ key, value, updatedAt }).value,
+          updatedAt,
+          ...(pending ? { pending: true } : {})
+        }
       }
     } catch { /* 单项损坏不影响其他项。 */ }
   }
@@ -95,17 +100,25 @@ export async function readLocalSettingsMirror(): Promise<LocalSettingsMirror> {
   return combine(parseMirror(readStored(LOCAL_SETTINGS_STORAGE_KEY)), native)
 }
 
-export function mirrorLocalSetting(key: string, value: unknown, updatedAt: number, epoch?: string): Promise<void> {
+export function mirrorLocalSetting(
+  key: string, value: unknown, updatedAt: number, epoch?: string, options?: { pending?: boolean }
+): Promise<void> {
   if (!Object.hasOwn(fields, key)) return Promise.resolve()
   const field = fields[key as Key]
+  const pending = options?.pending === true && Object.hasOwn(BROWSER_PREFS, key)
   const saved = parseMirror(readStored(LOCAL_SETTINGS_STORAGE_KEY))
   const mirror: LocalSettingsMirror = epoch && saved.epoch !== epoch ? { v: 1, epoch } : saved
+  const stamp = pending ? Math.max(updatedAt, (saved[field]?.updatedAt ?? 0) + 1) : updatedAt
+  const skipLocalOverwrite = (target: LocalSettingsMirror) =>
+    !pending && target[field]?.pending === true && target[field]!.updatedAt > stamp
   const update = (target: LocalSettingsMirror) => {
+    if (skipLocalOverwrite(target)) return
     if (value === undefined) delete target[field]
-    else target[field] = { value, updatedAt }
+    else target[field] = { value, updatedAt: stamp, ...(pending ? { pending: true } : {}) }
   }
+  const skipped = skipLocalOverwrite(mirror)
   update(mirror)
-  if (Object.hasOwn(BROWSER_PREFS, key)) writeStored(BROWSER_PREFS[key as BrowserPrefKey], value)
+  if (Object.hasOwn(BROWSER_PREFS, key) && !skipped) writeStored(BROWSER_PREFS[key as BrowserPrefKey], value)
   writeStored(LOCAL_SETTINGS_STORAGE_KEY, mirror)
   return enqueueNative(async () => {
     // localStorage 可能被禁用。串行读改写，不能用单项快照冲掉文件中其他设置。
@@ -147,15 +160,18 @@ async function hydrate(repo: LedgerRepository): Promise<void> {
   const epoch = await repo.localEpoch()
   const mirror = await readLocalSettingsMirror()
   const candidates: AppMetaRecord[] = []
+  const pendingKeys = new Set<string>()
   for (const key of localSettingKeys) {
     const entry = mirror[fields[key]]
-    if (entry) candidates.push({ key, ...entry })
-    else if (Object.hasOwn(BROWSER_PREFS, key)) {
+    if (entry) {
+      candidates.push({ key, value: entry.value, updatedAt: entry.updatedAt })
+      if (Object.hasOwn(BROWSER_PREFS, key) && entry.pending === true) pendingKeys.add(key)
+    } else if (Object.hasOwn(BROWSER_PREFS, key)) {
       const legacy = readLegacyPreference(key as BrowserPrefKey)
       if (legacy) candidates.push(legacy)
     }
   }
-  const meta = await repo.restoreMissingSettings(candidates, epoch, mirror.epoch)
+  const meta = await repo.restoreMissingSettings(candidates, epoch, mirror.epoch, pendingKeys)
   if (meta && (meta.length || candidates.length)) await applySyncedPrefsToLocal({ meta }, { epoch, hydrating: true })
 }
 

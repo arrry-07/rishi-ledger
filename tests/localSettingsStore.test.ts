@@ -245,3 +245,36 @@ it('直接删除设置会同时移除对应镜像，其他字段仍可恢复', a
   expect(await repo.getMeta('pref:feedback')).toBeUndefined()
   expect(await repo.getMeta('pref:look')).toEqual(look)
 })
+
+it('同代次 pending 偏好镜像在刷新恢复时补写入库并清除标记，跨代次 pending 镜像被拒绝', async () => {
+  await repo.setMeta('pref:look', { ...look, skin: 'paper' }, { recordUndo: false })
+  await repo.setMeta('pref:feedback', { soundEnabled: true, hapticsEnabled: true }, { recordUndo: false })
+  const epoch = await repo.localEpoch()
+  await mirrorLocalSetting('pref:look', { ...look, skin: 'swiss' }, 1, undefined, { pending: true })
+  await mirrorLocalSetting('pref:feedback', { soundEnabled: false, hapticsEnabled: false }, 1, undefined, { pending: true })
+  // 模拟更早发出的异步 setMeta 迟到回写，不应覆盖更新的 pending 本机点击
+  await mirrorLocalSetting('pref:feedback', { soundEnabled: true, hapticsEnabled: true }, 1, epoch)
+  expect((await readLocalSettingsMirror()).feedback).toMatchObject({
+    value: { soundEnabled: false, hapticsEnabled: false },
+    pending: true
+  })
+
+  await hydrateLocalSettings(repo)
+  expect(await repo.getMeta('pref:look')).toEqual({ ...look, skin: 'swiss' })
+  expect(await repo.getMeta('pref:feedback')).toEqual({ soundEnabled: false, hapticsEnabled: false })
+  const afterHydrate = await readLocalSettingsMirror()
+  expect(afterHydrate.look?.pending).toBeUndefined()
+  expect(afterHydrate.feedback?.pending).toBeUndefined()
+
+  // 清空/切换账本推进代次后，旧代次 pending 镜像不得覆盖新账本默认值
+  const staleMirror = JSON.stringify({
+    v: 1,
+    epoch,
+    look: { value: { ...look, skin: 'night' }, updatedAt: Date.now() + 1000, pending: true }
+  })
+  await repo.clearLedger({ mode: 'local' })
+  await repo.setMeta('pref:look', { ...look, skin: 'paper' }, { recordUndo: false })
+  storage.set(LOCAL_SETTINGS_STORAGE_KEY, staleMirror)
+  await hydrateLocalSettings(repo)
+  expect(await repo.getMeta('pref:look')).toEqual({ ...look, skin: 'paper' })
+})

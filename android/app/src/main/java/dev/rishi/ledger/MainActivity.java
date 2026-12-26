@@ -14,6 +14,7 @@ import android.os.Bundle;
 import android.view.View;
 import android.view.Window;
 import android.view.WindowManager;
+import android.webkit.WebSettings;
 import android.webkit.WebView;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
@@ -30,7 +31,7 @@ public class MainActivity extends BridgeActivity {
 
     // 默认与纸本主题一致，避免冷启动瞬间闪出系统默认底色
     private static final int DEFAULT_STATUS_COLOR = Color.parseColor("#faf7f2");
-    private static final int DEFAULT_NAV_COLOR = Color.parseColor("#ffffff");
+    private static final int DEFAULT_NAV_COLOR = Color.parseColor("#faf7f2");
 
     private int lastStatusColor = DEFAULT_STATUS_COLOR;
     private int lastNavColor = DEFAULT_NAV_COLOR;
@@ -48,14 +49,28 @@ public class MainActivity extends BridgeActivity {
         lastNavColor = prefs.getInt(KEY_NAV_COLOR, DEFAULT_NAV_COLOR);
         lastDark = prefs.getBoolean(KEY_DARK, false);
         super.onCreate(savedInstanceState);
+        configureNativeWebView();
         applyNativeSystemBars(lastStatusColor, lastNavColor, lastDark);
     }
 
     @Override
     public void onConfigurationChanged(@NonNull Configuration newConfig) {
         super.onConfigurationChanged(newConfig);
+        configureNativeWebView();
         // Capacitor SystemBars 会在配置变化时将 DecorView 重置为系统 windowBackground，这里立刻恢复当前主题色
         applyNativeSystemBars(lastStatusColor, lastNavColor, lastDark);
+    }
+
+    private void configureNativeWebView() {
+        if (bridge == null) return;
+        WebView webView = bridge.getWebView();
+        if (webView == null) return;
+        WebSettings settings = webView.getSettings();
+        settings.setSupportZoom(false);
+        settings.setBuiltInZoomControls(false);
+        settings.setDisplayZoomControls(false);
+        settings.setTextZoom(100);
+        webView.setOverScrollMode(View.OVER_SCROLL_NEVER);
     }
 
     public void applySystemBarTheme(int statusColor, int navColor, boolean dark) {

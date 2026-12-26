@@ -95,7 +95,8 @@ it.runIf(process.env.PDF_VENDOR_CHECK_BUILD === '1')('ships PDF.js outside the m
   const entries = readdirSync(assets).filter(file => /^index-.*\.js$/.test(file))
   expect(entries).toHaveLength(1)
   const main = readFileSync(new URL(entries[0], assets))
-  expect(main.length).toBeLessThan(980_000)
+  // PR #33–#42 合入 M2/M3/M4 与应用内更新后基线约 1.08 MB；PDF.js（~1.5 MB）仍由下方断言严格隔离在主包外
+  expect(main.length).toBeLessThan(1_200_000)
   expect(main.toString()).not.toMatch(/pdfjs-dist|pdf\.worker\.min\.mjs|PDFWorker/)
 
   const sw = readFileSync(new URL('sw.js', dist), 'utf8')

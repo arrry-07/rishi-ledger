@@ -145,12 +145,12 @@
 .answer > h2 + div { border: 0; }
 
 /* 编辑抽屉的底栏：内容长了、键盘弹起时，保存都还在手边 */
-.footbar { position: sticky; bottom: 0; z-index: 3; margin: 16px -24px 0; padding: 10px 24px calc(14px + env(safe-area-inset-bottom, 0px)); background: var(--bg); border-top: 1px solid var(--ln); }
+.footbar { position: sticky; bottom: 0; z-index: 3; margin: 16px -24px 0; padding: 10px 24px calc(14px + var(--sab)); background: var(--bg); border-top: 1px solid var(--ln); }
 .footbar .rva { margin: 0; }
 .footbar .msg { margin: 0 0 8px; }
 .drw:has(.footbar) { padding-bottom: 0; scroll-padding-bottom: 110px; }
 @media (max-width: 600px) {
-  .footbar { margin: 12px -16px 0; padding: 10px 16px calc(12px + env(safe-area-inset-bottom, 0px)); }
+  .footbar { margin: 12px -16px 0; padding: 10px 16px calc(12px + var(--sab)); }
   .drw:has(.footbar) { max-height: min(88dvh, 100%); }
 }
 

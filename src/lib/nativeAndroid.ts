@@ -19,9 +19,9 @@ interface SystemBarThemePlugin {
 const SystemBarTheme = registerPlugin<SystemBarThemePlugin>('SystemBarTheme')
 
 const DEFAULT_BAR_THEMES: Record<ResolvedSkin, AndroidSystemBarTheme> = {
-  paper: { statusBarColor: '#faf7f2', navigationBarColor: '#ffffff', dark: false },
+  paper: { statusBarColor: '#faf7f2', navigationBarColor: '#faf7f2', dark: false },
   swiss: { statusBarColor: '#ffffff', navigationBarColor: '#ffffff', dark: false },
-  night: { statusBarColor: '#181715', navigationBarColor: '#1f1e1b', dark: true }
+  night: { statusBarColor: '#181715', navigationBarColor: '#181715', dark: true }
 }
 
 function normalizeHexColor(value: string | undefined, fallback: string): string {

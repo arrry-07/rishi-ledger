@@ -310,4 +310,59 @@ test.describe('M2 Wave 2 交互、声震、拾宝与手势验收', () => {
     expect(expandedStageBox.x + expandedStageBox.width).toBeLessThanOrEqual(360)
     expect(tabBox.y - (bubbleBox.y + bubbleBox.height)).toBeGreaterThanOrEqual(10)
   })
+
+  test('移动端禁用双指与系统字号二次缩放、软键盘避让悬浮底栏与拾宝、边缘区支持竖向拖动', async ({ app }) => {
+    const metaViewport = await app.locator('meta[name="viewport"]').getAttribute('content')
+    expect(metaViewport).toContain('minimum-scale=1.0')
+    expect(metaViewport).toContain('maximum-scale=1.0')
+    expect(metaViewport).toContain('user-scalable=no')
+    expect(metaViewport).toContain('viewport-fit=cover')
+
+    const htmlStyles = await app.evaluate(() => {
+      const style = getComputedStyle(document.documentElement)
+      return {
+        touchAction: style.touchAction,
+        overscrollBehaviorY: style.overscrollBehaviorY,
+        supportsOverscroll: CSS.supports('overscroll-behavior-y', 'none'),
+        overflowX: style.overflowX
+      }
+    })
+    expect(htmlStyles.touchAction).toBe('manipulation')
+    expect(htmlStyles.overflowX).toBe('clip')
+    if (htmlStyles.supportsOverscroll) expect(htmlStyles.overscrollBehaviorY).toBe('none')
+
+    // 模拟软键盘弹出：聚焦输入框并将 visualViewport.height 降到 420
+    const tab = app.locator('.tab')
+    const fade = app.locator('.tab-fade')
+    const stage = app.locator('[data-shibao="stage"]')
+    await expect(tab).toBeVisible()
+    await expect(stage).toBeVisible()
+
+    await app.locator('#cin').focus()
+    await app.evaluate(() => {
+      const vv = window.visualViewport!
+      Object.defineProperty(vv, 'height', { configurable: true, get: () => 420 })
+      vv.dispatchEvent(new Event('resize'))
+    })
+    await expect(app.locator('html')).toHaveAttribute('data-kb-open', '')
+    await expect(tab).toBeHidden()
+    await expect(fade).toBeHidden()
+    await expect(stage).toBeHidden()
+
+    await app.evaluate(() => {
+      const vv = window.visualViewport!
+      Reflect.deleteProperty(vv, 'height')
+      vv.dispatchEvent(new Event('resize'))
+      ;(document.activeElement as HTMLElement | null)?.blur()
+    })
+    await expect(app.locator('html')).not.toHaveAttribute('data-kb-open')
+    await expect(tab).toBeVisible()
+    await expect(stage).toBeVisible()
+
+    // 拾宝外侧边缘区（x = 390 - 20 = 370，位于 32px 边缘保护内）竖向拖动可挪动位置
+    const avatar = app.locator('[data-shibao="avatar"]')
+    const before = await boxOf(avatar)
+    await drag(app, 370, before.y + before.height / 2, 370, before.y + before.height / 2 - 140, 8)
+    await expect.poll(async () => (await boxOf(avatar)).y).toBeLessThan(before.y - 60)
+  })
 })

@@ -354,6 +354,8 @@ export function ShibaoCompanion({ snapshot }: { snapshot: ShibaoSnapshot }) {
       if (!shibaoPrefs.quiet) openBubble(true)
       dispatch('petting')
     }, 420)
+    // 立即捕获指针：头像仅 44px 高，快速滑出按钮边界后仍须持续收到 move/up
+    try { event.currentTarget.setPointerCapture(event.pointerId) } catch { /* synthetic event */ }
     dragRef.current = {
       pointerId: event.pointerId,
       startX: event.clientX,
@@ -383,12 +385,17 @@ export function ShibaoCompanion({ snapshot }: { snapshot: ShibaoSnapshot }) {
 
     if (!drag.grabbed) {
       drag.maxAbsDx = Math.max(drag.maxAbsDx, Math.abs(dx))
-      if (drag.edgeBlocked) return
-      if (dist >= 24 || Math.abs(dy) >= 16) {
+      if (drag.edgeBlocked) {
+        // 边缘返回区内仍拦截横向滑动，但允许明确的竖向拖动挪动拾宝
+        const clearVertical = Math.abs(dy) >= 14 && Math.abs(dy) > Math.abs(dx) * 1.5 && drag.maxAbsDx < 12
+        if (!clearVertical) return
         drag.grabbed = true
         if (!shibaoPrefs.quiet) openBubble(false)
         dispatch('grabbed')
-        try { event.currentTarget.setPointerCapture(event.pointerId) } catch { /* synthetic event */ }
+      } else if (dist >= 24 || Math.abs(dy) >= 16) {
+        drag.grabbed = true
+        if (!shibaoPrefs.quiet) openBubble(false)
+        dispatch('grabbed')
       } else {
         return
       }

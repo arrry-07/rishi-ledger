@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 const mockIsNativePlatform = vi.fn(() => false)
@@ -190,7 +191,7 @@ describe('nativeAndroid', () => {
   it('三套皮肤正确解析状态栏与导航条配色及暗色标记', () => {
     expect(resolveAndroidSystemBarTheme('paper')).toEqual({
       statusBarColor: '#faf7f2',
-      navigationBarColor: '#ffffff',
+      navigationBarColor: '#faf7f2',
       dark: false
     })
     expect(resolveAndroidSystemBarTheme('swiss')).toEqual({
@@ -200,7 +201,7 @@ describe('nativeAndroid', () => {
     })
     expect(resolveAndroidSystemBarTheme('night')).toEqual({
       statusBarColor: '#181715',
-      navigationBarColor: '#1f1e1b',
+      navigationBarColor: '#181715',
       dark: true
     })
     expect(resolveAndroidSystemBarTheme('swiss', '#FFF', 'invalid')).toEqual({
@@ -211,15 +212,15 @@ describe('nativeAndroid', () => {
   })
 
   it('仅在安卓原生壳内调用 SystemBarTheme.apply 联动状态栏与导航条', async () => {
-    await syncAndroidSystemBars('night', '#181715', '#1f1e1b')
+    await syncAndroidSystemBars('night', '#181715', '#181715')
     expect(mockSystemBarApply).not.toHaveBeenCalled()
 
     mockIsNativePlatform.mockReturnValue(true)
     mockGetPlatform.mockReturnValue('android')
-    await syncAndroidSystemBars('night', '#181715', '#1f1e1b')
+    await syncAndroidSystemBars('night', '#181715', '#181715')
     expect(mockSystemBarApply).toHaveBeenCalledWith({
       statusBarColor: '#181715',
-      navigationBarColor: '#1f1e1b',
+      navigationBarColor: '#181715',
       dark: true
     })
   })
@@ -251,5 +252,29 @@ describe('nativeAndroid', () => {
     mockIsNativePlatform.mockReturnValue(true)
     mockGetPlatform.mockReturnValue('android')
     expect(resolveLayerFocusTarget(container)).toBe(container)
+  })
+
+  it('移动端与 Android 原生壳锁定禁用缩放、固定 textZoom 与 fontScale 配置', () => {
+    const read = (rel: string) => readFileSync(new URL(`../${rel}`, import.meta.url), 'utf8')
+    const html = read('index.html')
+    expect(html).toContain('maximum-scale=1.0')
+    expect(html).toContain('minimum-scale=1.0')
+    expect(html).toContain('user-scalable=no')
+    expect(html).toContain('viewport-fit=cover')
+
+    const cap = read('capacitor.config.ts')
+    expect(cap).toContain('zoomEnabled: false')
+    expect(cap).toContain("initialViewportFitValueHint: 'cover'")
+
+    const mainActivity = read('android/app/src/main/java/dev/rishi/ledger/MainActivity.java')
+    expect(mainActivity).toContain('setSupportZoom(false)')
+    expect(mainActivity).toContain('setBuiltInZoomControls(false)')
+    expect(mainActivity).toContain('setDisplayZoomControls(false)')
+    expect(mainActivity).toContain('setTextZoom(100)')
+    expect(mainActivity).toContain('View.OVER_SCROLL_NEVER')
+    expect(mainActivity).toContain('Color.parseColor("#faf7f2")')
+
+    const manifest = read('android/app/src/main/AndroidManifest.xml')
+    expect(manifest).toMatch(/android:configChanges="[^"]*\bfontScale\b/)
   })
 })
