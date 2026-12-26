@@ -43,6 +43,7 @@ test.describe('本地设置与 API Key 持久化及自动恢复', () => {
     await expect(app.locator('#set-read #ai-key')).toHaveValue('custom-local-persist-002')
     await app.locator('#set-read').getByRole('radio', { name: '智谱', exact: true }).check()
     await expect(app.locator('#set-read #ai-zhipu-key')).toHaveValue('zhipu-local-persist-001')
+    await expect(app.locator('#set-read').getByRole('status')).toContainText('已改用智谱')
 
     // 4) 模拟应用关闭重开（关闭原标签页，在同一浏览器上下文打开全新页面）
     const originUrl = app.url().split('#')[0]
