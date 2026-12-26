@@ -17,17 +17,28 @@ vi.mock('../src/lib/nativeAndroid', () => ({
 import {
   AUTO_CHECK_INTERVAL_MS,
   checkForAppUpdate,
+  classifyUpdateImportance,
   compareVersions,
+  downloadAndInstallUpdate,
   dismissUpdateVersion,
+  fetchExpectedApkSha256,
   formatBytes,
   getDismissedUpdateVersion,
+  getPushedMajorUpdateVersion,
   getInstalledAppVersion,
+  hasMajorUpdateBeenPushed,
+  installDownloadedApk,
   isNewerVersion,
+  isMajorUpdate,
+  markMajorUpdatePushed,
+  openInstallPermissionSettings,
   openExternalUrl,
+  parseSha256Sums,
   parseGitHubRelease,
   pickApkAsset,
   recordUpdateCheck,
-  shouldAutoCheckUpdate
+  shouldAutoCheckUpdate,
+  shouldPushMajorUpdateOnHome
 } from '../src/lib/appUpdate'
 import { computeVersionCode, resolveReleaseMeta } from '../scripts/release-meta.mjs'
 
@@ -151,5 +162,143 @@ describe('GitHub Release 解析与检查更新', () => {
     expect(getDismissedUpdateVersion()).toBeNull()
     dismissUpdateVersion('v0.2.0')
     expect(getDismissedUpdateVersion()).toBe('0.2.0')
+  })
+})
+
+function makeRelease(overrides: Partial<import('../src/lib/appUpdate').ReleaseInfo> = {}) {
+  return {
+    tagName: 'v0.3.0',
+    version: '0.3.0',
+    name: '日拾 v0.3.0',
+    body: '',
+    htmlUrl: 'https://github.com/arrry-07/rishi-ledger/releases/tag/v0.3.0',
+    publishedAt: null,
+    prerelease: false,
+    apk: { name: 'rishi-android-v0.3.0.apk', downloadUrl: 'https://github.com/arrry-07/rishi-ledger/releases/download/v0.3.0/rishi-android-v0.3.0.apk', size: 4 },
+    checksumAsset: null,
+    ...overrides
+  }
+}
+
+describe('更新分级、主页推送记录与校验和', () => {
+  it('按语义版本和发布说明识别重大更新', () => {
+    expect(classifyUpdateImportance('1.0.0', '0.2.3')).toBe('major')
+    expect(classifyUpdateImportance('0.3.0', '0.2.3')).toBe('major')
+    expect(classifyUpdateImportance('0.2.4', '0.2.3')).toBe('patch')
+    expect(classifyUpdateImportance('1.1.0', '1.0.0')).toBe('minor')
+    expect(classifyUpdateImportance('2.0.0', '1.0.0')).toBe('major')
+    expect(classifyUpdateImportance('0.2.4', '0.2.3', '【重大更新】迁移数据格式')).toBe('major')
+    expect(isMajorUpdate('0.3.0', '0.2.3')).toBe(true)
+    expect(isMajorUpdate('0.2.3', '0.2.3', '【重大更新】')).toBe(false)
+  })
+
+  it('同一大版本只记录一次主页推送', () => {
+    vi.stubGlobal('localStorage', makeStorage())
+    const result = {
+      status: 'update-available' as const,
+      currentVersion: '0.2.3',
+      currentBuild: null,
+      latest: makeRelease(),
+      releasesUrl: 'https://github.com/arrry-07/rishi-ledger/releases',
+      checkedAt: 1,
+      importance: 'major' as const,
+      isMajor: true
+    }
+    expect(getPushedMajorUpdateVersion()).toBeNull()
+    expect(shouldPushMajorUpdateOnHome(result, null)).toBe(true)
+    markMajorUpdatePushed('v0.3.0')
+    expect(hasMajorUpdateBeenPushed('0.3.0')).toBe(true)
+    expect(shouldPushMajorUpdateOnHome(result, null)).toBe(false)
+    expect(shouldPushMajorUpdateOnHome({ ...result, latest: makeRelease({ version: '0.4.0' }) }, null)).toBe(true)
+    expect(shouldPushMajorUpdateOnHome({ ...result, isMajor: false, importance: 'minor' }, null)).toBe(false)
+    expect(shouldPushMajorUpdateOnHome(result, '0.3.0')).toBe(false)
+  })
+
+  it('解析标准和 OpenSSL 格式的 SHA-256 清单并安全处理拉取失败', async () => {
+    const hash = 'a'.repeat(64)
+    expect(parseSha256Sums(`${hash}  *rishi-android-v0.3.0.apk`, 'rishi-android-v0.3.0.apk')).toBe(hash)
+    expect(parseSha256Sums(`SHA256 (rishi-android-v0.3.0.apk) = ${hash}`, 'rishi-android-v0.3.0.apk')).toBe(hash)
+    const release = makeRelease({
+      checksumAsset: { name: 'SHA256SUMS.txt', downloadUrl: 'https://github.com/arrry-07/rishi-ledger/releases/download/v0.3.0/SHA256SUMS.txt', size: 70 }
+    })
+    const fetchImpl = vi.fn(async () => new Response(`${hash}  *${release.apk!.name}\n`, { status: 200 }))
+    expect(await fetchExpectedApkSha256(release, fetchImpl)).toBe(hash)
+    expect(await fetchExpectedApkSha256(release, vi.fn(async () => { throw new TypeError('offline') }))).toBeUndefined()
+  })
+})
+
+describe('应用内下载安装桥接', () => {
+  it('原生分支回传进度并在下载完成后启动安装器', async () => {
+    const progress = vi.fn()
+    const remove = vi.fn(async () => undefined)
+    let listener: ((event: { receivedBytes: number; totalBytes: number; percent: number | null }) => void) | undefined
+    const native = {
+      addListener: vi.fn(async (_event: string, callback: typeof listener) => {
+        listener = callback
+        return { remove }
+      }),
+      downloadApk: vi.fn(async () => {
+        listener?.({ receivedBytes: 4, totalBytes: 4, percent: 100 })
+        return { filePath: '/cache/updates/update.apk', size: 4, sha256: 'a'.repeat(64) }
+      }),
+      installApk: vi.fn(async () => ({ status: 'installer-launched' as const })),
+      cancelDownload: vi.fn(async () => undefined),
+      canInstallPackages: vi.fn(async () => ({ granted: true })),
+      openInstallPermissionSettings: vi.fn(async () => undefined)
+    }
+    vi.stubGlobal('__RISHI_APP_UPDATE_NATIVE__', native)
+    const result = await downloadAndInstallUpdate(makeRelease(), { onProgress: progress })
+    expect(result).toEqual({ status: 'installer-launched', filePath: '/cache/updates/update.apk' })
+    expect(native.downloadApk).toHaveBeenCalledWith(expect.objectContaining({ url: expect.stringContaining('github.com') }))
+    expect(native.installApk).toHaveBeenCalledWith({ filePath: '/cache/updates/update.apk' })
+    expect(progress).toHaveBeenCalledWith({ receivedBytes: 4, totalBytes: 4, percent: 100 })
+    expect(remove).toHaveBeenCalled()
+  })
+
+  it('权限未开启时返回 permission-required，授权后可直接安装已下载文件', async () => {
+    const native = {
+      addListener: vi.fn(async () => ({ remove: vi.fn(async () => undefined) })),
+      downloadApk: vi.fn(async () => ({ filePath: '/cache/updates/update.apk', size: 4, sha256: 'a'.repeat(64) })),
+      installApk: vi.fn()
+        .mockResolvedValueOnce({ status: 'permission-required' as const })
+        .mockResolvedValueOnce({ status: 'installer-launched' as const }),
+      cancelDownload: vi.fn(async () => undefined),
+      canInstallPackages: vi.fn(async () => ({ granted: false })),
+      openInstallPermissionSettings: vi.fn(async () => undefined)
+    }
+    vi.stubGlobal('__RISHI_APP_UPDATE_NATIVE__', native)
+    await expect(downloadAndInstallUpdate(makeRelease())).resolves.toEqual({ status: 'permission-required', filePath: '/cache/updates/update.apk' })
+    await openInstallPermissionSettings()
+    await expect(installDownloadedApk('/cache/updates/update.apk')).resolves.toEqual({ status: 'installer-launched' })
+    expect(native.openInstallPermissionSettings).toHaveBeenCalledTimes(1)
+  })
+
+  it('原生取消错误返回 cancelled，网页端用流式 Blob 保存且不打开新窗口', async () => {
+    const native = {
+      addListener: vi.fn(async () => ({ remove: vi.fn(async () => undefined) })),
+      downloadApk: vi.fn(async () => { throw { code: 'CANCELLED', message: '已取消下载' } }),
+      installApk: vi.fn(),
+      cancelDownload: vi.fn(async () => undefined),
+      canInstallPackages: vi.fn(async () => ({ granted: true })),
+      openInstallPermissionSettings: vi.fn(async () => undefined)
+    }
+    vi.stubGlobal('__RISHI_APP_UPDATE_NATIVE__', native)
+    await expect(downloadAndInstallUpdate(makeRelease())).resolves.toEqual({ status: 'cancelled' })
+
+    vi.stubGlobal('__RISHI_APP_UPDATE_NATIVE__', undefined)
+    const open = vi.fn()
+    const click = vi.fn()
+    vi.stubGlobal('window', { open })
+    vi.stubGlobal('document', { createElement: vi.fn(() => ({ click })) })
+    vi.stubGlobal('URL', { createObjectURL: vi.fn(() => 'blob:test'), revokeObjectURL: vi.fn() })
+    const fetchImpl = vi.fn(async () => new Response(new Uint8Array([1, 2, 3, 4]), {
+      status: 200,
+      headers: { 'content-length': '4' }
+    }))
+    const progress = vi.fn()
+    await expect(downloadAndInstallUpdate(makeRelease(), { fetchImpl, onProgress: progress })).resolves.toEqual({ status: 'web-downloaded', fileName: 'rishi-android-v0.3.0.apk' })
+    expect(click).toHaveBeenCalledTimes(1)
+    expect(open).not.toHaveBeenCalled()
+    expect(progress).toHaveBeenCalledWith(expect.objectContaining({ receivedBytes: 4, totalBytes: 4, percent: 100 }))
   })
 })

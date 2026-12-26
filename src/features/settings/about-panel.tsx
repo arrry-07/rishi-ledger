@@ -1,23 +1,29 @@
 import { useApp } from '../../app-context'
 import { Button, Card, Row } from '../../components/kit'
-import { DEFAULT_GITHUB_REPO, formatBytes, openExternalUrl, releasesPageUrl } from '../../lib/appUpdate'
-import { dayLabel, toISO } from '../../lib/date'
+import { formatReleasePublishedDate, UpdateInstallControls } from '../../components/UpdateDrawer'
+import { DEFAULT_GITHUB_REPO, formatBytes } from '../../lib/appUpdate'
 import { isNativeAndroid } from '../../lib/nativeAndroid'
 
-function formatPublishedDate(iso: string | null): string {
-  if (!iso) return ''
-  const parsed = new Date(iso)
-  return Number.isNaN(parsed.getTime()) ? '' : dayLabel(toISO(parsed))
-}
-
 export function AboutPanel() {
-  const { appVersion, appBuild, appUpdate, checkingUpdate, checkUpdate, dismissUpdate, dismissedUpdateVersion } = useApp()
+  const {
+    appVersion,
+    appBuild,
+    appUpdate,
+    checkingUpdate,
+    checkUpdate,
+    dismissUpdate,
+    dismissedUpdateVersion,
+    updateInstallState,
+    startInAppUpdate,
+    cancelInAppUpdate,
+    retryInAppInstall,
+    openInstallPermission,
+    openUpdateDrawer
+  } = useApp()
   const nativeAndroid = isNativeAndroid()
-  const releasesUrl = appUpdate?.releasesUrl ?? releasesPageUrl(DEFAULT_GITHUB_REPO)
   const latest = appUpdate && (appUpdate.status === 'update-available' || appUpdate.status === 'up-to-date') ? appUpdate.latest : null
-  const published = latest ? formatPublishedDate(latest.publishedAt) : ''
+  const published = latest ? formatReleasePublishedDate(latest.publishedAt) : ''
   const apkSize = latest?.apk ? formatBytes(latest.apk.size) : ''
-  const downloadTarget = latest?.apk?.downloadUrl ?? latest?.htmlUrl ?? releasesUrl
   const versionHint = nativeAndroid
     ? `Android 应用${appBuild ? ` · 构建号 ${appBuild}` : ''}`
     : '网页版 · 访问线上地址会自动同步最新页面'
@@ -33,35 +39,45 @@ export function AboutPanel() {
         当前已是最新版本（v{appUpdate.latest.version}{published ? `，发布于 ${published}` : ''}）。
       </p>}
       {appUpdate?.status === 'no-release' && <p className="msg" role="status">
-        GitHub Releases 还没有正式发布版本。
+        当前暂无正式发布版本。
       </p>}
       {appUpdate?.status === 'error' && <p className="msg bad" role="alert">
         {appUpdate.message}
       </p>}
     </Card>
 
-    {appUpdate?.status === 'update-available' && latest && <Card title={`发现新版本 v${latest.version}`}>
+    {appUpdate?.status === 'update-available' && latest && <Card
+      title={appUpdate.isMajor ? `发现重大更新 v${latest.version}` : `发现新版本 v${latest.version}`}
+      extra={appUpdate.isMajor && <span className="upd-badge">重大更新</span>}
+    >
       <Row
         wide
         title={latest.apk ? latest.apk.name : latest.name}
-        hint={[published && `发布于 ${published}`, apkSize && `大小 ${apkSize}`].filter(Boolean).join(' · ') || '可前往 GitHub Releases 下载安装包'}
+        hint={[published && `发布于 ${published}`, apkSize && `大小 ${apkSize}`].filter(Boolean).join(' · ') || '可直接在应用内完成更新'}
       >
-        <Button kind="pri" onClick={() => openExternalUrl(downloadTarget)}>
-          {latest.apk ? '下载安装包' : '前往下载'}
-        </Button>
-        <Button onClick={() => openExternalUrl(latest.htmlUrl)}>查看发布页</Button>
+        <Button onClick={() => openUpdateDrawer()}>更新详情</Button>
         {dismissedUpdateVersion !== latest.version && (
           <Button kind="ghost" onClick={() => dismissUpdate(latest.version)}>暂不提醒</Button>
         )}
       </Row>
       {latest.body && <pre className="release-notes">{latest.body}</pre>}
-      {nativeAndroid && <p className="foot-note">下载完成后点击 APK 安装包即可覆盖升级，本机账本与设置会保留。</p>}
+      <UpdateInstallControls
+        release={latest}
+        state={updateInstallState}
+        onStart={() => void startInAppUpdate(latest)}
+        onCancel={cancelInAppUpdate}
+        onOpenPermission={() => void openInstallPermission()}
+        onRetryInstall={() => void retryInAppInstall()}
+      />
+      <p className="foot-note">全程在应用内检查、下载并唤起系统安装，不跳转外部浏览器；覆盖升级会自动保留本机账本与设置。</p>
     </Card>}
 
-    <Card title="发布渠道">
-      <Row title="GitHub Releases" hint={DEFAULT_GITHUB_REPO}>
-        <Button onClick={() => openExternalUrl(releasesUrl)}>打开发布页</Button>
-      </Row>
+    <Card title="应用内更新说明">
+      <Row
+        wide
+        title="自动检查与大版本推送"
+        hint={`来源仓库 ${DEFAULT_GITHUB_REPO}。有重大更新时进入主页会推送提示一次；点击「立即更新」即可在应用内下载 APK 并调起系统安装。`}
+      />
     </Card>
   </>
 }

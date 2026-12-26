@@ -2,7 +2,7 @@ import { createContext, useContext } from 'react'
 import type { DueRule } from './domain/recurring/scheduler'
 import type { CloudSyncState } from './domain/sync/cloudSync'
 import type { JournalEntry, LedgerSnapshot, Transaction } from './domain/types'
-import type { UpdateCheckResult } from './lib/appUpdate'
+import type { DownloadProgressEvent, ReleaseInfo, UpdateCheckResult } from './lib/appUpdate'
 import type { FeedbackPrefs } from './lib/feedback'
 import type { LedgerIndex } from './lib/ledger'
 import type { Look } from './lib/look'
@@ -19,6 +19,16 @@ export type Layer =
   | { kind: 'tx'; record: Transaction }
   | { kind: 'journal'; record: JournalEntry }
   | { kind: 'photos'; ids: string[]; index: number }
+  | { kind: 'update'; pushed?: boolean }
+
+export interface InAppUpdateState {
+  phase: 'idle' | 'downloading' | 'permission-required' | 'installer-launched' | 'web-downloaded' | 'error'
+  version: string | null
+  progress: DownloadProgressEvent | null
+  filePath: string | null
+  fileName: string | null
+  error: string
+}
 
 export interface AppContextValue {
   snapshot: LedgerSnapshot
@@ -48,8 +58,14 @@ export interface AppContextValue {
   appUpdate: UpdateCheckResult | null
   checkingUpdate: boolean
   dismissedUpdateVersion: string | null
+  updateInstallState: InAppUpdateState
   checkUpdate: (options?: { silent?: boolean }) => Promise<UpdateCheckResult>
   dismissUpdate: (version: string) => void
+  startInAppUpdate: (release?: ReleaseInfo) => Promise<void>
+  cancelInAppUpdate: () => void
+  retryInAppInstall: () => Promise<void>
+  openInstallPermission: () => Promise<void>
+  openUpdateDrawer: (options?: { pushed?: boolean }) => void
 }
 
 export const AppContext = createContext<AppContextValue | null>(null)

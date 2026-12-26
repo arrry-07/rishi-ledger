@@ -1,12 +1,28 @@
 import { App } from '@capacitor/app'
-import { registerPlugin } from '@capacitor/core'
+import { registerPlugin, type PluginListenerHandle } from '@capacitor/core'
 import { isNativeAndroid } from './nativeAndroid'
 
 interface ExternalBrowserPlugin {
   open(options: { url: string }): Promise<void>
 }
 
+export interface DownloadProgressEvent {
+  receivedBytes: number
+  totalBytes: number
+  percent: number | null
+}
+
+export interface AppUpdateNativePlugin {
+  downloadApk(options: { url: string; fileName?: string; sha256?: string }): Promise<{ filePath: string; size: number; sha256: string }>
+  cancelDownload(): Promise<void>
+  canInstallPackages(): Promise<{ granted: boolean }>
+  openInstallPermissionSettings(): Promise<void>
+  installApk(options: { filePath: string }): Promise<{ status: 'installer-launched' | 'permission-required' }>
+  addListener(event: 'downloadProgress', listener: (event: DownloadProgressEvent) => void): Promise<PluginListenerHandle>
+}
+
 const ExternalBrowser = registerPlugin<ExternalBrowserPlugin>('ExternalBrowser')
+const AppUpdateNative = registerPlugin<AppUpdateNativePlugin>('AppUpdate')
 
 const STORAGE_KEY = 'rishi-app-update'
 export const AUTO_CHECK_INTERVAL_MS = 12 * 60 * 60 * 1000
@@ -16,6 +32,8 @@ export const DEFAULT_GITHUB_REPO =
   (typeof __GITHUB_REPO__ !== 'undefined' && __GITHUB_REPO__.trim()) || 'arrry-07/rishi-ledger'
 export const BUILD_APP_VERSION =
   (typeof __APP_VERSION__ !== 'undefined' && __APP_VERSION__.trim()) || '0.0.0'
+
+export type UpdateImportance = 'major' | 'minor' | 'patch'
 
 export interface ParsedVersion {
   major: number
@@ -40,12 +58,14 @@ export interface ReleaseInfo {
   publishedAt: string | null
   prerelease: boolean
   apk: ReleaseAsset | null
+  checksumAsset: ReleaseAsset | null
 }
 
-export interface InstalledAppVersion {
-  version: string
-  build: string | null
-}
+export type InAppInstallOutcome =
+  | { status: 'installer-launched'; filePath: string }
+  | { status: 'permission-required'; filePath: string }
+  | { status: 'web-downloaded'; fileName: string }
+  | { status: 'cancelled' }
 
 export type UpdateCheckResult =
   | {
@@ -55,6 +75,8 @@ export type UpdateCheckResult =
       latest: ReleaseInfo
       releasesUrl: string
       checkedAt: number
+      importance: UpdateImportance
+      isMajor: boolean
     }
   | {
       status: 'up-to-date'
@@ -80,9 +102,43 @@ export type UpdateCheckResult =
       checkedAt: number
     }
 
-interface StoredUpdateState {
+export interface StoredUpdateState {
   lastCheckedAt?: number
   dismissedVersion?: string
+  pushedMajorVersion?: string
+}
+
+interface GitHubAssetPayload {
+  name?: unknown
+  browser_download_url?: unknown
+  size?: unknown
+}
+
+interface GitHubReleasePayload {
+  tag_name?: unknown
+  name?: unknown
+  body?: unknown
+  html_url?: unknown
+  published_at?: unknown
+  draft?: unknown
+  prerelease?: unknown
+  assets?: unknown
+}
+
+interface AppUpdateGlobals {
+  __RISHI_APP_UPDATE_NATIVE__?: AppUpdateNativePlugin
+}
+
+function injectedNativePlugin(): AppUpdateNativePlugin | undefined {
+  return (globalThis as AppUpdateGlobals).__RISHI_APP_UPDATE_NATIVE__
+}
+
+function nativePlugin(): AppUpdateNativePlugin {
+  return injectedNativePlugin() ?? AppUpdateNative
+}
+
+export function canUseInAppNativeInstaller(): boolean {
+  return isNativeAndroid() || Boolean(injectedNativePlugin())
 }
 
 export function normalizeVersion(raw: string): string {
@@ -137,6 +193,21 @@ export function isNewerVersion(candidate: string, current: string): boolean {
   return compareVersions(candidate, current) > 0
 }
 
+export function classifyUpdateImportance(candidate: string, current: string, releaseBody = ''): UpdateImportance {
+  if (/【重大更新】|\[重大更新\]|\[MAJOR\]|重大更新/i.test(releaseBody)) return 'major'
+  const candidateVersion = parseVersion(candidate)
+  const currentVersion = parseVersion(current)
+  if (!candidateVersion || !currentVersion) return 'patch'
+  if (candidateVersion.major > currentVersion.major) return 'major'
+  if (currentVersion.major === 0 && candidateVersion.major === 0 && candidateVersion.minor > currentVersion.minor) return 'major'
+  if (candidateVersion.minor > currentVersion.minor) return 'minor'
+  return 'patch'
+}
+
+export function isMajorUpdate(candidate: string, current: string, releaseBody = ''): boolean {
+  return isNewerVersion(candidate, current) && classifyUpdateImportance(candidate, current, releaseBody) === 'major'
+}
+
 export function releasesPageUrl(repo = DEFAULT_GITHUB_REPO): string {
   return `https://github.com/${repo}/releases`
 }
@@ -148,26 +219,9 @@ export function formatBytes(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
 }
 
-interface GitHubAssetPayload {
-  name?: unknown
-  browser_download_url?: unknown
-  size?: unknown
-}
-
-interface GitHubReleasePayload {
-  tag_name?: unknown
-  name?: unknown
-  body?: unknown
-  html_url?: unknown
-  published_at?: unknown
-  draft?: unknown
-  prerelease?: unknown
-  assets?: unknown
-}
-
-export function pickApkAsset(assets: unknown): ReleaseAsset | null {
-  if (!Array.isArray(assets)) return null
-  const valid = assets
+function parseReleaseAssets(assets: unknown): ReleaseAsset[] {
+  if (!Array.isArray(assets)) return []
+  return assets
     .map((item): ReleaseAsset | null => {
       if (!item || typeof item !== 'object') return null
       const entry = item as GitHubAssetPayload
@@ -177,9 +231,17 @@ export function pickApkAsset(assets: unknown): ReleaseAsset | null {
       if (!name || !/^https:\/\//i.test(downloadUrl)) return null
       return { name, downloadUrl, size }
     })
-    .filter((item): item is ReleaseAsset => item !== null && /\.apk$/i.test(item.name))
+    .filter((item): item is ReleaseAsset => item !== null)
+}
+
+export function pickApkAsset(assets: unknown): ReleaseAsset | null {
+  const valid = parseReleaseAssets(assets).filter((item) => /\.apk$/i.test(item.name))
   if (!valid.length) return null
   return valid.find((item) => /rishi/i.test(item.name) && !/debug/i.test(item.name)) ?? valid[0]
+}
+
+function pickChecksumAsset(assets: unknown): ReleaseAsset | null {
+  return parseReleaseAssets(assets).find((item) => /sha256/i.test(item.name) && !/\.apk$/i.test(item.name)) ?? null
 }
 
 export function parseGitHubRelease(payload: unknown, repo = DEFAULT_GITHUB_REPO): ReleaseInfo | null {
@@ -204,8 +266,14 @@ export function parseGitHubRelease(payload: unknown, repo = DEFAULT_GITHUB_REPO)
     htmlUrl,
     publishedAt,
     prerelease: Boolean(data.prerelease),
-    apk: pickApkAsset(data.assets)
+    apk: pickApkAsset(data.assets),
+    checksumAsset: pickChecksumAsset(data.assets)
   }
+}
+
+export interface InstalledAppVersion {
+  version: string
+  build: string | null
 }
 
 export async function getInstalledAppVersion(): Promise<InstalledAppVersion> {
@@ -213,9 +281,7 @@ export async function getInstalledAppVersion(): Promise<InstalledAppVersion> {
     try {
       const info = await App.getInfo()
       const version = info.version?.trim()
-      if (version) {
-        return { version: normalizeVersion(version), build: info.build?.trim() || null }
-      }
+      if (version) return { version: normalizeVersion(version), build: info.build?.trim() || null }
     } catch {
       /* 拿不到原生信息时回退到构建期版本号 */
     }
@@ -261,6 +327,26 @@ export function dismissUpdateVersion(version: string): void {
   writeStoredState({ dismissedVersion: normalizeVersion(version) })
 }
 
+export function getPushedMajorUpdateVersion(): string | null {
+  const value = readStoredState().pushedMajorVersion
+  return typeof value === 'string' && value.trim() ? normalizeVersion(value) : null
+}
+
+export function hasMajorUpdateBeenPushed(version: string): boolean {
+  return getPushedMajorUpdateVersion() === normalizeVersion(version)
+}
+
+export function markMajorUpdatePushed(version: string): void {
+  writeStoredState({ pushedMajorVersion: normalizeVersion(version) })
+}
+
+export function shouldPushMajorUpdateOnHome(result: UpdateCheckResult | null, dismissedVersion: string | null): boolean {
+  return result?.status === 'update-available'
+    && result.isMajor
+    && normalizeVersion(dismissedVersion ?? '') !== normalizeVersion(result.latest.version)
+    && !hasMajorUpdateBeenPushed(result.latest.version)
+}
+
 export interface CheckUpdateOptions {
   repo?: string
   currentVersion?: string
@@ -297,7 +383,7 @@ export async function checkForAppUpdate(options: CheckUpdateOptions = {}): Promi
         status: 'error',
         currentVersion: installed.version,
         currentBuild: installed.build,
-        message: 'GitHub 接口请求过于频繁，请稍后再试，或直接打开版本发布页查看。',
+        message: 'GitHub 接口请求过于频繁，请稍后重试。',
         releasesUrl,
         checkedAt
       }
@@ -317,8 +403,20 @@ export async function checkForAppUpdate(options: CheckUpdateOptions = {}): Promi
     if (!latest) {
       return { status: 'no-release', currentVersion: installed.version, currentBuild: installed.build, releasesUrl, checkedAt }
     }
-    const status = isNewerVersion(latest.version, installed.version) ? 'update-available' : 'up-to-date'
-    return { status, currentVersion: installed.version, currentBuild: installed.build, latest, releasesUrl, checkedAt }
+    if (!isNewerVersion(latest.version, installed.version)) {
+      return { status: 'up-to-date', currentVersion: installed.version, currentBuild: installed.build, latest, releasesUrl, checkedAt }
+    }
+    const importance = classifyUpdateImportance(latest.version, installed.version, latest.body)
+    return {
+      status: 'update-available',
+      currentVersion: installed.version,
+      currentBuild: installed.build,
+      latest,
+      releasesUrl,
+      checkedAt,
+      importance,
+      isMajor: importance === 'major'
+    }
   } catch (error) {
     const aborted = error instanceof Error && error.name === 'AbortError'
     return {
@@ -334,7 +432,154 @@ export async function checkForAppUpdate(options: CheckUpdateOptions = {}): Promi
   }
 }
 
-/** 打开外部发布页或 APK 下载链接：安卓壳调用系统 Intent 打开浏览器/下载器，网页端新标签打开。 */
+function normalizedChecksumFileName(fileName: string): string {
+  return fileName.trim().replace(/^\*?\s*/, '').replace(/^\.\//, '').replace(/\\/g, '/')
+}
+
+export function parseSha256Sums(content: string, fileName: string): string | undefined {
+  const target = normalizedChecksumFileName(fileName)
+  const targetBase = target.split('/').pop() ?? target
+  for (const line of content.split(/\r?\n/)) {
+    const standard = /^\s*([a-f\d]{64})\s+[* ](.+?)\s*$/i.exec(line)
+    const openssl = /^\s*SHA256\s*\((.+)\)\s*=\s*([a-f\d]{64})\s*$/i.exec(line)
+    const hash = standard?.[1] ?? openssl?.[2]
+    const listedName = standard?.[2] ?? openssl?.[1]
+    if (!hash || !listedName) continue
+    const normalizedListed = normalizedChecksumFileName(listedName)
+    if (normalizedListed === target || normalizedListed.split('/').pop() === targetBase) return hash.toLowerCase()
+  }
+  return undefined
+}
+
+export async function fetchExpectedApkSha256(release: ReleaseInfo, fetchImpl: typeof fetch = fetch): Promise<string | undefined> {
+  if (!release.apk || !release.checksumAsset) return undefined
+  try {
+    const response = await fetchImpl(release.checksumAsset.downloadUrl, { method: 'GET', cache: 'no-store' })
+    if (!response.ok) return undefined
+    return parseSha256Sums(await response.text(), release.apk.name)
+  } catch {
+    return undefined
+  }
+}
+
+function isCancellationError(error: unknown): boolean {
+  if (!error || typeof error !== 'object') return false
+  const value = error as { code?: unknown; message?: unknown; name?: unknown }
+  return value.code === 'CANCELLED' || value.name === 'AbortError' || (typeof value.message === 'string' && /取消|cancel/i.test(value.message))
+}
+
+async function downloadForWeb(
+  release: ReleaseInfo,
+  onProgress: ((progress: DownloadProgressEvent) => void) | undefined,
+  signal: AbortSignal | undefined,
+  fetchImpl: typeof fetch
+): Promise<InAppInstallOutcome> {
+  const response = await fetchImpl(release.apk!.downloadUrl, { method: 'GET', cache: 'no-store', signal })
+  if (!response.ok) throw new Error(`下载安装包失败（状态码 ${response.status}）`)
+  const totalBytes = Number.parseInt(response.headers.get('content-length') ?? '', 10)
+  const total = Number.isFinite(totalBytes) && totalBytes > 0 ? totalBytes : 0
+  const chunks: BlobPart[] = []
+  let receivedBytes = 0
+  const report = () => onProgress?.({
+    receivedBytes,
+    totalBytes: total,
+    percent: total > 0 ? Math.min(100, Math.round(receivedBytes * 100 / total)) : null
+  })
+  if (response.body) {
+    const reader = response.body.getReader()
+    while (true) {
+      const next = await reader.read()
+      if (next.done) break
+      if (next.value) {
+        chunks.push(next.value as unknown as BlobPart)
+        receivedBytes += next.value.byteLength
+        report()
+      }
+    }
+  } else {
+    const bytes = new Uint8Array(await response.arrayBuffer())
+    chunks.push(bytes as unknown as BlobPart)
+    receivedBytes = bytes.byteLength
+    report()
+  }
+  if (signal?.aborted) return { status: 'cancelled' }
+  const blob = new Blob(chunks, { type: 'application/vnd.android.package-archive' })
+  const objectUrl = URL.createObjectURL(blob)
+  try {
+    const anchor = document.createElement('a')
+    anchor.href = objectUrl
+    anchor.download = release.apk!.name
+    anchor.click()
+  } finally {
+    URL.revokeObjectURL(objectUrl)
+  }
+  return { status: 'web-downloaded', fileName: release.apk!.name }
+}
+
+export async function downloadAndInstallUpdate(
+  release: ReleaseInfo,
+  options: {
+    onProgress?: (progress: DownloadProgressEvent) => void
+    signal?: AbortSignal
+    fetchImpl?: typeof fetch
+  } = {}
+): Promise<InAppInstallOutcome> {
+  if (!release.apk) throw new Error('当前版本暂未附带可直接下载的 APK 安装包')
+  const fetchFn = options.fetchImpl ?? fetch
+  if (!canUseInAppNativeInstaller()) {
+    try {
+      return await downloadForWeb(release, options.onProgress, options.signal, fetchFn)
+    } catch (error) {
+      if (isCancellationError(error) || options.signal?.aborted) return { status: 'cancelled' }
+      throw error
+    }
+  }
+
+  const plugin = nativePlugin()
+  if (options.signal?.aborted) return { status: 'cancelled' }
+  let progressHandle: PluginListenerHandle | null = null
+  const abortHandler = () => { void plugin.cancelDownload().catch(() => undefined) }
+  options.signal?.addEventListener('abort', abortHandler, { once: true })
+  try {
+    progressHandle = await plugin.addListener('downloadProgress', (progress) => options.onProgress?.(progress))
+    const expectedSha256 = await fetchExpectedApkSha256(release, fetchFn)
+    if (options.signal?.aborted) {
+      await plugin.cancelDownload()
+      return { status: 'cancelled' }
+    }
+    const downloaded = await plugin.downloadApk({
+      url: release.apk.downloadUrl,
+      fileName: release.apk.name,
+      ...(expectedSha256 ? { sha256: expectedSha256 } : {})
+    })
+    if (options.signal?.aborted) return { status: 'cancelled' }
+    const installed = await plugin.installApk({ filePath: downloaded.filePath })
+    return { status: installed.status, filePath: downloaded.filePath }
+  } catch (error) {
+    if (isCancellationError(error) || options.signal?.aborted) return { status: 'cancelled' }
+    throw error
+  } finally {
+    options.signal?.removeEventListener('abort', abortHandler)
+    await progressHandle?.remove()
+  }
+}
+
+export async function installDownloadedApk(filePath: string): Promise<{ status: 'installer-launched' | 'permission-required' }> {
+  if (!canUseInAppNativeInstaller()) throw new Error('当前环境不支持应用内安装')
+  return nativePlugin().installApk({ filePath })
+}
+
+export async function openInstallPermissionSettings(): Promise<void> {
+  if (!canUseInAppNativeInstaller()) throw new Error('当前环境不支持应用内安装')
+  await nativePlugin().openInstallPermissionSettings()
+}
+
+export async function cancelNativeUpdateDownload(): Promise<void> {
+  if (!canUseInAppNativeInstaller()) return
+  await nativePlugin().cancelDownload()
+}
+
+/** 打开外部发布页或 APK 下载链接，保留给已有外部引用。 */
 export function openExternalUrl(url: string): void {
   if (!/^https:\/\//i.test(url)) return
   if (isNativeAndroid()) {
