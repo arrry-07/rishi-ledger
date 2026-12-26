@@ -2,22 +2,22 @@
 
 同步码和[账号登录](#最简登录客户端交接)均已上线，入口在「设置 → 账号和同步」。现有生产库已建 `accounts`，无需重复执行迁移。未完成的实测见[长期规划](ROADMAP.md#32-做了但没有实测)。
 
-## 2026-12-26 迭代收口与移动端缩放修复（PR #40–#42，v0.2.3–v0.2.4）
+## 2026-12-26 迭代收口与移动端缩放修复（PR #40–#43，v0.2.3–v0.2.5）
 
 - **已合入 `master`（`3e74bb7`）与已发布 Release**：
   - PR #40：修复 `e2e/regression.spec.ts` 断网回归偶发并同步 README/路线图。
   - PR #41（`c6618de` / `v0.2.3`）：修复 AI 文件导入、补齐自账户往来默认跳过、加入每日一句与本机设置持久化；已发布 `v0.2.3`。
   - PR #42（`3e74bb7` / `v0.2.4`）：新增应用内检查、下载、SHA-256 校验安装 APK 与主页重大更新推送；`Release Android APK` run `51897759157` 已发布 `v0.2.4`（含 `rishi-android-v0.2.4.apk`、`SHA256SUMS.txt`）。
 - **已查出并修复的 `master` CI 红灯**：`3e74bb7` 的 CI run `51897648865`（337 passed / 1 failed）挂在 `e2e/regression.spec.ts:501` `waitForLoadState('networkidle')` 30s 超时（本地 100% 复现：配合 `page.clock.install()` 时 36 个请求在 60ms 内均已完成但 Blink `networkIdle` 未触发；`release.yml` 不跑 E2E 故仍发出了 `v0.2.4`）。已改为显式等待 `document.fonts.ready`、`fetch('/icons/rishi.svg')` 与图片加载落稳。
-- **本次手机 App 体验修复（分支 `fix/mobile-app-ux-and-closeout`，待合并发布）**：
+- **手机 App 体验修复（PR #43，`c330da7`，升至 `v0.2.5` 发布正式签名 APK）**：
   - 禁用页面双指/双击放大与系统字号二次缩放：`index.html` 加 `minimum-scale=1.0, maximum-scale=1.0, user-scalable=no`；`capacitor.config.ts` 配 `android.zoomEnabled: false` 与 `SystemBars.initialViewportFitValueHint: 'cover'`；`AndroidManifest.xml` `configChanges` 补 `fontScale`；`MainActivity.java` 设 `setSupportZoom(false)`、`setBuiltInZoomControls(false)`、`setDisplayZoomControls(false)`、`setTextZoom(100)` 与 `OVER_SCROLL_NEVER`；`base.css` 补 `touch-action: manipulation`、`text-size-adjust: 100%`、`overflow-x: clip` 与 `overscroll-behavior-y: none`。
   - 软键盘避让：监听 `visualViewport` + `focusin`/`focusout` 设置 `html[data-kb-open]`，窄屏弹键盘时自动隐藏 `.tab`、`.tab-fade` 与 `.shibao-stage` 并收窄底部留白。
   - 底部系统导航条色值统一对齐 `--bg`（纸本 `#faf7f2` / 夜读 `#181715` / 瑞士 `#ffffff`），安全区同时兼容 `env(safe-area-inset-*)` 与 `--safe-area-inset-*`。
   - `.head` 与 `.cal` 增加 `touch-action: pan-y`；`ShibaoCompanion.tsx` 边缘区仍拦截横向返回手势，但允许明确竖向拖动挪动拾宝位置，并在 `pointerdown` 捕获指针防止快速滑出 44px 头像后丢事件。
   - 快速刷新/强杀 App 防偏好回滚：`localSettingsStore.ts` / `settingsSync.ts` / `repository.ts` 为未落盘的同代次本机偏好镜像加 `pending` 标记与启动补写（跨代次/清库后拒绝恢复，防旧 IndexedDB 盖掉新点击），补单测 `tests/localSettingsStore.test.ts`。
   - 移动端抽屉抓手/标题防误选文字：`base.css` 为 `.drw-handle` / `.dh` 补 `user-select: none`、`ui.tsx` 抓手条阻止鼠标拖选；`tests/pdfVendor.test.ts` 同步主包体积基线至 `1_200_000`（PDF.js 仍 100% 隔离）；`e2e/m2-craft.spec.ts` / `e2e/stage2-b.spec.ts` / `e2e/motion.spec.ts` 对齐跨引擎断言与动画/撤销刷新时序。
-- **本轮实测统计（`fix/mobile-app-ux-and-closeout`）**：`npm run typecheck` 0 错；Vitest 51/51 文件（`1306 passed | 3 skipped`）；`vite build` 主包 `1,078,025 B`（`index-C1ggHujR.js`）；`PDF_VENDOR_CHECK_BUILD=1` `6/6`；`cap sync android` + 离线 Debug APK `15,171,331 B`；`e2e/regression.spec.ts:495` 3/3；Chromium 全量 E2E `339 passed`（0 failed）；Firefox 定向 6 文件 `56 passed | 2 skipped`（0 failed）；WebKit 定向 6 文件首跑 `55 passed | 2 skipped | 1 既有并发偶发（stage2-b:556）`，单跑复核 `2/2 passed`。
-- **未测 / 待拍板**：真实安卓手机安装验证上述缩放/键盘/导航条/边缘手势、B1–B7、真机通知自动记账与应用内更新安装全流程；是否合并本修复分支并发布 `v0.2.5`，以及是否清理旧磁盘残留目录（`orca/workspaces/my-account-app/fix-ai-import`、`orca/workspaces/rishi-ledger`、`orca/scratch/rishi-ledger-pr24`）。
+- **本轮实测统计（PR #43，`8697e3c`）**：`npm run typecheck` 0 错；Vitest 51/51 文件（`1306 passed | 3 skipped`）；`vite build` 主包 `1,078,025 B`（`index-C1ggHujR.js`）；`PDF_VENDOR_CHECK_BUILD=1` `6/6`；`cap sync android` + 离线 Debug APK `15,171,331 B`；`e2e/regression.spec.ts:495` 3/3；Chromium 全量 E2E `339 passed`（0 failed）；Firefox 定向 6 文件 `56 passed | 2 skipped`（0 failed）；WebKit 定向 6 文件首跑 `55 passed | 2 skipped | 1 既有并发偶发（stage2-b:556）`，单跑复核 `2/2 passed`；PR #43 GitHub Actions CI run `51961391718` 全绿（`类型检查、单元测试、构建` 50s + `浏览器回归` 10m3s）。
+- **已清理残留 & 未测项**：已核实无未合并代码并删除 3 处旧目录（`orca/workspaces/my-account-app/fix-ai-import`、`orca/workspaces/rishi-ledger`、`orca/scratch/rishi-ledger-pr24`）。物理安卓真机待覆装或经应用内更新 `v0.2.5` 后验证缩放锁死、系统大字号、软键盘避让、底部导航条、边缘手势、声震、真实通知自动记账与应用内更新安装全流程及 B1–B7。
 
 ## 2026-12-25 批量合入（M2/M3/M4、登录修复、多 API 同步与自动记账）
 
