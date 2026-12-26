@@ -1,7 +1,14 @@
+import { readFileSync } from 'node:fs'
 import { expect, test, type Page } from '@playwright/test'
 
 const RELEASE_API = 'https://api.github.com/repos/arrry-07/rishi-ledger/releases/latest'
 const FAKE_SHA256 = 'a'.repeat(64)
+const PKG_VERSION = (JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as { version: string }).version
+const [CUR_MAJOR, CUR_MINOR, CUR_PATCH] = PKG_VERSION.split('.').map((part) => Number.parseInt(part, 10) || 0)
+const NEXT_PATCH_VERSION = `${CUR_MAJOR}.${CUR_MINOR}.${CUR_PATCH + 1}`
+const NEXT_MILESTONE_VERSION = CUR_MAJOR === 0 ? `0.${CUR_MINOR + 1}.0` : `${CUR_MAJOR + 1}.0.0`
+const NEXT_MAJOR_VERSION = `${CUR_MAJOR + 1}.0.0`
+const NEXT_CANCEL_VERSION = `${CUR_MAJOR + 1}.1.0`
 
 function makeReleasePayload(version: string, body: string) {
   const apkName = `rishi-android-v${version}.apk`
@@ -70,10 +77,10 @@ async function setupUpdateRoutes(
 }
 
 test('大版本更新自动推送至主页且每版本仅推一次，全程应用内下载进度、权限引导并唤起系统安装，零外部跳转', async ({ page }) => {
-  const payload = makeReleasePayload('1.0.0', '【重大更新】\n1. 全新应用内更新体验\n2. 全面优化多端同步')
+  const payload = makeReleasePayload(NEXT_MAJOR_VERSION, '【重大更新】\n1. 全新应用内更新体验\n2. 全面优化多端同步')
   const { problems, openedPopups } = await setupUpdateRoutes(page, payload)
 
-  await page.addInitScript(() => {
+  await page.addInitScript((majorVersion) => {
     let listener: ((event: { receivedBytes: number; totalBytes: number; percent: number | null }) => void) | null = null
     let permissionGranted = false
     const log = {
@@ -93,7 +100,7 @@ test('大版本更新自动推送至主页且每版本仅推一次，全程应�
         listener?.({ receivedBytes: 5_000_000, totalBytes: 14_680_064, percent: 34 })
         await new Promise((resolve) => setTimeout(resolve, 180))
         listener?.({ receivedBytes: 14_680_064, totalBytes: 14_680_064, percent: 100 })
-        return { filePath: '/data/user/0/dev.rishi.ledger/cache/updates/rishi-android-v1.0.0.apk', size: 14_680_064, sha256: options.sha256 ?? '' }
+        return { filePath: `/data/user/0/dev.rishi.ledger/cache/updates/rishi-android-v${majorVersion}.apk`, size: 14_680_064, sha256: options.sha256 ?? '' }
       },
       async cancelDownload() {
         log.cancelled += 1
@@ -110,7 +117,7 @@ test('大版本更新自动推送至主页且每版本仅推一次，全程应�
         return { status: permissionGranted ? 'installer-launched' : 'permission-required' }
       }
     }
-  })
+  }, NEXT_MAJOR_VERSION)
 
   await page.goto('/')
   await expect(page.locator('#cin')).toBeVisible()
@@ -120,7 +127,7 @@ test('大版本更新自动推送至主页且每版本仅推一次，全程应�
   await expect(drawer).toBeVisible()
   await expect(drawer).toHaveAttribute('data-update-major', 'true')
   await expect(drawer).toHaveAttribute('data-update-pushed', 'true')
-  await expect(page.getByRole('dialog')).toContainText('重大更新 v1.0.0')
+  await expect(page.getByRole('dialog')).toContainText(`重大更新 v${NEXT_MAJOR_VERSION}`)
   await expect(drawer.locator('a[target="_blank"]')).toHaveCount(0)
 
   // 点击立即更新：先看到下载进度，再进入安装权限引导
@@ -138,15 +145,15 @@ test('大版本更新自动推送至主页且每版本仅推一次，全程应�
   expect(pluginLog.downloadArgs).toHaveLength(1)
   expect(pluginLog.downloadArgs[0].sha256).toBe(FAKE_SHA256)
   expect(pluginLog.installPaths).toEqual([
-    '/data/user/0/dev.rishi.ledger/cache/updates/rishi-android-v1.0.0.apk',
-    '/data/user/0/dev.rishi.ledger/cache/updates/rishi-android-v1.0.0.apk'
+    `/data/user/0/dev.rishi.ledger/cache/updates/rishi-android-v${NEXT_MAJOR_VERSION}.apk`,
+    `/data/user/0/dev.rishi.ledger/cache/updates/rishi-android-v${NEXT_MAJOR_VERSION}.apk`
   ])
   expect(pluginLog.openedPermissionSettings).toBe(1)
 
   const windowOpenCallsBeforeReload = await page.evaluate(() => (window as unknown as { __WINDOW_OPEN_CALLS__: string[] }).__WINDOW_OPEN_CALLS__)
   expect(windowOpenCallsBeforeReload).toEqual([])
 
-  // 关闭抽屉，切页回来与刷新页面均不再重复推送 v1.0.0
+  // 关闭抽屉，切页回来与刷新页面均不再重复推送该大版本
   await drawer.getByRole('button', { name: '稍后再说' }).click()
   await expect(drawer).toHaveCount(0)
   await page.evaluate(() => { location.hash = '#calendar' })
@@ -168,14 +175,14 @@ test('大版本更新自动推送至主页且每版本仅推一次，全程应�
 })
 
 test('小版本更新不自动弹出主页抽屉，应用内检查与下载全程不跳转外部页面', async ({ page }) => {
-  const payload = makeReleasePayload('0.2.4', '修复若干细节问题')
+  const payload = makeReleasePayload(NEXT_PATCH_VERSION, '修复若干细节问题')
   const { problems, openedPopups } = await setupUpdateRoutes(page, payload)
 
   await page.goto('/#settings/about')
   await expect(page.locator('#set-about')).toBeVisible()
   await page.locator('#set-about').getByRole('button', { name: '检查更新' }).click()
 
-  await expect(page.locator('#set-about')).toContainText('发现新版本 v0.2.4')
+  await expect(page.locator('#set-about')).toContainText(`发现新版本 v${NEXT_PATCH_VERSION}`)
   await expect(page.locator('#set-about')).not.toContainText('查看发布页')
   await expect(page.locator('#set-about a[target="_blank"]')).toHaveCount(0)
 
@@ -183,7 +190,7 @@ test('小版本更新不自动弹出主页抽屉，应用内检查与下载全�
   const downloadPromise = page.waitForEvent('download')
   await page.locator('#set-about').getByRole('button', { name: '应用内下载安装包' }).click()
   const download = await downloadPromise
-  expect(download.suggestedFilename()).toBe('rishi-android-v0.2.4.apk')
+  expect(download.suggestedFilename()).toBe(`rishi-android-v${NEXT_PATCH_VERSION}.apk`)
   await expect(page.locator('#set-about')).toContainText('已下载到本机')
 
   // 回到主页：小版本不强制弹抽屉，仅显示温和提示，点击「立即更新」打开应用内更新抽屉
@@ -191,7 +198,7 @@ test('小版本更新不自动弹出主页抽屉，应用内检查与下载全�
   await expect(page.locator('#cin')).toBeVisible()
   await page.waitForTimeout(200)
   await expect(page.locator('.upd-drawer')).toHaveCount(0)
-  await expect(page.locator('.notice')).toContainText('发现新版本 v0.2.4')
+  await expect(page.locator('.notice')).toContainText(`发现新版本 v${NEXT_PATCH_VERSION}`)
   await page.locator('.notice').getByRole('button', { name: '立即更新' }).click()
   await expect(page.locator('.upd-drawer')).toBeVisible()
   await expect(page.locator('.upd-drawer')).toHaveAttribute('data-update-major', 'false')
@@ -203,14 +210,14 @@ test('小版本更新不自动弹出主页抽屉，应用内检查与下载全�
 })
 
 test('在设置页检查到重大更新时不打断当前页，切回主页立即推送一次', async ({ page }) => {
-  const payload = makeReleasePayload('0.3.0', '里程碑升级：全新统计与同步')
+  const payload = makeReleasePayload(NEXT_MILESTONE_VERSION, '里程碑升级：全新统计与同步')
   const { problems, openedPopups } = await setupUpdateRoutes(page, payload)
 
   await page.goto('/#settings/about')
   await expect(page.locator('#set-about')).toBeVisible()
   await page.locator('#set-about').getByRole('button', { name: '检查更新' }).click()
 
-  await expect(page.locator('#set-about')).toContainText('发现重大更新 v0.3.0')
+  await expect(page.locator('#set-about')).toContainText(`发现重大更新 v${NEXT_MILESTONE_VERSION}`)
   await expect(page.locator('.upd-drawer')).toHaveCount(0)
 
   // 切到主页后立即自动推送一次
@@ -234,7 +241,7 @@ test('在设置页检查到重大更新时不打断当前页，切回主页立�
 })
 
 test('应用内下载支持中途取消且干净回到可重试状态', async ({ page }) => {
-  const payload = makeReleasePayload('1.1.0', '【重大更新】测试取消下载')
+  const payload = makeReleasePayload(NEXT_CANCEL_VERSION, '【重大更新】测试取消下载')
   const { problems } = await setupUpdateRoutes(page, payload)
 
   await page.addInitScript(() => {
