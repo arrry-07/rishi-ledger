@@ -1,8 +1,9 @@
-import { useRef, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useApp } from '../app-context'
 import { repository } from '../db/repository'
 import type { JournalEntry, MediaAsset, Transaction } from '../domain/types'
 import { dayLabel, toISO } from '../lib/date'
+import { pushAndroidBarScrim } from '../lib/look'
 import { filesToAssets, useBlobUrl } from '../lib/photos'
 import { Icon } from './icons'
 import { useExit } from './kit'
@@ -74,6 +75,7 @@ export function Lightbox({ ids, index, onClose }: { ids: string[]; index: number
   const step = (amount: number) => setPosition(Math.min(live.length - 1, Math.max(0, at + amount)))
   const ref = useLayer(onClose, (event) => { if (event.key === 'ArrowLeft') step(-1); if (event.key === 'ArrowRight') step(1) })
   useExit(ref)
+  useEffect(() => pushAndroidBarScrim(0.9, true), [])
   const journals = ix.journals.filter((item) => asset && item.assetIds.includes(asset.id))
   const transactions = ix.tx.filter((item) => asset && item.assetIds?.includes(asset.id))
   const journal = journals[0]

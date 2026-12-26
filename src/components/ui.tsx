@@ -3,6 +3,7 @@ import { useApp } from '../app-context'
 import { triggerFeedback } from '../lib/feedback'
 import { MOODS } from '../lib/ledger'
 import { yuan } from '../lib/format'
+import { pushAndroidBarScrim } from '../lib/look'
 import { isNativeAndroid } from '../lib/nativeAndroid'
 import { SpringDriver } from '../lib/spring'
 import { Icon, Moon } from './icons'
@@ -188,6 +189,8 @@ export function Drawer({ title, sub, wide, inlineFeedback = true, onClose, child
   const cleanupRef = useRef<(() => void) | null>(null)
   const closeRef = useRef(onClose)
   closeRef.current = onClose
+
+  useEffect(() => pushAndroidBarScrim(0.34, false), [])
 
   useEffect(() => () => {
     cleanupRef.current?.()

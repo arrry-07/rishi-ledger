@@ -380,8 +380,10 @@ export default function App() {
   }, [pin])
 
   // 移动端软键盘弹起时隐藏悬浮底栏与拾宝，避免被 adjustResize 顶起遮挡输入区
+  // 安卓原生壳同步读取 WindowInsetsCompat.Type.ime()，与网页端 visualViewport/resize 形成双保险
   useEffect(() => {
     const root = document.documentElement
+    const host = window as Window & { __rishiNativeImeOpen?: boolean }
     const isTextInput = (el: Element | null) => {
       if (!el) return false
       if (el.tagName === 'TEXTAREA') return true
@@ -394,7 +396,11 @@ export default function App() {
     }
     let lastWidth = window.innerWidth
     let baselineHeight = window.innerHeight
+    let nativeImeOpen: boolean | undefined = typeof host.__rishiNativeImeOpen === 'boolean' ? host.__rishiNativeImeOpen : undefined
+    let lastOpen = false
     let raf = 0
+    let focusTimer1 = 0
+    let focusTimer2 = 0
     const sync = () => {
       if (window.innerWidth !== lastWidth) {
         lastWidth = window.innerWidth
@@ -403,26 +409,51 @@ export default function App() {
         baselineHeight = Math.max(baselineHeight, window.innerHeight)
       }
       const currentHeight = Math.min(window.innerHeight, window.visualViewport?.height ?? window.innerHeight)
-      const open = matchMedia('(max-width: 860px)').matches && isTextInput(document.activeElement) && (baselineHeight - currentHeight >= 120)
+      const jsOpen = isTextInput(document.activeElement) && (baselineHeight - currentHeight >= 120)
+      const open = matchMedia('(max-width: 860px)').matches && (nativeImeOpen === true || jsOpen)
       root.toggleAttribute('data-kb-open', open)
+      if (open !== lastOpen) {
+        lastOpen = open
+        window.dispatchEvent(new Event('rishi-kb-change'))
+      }
     }
     const scheduleSync = () => {
       cancelAnimationFrame(raf)
       raf = requestAnimationFrame(sync)
     }
+    const onFocusIn = () => {
+      sync()
+      scheduleSync()
+      window.clearTimeout(focusTimer1)
+      window.clearTimeout(focusTimer2)
+      focusTimer1 = window.setTimeout(sync, 180)
+      focusTimer2 = window.setTimeout(sync, 380)
+    }
+    const onNativeIme = (event: Event) => {
+      const detail = (event as CustomEvent<{ open?: boolean }>).detail
+      if (typeof detail?.open === 'boolean') {
+        nativeImeOpen = detail.open
+        sync()
+      }
+    }
     sync()
     const viewport = window.visualViewport
-    window.addEventListener('focusin', sync)
+    window.addEventListener('focusin', onFocusIn)
     window.addEventListener('focusout', scheduleSync)
     window.addEventListener('resize', sync)
+    window.addEventListener('rishi-native-ime', onNativeIme)
     viewport?.addEventListener('resize', sync)
     return () => {
       cancelAnimationFrame(raf)
-      window.removeEventListener('focusin', sync)
+      window.clearTimeout(focusTimer1)
+      window.clearTimeout(focusTimer2)
+      window.removeEventListener('focusin', onFocusIn)
       window.removeEventListener('focusout', scheduleSync)
       window.removeEventListener('resize', sync)
+      window.removeEventListener('rishi-native-ime', onNativeIme)
       viewport?.removeEventListener('resize', sync)
       root.removeAttribute('data-kb-open')
+      if (lastOpen) window.dispatchEvent(new Event('rishi-kb-change'))
     }
   }, [])
 

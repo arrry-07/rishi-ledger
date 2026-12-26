@@ -46,10 +46,10 @@ export function getLookPrefs(): Look {
 const systemDark = () => matchMedia('(prefers-color-scheme: dark)')
 export function resolveSkin(skin: Skin): Exclude<Skin, 'auto'> { return skin === 'auto' ? (systemDark().matches ? 'night' : 'paper') : skin }
 
-const SKIN_BASE: Record<Exclude<Skin, 'auto'>, { ink: string; sf: string }> = {
-  paper: { ink: '#221f1c', sf: '#ffffff' },
-  swiss: { ink: '#000000', sf: '#ffffff' },
-  night: { ink: '#f2eee7', sf: '#1f1e1b' }
+const SKIN_BASE: Record<Exclude<Skin, 'auto'>, { bg: string; ink: string; sf: string }> = {
+  paper: { bg: '#faf7f2', ink: '#221f1c', sf: '#ffffff' },
+  swiss: { bg: '#ffffff', ink: '#000000', sf: '#ffffff' },
+  night: { bg: '#181715', ink: '#f2eee7', sf: '#1f1e1b' }
 }
 const HEX6 = /^#[0-9a-f]{6}$/i
 const parseHex = (hex: string): [number, number, number] => [parseInt(hex.slice(1, 3), 16), parseInt(hex.slice(3, 5), 16), parseInt(hex.slice(5, 7), 16)]
@@ -60,6 +60,47 @@ export function mixHex(a: string, b: string, weightA: number): string {
   const [br, bg, bb] = parseHex(b)
   const blend = (x: number, y: number) => Math.round(x * weightA + y * (1 - weightA)).toString(16).padStart(2, '0')
   return `#${blend(ar, br)}${blend(ag, bg)}${blend(ab, bb)}`
+}
+
+interface BarScrimEntry { id: number; alpha: number; dimNav: boolean }
+let activeBarTheme: { skin: Exclude<Skin, 'auto'>; bg: string } | null = null
+let nextScrimId = 1
+const scrimStack: BarScrimEntry[] = []
+
+function syncActiveBars(persistBase: boolean): void {
+  const current = activeBarTheme
+  if (!current) return
+  if (!scrimStack.length) {
+    void syncAndroidSystemBars(current.skin, current.bg, current.bg, persistBase ? undefined : { persist: false })
+    return
+  }
+  if (persistBase) void syncAndroidSystemBars(current.skin, current.bg, current.bg)
+  let maxAlpha = 0
+  let dimNav = false
+  for (const item of scrimStack) {
+    if (item.alpha > maxAlpha) maxAlpha = item.alpha
+    if (item.dimNav) dimNav = true
+  }
+  const clamped = Math.min(1, Math.max(0, maxAlpha))
+  const dimmed = mixHex(current.bg, '#000000', 1 - clamped)
+  const navColor = dimNav ? dimmed : current.bg
+  const dark = current.skin === 'night' || clamped >= 0.55
+  void syncAndroidSystemBars(current.skin, dimmed, navColor, { persist: false, dark })
+}
+
+/** 模态遮罩打开时按透明度压暗安卓状态栏，避免状态栏与遮罩形成硬切缝；卸载后自动恢复且不持久化临时暗色。 */
+export function pushAndroidBarScrim(alpha: number, dimNav = false): () => void {
+  const id = nextScrimId++
+  scrimStack.push({ id, alpha, dimNav })
+  syncActiveBars(false)
+  let released = false
+  return () => {
+    if (released) return
+    released = true
+    const idx = scrimStack.findIndex((item) => item.id === id)
+    if (idx >= 0) scrimStack.splice(idx, 1)
+    syncActiveBars(false)
+  }
 }
 
 function apply(look: Look): void {
@@ -83,11 +124,12 @@ function apply(look: Look): void {
     delete root.dataset.accent
     for (const prop of ['--pick', '--pick-rgb', '--pick-deep', '--pick-wash']) root.style.removeProperty(prop)
   }
-  const bg = styles.getPropertyValue('--bg').trim()
+  const bg = hexOr(styles.getPropertyValue('--bg').trim(), SKIN_BASE[skin].bg)
   // 和 looks.css 里的 color-scheme 一致
   document.querySelector('meta[name="color-scheme"]')?.setAttribute('content', skin === 'night' ? 'dark' : 'only light')
   document.querySelector('meta[name="theme-color"]')?.setAttribute('content', bg)
-  void syncAndroidSystemBars(skin, bg, bg)
+  activeBarTheme = { skin, bg }
+  syncActiveBars(true)
 }
 
 /** 在首次渲染前调用，避免夜读用户先看到一闪的浅色。 */

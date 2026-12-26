@@ -359,10 +359,37 @@ test.describe('M2 Wave 2 交互、声震、拾宝与手势验收', () => {
     await expect(tab).toBeVisible()
     await expect(stage).toBeVisible()
 
-    // 拾宝外侧边缘区（x = 390 - 20 = 370，位于 32px 边缘保护内）竖向拖动可挪动位置
+    // 安卓原生 WindowInsets IME 事件通道也能直接隐藏/恢复悬浮底栏与拾宝
+    await app.evaluate(() => {
+      window.dispatchEvent(new CustomEvent('rishi-native-ime', { detail: { open: true } }))
+    })
+    await expect(app.locator('html')).toHaveAttribute('data-kb-open', '')
+    await expect(tab).toBeHidden()
+    await expect(stage).toBeHidden()
+    await app.evaluate(() => {
+      window.dispatchEvent(new CustomEvent('rishi-native-ime', { detail: { open: false } }))
+    })
+    await expect(app.locator('html')).not.toHaveAttribute('data-kb-open')
+    await expect(tab).toBeVisible()
+    await expect(stage).toBeVisible()
+
+    // 把「最近七天」图表滚入右下角默认停靠区间时，未拖动的拾宝自动避让到图表卡片上方，不压柱体与横轴标签
+    const wk = app.locator('.wk')
     const avatar = app.locator('[data-shibao="avatar"]')
+    await wk.evaluate((el) => {
+      const rect = el.getBoundingClientRect()
+      const targetBottom = window.innerHeight - 90
+      window.scrollBy(0, rect.bottom - targetBottom)
+    })
+    await expect.poll(async () => {
+      const a = await boxOf(avatar)
+      const w = await boxOf(wk)
+      return a.y + a.height <= w.y || a.y >= w.y + w.height
+    }).toBe(true)
+
+    // 拾宝外侧边缘区（x = 390 - 20 = 370，位于 32px 边缘保护内）带轻微水平抖动竖向拖动可挪动位置
     const before = await boxOf(avatar)
-    await drag(app, 370, before.y + before.height / 2, 370, before.y + before.height / 2 - 140, 8)
+    await drag(app, 370, before.y + before.height / 2, 362, before.y + before.height / 2 - 140, 8)
     await expect.poll(async () => (await boxOf(avatar)).y).toBeLessThan(before.y - 60)
   })
 })

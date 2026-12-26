@@ -12,15 +12,22 @@ import android.graphics.drawable.Drawable;
 import android.os.Build;
 import android.os.Bundle;
 import android.view.View;
+import android.view.ViewTreeObserver;
 import android.view.Window;
 import android.view.WindowManager;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowCompat;
+import androidx.core.view.WindowInsetsCompat;
 import androidx.core.view.WindowInsetsControllerCompat;
 import com.getcapacitor.BridgeActivity;
+import com.getcapacitor.WebViewListener;
+import java.io.File;
+import java.util.Collections;
+import java.util.List;
 
 public class MainActivity extends BridgeActivity {
 
@@ -36,9 +43,16 @@ public class MainActivity extends BridgeActivity {
     private int lastStatusColor = DEFAULT_STATUS_COLOR;
     private int lastNavColor = DEFAULT_NAV_COLOR;
     private boolean lastDark = false;
+    private Boolean lastImeOpen = null;
+    private ViewTreeObserver.OnGlobalLayoutListener imeLayoutListener;
+    private WebViewListener imeWebViewListener;
 
     @Override
     public void onCreate(Bundle savedInstanceState) {
+        // 原生壳直接加载 APK 内置静态资源，在 Chromium WebView 初始化前清理旧版本遗留的 Service Worker，
+        // 避免覆装升级后的首次冷启动被旧版 PWA 缓存劫持；绝不触碰 IndexedDB 与 Local Storage。
+        purgeLegacyServiceWorkerCache();
+
         registerPlugin(SystemBarThemePlugin.class);
         registerPlugin(ExternalBrowserPlugin.class);
         registerPlugin(InteractionFeedbackPlugin.class);
@@ -48,9 +62,39 @@ public class MainActivity extends BridgeActivity {
         lastStatusColor = prefs.getInt(KEY_STATUS_COLOR, DEFAULT_STATUS_COLOR);
         lastNavColor = prefs.getInt(KEY_NAV_COLOR, DEFAULT_NAV_COLOR);
         lastDark = prefs.getBoolean(KEY_DARK, false);
+        // v0.2.4 纸本主题曾把底部手势栏写入 #ffffff，升级后自动迁回纸本底色（瑞士主题状态栏为 #ffffff 不受影响）
+        if (!lastDark && lastStatusColor == DEFAULT_STATUS_COLOR && lastNavColor == Color.WHITE) {
+            lastNavColor = DEFAULT_NAV_COLOR;
+            prefs.edit().putInt(KEY_NAV_COLOR, lastNavColor).apply();
+        }
         super.onCreate(savedInstanceState);
         configureNativeWebView();
+        installImeVisibilityBridge();
         applyNativeSystemBars(lastStatusColor, lastNavColor, lastDark);
+        scheduleSystemBarsReapply();
+    }
+
+    @Override
+    public void onResume() {
+        super.onResume();
+        scheduleSystemBarsReapply();
+    }
+
+    @Override
+    public void onDestroy() {
+        View decorView = getWindow() != null ? getWindow().getDecorView() : null;
+        if (decorView != null && imeLayoutListener != null) {
+            ViewTreeObserver observer = decorView.getViewTreeObserver();
+            if (observer.isAlive()) {
+                observer.removeOnGlobalLayoutListener(imeLayoutListener);
+            }
+            imeLayoutListener = null;
+        }
+        if (bridge != null && imeWebViewListener != null) {
+            bridge.removeWebViewListener(imeWebViewListener);
+            imeWebViewListener = null;
+        }
+        super.onDestroy();
     }
 
     @Override
@@ -59,6 +103,78 @@ public class MainActivity extends BridgeActivity {
         configureNativeWebView();
         // Capacitor SystemBars 会在配置变化时将 DecorView 重置为系统 windowBackground，这里立刻恢复当前主题色
         applyNativeSystemBars(lastStatusColor, lastNavColor, lastDark);
+        scheduleSystemBarsReapply();
+    }
+
+    private void purgeLegacyServiceWorkerCache() {
+        File dataDir = getApplicationContext().getDataDir();
+        if (dataDir == null) return;
+        File[] candidates = new File[] {
+            new File(dataDir, "app_webview/Default/Service Worker"),
+            new File(dataDir, "app_webview/Service Worker")
+        };
+        for (File dir : candidates) {
+            if (dir.exists()) {
+                deleteRecursively(dir);
+            }
+        }
+    }
+
+    private static void deleteRecursively(File target) {
+        if (target == null || !target.exists()) return;
+        if (target.isDirectory()) {
+            File[] children = target.listFiles();
+            if (children != null) {
+                for (File child : children) {
+                    deleteRecursively(child);
+                }
+            }
+        }
+        //noinspection ResultOfMethodCallIgnored
+        target.delete();
+    }
+
+    private void scheduleSystemBarsReapply() {
+        Window window = getWindow();
+        if (window == null) return;
+        // 紧随 Capacitor SystemBars 的 executeOnMainThread(setStyle) 之后补刷 DecorView 背景，避免首帧闪白条
+        window.getDecorView().post(() -> applyNativeSystemBars(lastStatusColor, lastNavColor, lastDark));
+    }
+
+    private void installImeVisibilityBridge() {
+        Window window = getWindow();
+        if (window == null) return;
+        View decorView = window.getDecorView();
+        imeLayoutListener = () -> dispatchNativeImeState(false);
+        decorView.getViewTreeObserver().addOnGlobalLayoutListener(imeLayoutListener);
+        if (bridge != null) {
+            imeWebViewListener = new WebViewListener() {
+                @Override
+                public void onPageCommitVisible(WebView view, String url) {
+                    super.onPageCommitVisible(view, url);
+                    dispatchNativeImeState(true);
+                }
+            };
+            bridge.addWebViewListener(imeWebViewListener);
+        }
+    }
+
+    private void dispatchNativeImeState(boolean force) {
+        Window window = getWindow();
+        if (window == null || bridge == null) return;
+        WebView webView = bridge.getWebView();
+        if (webView == null) return;
+        View decorView = window.getDecorView();
+        WindowInsetsCompat rootInsets = ViewCompat.getRootWindowInsets(decorView);
+        if (rootInsets == null) return;
+        float density = getResources().getDisplayMetrics().density;
+        int imeBottom = rootInsets.getInsets(WindowInsetsCompat.Type.ime()).bottom;
+        boolean imeOpen = rootInsets.isVisible(WindowInsetsCompat.Type.ime()) || imeBottom > (int) (100f * density);
+        if (!force && lastImeOpen != null && lastImeOpen == imeOpen) return;
+        lastImeOpen = imeOpen;
+        String script = "window.__rishiNativeImeOpen=" + imeOpen +
+            ";window.dispatchEvent(new CustomEvent('rishi-native-ime',{detail:{open:" + imeOpen + "}}));";
+        webView.evaluateJavascript(script, null);
     }
 
     private void configureNativeWebView() {
@@ -73,17 +189,26 @@ public class MainActivity extends BridgeActivity {
         webView.setOverScrollMode(View.OVER_SCROLL_NEVER);
     }
 
-    public void applySystemBarTheme(int statusColor, int navColor, boolean dark) {
+    public void applySystemBarTheme(int statusColor, int navColor, boolean dark, boolean persist) {
         lastStatusColor = statusColor;
         lastNavColor = navColor;
         lastDark = dark;
-        getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
-            .edit()
-            .putInt(KEY_STATUS_COLOR, statusColor)
-            .putInt(KEY_NAV_COLOR, navColor)
-            .putBoolean(KEY_DARK, dark)
-            .apply();
+        if (persist) {
+            getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
+                .edit()
+                .putInt(KEY_STATUS_COLOR, statusColor)
+                .putInt(KEY_NAV_COLOR, navColor)
+                .putBoolean(KEY_DARK, dark)
+                .apply();
+        }
         applyNativeSystemBars(statusColor, navColor, dark);
+    }
+
+    public void setGestureExclusionRects(@NonNull List<Rect> rects) {
+        if (bridge == null) return;
+        WebView webView = bridge.getWebView();
+        if (webView == null) return;
+        ViewCompat.setSystemGestureExclusionRects(webView, rects.isEmpty() ? Collections.emptyList() : rects);
     }
 
     @SuppressWarnings("deprecation")
