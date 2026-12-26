@@ -84,11 +84,10 @@ function apply(look: Look): void {
     for (const prop of ['--pick', '--pick-rgb', '--pick-deep', '--pick-wash']) root.style.removeProperty(prop)
   }
   const bg = styles.getPropertyValue('--bg').trim()
-  const sf = styles.getPropertyValue('--sf').trim()
   // 和 looks.css 里的 color-scheme 一致
   document.querySelector('meta[name="color-scheme"]')?.setAttribute('content', skin === 'night' ? 'dark' : 'only light')
   document.querySelector('meta[name="theme-color"]')?.setAttribute('content', bg)
-  void syncAndroidSystemBars(skin, bg, sf)
+  void syncAndroidSystemBars(skin, bg, bg)
 }
 
 /** 在首次渲染前调用，避免夜读用户先看到一闪的浅色。 */

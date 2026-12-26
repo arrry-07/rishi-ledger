@@ -165,9 +165,9 @@ test('入账撑开新行并盖章，删除收起，撤销原位撑开，影子�
   expect(await played()).toContain('收起')
   await undo(app)
   await expect(lunch(app)).toHaveCount(1)
-  expect(await order()).toEqual(before)
   expect(await played()).toContain('grow')
   await expect(app.locator('.grow.moving, exit-shadow')).toHaveCount(0)
+  expect(await order()).toEqual(before)
 })
 
 test('选中块滑过去：分段切换、侧栏和手机底栏', async ({ app }) => {

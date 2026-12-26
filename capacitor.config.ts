@@ -6,6 +6,14 @@ const config: CapacitorConfig = {
   webDir: 'dist',
   server: {
     androidScheme: 'https'
+  },
+  android: {
+    zoomEnabled: false
+  },
+  plugins: {
+    SystemBars: {
+      initialViewportFitValueHint: 'cover'
+    }
   }
 }
 

@@ -8,7 +8,7 @@
 .board b { font-size: var(--t-fig); line-height: 1.25; display: block; white-space: nowrap; }
 .board b small { font-size: var(--t-name); }
 .board small { color: var(--mu); font-size: var(--t-sm); }
-.cal { padding: calc(14px * var(--gap)); }
+.cal { padding: calc(14px * var(--gap)); touch-action: pan-y; }
 .cwd, .cg { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; }
 .cwd div { font-size: var(--t-md); color: var(--mu); padding: 2px 9px 8px; }
 /* 没花钱的日子留一个浅格子；花了钱按多少加深蓝色 */

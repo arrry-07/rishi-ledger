@@ -8,7 +8,7 @@ import { todayISO } from '../lib/date'
 import { createDemoLedger, withoutUnchangedDemo } from './demoSeed'
 import { SCHEMA_VERSION, type FolioDB } from './schema'
 import { beforeDate, editedRule, recurringFields, type RuleEdit } from '../domain/recurring/scheduler'
-import { AI_PROFILES_KEY, API_KEYS_VAULT_KEY, isLedgerMetaKey, isSettingsMetaKey, normalizeLedger, normalizeSettingsMeta, SYNC_OPTIONS_KEY, withLegacyLists, type ApiKeysVault, type SyncOptions } from '../domain/sync/ledgerInput'
+import { AI_PROFILES_KEY, API_KEYS_VAULT_KEY, BROWSER_PREFS, isLedgerMetaKey, isSettingsMetaKey, normalizeLedger, normalizeSettingsMeta, SYNC_OPTIONS_KEY, withLegacyLists, type ApiKeysVault, type SyncOptions } from '../domain/sync/ledgerInput'
 import { mergeGoalDeposits, mergeLedgers } from '../domain/sync/mergeEngine'
 import { aiProfilesPref, applySyncedPrefsToLocal, getSyncApiKeysOption, prepareLocalSettingsForCloud, restoreSyncedAI, sealLocalApiKeys, seedLocalSettings } from '../domain/sync/settingsSync'
 import { normalizeAIConfig, type AIConfig } from '../domain/nlp/aiAdapter'
@@ -746,7 +746,7 @@ export class LedgerRepository {
   }
 
   /** 恢复时原子地检查代次和缺项，保留原时间戳，不创建撤销或触发上传。 */
-  async restoreMissingSettings(candidates: AppMetaRecord[], epoch: string, sourceEpoch?: string) {
+  async restoreMissingSettings(candidates: AppMetaRecord[], epoch: string, sourceEpoch?: string, pendingKeys?: ReadonlySet<string>) {
     return this.database.transaction('rw', this.database.meta, async () => {
       if (await this.readEpochInTx() !== epoch) return
       const table = this.database.meta
@@ -754,7 +754,18 @@ export class LedgerRepository {
       // 空库没有代次，允许从原生文件恢复。换账本后只接受本代次的镜像。
       if (sourceEpoch && epoch !== INITIAL_EPOCH && sourceEpoch !== epoch) return rows
       for (const row of candidates) {
-        if (!localSettingKeys.some(key => key === row.key) || rows.some(saved => saved.key === row.key)) continue
+        if (!localSettingKeys.some(key => key === row.key)) continue
+        const existingIdx = rows.findIndex(saved => saved.key === row.key)
+        if (existingIdx !== -1) {
+          if (pendingKeys?.has(row.key) && Object.hasOwn(BROWSER_PREFS, row.key)
+            && (sourceEpoch === epoch || (!sourceEpoch && epoch === INITIAL_EPOCH))) {
+            const existing = rows[existingIdx]
+            const flushed: AppMetaRecord = { ...row, updatedAt: nextStamp(existing.updatedAt, row.updatedAt) }
+            await table.put(flushed)
+            rows[existingIdx] = flushed
+          }
+          continue
+        }
         if (row.key === 'aiConfig') {
           const profiles = aiProfilesPref(row.value as AIConfig)
           if (!sourceEpoch && epoch !== INITIAL_EPOCH) continue
