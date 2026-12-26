@@ -8,6 +8,7 @@ const mockShare = vi.fn(async () => ({ activityType: 'com.android.documentsui' }
 const mockMinimizeApp = vi.fn(async () => undefined)
 const mockAddListener = vi.fn(async () => ({ remove: vi.fn(async () => undefined) }))
 const mockSystemBarApply = vi.fn(async () => undefined)
+const mockSetGestureExclusionRects = vi.fn(async () => undefined)
 
 vi.mock('@capacitor/core', () => ({
   Capacitor: {
@@ -15,7 +16,8 @@ vi.mock('@capacitor/core', () => ({
     getPlatform: () => mockGetPlatform()
   },
   registerPlugin: () => ({
-    apply: (...args: unknown[]) => mockSystemBarApply(...args)
+    apply: (...args: unknown[]) => mockSystemBarApply(...args),
+    setGestureExclusionRects: (...args: unknown[]) => mockSetGestureExclusionRects(...args)
   })
 }))
 vi.mock('@capacitor/filesystem', () => ({
@@ -41,6 +43,7 @@ import {
   isNativeAndroid,
   resolveAndroidSystemBarTheme,
   sanitizeExportFilename,
+  syncAndroidGestureExclusionRects,
   syncAndroidSystemBars
 } from '../src/lib/nativeAndroid'
 
@@ -52,6 +55,7 @@ afterEach(() => {
   mockMinimizeApp.mockClear()
   mockAddListener.mockClear()
   mockSystemBarApply.mockClear()
+  mockSetGestureExclusionRects.mockClear()
   vi.unstubAllGlobals()
 })
 
@@ -273,8 +277,82 @@ describe('nativeAndroid', () => {
     expect(mainActivity).toContain('setTextZoom(100)')
     expect(mainActivity).toContain('View.OVER_SCROLL_NEVER')
     expect(mainActivity).toContain('Color.parseColor("#faf7f2")')
+    expect(mainActivity).toContain('purgeLegacyServiceWorkerCache')
+    expect(mainActivity).toContain('WindowInsetsCompat.Type.ime()')
+    expect(mainActivity).toContain('setSystemGestureExclusionRects')
+    expect(mainActivity).toContain('scheduleSystemBarsReapply')
 
     const manifest = read('android/app/src/main/AndroidManifest.xml')
     expect(manifest).toMatch(/android:configChanges="[^"]*\bfontScale\b/)
+
+    const viteConfig = read('vite.config.ts')
+    expect(viteConfig).toContain('injectRegister: false')
+    const mainEntry = read('src/main.tsx')
+    expect(mainEntry).toContain('isNativeAndroid()')
+    expect(mainEntry).toContain("navigator.serviceWorker.register('/sw.js'")
+  })
+
+  it('抽屉遮罩压暗状态栏且不持久化临时暗色，关闭后恢复，局部手势排除区仅原生生效', async () => {
+    await syncAndroidGestureExclusionRects([{ left: 330, top: 680, right: 382, bottom: 732 }])
+    expect(mockSetGestureExclusionRects).not.toHaveBeenCalled()
+
+    mockIsNativePlatform.mockReturnValue(true)
+    mockGetPlatform.mockReturnValue('android')
+    await syncAndroidGestureExclusionRects([{ left: 330, top: 680, right: 382, bottom: 732 }])
+    expect(mockSetGestureExclusionRects).toHaveBeenCalledWith({
+      rects: [{ left: 330, top: 680, right: 382, bottom: 732 }]
+    })
+
+    const root = { dataset: {} as Record<string, string>, style: { setProperty: vi.fn(), removeProperty: vi.fn() } }
+    const metas = new Map<string, { setAttribute: ReturnType<typeof vi.fn> }>([
+      ['meta[name="color-scheme"]', { setAttribute: vi.fn() }],
+      ['meta[name="theme-color"]', { setAttribute: vi.fn() }]
+    ])
+    vi.stubGlobal('document', {
+      documentElement: root,
+      querySelector: (sel: string) => metas.get(sel) ?? null
+    })
+    vi.stubGlobal('getComputedStyle', () => ({ getPropertyValue: (name: string) => name === '--bg' ? '#faf7f2' : '' }))
+    vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() }))
+
+    const { applySavedLook, pushAndroidBarScrim } = await import('../src/lib/look')
+    applySavedLook()
+    expect(mockSystemBarApply).toHaveBeenLastCalledWith({
+      statusBarColor: '#faf7f2',
+      navigationBarColor: '#faf7f2',
+      dark: false
+    })
+
+    const releaseDrawer = pushAndroidBarScrim(0.34, false)
+    expect(mockSystemBarApply).toHaveBeenLastCalledWith({
+      statusBarColor: '#a5a3a0',
+      navigationBarColor: '#faf7f2',
+      dark: false,
+      persist: false
+    })
+
+    const releaseLightbox = pushAndroidBarScrim(0.9, true)
+    expect(mockSystemBarApply).toHaveBeenLastCalledWith({
+      statusBarColor: '#191918',
+      navigationBarColor: '#191918',
+      dark: true,
+      persist: false
+    })
+
+    releaseLightbox()
+    expect(mockSystemBarApply).toHaveBeenLastCalledWith({
+      statusBarColor: '#a5a3a0',
+      navigationBarColor: '#faf7f2',
+      dark: false,
+      persist: false
+    })
+
+    releaseDrawer()
+    expect(mockSystemBarApply).toHaveBeenLastCalledWith({
+      statusBarColor: '#faf7f2',
+      navigationBarColor: '#faf7f2',
+      dark: false,
+      persist: false
+    })
   })
 })

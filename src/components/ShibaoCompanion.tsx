@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
 import { useApp } from '../app-context'
 import { triggerFeedback } from '../lib/feedback'
+import { syncAndroidGestureExclusionRects } from '../lib/nativeAndroid'
 import {
   deriveShibao,
   initialShibaoState,
@@ -204,6 +205,7 @@ export function ShibaoCompanion({ snapshot }: { snapshot: ShibaoSnapshot }) {
   const [state, setState] = useState<ShibaoState>(initialShibaoState)
   const [bubbleOpen, setBubbleOpen] = useState(false)
   const [pos, setPos] = useState<{ x: number; y: number } | null>(null)
+  const [avoidTop, setAvoidTop] = useState<number | null>(null)
   const [dockSide, setDockSide] = useState<'left' | 'right'>('right')
   const stageRef = useRef<HTMLDivElement>(null)
   const avatarRef = useRef<HTMLButtonElement>(null)
@@ -334,6 +336,107 @@ export function ShibaoCompanion({ snapshot }: { snapshot: ShibaoSnapshot }) {
     }
   }, [clearBubbleTimer, stopSprings])
 
+  // 默认未手动拖动时，若右下角停靠位与「最近七天」图表重叠，则自动停在图表卡片上方留白处
+  useEffect(() => {
+    if (!derived.visible || pos !== null) {
+      setAvoidTop(null)
+      return
+    }
+    let raf = 0
+    const compute = () => {
+      raf = 0
+      if (posRef.current !== null || window.innerWidth > 860 || document.documentElement.hasAttribute('data-kb-open')) {
+        setAvoidTop(null)
+        return
+      }
+      const wk = document.querySelector<HTMLElement>('.wk')
+      if (!wk) {
+        setAvoidTop(null)
+        return
+      }
+      const b = safeBounds()
+      const defaultTop = b.maxY
+      const defaultBottom = defaultTop + AVATAR_SIZE
+      const wkRect = wk.getBoundingClientRect()
+      const overlapsChart = wkRect.height > 0 && defaultBottom > wkRect.top - 4 && defaultTop < wkRect.bottom + 4
+      if (!overlapsChart) {
+        setAvoidTop(null)
+        return
+      }
+      const card = wk.closest<HTMLElement>('.card') ?? wk
+      const cardRect = card.getBoundingClientRect()
+      const above = Math.floor(cardRect.top) - AVATAR_SIZE - 8
+      const below = Math.ceil(cardRect.bottom) + 8
+      let next: number | null = null
+      if (above >= b.minY) next = clamp(above, b.minY, b.maxY)
+      else if (below <= b.maxY) next = clamp(below, b.minY, b.maxY)
+      setAvoidTop((prev) => {
+        if (prev === next) return prev
+        if (prev !== null && next !== null && Math.abs(prev - next) < 2) return prev
+        return next
+      })
+    }
+    const schedule = () => {
+      if (!raf) raf = requestAnimationFrame(compute)
+    }
+    schedule()
+    window.addEventListener('scroll', schedule, { passive: true })
+    window.addEventListener('resize', schedule)
+    window.addEventListener('hashchange', schedule)
+    window.addEventListener('rishi-kb-change', schedule)
+    const main = document.querySelector('main')
+    const observer = main && typeof ResizeObserver !== 'undefined' ? new ResizeObserver(schedule) : null
+    if (main && observer) observer.observe(main)
+    return () => {
+      if (raf) cancelAnimationFrame(raf)
+      window.removeEventListener('scroll', schedule)
+      window.removeEventListener('resize', schedule)
+      window.removeEventListener('hashchange', schedule)
+      window.removeEventListener('rishi-kb-change', schedule)
+      observer?.disconnect()
+    }
+  }, [derived.visible, pos, snapshot])
+
+  // 仅对 44dp 拾宝按钮声明 Android 系统手势排除区，让右边缘竖向拖动不被系统返回劫持
+  useEffect(() => {
+    if (!derived.visible) {
+      void syncAndroidGestureExclusionRects([])
+      return
+    }
+    let raf = 0
+    const syncRect = () => {
+      raf = 0
+      if (document.documentElement.hasAttribute('data-kb-open')) {
+        void syncAndroidGestureExclusionRects([])
+        return
+      }
+      const rect = avatarRef.current?.getBoundingClientRect()
+      if (!rect || rect.width <= 0 || rect.height <= 0) {
+        void syncAndroidGestureExclusionRects([])
+        return
+      }
+      const pad = 4
+      void syncAndroidGestureExclusionRects([{
+        left: Math.max(0, Math.floor(rect.left - pad)),
+        top: Math.max(0, Math.floor(rect.top - pad)),
+        right: Math.min(window.innerWidth, Math.ceil(rect.right + pad)),
+        bottom: Math.min(window.innerHeight, Math.ceil(rect.bottom + pad))
+      }])
+    }
+    const schedule = () => {
+      if (!raf) raf = requestAnimationFrame(syncRect)
+    }
+    schedule()
+    window.addEventListener('resize', schedule)
+    window.addEventListener('rishi-kb-change', schedule)
+    return () => {
+      if (raf) cancelAnimationFrame(raf)
+      window.removeEventListener('resize', schedule)
+      window.removeEventListener('rishi-kb-change', schedule)
+      void syncAndroidGestureExclusionRects([])
+    }
+  }, [derived.visible, pos, avoidTop, dockSide])
+
   const applyPos = (next: { x: number; y: number }) => {
     posRef.current = next
     setPos(next)
@@ -387,7 +490,7 @@ export function ShibaoCompanion({ snapshot }: { snapshot: ShibaoSnapshot }) {
       drag.maxAbsDx = Math.max(drag.maxAbsDx, Math.abs(dx))
       if (drag.edgeBlocked) {
         // 边缘返回区内仍拦截横向滑动，但允许明确的竖向拖动挪动拾宝
-        const clearVertical = Math.abs(dy) >= 14 && Math.abs(dy) > Math.abs(dx) * 1.5 && drag.maxAbsDx < 12
+        const clearVertical = Math.abs(dy) >= 12 && Math.abs(dy) > Math.abs(dx) * 1.4 && drag.maxAbsDx < 18
         if (!clearVertical) return
         drag.grabbed = true
         if (!shibaoPrefs.quiet) openBubble(false)
@@ -493,7 +596,9 @@ export function ShibaoCompanion({ snapshot }: { snapshot: ShibaoSnapshot }) {
         top: `${pos.y}px`,
         bottom: 'auto'
       }
-    : undefined
+    : avoidTop !== null
+      ? { top: `${avoidTop}px`, bottom: 'auto' }
+      : undefined
 
   return (
     <aside

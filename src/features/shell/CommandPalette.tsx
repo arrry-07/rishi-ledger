@@ -6,7 +6,7 @@ import { useLayer } from '../../components/ui'
 import { transactionNetCents } from '../../domain/money'
 import { dayLabel, todayISO } from '../../lib/date'
 import { qty, signed } from '../../lib/format'
-import { SKINS } from '../../lib/look'
+import { pushAndroidBarScrim, SKINS } from '../../lib/look'
 import { SECTIONS, statusOf, type SectionId } from '../settings/sections'
 
 interface Item { group: string; text: string; hint?: string; key?: string; run: () => void; search?: string }
@@ -97,6 +97,7 @@ export function CommandPalette({ onClose, write, undo }: { undo: () => void; onC
   })
   const backdrop = useRef<HTMLDivElement>(null)
   useExit(backdrop)
+  useEffect(() => pushAndroidBarScrim(0.3, true), [])
   useEffect(() => { list.current?.querySelector('.sel')?.scrollIntoView({ block: 'nearest' }) }, [at])
   return <div ref={backdrop} className="pal" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose() }}>
     <div ref={ref} className="palb" role="dialog" aria-modal="true" aria-label="搜索和命令" tabIndex={-1}>

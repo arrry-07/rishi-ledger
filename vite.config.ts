@@ -30,7 +30,7 @@ export default defineConfig({
         handler: () => [{
           tag: 'script', attrs: { type: 'module' },
           children: `
-            if ('serviceWorker' in navigator && !navigator.serviceWorker.controller) {
+            if (!window.Capacitor?.isNativePlatform?.() && 'serviceWorker' in navigator && !navigator.serviceWorker.controller) {
               navigator.serviceWorker.ready.then(registration => {
                 // 初始加载页的 fonts.ready 可能早于账本渲染。补发已经完成和后续完成的字体请求。
                 const observer = new PerformanceObserver(list => {
@@ -49,6 +49,7 @@ export default defineConfig({
     },
     VitePWA({
       registerType: 'autoUpdate',
+      injectRegister: false,
       includeAssets: ['icons/rishi.svg', 'icons/apple-touch-icon.png'],
       manifest: {
         name: '日拾',
@@ -67,6 +68,8 @@ export default defineConfig({
         ]
       },
       workbox: {
+        skipWaiting: true,
+        clientsClaim: true,
         globIgnores: ['vendor/pdf-engine/**'],
         navigateFallbackDenylist: [/^\/(?:api|local-api)(?:[/?]|$)/],
         runtimeCaching: [{

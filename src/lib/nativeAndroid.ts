@@ -10,10 +10,19 @@ export interface AndroidSystemBarTheme {
   statusBarColor: string
   navigationBarColor: string
   dark: boolean
+  persist?: boolean
+}
+
+export interface AndroidGestureRect {
+  left: number
+  top: number
+  right: number
+  bottom: number
 }
 
 interface SystemBarThemePlugin {
   apply(options: AndroidSystemBarTheme): Promise<void>
+  setGestureExclusionRects(options: { rects: AndroidGestureRect[] }): Promise<void>
 }
 
 const SystemBarTheme = registerPlugin<SystemBarThemePlugin>('SystemBarTheme')
@@ -36,26 +45,38 @@ function normalizeHexColor(value: string | undefined, fallback: string): string 
 export function resolveAndroidSystemBarTheme(
   skin: ResolvedSkin,
   bgColor?: string,
-  surfaceColor?: string
+  surfaceColor?: string,
+  options?: { persist?: boolean; dark?: boolean }
 ): AndroidSystemBarTheme {
   const fallback = DEFAULT_BAR_THEMES[skin]
-  return {
+  const theme: AndroidSystemBarTheme = {
     statusBarColor: normalizeHexColor(bgColor, fallback.statusBarColor),
     navigationBarColor: normalizeHexColor(surfaceColor, fallback.navigationBarColor),
-    dark: skin === 'night'
+    dark: options?.dark ?? (skin === 'night')
   }
+  if (options?.persist === false) theme.persist = false
+  return theme
 }
 
 /** 同步安卓状态栏与底部导航条配色及亮/暗图标样式；网页端直接跳过。 */
 export function syncAndroidSystemBars(
   skin: ResolvedSkin,
   bgColor?: string,
-  surfaceColor?: string
+  surfaceColor?: string,
+  options?: { persist?: boolean; dark?: boolean }
 ): Promise<void> {
   if (!isNativeAndroid()) return Promise.resolve()
-  const theme = resolveAndroidSystemBarTheme(skin, bgColor, surfaceColor)
+  const theme = resolveAndroidSystemBarTheme(skin, bgColor, surfaceColor, options)
   return SystemBarTheme.apply(theme).catch((error) => {
     console.warn('[rishi] syncAndroidSystemBars failed', error)
+  })
+}
+
+/** 仅对局部可拖拽控件（如 44dp 拾宝按钮）声明 Android 系统边缘返回排除区；网页端直接跳过。 */
+export function syncAndroidGestureExclusionRects(rects: AndroidGestureRect[]): Promise<void> {
+  if (!isNativeAndroid()) return Promise.resolve()
+  return SystemBarTheme.setGestureExclusionRects({ rects }).catch((error) => {
+    console.warn('[rishi] syncAndroidGestureExclusionRects failed', error)
   })
 }
 

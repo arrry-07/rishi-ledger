@@ -372,9 +372,9 @@ body:has([aria-modal='true'], .review) .toast:not(:has(button)) { display: none;
     --t-big: 1.78rem;
   }
   html { font-size: calc(13.5px * var(--fs)); }
-  .app, .app.slim { padding: 0 12px calc(124px + var(--sab)); }
+  .app, .app.slim { padding: 0 12px calc(136px + var(--sab)); }
   .shibao-stage { right: 12px; bottom: calc(78px + var(--sab)); gap: 6px; }
-  .shibao-bubble { max-width: min(236px, calc(100vw - 74px)); padding: 5px 5px 5px 10px; gap: 5px; }
+  .shibao-bubble { max-width: min(228px, calc(100vw - 74px)); padding: 5px 5px 5px 10px; gap: 5px; }
   .top { min-height: 44px; margin: 0 -12px 4px; padding: var(--sat) 6px 0 12px; }
   .top .brand { font-size: var(--t-h2); gap: 7px; }
   .top .brand .logo { width: 22px; height: 22px; }
@@ -441,9 +441,12 @@ body:has([aria-modal='true'], .review) .toast:not(:has(button)) { display: none;
 @media (max-width: 860px) {
   :root[data-kb-open] .tab,
   :root[data-kb-open] .tab-fade,
-  :root[data-kb-open] .shibao-stage { display: none; }
+  :root[data-kb-open] .shibao-stage { display: none !important; }
   :root[data-kb-open] .app,
   :root[data-kb-open] .app.slim { padding-bottom: calc(20px + var(--sab)); }
+}
+@media (max-width: 600px) {
+  :root[data-kb-open] :is(.drw, .drw-out):not(:has(.footbar)) { padding-bottom: 12px; }
 }
 @supports (background: color-mix(in oklab, #000 50%, #fff)) {
   ::selection { background: color-mix(in oklab, var(--ac) 26%, var(--sf)); }
