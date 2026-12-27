@@ -414,10 +414,12 @@ describe('Cloudflare Worker /api/ledger', () => {
     expect((await handleRequest(apiRequest('GET', undefined, { token: TOKEN_A }), env)).status).toBe(404)
   })
 
-  it('拒绝拼接的 Bearer 和空白开启口令配置', async () => {
+  it('拒绝拼接的 Bearer 和空白开启口令配置，并兼容含尾随换行的 SETUP_CODE', async () => {
     expect.soft((await handleRequest(apiRequest('GET', undefined, { authHeader: 'Bearer abc,def' }), env)).status).toBe(401)
     const req = apiRequest('PUT', undefined, { token: TOKEN_A, ifNoneMatch: '*', setupCode: SETUP_CODE, body: 'a' })
     expect((await handleRequest(req, { ...env, SETUP_CODE: '  ' })).status).toBe(503)
+    const reqTrim = apiRequest('PUT', undefined, { token: TOKEN_A, ifNoneMatch: '*', setupCode: SETUP_CODE, body: 'a' })
+    expect((await handleRequest(reqTrim, { ...env, SETUP_CODE: ` ${SETUP_CODE}\r\n` })).status).toBe(201)
   })
 
   it('API 根路径也不能落到静态站，无 Origin 的 HEAD 和 OPTIONS 仍返回 405', async () => {

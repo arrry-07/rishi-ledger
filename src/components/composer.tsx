@@ -68,7 +68,7 @@ export function AIProfileSelect({ id, config, label = '当前 API 配置', class
       {!value && <option value="">未选择配置（本地规则）</option>}
       {normalized.profiles.map((profile) => <option key={profile.id} value={profile.id}>{aiProfileOptionLabel(profile)}</option>)}
     </select>
-    <span className="ai-sel-arrow" aria-hidden="true"><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M4 6l4 4 4-4" /></svg></span>
+    <span className="ai-sel-arrow" aria-hidden="true"><Icon name="down" small /></span>
   </span>
 }
 
@@ -423,10 +423,10 @@ export function ComposerCard({ c, bare, placeholder }: { c: Composer; bare?: boo
   }
   const sends = c.canRead && !manual && !listed && !c.busy && c.live !== null
   return <section className={`say composer ${bare ? 'bare' : 'card'}`} aria-label="记一笔" inert={c.saving} onKeyDown={onKey}>
-    <div className="api-strip">
+    {!manual && <div className="api-strip">
       <span className="mu xs">接口</span>
       <AIProfileSelect config={c.config} label="记账栏 API 配置" disabled={c.busy || c.reading || c.saving} onChange={(id) => void c.switchProfile(id)} />
-    </div>
+    </div>}
     {manual ? <Manual c={c} bare={bare} amountError={manualError} amountErrorId={amountErrId} /> : <div className="paper"><Mirror text={c.input || placeholder} highlight={Boolean(c.input)} /><textarea id={id} data-autofocus aria-label="写一段话" rows={2} value={c.input} onChange={(event) => c.setInput(event.target.value)} placeholder={placeholder} /></div>}
     <Photos c={c} />
     {(c.busy || c.reading) && <div className="hintline ai-busy" role="status"><span className="ai-track" aria-hidden="true"><i /></span><span>{c.reading ? '正在读图片，要等一会儿' : '正在识别'}</span><Button small onClick={c.cancel}>取消识别</Button>{c.live && <Button small onClick={() => void c.recognize(true)}>先用本地结果</Button>}</div>}

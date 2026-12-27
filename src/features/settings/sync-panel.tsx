@@ -1,12 +1,15 @@
 import { useEffect, useState } from 'react'
 import { useApp } from '../../app-context'
-import { Button, Card, FootBar, Pick, Row } from '../../components/kit'
+import { Icon } from '../../components/icons'
+import { Button, Card, FootBar, Pick, Row, submit } from '../../components/kit'
 import { ConfirmDrawer, Drawer } from '../../components/ui'
 import { invalidateLocalDrafts } from '../../components/useLocalDraft'
 import { LedgerRuleError, snapshotEpoch, undoStack } from '../../db/repository'
+import { lockChannel } from '../../domain/security/pinLock'
 import { account as accountClient } from '../../domain/sync/account'
 import { cloudSync } from '../../domain/sync/cloudSync'
 import { getSyncApiKeysOption, setSyncApiKeysOption } from '../../domain/sync/settingsSync'
+import { AutoBookkeeping } from '../../lib/autoBookkeepingNative'
 import { dayLabel, toISO } from '../../lib/date'
 import { AccountEntry, AccountSetup, ChoiceCard, CodeShare, exclusive, RecoveryStep, resetAccountFlow, useAccount, type AccountFlow } from './account-panel'
 import { Camera, reason, saveZip } from './shared'
@@ -43,45 +46,75 @@ function CodeWay({ busy, onStart }: { busy: boolean; onStart: () => void }) {
   const [joinCode, setJoinCode] = useState('')
   const [scanOpen, setScanOpen] = useState(false)
   const [message, setMessage] = useState('')
+  const [submitting, setSubmitting] = useState<'' | 'new' | 'join'>('')
+  const [resetting, setResetting] = useState(false)
 
   const enableNew = () => exclusive('code', async () => {
+    setSubmitting('new')
     setMessage('')
     onStart()
-    const next = await cloudSync.enableNew(setupCode)
-    if (next.enabled) {
-      setSetupCode('')
-      await refresh()
-      toast('云同步已开启，请妥善保存同步码')
+    try {
+      const next = await cloudSync.enableNew(setupCode)
+      if (next.enabled) {
+        setSetupCode('')
+        await refresh()
+        toast('云同步已开启，请妥善保存同步码')
+      }
+    } finally {
+      setSubmitting('')
     }
   })
 
   const connectExisting = () => exclusive('code', async () => {
+    setSubmitting('join')
     setMessage('')
     onStart()
-    const next = await cloudSync.connectExisting(joinCode)
-    if (next.enabled) {
-      setJoinCode('')
-      await refresh()
-      toast('已接入云端账本并完成同步')
+    try {
+      const next = await cloudSync.connectExisting(joinCode)
+      if (next.enabled) {
+        setJoinCode('')
+        await refresh()
+        toast('已接入云端账本并完成同步')
+      }
+    } finally {
+      setSubmitting('')
     }
   })
 
+  const resetCorrupt = async () => {
+    setResetting(true)
+    try {
+      await cloudSync.resetCorruptConnection()
+      resetAccountFlow()
+      await refresh()
+      toast('已重置本机异常同步配置，可重新登录')
+    } finally {
+      setResetting(false)
+    }
+  }
+
+  const corruptStored = !syncState.enabled && syncState.phase === 'error' && !syncState.syncCode && Boolean(syncState.error)
   const notes = <>
     {syncState.error && <p className="msg bad" role="alert">{syncState.error}</p>}
+    {corruptStored && <div className="do-row"><Button disabled={busy || resetting} onClick={() => void resetCorrupt()}>{resetting ? '重置中…' : '重置本机同步配置'}</Button></div>}
     {message && <p className="msg" role="status">{message}</p>}
   </>
   return <>
     <details className="codeway" open={open} onToggle={(event) => setOpen(event.currentTarget.open)}>
-      <summary>用同步码</summary>
-      <Card><Pick name="sync-way" label="开启方式" value={tab} options={[['new', '这是第一台设备', '会生成一串同步码，记得抄下来。丢了就解不开云端那份，只能从还有数据的设备重新建立。'], ['join', '另一台已经开了', '把那边的同步码填进来。']]} onChange={(value) => { setTab(value); setMessage('') }} /></Card>
+      <summary><span>用同步码</span><Icon name="down" small /></summary>
+      <Card><Pick name="sync-way" label="开启方式" value={tab} options={[['new', '这是第一台设备', '会生成一串同步码，记得抄下来。丢了就解不开云端那份，只能从还有数据的设备重新建立。'], ['join', '另一台已经开了', '把那边的同步码填进来。']]} onChange={(value) => { if (busy) return; setTab(value); setMessage('') }} /></Card>
       {tab === 'new' ? <Card>
-        <Row wide title="开启口令" hint="防止别人占用你的额度" htmlFor="cloud-setup"><input id="cloud-setup" type="password" autoComplete="off" placeholder="部署网站时设的口令" value={setupCode} onChange={(event) => setSetupCode(event.target.value)} /></Row>
-        <div className="do-row"><Button kind="pri" disabled={busy || !setupCode.trim()} onClick={() => void enableNew()}>生成同步码并开启</Button></div>
-        {notes}
+        <form onSubmit={submit(enableNew)}>
+          <Row wide title="开启口令" hint="防止别人占用你的额度" htmlFor="cloud-setup"><input id="cloud-setup" type="password" autoComplete="off" disabled={busy} placeholder="部署网站时设的口令" value={setupCode} onChange={(event) => setSetupCode(event.target.value)} /></Row>
+          <div className="do-row"><Button kind="pri" type="submit" disabled={busy || !setupCode.trim()} aria-busy={submitting === 'new'}>{submitting === 'new' ? '开启中…' : '生成同步码并开启'}</Button></div>
+          {notes}
+        </form>
       </Card> : <Card>
-        <Row wide title="同步码" htmlFor="cloud-code-in"><input id="cloud-code-in" type="password" autoComplete="off" placeholder="粘贴另一台的同步码" value={joinCode} onChange={(event) => setJoinCode(event.target.value)} /><Button onClick={() => setScanOpen(true)}>相机扫码</Button></Row>
-        <div className="do-row"><Button kind="pri" disabled={busy || !joinCode.trim()} onClick={() => void connectExisting()}>连接并同步</Button></div>
-        {notes}
+        <form onSubmit={submit(connectExisting)}>
+          <Row wide title="同步码" htmlFor="cloud-code-in"><input id="cloud-code-in" type="password" autoComplete="off" disabled={busy} placeholder="粘贴另一台的同步码" value={joinCode} onChange={(event) => setJoinCode(event.target.value)} /><Button disabled={busy} onClick={() => setScanOpen(true)}>相机扫码</Button></Row>
+          <div className="do-row"><Button kind="pri" type="submit" disabled={busy || !joinCode.trim()} aria-busy={submitting === 'join'}>{submitting === 'join' ? '连接中…' : '连接并同步'}</Button></div>
+          {notes}
+        </form>
       </Card>}
     </details>
     {/* 放在折叠外面：折叠内容自带裁剪，弹层放里面会被关在框里 */}
@@ -184,10 +217,14 @@ function Synced({ flow }: { flow: AccountFlow }) {
         resetAccountFlow()
         invalidateLocalDrafts()
         undoStack.clear()
+        void AutoBookkeeping.drainPending().catch(() => {})
+        lockChannel?.postMessage('wipe')
+        window.dispatchEvent(new Event('rishi-local-wiped'))
         await refresh()
         toast(none ? '已断开并清除本机全部数据' : '已退出并清除本机全部数据')
       } else {
         await accountClient.logout()
+        resetAccountFlow()
         flow.clear()
         await refresh()
         toast(none ? '已断开同步，本地和云端数据都保留' : '已退出，这台的账目保留')
@@ -228,7 +265,7 @@ function Synced({ flow }: { flow: AccountFlow }) {
     setMessage('')
     try {
       const next = await cloudSync.deleteCloudAndDisconnect()
-      if (!next.enabled) { flow.clear(); toast(none ? '云端账本已删除，已断开同步' : '云端账本已删除，已退出') }
+      if (!next.enabled) { resetAccountFlow(); flow.clear(); toast(none ? '云端账本已删除，已断开同步' : '云端账本已删除，已退出') }
     } finally {
       setBusy(false)
     }

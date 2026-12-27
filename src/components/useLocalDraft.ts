@@ -23,10 +23,56 @@ export interface LocalDraftOptions {
   onConflict?: () => void
 }
 
+const DRAFT_PENDING_PREFIX = 'rishi-draft-pending-v1:'
+
+function hasBlob(value: unknown): boolean {
+  if (value instanceof Blob) return true
+  if (Array.isArray(value)) return value.some(hasBlob)
+  if (value && typeof value === 'object' && value.constructor === Object) return Object.values(value).some(hasBlob)
+  return false
+}
+
+function writePendingDraft<T>(key: string, epoch: string, value: T): void {
+  try {
+    if (typeof sessionStorage === 'undefined' || hasBlob(value)) return
+    sessionStorage.setItem(DRAFT_PENDING_PREFIX + key, JSON.stringify({ epoch, value }))
+  } catch { /* 存储不可用时仅走 IndexedDB */ }
+}
+
+function readPendingDraft<T>(key: string, expectedEpoch: string): T | undefined {
+  try {
+    if (typeof sessionStorage === 'undefined') return undefined
+    const raw = sessionStorage.getItem(DRAFT_PENDING_PREFIX + key)
+    if (!raw) return undefined
+    const parsed = JSON.parse(raw) as { epoch?: string; value?: T } | null
+    if (!parsed || parsed.epoch !== expectedEpoch || parsed.value === undefined) return undefined
+    return parsed.value
+  } catch {
+    return undefined
+  }
+}
+
+function clearPendingDraft(key: string): void {
+  try { sessionStorage?.removeItem(DRAFT_PENDING_PREFIX + key) } catch { /* 忽略 */ }
+}
+
+function clearAllPendingDrafts(): void {
+  try {
+    if (typeof sessionStorage === 'undefined') return
+    const toRemove: string[] = []
+    for (let i = 0; i < sessionStorage.length; i += 1) {
+      const k = sessionStorage.key(i)
+      if (k?.startsWith(DRAFT_PENDING_PREFIX)) toRemove.push(k)
+    }
+    for (const k of toRemove) sessionStorage.removeItem(k)
+  } catch { /* 忽略 */ }
+}
+
 let draftWipeEpoch = 0
 /** 忘 PIN 清本机时递增代次，阻断清空前在途的图片压缩、语音或慢读回调写回草稿表。 */
 export function invalidateLocalDrafts(): void {
   draftWipeEpoch++
+  clearAllPendingDrafts()
 }
 
 /** 按编辑入口和日期切换草稿。读取与本机归属代次在同事务产生，避免跨账本写入或清除。 */
@@ -100,12 +146,25 @@ export function useLocalDraft<T extends object>(key: string, initial: T, options
           return
         }
         current.ownerEpoch = epoch
+        const recovered = readPendingDraft<T>(key, epoch)
+        const resolved = recovered !== undefined ? recovered : next
         if (current.version === startVersion) {
           current.version++
-          if (next !== undefined) {
-            current.value = next
-            setValue(next)
+          if (resolved !== undefined) {
+            current.value = resolved
+            setValue(resolved)
             setDirty(true)
+            if (recovered !== undefined) {
+              const flushVersion = current.version
+              void enqueue(async () => {
+                if (current.version !== flushVersion || current.generation !== startGeneration || current.wipeEpoch !== draftWipeEpoch || current.ownerEpoch !== epoch) return
+                try {
+                  const ok = await repository.saveDraft(key, recovered, epoch)
+                  if (ok) clearPendingDraft(key)
+                  else { clearPendingDraft(key); await handleConflict(epoch) }
+                } catch { /* 保留暂存待下次恢复 */ }
+              })
+            }
           } else {
             current.value = current.initial
             setValue(current.initial)
@@ -138,6 +197,7 @@ export function useLocalDraft<T extends object>(key: string, initial: T, options
   }
 
   const handleConflict = async (staleEpoch: string, notify = true): Promise<void> => {
+    clearPendingDraft(key)
     if (current.wipeEpoch !== draftWipeEpoch || current.ownerEpoch !== staleEpoch) return
     current.ownerEpoch = null
     current.loading = false
@@ -173,6 +233,7 @@ export function useLocalDraft<T extends object>(key: string, initial: T, options
 
   // 入账事务已同步写回剩余内容，此处只更新界面。
   const reset = (remaining?: T) => {
+    clearPendingDraft(key)
     current.generation++
     current.version++
     current.value = remaining ?? current.initial
@@ -280,6 +341,7 @@ export function useLocalDraft<T extends object>(key: string, initial: T, options
     current.value = next
     if (current.active) { setValue(next); setDirty(true) }
     if (!writeEpoch) return
+    writePendingDraft(key, writeEpoch, next)
     // 在事件内排队写入，关闭抽屉后也能完成，且不乱序覆盖快速清空。
     void enqueue(async () => {
       if (current.version !== writeVersion || current.generation !== writeGeneration || current.wipeEpoch !== draftWipeEpoch || current.wipeEpoch !== writeWipe || current.ownerEpoch !== writeEpoch) {
@@ -287,7 +349,12 @@ export function useLocalDraft<T extends object>(key: string, initial: T, options
       }
       try {
         const ok = await repository.saveDraft(key, next, writeEpoch)
-        if (!ok) await handleConflict(writeEpoch)
+        if (ok) {
+          if (current.version === writeVersion) clearPendingDraft(key)
+        } else {
+          clearPendingDraft(key)
+          await handleConflict(writeEpoch)
+        }
       } catch {
         if (current.wipeEpoch === draftWipeEpoch) toast('草稿未能保存，请检查本机存储空间')
       }

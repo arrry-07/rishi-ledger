@@ -171,7 +171,10 @@ function Report({ month, period, setPeriod }: { month: string; period: ReportPer
       toast(annual ? '年度 Markdown 已复制' : 'Markdown 已复制')
     } catch { toast('浏览器不让复制，换成导出图片试试') }
   }
+  const [exporting, setExporting] = useState(false)
   const poster = async () => {
+    if (exporting) return
+    setExporting(true)
     try {
       const sample = `日拾${full.closing}${full.topCategories.map((item) => item.name).join('')}${full.highlights.map((item) => item.title).join('')}支出落在这些地方值得记住这一段的净结余年度报告储蓄率月度收支最高主要支出分类最大五笔值得的花费无消费天数有意义的事`
       // 海报改用常规文楷，不再载入粗体 CSS。数字字体带视觉尺寸且另起名字，导出时才载入，不顶替界面上的
@@ -188,13 +191,14 @@ function Report({ month, period, setPeriod }: { month: string; period: ReportPer
       // 断网时字体可能下载不到，图照样导出
       toast(fonts.some((item) => item.status === 'rejected') ? '图片已导出，有的字体没下载下来，用了系统字体' : (annual ? '年度海报已导出' : '图片已导出'))
     } catch (error) { toast(error instanceof Error ? error.message : '图片没有导出来') }
+    finally { setExporting(false) }
   }
   return <section className={`card wide rpt${isYear ? ' is-year' : ''}`}>
     <div className="rpt-head">
       <div><h2>{isYear ? `${year} 年，装订成一页` : `${period === 'week' ? '这七天' : `${Number(month.slice(5))}月`}，装订成一页`}</h2><p className="mu sm">{isYear ? `${year}-01-01 到 ${year}-12-31` : `${dayLabel(from)}到${dayLabel(to)}`}，{qty(report.transactionCount, '笔账')}，{qty(report.highlights.length, '件有意义的事')}</p><p className="quote">{closing}</p></div>
       <div>
         <div className="ctl" style={{ marginBottom: 10 }}><Seg label="报告范围" value={period} options={[['week', '近 7 天'], ['month', current ? '本月' : '整月'], ['year', '年度']]} onChange={setPeriod} /><Seg label="图片底色" value={theme} options={[['paper', '浅色'], ['charcoal', '深色']]} onChange={setTheme} /></div>
-        <div className="ctl"><Button kind="ghost" disabled={busy} onClick={() => void polish()}>{busy ? '正在润色' : '润色结语'}</Button><Button kind="ghost" onClick={() => void copy()}>复制 Markdown</Button><Button kind="pri" onClick={() => void poster()}>{isYear ? '导出年度海报' : '导出图片'}</Button></div>
+        <div className="ctl"><Button kind="ghost" disabled={busy} onClick={() => void polish()}>{busy ? '正在润色' : '润色结语'}</Button><Button kind="ghost" onClick={() => void copy()}>复制 Markdown</Button><Button kind="pri" disabled={exporting} aria-busy={exporting} onClick={() => void poster()}>{exporting ? '正在导出…' : (isYear ? '导出年度海报' : '导出图片')}</Button></div>
       </div>
     </div>
     {annual && <AnnualDetail report={annual} />}
@@ -223,9 +227,11 @@ export function InsightsPage({ month, setMonth }: { month: string; setMonth: (mo
   if (items.filter((item) => item.type !== 'transfer').length === 0) {
     return <div className="view" ref={page}>
       <PageHead sub={monthLabel(month)} title="这个月还没有支出">{stepper}</PageHead>
-      <Card><Empty title="这个月还没有支出"><p style={{ marginTop: 14 }}><Button kind="pri" onClick={() => go('today', 'cin')}>去记一笔</Button></p></Empty></Card>
-      <Card title="近六个月的收入和支出"><MonthsChart data={months} current={month} /></Card>
-      <div style={{ marginTop: 'calc(14px * var(--gap))' }}><Report month={month} period={period} setPeriod={setPeriod} /></div>
+      <div className="sg">
+        <Card className="wide"><Empty title="这个月还没有支出"><p style={{ marginTop: 14 }}><Button kind="pri" onClick={() => go('today', 'cin')}>去记一笔</Button></p></Empty></Card>
+        <Card className="wide" title="近六个月的收入和支出"><MonthsChart data={months} current={month} /></Card>
+        <Report month={month} period={period} setPeriod={setPeriod} />
+      </div>
     </div>
   }
 

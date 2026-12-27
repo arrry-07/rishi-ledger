@@ -50,7 +50,7 @@ function useRuleSave() {
   return { saving, attempt }
 }
 
-const ICON_NAMES: Partial<Record<IconName, string>> = { food: '饭碗', social: '酒杯', digital: '手提袋', learn: '书', move: '公交车', home: '房子', fun: '票', other: '三个点', income: '铜钱', savings: '陶罐', wallet: '钱包', star: '星星', photo: '照片', read: '笔尖', cash: '纸币', card: '卡片' }
+const ICON_NAMES: Partial<Record<IconName, string>> = { food: '饭碗', social: '酒杯', digital: '手提袋', learn: '书', move: '公交车', home: '房子', fun: '票', other: '标签', income: '铜钱', savings: '陶罐', wallet: '钱包', star: '星星', photo: '照片', read: '笔尖', cash: '纸币', card: '卡片' }
 const COLOR_NAMES: Record<(typeof CATEGORY_COLORS)[number], string> = { food: '棕', social: '玫红', digital: '蓝紫', learn: '绿', move: '青', home: '黄', fun: '紫', other: '灰' }
 const PROTECTED = (item: Category) => ['cat-other', 'cat-other-income'].includes(item.id) || ['其他', '其他收入'].includes(item.name.trim())
 const FLOW_NAMES = { expense: '支出', income: '收入' }

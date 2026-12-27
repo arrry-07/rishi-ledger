@@ -172,7 +172,7 @@ function useEditor<T extends object>(owner: PhotoOwner, initial: T, onConflict?:
 }
 
 function EditorActions({ onDelete, onClose, saving, clear }: { saving: boolean; clear?: () => void; onDelete: () => void; onClose: () => void }) {
-  return <FootBar><button type="button" className="btn ghost" onClick={onDelete}><Icon name="trash" />删除</button>{clear && <button type="button" className="link sm" onClick={clear}>恢复原样</button>}<span className="sp" /><button type="button" className="btn" onClick={onClose}>取消</button><button disabled={saving} type="submit" className="btn pri">保存</button></FootBar>
+  return <FootBar><button type="button" className="btn ghost bad-ghost" onClick={onDelete}><Icon name="trash" />删除</button>{clear && <button type="button" className="link sm" onClick={clear}>恢复原样</button>}<span className="sp" /><button type="button" className="btn" onClick={onClose}>取消</button><button disabled={saving} type="submit" className="btn pri">保存</button></FootBar>
 }
 
 function focusField(node: HTMLElement | null) {

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { ROUTE_NAMES, ROUTES, useApp } from '../../app-context'
 import { undoStack } from '../../db/repository'
+import { Icon } from '../../components/icons'
 import { useExit } from '../../components/kit'
 import { useLayer } from '../../components/ui'
 import { transactionNetCents } from '../../domain/money'
@@ -101,8 +102,13 @@ export function CommandPalette({ onClose, write, undo }: { undo: () => void; onC
   useEffect(() => { list.current?.querySelector('.sel')?.scrollIntoView({ block: 'nearest' }) }, [at])
   return <div ref={backdrop} className="pal" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose() }}>
     <div ref={ref} className="palb" role="dialog" aria-modal="true" aria-label="搜索和命令" tabIndex={-1}>
-      <input type="text" data-autofocus aria-label="搜索" placeholder={narrow ? '搜账目、记事或设置' : '搜索记录，或输入命令，比如「夜读」「备份」'} value={query} onChange={(event) => { setQuery(event.target.value); setSelected(0) }} />
-      <div className="pall" ref={list}>{items.length ? <>{items.map((item, index) => <div key={index}>{(index === 0 || items[index - 1].group !== item.group) && <div className="grp">{item.group}</div>}<button type="button" className={index === at ? 'sel' : ''} onClick={() => run(item)}><span>{item.text}</span>{item.hint && <small>{item.hint}</small>}{item.key && <kbd>{item.key}</kbd>}</button></div>)}{totalHits > 12 && <div className="pal-more">还有 {qty(totalHits - 12, '条')}，换个更具体的词</div>}</> : <div className="empty">没有找到「{query.trim()}」，换个短一点的词试试</div>}</div>
+      <div className="pal-head">
+        <Icon name="search" small />
+        <input type="text" data-autofocus aria-label="搜索" placeholder={narrow ? '搜账目、记事或设置' : '搜索记录，或输入命令，比如「夜读」「备份」'} value={query} onChange={(event) => { setQuery(event.target.value); setSelected(0) }} />
+        <kbd className="pal-esc" aria-hidden="true">Esc</kbd>
+      </div>
+      <div className="pall" ref={list}>{items.length ? <>{items.map((item, index) => <div key={index}>{(index === 0 || items[index - 1].group !== item.group) && <div className="grp">{item.group}</div>}<button type="button" className={index === at ? 'sel' : ''} onMouseEnter={() => setSelected(index)} onClick={() => run(item)}><span>{item.text}</span>{item.hint && <small>{item.hint}</small>}{item.key && <kbd>{item.key}</kbd>}</button></div>)}{totalHits > 12 && <div className="pal-more">还有 {qty(totalHits - 12, '条')}，换个更具体的词</div>}</> : <div className="empty">没有找到「{query.trim()}」，换个短一点的词试试</div>}</div>
+      {!narrow && <div className="pal-foot" aria-hidden="true"><span><kbd>↑</kbd><kbd>↓</kbd> 选择</span><span><kbd>↵</kbd> 执行</span><span><kbd>Esc</kbd> 关闭</span></div>}
     </div>
   </div>
 }

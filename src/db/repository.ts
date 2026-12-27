@@ -757,11 +757,14 @@ export class LedgerRepository {
         if (!localSettingKeys.some(key => key === row.key)) continue
         const existingIdx = rows.findIndex(saved => saved.key === row.key)
         if (existingIdx !== -1) {
-          if (pendingKeys?.has(row.key) && Object.hasOwn(BROWSER_PREFS, row.key)
+          if (pendingKeys?.has(row.key) && (Object.hasOwn(BROWSER_PREFS, row.key) || row.key === 'aiConfig')
             && (sourceEpoch === epoch || (!sourceEpoch && epoch === INITIAL_EPOCH))) {
             const existing = rows[existingIdx]
             const flushed: AppMetaRecord = { ...row, updatedAt: nextStamp(existing.updatedAt, row.updatedAt) }
             await table.put(flushed)
+            if (row.key === 'aiConfig') {
+              await table.put({ key: AI_PROFILES_KEY, value: aiProfilesPref(row.value as AIConfig), updatedAt: flushed.updatedAt })
+            }
             rows[existingIdx] = flushed
           }
           continue

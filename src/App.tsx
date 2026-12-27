@@ -157,6 +157,10 @@ export default function App() {
       const left = prevPhase !== 'disabled' && next.phase === 'disabled'
       const revChanged = next.revision !== null && next.revision !== prevRev
       if (done && revChanged) void triggerFeedback('syncDone')
+      if (left) {
+        setSyncedOn('')
+        posted.current.clear()
+      }
       if (done || left || (next.revision !== null && next.revision !== prevRev)) {
         const epoch = wipeEpoch.current
         // 先读到合并后的账本，再放行补记
@@ -352,7 +356,16 @@ export default function App() {
       void refresh().then(() => setLockReadFailed(false), () => setLockReadFailed(true))
     }
     lockChannel?.addEventListener('message', lockFromOtherTab)
-    return () => lockChannel?.removeEventListener('message', lockFromOtherTab)
+    const onLocalWiped = () => {
+      posted.current.clear()
+      setSyncedOn('')
+      void repository.getLocalWipeEpoch().then((latest) => { knownWipeEpoch.current = latest }).catch(() => {})
+    }
+    window.addEventListener('rishi-local-wiped', onLocalWiped)
+    return () => {
+      lockChannel?.removeEventListener('message', lockFromOtherTab)
+      window.removeEventListener('rishi-local-wiped', onLocalWiped)
+    }
   }, [refresh, handleRemoteWipe, checkMissedWipe])
   useEffect(() => {
     if (snapshot && !initialized.current) {
@@ -811,7 +824,7 @@ export default function App() {
   }, [go, locked, nextSkin, openDay, route, write])
 
   if (failure) return <div className="loading" role="alert"><div className="fail-box"><h1>账本暂时打不开</h1><p className="mu">{isNativeAndroid() ? '先别清除应用数据，账本可能还在。试着重新打开应用。' : '先别清除网站数据，账本可能还在。试着重新打开页面。'}</p><Button kind="pri" onClick={() => location.reload()}>重新打开</Button><details className="sm mu"><summary>查看错误详情</summary><p>{failure}</p></details></div></div>
-  if (!context || locked === null) return <div className="loading">日拾正在翻开今天</div>
+  if (!context || locked === null) return <div className="loading"><div className="loading-inner"><Logo /><span>日拾正在翻开今天</span></div></div>
 
   const here = (item: Route) => route === item ? 'page' as const : undefined
   const mark = (item: Route) => <Icon name={item as IconName} />

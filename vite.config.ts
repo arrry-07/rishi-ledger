@@ -9,6 +9,15 @@ const pkg = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 
 const appVersion = (process.env.VITE_APP_VERSION || pkg.version || '0.0.0').trim()
 const githubRepo = (process.env.VITE_GITHUB_REPO || 'arrry-07/rishi-ledger').trim()
 const devApiProxy = process.env.VITE_DEV_API_PROXY?.trim()
+const devApiChangeOrigin = (() => {
+  if (!devApiProxy) return false
+  try {
+    const host = new URL(devApiProxy).hostname
+    return !['127.0.0.1', 'localhost', '[::1]'].includes(host)
+  } catch {
+    return false
+  }
+})()
 
 export default defineConfig({
   define: {
@@ -88,8 +97,8 @@ export default defineConfig({
     port: 4173,
     strictPort: false,
     proxy: devApiProxy ? {
-      '/api/account': { target: devApiProxy, changeOrigin: false },
-      '/api/ledger': { target: devApiProxy, changeOrigin: false }
+      '/api/account': { target: devApiProxy, changeOrigin: devApiChangeOrigin },
+      '/api/ledger': { target: devApiProxy, changeOrigin: devApiChangeOrigin }
     } : undefined
   }
 })

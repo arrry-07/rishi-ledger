@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useApp } from '../../app-context'
+import { Icon } from '../../components/icons'
 import { Button, Card, Row } from '../../components/kit'
 import { TxRow } from '../../components/records'
 import { Seg } from '../../components/ui'
@@ -507,7 +508,7 @@ export function AutoBookPanel() {
             {SIM_SOURCE_OPTIONS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
           </select>
           <span className="ai-sel-arrow" aria-hidden="true">
-            <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M4 6l4 4 4-4" /></svg>
+            <Icon name="down" small />
           </span>
         </span>
       </Row>

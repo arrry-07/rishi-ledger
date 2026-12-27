@@ -24,6 +24,7 @@ export function Rolling({ cents, className = '', format = yuan }: { cents: numbe
     const start = performance.now()
     let frame = 0
     const step = (time: number) => {
+      if (quiet()) { current.current = cents; setShown(cents); return }
       const progress = Math.min(1, Math.max(0, (time - start) / 240))
       current.current = progress === 1 ? cents : from + (cents - from) * (1 - (1 - progress) ** 3)
       setShown(current.current)

@@ -30,13 +30,14 @@ function isShortcut(event: KeyboardEvent): boolean {
 }
 // 快捷键触发的变化不加动画：从按下起，到下一次点按或别的按键为止。样式里的动画由 base.css 的 data-hush 关掉
 const root = document.documentElement
-// data-pointer：最后一次操作是点按还是键盘，base.css 用它决定脚本挪过去的焦点画不画框
+// data-pointer：最后一次操作是点按还是键盘，base.css 用它决定脚本挪过去的焦点画不画框；初始默认不画，直到发生键盘操作
+root?.setAttribute?.('data-pointer', '')
 window.addEventListener('keydown', (event) => {
   if (/^(Control|Shift|Alt|Meta)$/.test(event.key)) return
   root.toggleAttribute('data-hush', isShortcut(event))
   root.removeAttribute('data-pointer')
 }, true)
-window.addEventListener('pointerdown', () => { root.removeAttribute('data-hush'); root.setAttribute('data-pointer', '') }, true)
+window.addEventListener('pointerdown', () => { root.removeAttribute('data-hush'); root?.setAttribute?.('data-pointer', '') }, true)
 
 /** 现在不该有动画：系统要求减弱，或者是快捷键触发的。 */
 export const quiet = () => still() || root.hasAttribute('data-hush')
@@ -50,7 +51,7 @@ export function play(node: Element | null | undefined, frames: Keyframe[], { nam
 
 /** 选中时轻弹一下：星标、心情。 */
 export const pop = (node: Element | null | undefined) => {
-  const { values, duration } = cachedSpring('pop', 1, 1, 10.5)
+  const { values, duration } = cachedSpring('pop', 1, 1, 6.8)
   const frames: Keyframe[] = values.map((scale, index) => ({
     transform: index === 0 || index === values.length - 1 ? 'none' : `scale(${scale.toFixed(4)})`
   }))

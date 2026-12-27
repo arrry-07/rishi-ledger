@@ -75,7 +75,7 @@ export function MoneyInput({ id, label, cents, onSave, placeholder, grouped, pre
  * 编辑抽屉底下那排按钮：一直贴在抽屉底边。出错提示放在按钮正上方，出现时滚进视野。
  * 手机键盘多数只盖住页面、不缩小页面，所以跟着可见区域把遮罩底边抬起来，保存按钮才不会压在键盘下面。
  */
-export function FootBar({ children }: { children: ReactNode }) {
+export function FootBar({ summary, children }: { summary?: ReactNode; children: ReactNode }) {
   const { feedback } = useApp()
   const bar = useRef<HTMLDivElement>(null)
   useEffect(() => {
@@ -94,7 +94,7 @@ export function FootBar({ children }: { children: ReactNode }) {
     view.addEventListener('scroll', fit)
     return () => { view.removeEventListener('resize', fit); view.removeEventListener('scroll', fit); scrim.style.bottom = '' }
   }, [])
-  return <div ref={bar} className={`footbar ${feedback ? 'has-msg' : ''}`}><InlineFeedback /><div className="rva">{children}</div></div>
+  return <div ref={bar} className={`footbar ${feedback ? 'has-msg' : ''}`}><InlineFeedback />{summary && <div className="footbar-sum">{summary}</div>}<div className="rva">{children}</div></div>
 }
 
 export const submit = (run: () => Promise<void>) => (event: FormEvent) => { event.preventDefault(); void run() }

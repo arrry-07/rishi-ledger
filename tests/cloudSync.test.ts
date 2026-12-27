@@ -66,6 +66,7 @@ describe('CloudSyncClient', () => {
     now?: () => number
     isOnline?: () => boolean
     debounceMs?: number
+    timeoutMs?: number
   } = {}) {
     dbCounter += 1
     const database = new FolioDB(`folio-sync-${Date.now()}-${dbCounter}`)
@@ -77,7 +78,8 @@ describe('CloudSyncClient', () => {
       endpoint: 'https://rishi-ledger.example/api/ledger',
       now: options.now,
       isOnline: options.isOnline,
-      debounceMs: options.debounceMs ?? 20
+      debounceMs: options.debounceMs ?? 20,
+      timeoutMs: options.timeoutMs
     })
     cleanup.push(async () => {
       sync.dispose()
@@ -1191,5 +1193,69 @@ describe('CloudSyncClient', () => {
     } finally {
       cold.dispose()
     }
+  })
+
+  it('请求超时中止挂起同步并返回超时离线态，且纯拉取失败不误设 pendingUpload', async () => {
+    const server = createServer()
+    let hang = false
+    const flakeyFetch: typeof fetch = (input, init) => {
+      if (hang) {
+        return new Promise((_resolve, reject) => {
+          init?.signal?.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')), { once: true })
+        })
+      }
+      return server.fetch(input, init)
+    }
+    const a = createDevice(flakeyFetch, { debounceMs: 60000, timeoutMs: 40 })
+    await a.repo.putTransaction(makeTx('tx-to-1', '初始', 100))
+    const on = await a.sync.enableNew(SETUP_CODE)
+    expect(on.enabled).toBe(true)
+    expect(on.pendingChanges).toBe(false)
+
+    hang = true
+    const timedOut = await a.sync.syncNow()
+    expect(timedOut.phase).toBe('offline')
+    expect(timedOut.statusText).toContain('超时')
+    expect(timedOut.pendingChanges).toBe(false)
+  })
+
+  it('PUT/DELETE 遇 200 HTML 与同步码遇本地 404 对象均被拦截，不产生假成功或误导提示', async () => {
+    const server = createServer()
+    let hijackPutHtml = false
+    let hijackDeleteHtml = false
+    const customFetch: typeof fetch = (input, init) => {
+      if (hijackPutHtml && init?.method === 'PUT') {
+        return Promise.resolve(new Response('<!doctype html><html></html>', { status: 200, headers: { 'Content-Type': 'text/html' } }))
+      }
+      if (hijackDeleteHtml && init?.method === 'DELETE') {
+        return Promise.resolve(new Response('<!doctype html><html></html>', { status: 200, headers: { 'Content-Type': 'text/html' } }))
+      }
+      return server.fetch(input, init)
+    }
+    const a = createDevice(customFetch, { debounceMs: 60000 })
+    await a.repo.putTransaction(makeTx('tx-h-1', '首笔', 100))
+    const on = await a.sync.enableNew(SETUP_CODE)
+    expect(on.enabled).toBe(true)
+
+    await a.repo.putTransaction(makeTx('tx-h-2', '新增', 200))
+    hijackPutHtml = true
+    const failedPut = await a.sync.syncNow()
+    expect(failedPut.phase).toBe('error')
+    expect(failedPut.pendingChanges).toBe(true)
+    hijackPutHtml = false
+
+    hijackDeleteHtml = true
+    const failedDel = await a.sync.deleteCloudAndDisconnect()
+    expect(failedDel.enabled).toBe(true)
+    expect(failedDel.phase).toBe('error')
+    hijackDeleteHtml = false
+
+    const local404 = createDevice(() => Promise.resolve(new Response(JSON.stringify({ error: { message: '接口不存在' } }), {
+      status: 404,
+      headers: { 'Content-Type': 'application/json' }
+    })))
+    const joined = await local404.sync.connectExisting(on.syncCode!)
+    expect(joined.enabled).toBe(false)
+    expect(joined.error).toContain('没有可用的云同步接口')
   })
 })

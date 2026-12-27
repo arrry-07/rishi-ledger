@@ -6,21 +6,31 @@ import { AccountError, ChoiceRequired, htmlResponseError, type LoginChoice, type
 export { AccountError, type AccountErrorCode, type LoginChoice, type LoginResult } from './accountTypes'
 
 const encoder = new TextEncoder()
+export const ACCOUNT_REQUEST_TIMEOUT_MS = 20_000
+const MAX_PASSWORD_CHARS = 1024
+
+function subtleCrypto(): SubtleCrypto {
+  const subtle = globalThis.crypto?.subtle
+  if (!subtle) throw new AccountError('insecure_context')
+  return subtle
+}
 
 async function derive(name: string, password: string) {
+  const subtle = subtleCrypto()
   const username = normalizedUsername(name)
   if (!username) throw new AccountError('invalid_username')
   const normalized = password.normalize('NFKC')
-  if (Array.from(normalized).length < 10) throw new AccountError('weak_password')
-  const salt = await crypto.subtle.digest('SHA-256', encoder.encode('rishi-ledger-account-v1:' + username))
-  const input = await crypto.subtle.importKey('raw', encoder.encode(normalized), 'PBKDF2', false, ['deriveBits'])
-  const master = await crypto.subtle.deriveBits({ name: 'PBKDF2', salt, iterations: 600_000, hash: 'SHA-256' }, input, 256)
-  const key = await crypto.subtle.importKey('raw', master, 'HKDF', false, ['deriveBits', 'deriveKey'])
+  const charCount = Array.from(normalized).length
+  if (charCount < 10 || charCount > MAX_PASSWORD_CHARS) throw new AccountError('weak_password')
+  const salt = await subtle.digest('SHA-256', encoder.encode('rishi-ledger-account-v1:' + username))
+  const input = await subtle.importKey('raw', encoder.encode(normalized), 'PBKDF2', false, ['deriveBits'])
+  const master = await subtle.deriveBits({ name: 'PBKDF2', salt, iterations: 600_000, hash: 'SHA-256' }, input, 256)
+  const key = await subtle.importKey('raw', master, 'HKDF', false, ['deriveBits', 'deriveKey'])
   const params = (purpose: string) => ({
     name: 'HKDF', hash: 'SHA-256', salt: new Uint8Array(), info: encoder.encode('rishi-ledger-account-' + purpose + '-v1')
   })
-  const auth = await crypto.subtle.deriveBits(params('auth'), key, 256)
-  const wrapKey = await crypto.subtle.deriveKey(params('wrap'), key, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt'])
+  const auth = await subtle.deriveBits(params('auth'), key, 256)
+  const wrapKey = await subtle.deriveKey(params('wrap'), key, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt'])
   return { username, authKey: toBase64Url(new Uint8Array(auth)), wrapKey }
 }
 
@@ -31,10 +41,11 @@ function cipher(username: string, iv: Uint8Array<ArrayBuffer>) {
 }
 
 async function seal({ username, authKey, wrapKey }: Keys, code: string) {
+  const subtle = subtleCrypto()
   const bytes = decodeBase64Url(code, 32)
   if (!bytes) throw new AccountError('invalid_recovery_code')
   const iv = crypto.getRandomValues(new Uint8Array(12))
-  const encrypted = await crypto.subtle.encrypt(cipher(username, iv), wrapKey, bytes)
+  const encrypted = await subtle.encrypt(cipher(username, iv), wrapKey, bytes)
   const packet = new Uint8Array(64)
   packet.set(MAGIC)
   packet.set(iv, 4)
@@ -43,10 +54,11 @@ async function seal({ username, authKey, wrapKey }: Keys, code: string) {
 }
 
 async function unseal({ username, wrapKey }: Keys, value: unknown) {
+  const subtle = subtleCrypto()
   const packet = decodeEnvelope(value)
   if (!packet) throw new AccountError('corrupt_envelope')
   try {
-    const raw = await crypto.subtle.decrypt(cipher(username, packet.slice(4, 16)), wrapKey, packet.slice(16))
+    const raw = await subtle.decrypt(cipher(username, packet.slice(4, 16)), wrapKey, packet.slice(16))
     return toBase64Url(new Uint8Array(raw))
   } catch (error) {
     if (error instanceof DOMException && error.name === 'OperationError') throw new AccountError('corrupt_envelope')
@@ -88,28 +100,59 @@ function serverError(status: number, reason?: unknown) {
 }
 
 export class AccountClient {
-  constructor(private readonly sync: CloudSyncClient, private readonly send: typeof fetch = (input, init) => fetch(input, init)) {}
+  constructor(
+    private readonly sync: CloudSyncClient,
+    private readonly send: typeof fetch = (input, init) => fetch(input, init),
+    private readonly timeoutMs = ACCOUNT_REQUEST_TIMEOUT_MS
+  ) {}
 
   private async request(action: '' | '/login' | '/register' | '/password', data?: object, code?: string): Promise<string | null> {
     const headers = new Headers()
-    if (code) headers.set('Authorization', 'Bearer ' + (await deriveSyncCredentials(code)).accessToken)
+    if (code) {
+      subtleCrypto()
+      headers.set('Authorization', 'Bearer ' + (await deriveSyncCredentials(code)).accessToken)
+    }
     if (data) headers.set('Content-Type', 'application/json')
-    const send = () => this.send(apiUrl('/api/account' + action), {
-      method: data ? 'POST' : 'GET', headers, body: JSON.stringify(data), redirect: 'error'
-    })
-    let response: Response
+    const fetchOnce = async () => {
+      const controller = new AbortController()
+      let timedOut = false
+      const timer = setTimeout(() => {
+        timedOut = true
+        controller.abort()
+      }, this.timeoutMs)
+      try {
+        const res = await this.send(apiUrl('/api/account' + action), {
+          method: data ? 'POST' : 'GET',
+          headers,
+          body: JSON.stringify(data),
+          redirect: 'error',
+          signal: controller.signal
+        })
+        return { response: res, timer, isTimedOut: () => timedOut }
+      } catch (error) {
+        clearTimeout(timer)
+        if (timedOut || (error instanceof DOMException && error.name === 'AbortError')) throw new AccountError('timeout')
+        if (error instanceof TypeError) throw new AccountError('offline')
+        throw error
+      }
+    }
+    let attempt = await fetchOnce()
+    if ((action === '' || action === '/login') && [502, 503, 504].includes(attempt.response.status)) {
+      clearTimeout(attempt.timer)
+      await attempt.response.body?.cancel().catch(() => undefined)
+      await new Promise(resolve => setTimeout(resolve, 800))
+      attempt = await fetchOnce()
+    }
+    const { response } = attempt
     let text: string
     try {
-      response = await send()
-      if ((action === '' || action === '/login') && [502, 503, 504].includes(response.status)) {
-        await response.body?.cancel().catch(() => undefined)
-        await new Promise(resolve => setTimeout(resolve, 800))
-        response = await send()
-      }
       text = await response.text()
     } catch (error) {
+      if (attempt.isTimedOut() || (error instanceof DOMException && error.name === 'AbortError')) throw new AccountError('timeout')
       if (error instanceof TypeError) throw new AccountError('offline')
       throw error
+    } finally {
+      clearTimeout(attempt.timer)
     }
     const { status } = response
     const pageError = htmlResponseError(response, text)
@@ -150,14 +193,17 @@ export class AccountClient {
   }
 
   async currentUsername(): Promise<string | null> {
+    await this.sync.whenReady()
     const code = await this.sync.accountSyncCode()
     if (!code) return null
     const result = await this.request('', undefined, code)
     if (await this.sync.accountSyncCode() !== code) throw new AccountError('connection_changed')
+    await this.sync.rememberUsername(code, result).catch(() => undefined)
     return result
   }
 
   async register(name: string, password: string, setupCode = '') {
+    await this.sync.whenReady()
     const expectedEpoch = await this.sync.localEpoch()
     const keys = await derive(name, password)
     let code = await this.sync.accountSyncCode()
@@ -170,6 +216,7 @@ export class AccountClient {
     }
     await this.request('/register', await seal(keys, code), code)
     if (await this.sync.accountSyncCode() !== code) throw new AccountError('connection_changed')
+    await this.sync.rememberUsername(code, keys.username).catch(() => undefined)
     return { username: keys.username, recoveryCode: code }
   }
 
@@ -184,7 +231,13 @@ export class AccountClient {
   private async connect(username: string, code: string, choice?: LoginChoice, expectedEpoch?: string): Promise<LoginResult> {
     try {
       const state = await this.sync.connectAccount(code, choice, expectedEpoch)
+      if (state.enabled && state.syncCode === code) {
+        await this.sync.rememberUsername(code, username).catch(() => undefined)
+        const pendingUpload = state.phase !== 'idle' || state.pendingChanges || Boolean(state.error)
+        return pendingUpload ? { status: 'connected', username, pendingUpload: true } : { status: 'connected', username }
+      }
       if (connectionCode(state) !== code) throw new AccountError('another_ledger')
+      await this.sync.rememberUsername(code, username).catch(() => undefined)
       return { status: 'connected', username }
     } catch (error) {
       if (!(error instanceof ChoiceRequired)) throw error
@@ -196,11 +249,13 @@ export class AccountClient {
   }
 
   async login(name: string, password: string) {
+    await this.sync.whenReady()
     const expectedEpoch = await this.sync.localEpoch()
     return this.signIn(await derive(name, password), expectedEpoch)
   }
 
   async resetPassword(name: string, recoveryCode: string, newPassword: string) {
+    await this.sync.whenReady()
     const expectedEpoch = await this.sync.localEpoch()
     const code = normalizeSyncCode(recoveryCode)
     const keys = await derive(name, newPassword)
@@ -209,7 +264,14 @@ export class AccountClient {
     if (current && current !== code) throw new AccountError('another_ledger')
     await this.sync.ensureEpoch(expectedEpoch)
     await this.request('/password', data, code)
-    return this.signIn(keys, expectedEpoch)
+    try {
+      return await this.signIn(keys, expectedEpoch)
+    } catch (error) {
+      if (error instanceof AccountError) {
+        throw new AccountError(error.code, error.retryAfter, error.detail, true)
+      }
+      throw error
+    }
   }
 
   logout(options: { clearLocal?: boolean } = {}): Promise<CloudSyncState> {
