@@ -42,7 +42,7 @@ export function UpdateInstallControls({
         <span className="num">{percent !== null ? `${percent}%` : (receivedLabel || '准备中')}</span>
       </div>
       <div className="upd-track" aria-hidden="true">
-        <div className={`upd-fill ${percent === null ? 'indet' : ''}`} style={percent !== null ? { width: `${percent}%` } : undefined} />
+        <div className={`upd-fill ${percent === null ? 'indet' : ''}`} style={percent !== null ? { transform: `scaleX(${Math.max(0, Math.min(100, percent)) / 100})` } : undefined} />
       </div>
       {(receivedLabel || totalLabel) && <p className="mu sm">
         {receivedLabel || '0 B'}{totalLabel ? ` / ${totalLabel}` : ''} · 下载完成后将自动唤起系统安装
@@ -112,6 +112,7 @@ export function UpdateDrawer({ pushed = false, onClose }: { pushed?: boolean; on
 
   return <Drawer
     wide
+    inlineFeedback={false}
     title={isMajor ? `重大更新 v${latest.version}` : `发现新版本 v${latest.version}`}
     sub={`当前版本 v${appVersion} → 最新版本 v${latest.version}`}
     onClose={() => { if (!downloading) onClose() }}
@@ -140,16 +141,16 @@ export function UpdateDrawer({ pushed = false, onClose }: { pushed?: boolean; on
       />
 
       <p className="foot-note">全程在应用内下载并唤起系统安装，无需跳转外部浏览器；覆盖安装会完整保留本机账本与设置。</p>
-
-      <FootBar>
-        {!downloading && (
-          <Button kind="ghost" onClick={() => { dismissUpdate(latest.version); onClose() }}>
-            暂不提醒此版本
-          </Button>
-        )}
-        <span className="sp" />
-        <Button disabled={downloading} onClick={onClose}>稍后再说</Button>
-      </FootBar>
     </div>
+
+    <FootBar>
+      {!downloading && (
+        <Button kind="ghost" onClick={() => { dismissUpdate(latest.version); onClose() }}>
+          暂不提醒此版本
+        </Button>
+      )}
+      <span className="sp" />
+      <Button disabled={downloading} onClick={onClose}>稍后再说</Button>
+    </FootBar>
   </Drawer>
 }

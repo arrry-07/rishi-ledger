@@ -24,6 +24,7 @@ import { budgetFigures, echoNote, echoTitle, pastDays, syncReminder, weekSpendin
 
 function Notices({ isToday, drafts, onDraft }: { isToday: boolean; drafts: string[]; onDraft: (date: string) => void }) {
   const { refresh, toast, go, syncState, dueRules, appUpdate, dismissedUpdateVersion, dismissUpdate, openUpdateDrawer } = useApp()
+  const [busyRuleId, setBusyRuleId] = useState('')
   const today = todayISO()
   const due = isToday ? dueRules : []
   const sync = isToday ? syncReminder(syncState) : null
@@ -31,18 +32,34 @@ function Notices({ isToday, drafts, onDraft }: { isToday: boolean; drafts: strin
     ? appUpdate
     : null
   const post = async ({ rule, dates }: DueRule) => {
-    let saved = 0
-    for (const day of dates) if (await repository.postRecurringRule(rule, recurringToTransaction(rule, day), day)) saved += 1
-    await refresh()
-    if (saved) toast(saved > 1 ? `${rule.title}记了 ${qty(saved, '笔')}` : `${rule.title}已入账`, saved === 1)
+    if (busyRuleId) return
+    setBusyRuleId(rule.id)
+    try {
+      let saved = 0
+      for (const day of dates) if (await repository.postRecurringRule(rule, recurringToTransaction(rule, day), day)) saved += 1
+      await refresh()
+      if (saved) toast(saved > 1 ? `${rule.title}记了 ${qty(saved, '笔')}` : `${rule.title}已入账`, saved === 1)
+    } finally {
+      setBusyRuleId('')
+    }
   }
-  const skip = async ({ rule, dates }: DueRule) => { await repository.skipRecurringRule(rule, dates[dates.length - 1]); await refresh(); toast(`这次先跳过${rule.title}`, true) }
+  const skip = async ({ rule, dates }: DueRule) => {
+    if (busyRuleId) return
+    setBusyRuleId(rule.id)
+    try {
+      await repository.skipRecurringRule(rule, dates[dates.length - 1])
+      await refresh()
+      toast(`这次先跳过${rule.title}`, true)
+    } finally {
+      setBusyRuleId('')
+    }
+  }
   const ask = (dates: string[]) => dates.length > 1 ? `${dayLabel(dates[0])}到${dayLabel(dates[dates.length - 1])}有 ${qty(dates.length, '期')}没记，要补上吗？` : dates[0] === today ? '今天要记入吗？' : `${dayLabel(dates[0])}的还没记，要补上吗？`
   if (!due.length && !sync && !drafts.length && !update) return null
   return <Card className="notices" label="提醒">
     {update && <div className="notice"><Duo name="update" color="var(--i-plum)" /><span>{update.isMajor ? '发现重大更新 ' : '发现新版本 '}<b>v{update.latest.version}</b>，可在应用内直接下载安装</span><span className="do"><Button small onClick={() => dismissUpdate(update.latest.version)}>稍后</Button><Button small kind="pri" onClick={() => openUpdateDrawer()}>立即更新</Button></span></div>}
-    {drafts.length > 0 && <div className="notice"><Icon name="write" /><span>其他日期还有未入账的草稿</span><span className="do">{drafts.map((day) => <Button small key={day} onClick={() => onDraft(day)}>{day.slice(0, 4) === today.slice(0, 4) ? '' : `${day.slice(0, 4)}年`}{dayLabel(day)}的草稿</Button>)}</span></div>}
-    {due.map((item) => <div className="notice" key={item.rule.id}><Duo name="repeat" color="var(--i-gold)" /><span><b>{item.rule.title}</b> {item.dates.length > 1 && '每期 '}{yuan(item.rule.amountCents)}，{ask(item.dates)}</span><span className="do"><Button small onClick={() => void skip(item)}>{item.dates.length > 1 ? '都跳过' : '跳过'}</Button><Button small kind="pri" onClick={() => void post(item)}>{item.dates.length > 1 ? '都入账' : '入账'}</Button></span></div>)}
+    {drafts.length > 0 && <div className="notice"><Duo name="write" color="var(--i-gold)" /><span>其他日期还有未入账的草稿</span><span className="do">{drafts.map((day) => <Button small key={day} onClick={() => onDraft(day)}>{day.slice(0, 4) === today.slice(0, 4) ? '' : `${day.slice(0, 4)}年`}{dayLabel(day)}的草稿</Button>)}</span></div>}
+    {due.map((item) => <div className="notice" key={item.rule.id}><Duo name="repeat" color="var(--i-gold)" /><span><b>{item.rule.title}</b> {item.dates.length > 1 && '每期 '}{yuan(item.rule.amountCents)}，{ask(item.dates)}</span><span className="do"><Button small disabled={busyRuleId === item.rule.id} onClick={() => void skip(item)}>{item.dates.length > 1 ? '都跳过' : '跳过'}</Button><Button small kind="pri" disabled={busyRuleId === item.rule.id} aria-busy={busyRuleId === item.rule.id} onClick={() => void post(item)}>{busyRuleId === item.rule.id ? '处理中…' : (item.dates.length > 1 ? '都入账' : '入账')}</Button></span></div>)}
     {sync && <div className="notice"><Duo name="sync" color="var(--i-teal)" /><span>{sync}</span><span className="do"><Button small onClick={() => go('settings', 'sync')}>查看</Button></span></div>}
   </Card>
 }

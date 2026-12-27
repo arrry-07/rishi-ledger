@@ -422,7 +422,7 @@ export function FileImportDrawer({ initialImages, onClose }: { initialImages?: B
     requestAnimationFrame(() => document.querySelector<HTMLElement>('.fimp-row.needs')?.scrollIntoView({ block: 'center' }))
   }
 
-  return <Drawer wide title="导入文件" sub={fileNames.length ? fileNames.join('、') : '支持账单、票据、文档和图片'} onClose={handleClose}>
+  return <Drawer wide inlineFeedback={false} title="导入文件" sub={fileNames.length ? fileNames.join('、') : '支持账单、票据、文档和图片'} onClose={handleClose}>
     <div className="fimp-api-bar">
       <span className="mu sm">识别接口</span>
       <AIProfileSelect config={config} label="导入抽屉 API 配置" disabled={aiBusy || classifying || saving} onChange={(id) => void switchProfile(id)} />
@@ -631,18 +631,17 @@ export function FileImportDrawer({ initialImages, onClose }: { initialImages?: B
       </div>}
     </div>}
 
-    {session && <FootBar>
+    {session && <FootBar summary={
       <div className="fimp-bar-sum sm mu">
         已选 <b>{qty(selectedRows.length, '笔')}</b>
         {selectedExpense > 0 && <> · 支出 <span className="num">{listAmount(selectedExpense)}</span></>}
         {selectedIncome > 0 && <> · 收入 <span className="num in">{yuan(selectedIncome)}</span></>}
       </div>
-      <div className="rva">
-        <Button disabled={saving} onClick={handleClose}>取消</Button>
-        {blockingCount > 0
-          ? <Button kind="pri" onClick={jumpToNeedsCheck}>还有 {qty(blockingCount, '处')}待核对</Button>
-          : <Button kind="pri" disabled={saving || !canCommit} onClick={() => void commit()}>{saving ? '入库中…' : `确认入库 ${qty(selectedRows.length, '笔')}`}</Button>}
-      </div>
+    }>
+      <Button disabled={saving} onClick={handleClose}>取消</Button>
+      {blockingCount > 0
+        ? <Button kind="pri" onClick={jumpToNeedsCheck}>还有 {qty(blockingCount, '处')}待核对</Button>
+        : <Button kind="pri" disabled={saving || !canCommit} onClick={() => void commit()}>{saving ? '入库中…' : `确认入库 ${qty(selectedRows.length, '笔')}`}</Button>}
     </FootBar>}
   </Drawer>
 }

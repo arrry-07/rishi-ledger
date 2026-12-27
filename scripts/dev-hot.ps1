@@ -80,9 +80,12 @@ if ($existingPid) {
   $isSameRepo = $normCmd.Contains($normRoot)
   $isViteNode = $procInfo -and $procInfo.Name -match '^node(\.exe)?$' -and $normCmd -match 'vite'
 
-  if ($Restart -or (-not $isSameRepo -and $isViteNode)) {
+  $needApiRestart = (-not $NoApi) -and (-not (Get-PortPid -TargetPort $ApiPort))
+  if ($Restart -or $needApiRestart -or (-not $isSameRepo -and $isViteNode)) {
     if (-not $isSameRepo) {
       Write-Host "检测到端口 $Port 正被其他目录的旧 Vite（PID=$existingPid）占用，正在自动切换为当前目录…" -ForegroundColor Yellow
+    } elseif ($needApiRestart) {
+      Write-Host "检测到本地账号/D1 接口（$ApiPort）未运行，正在重启热更新服务并拉起接口代理…" -ForegroundColor Yellow
     } else {
       Write-Host "端口 $Port 已被进程 PID=$existingPid 占用，正在重启热更新服务…" -ForegroundColor Yellow
     }
@@ -145,11 +148,14 @@ try {
     if (-not $apiPid -and $wranglerExe) {
       Write-Host "正在初始化本地 D1 数据库并启动账号/同步接口（127.0.0.1:$ApiPort）…" -ForegroundColor Cyan
       $migArgs = @($wranglerPrefix) + @('d1', 'migrations', 'apply', 'DB', '--local', '--persist-to', $d1Dir)
-      & $wranglerExe @migArgs 2>&1 | Out-Null
+      $migOut = & $wranglerExe @migArgs 2>&1
       if ($LASTEXITCODE -ne 0 -and $wranglerPrefix.Count -gt 0) {
         $wranglerPrefix = @('-y', 'wrangler')
         $migArgs = @($wranglerPrefix) + @('d1', 'migrations', 'apply', 'DB', '--local', '--persist-to', $d1Dir)
-        & $wranglerExe @migArgs 2>&1 | Out-Null
+        $migOut = & $wranglerExe @migArgs 2>&1
+      }
+      if ($LASTEXITCODE -ne 0 -and $migOut) {
+        Write-Warning ("本地 D1 迁移输出：" + (($migOut | Out-String).Trim()))
       }
       if ($LASTEXITCODE -eq 0) {
         $inspectorPort = $ApiPort + 100

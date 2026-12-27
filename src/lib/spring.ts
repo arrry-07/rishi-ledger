@@ -1,9 +1,9 @@
 export const SPRINGS = {
-  interactive: { mass: 1, stiffness: 380, damping: 33.5 },
-  snappy: { mass: 1, stiffness: 520, damping: 37.4 },
+  interactive: { mass: 1, stiffness: 460, damping: 38 },
+  snappy: { mass: 1, stiffness: 620, damping: 44 },
   slow: { mass: 1, stiffness: 260, damping: 29 },
   press: { mass: 1, stiffness: 620, damping: 42 },
-  pop: { mass: 1, stiffness: 500, damping: 28 },
+  pop: { mass: 1, stiffness: 560, damping: 29.5 },
   critical: { mass: 1, stiffness: 420, damping: 41 }
 } as const
 

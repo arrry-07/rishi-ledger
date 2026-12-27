@@ -24,6 +24,31 @@ export const CLOUD_SYNC_META_KEY = 'cloudSync'
 export const CLOCK_SKEW_WARN_MS = 5 * 60 * 1000
 export const MAX_CONFLICT_RETRIES = 3
 export const DEFAULT_DEBOUNCE_MS = 5_000
+export const SYNC_REQUEST_TIMEOUT_MS = 25_000
+const SYNC_CHANNEL_NAME = 'rishi-cloud-sync'
+const ACCOUNT_HINT_KEY = 'rishi-account-hint-v1'
+
+function readAccountHint(ledgerId: string): string | null {
+  try {
+    const raw = globalThis.localStorage?.getItem(ACCOUNT_HINT_KEY)
+    if (!raw) return null
+    const parsed = JSON.parse(raw) as { ledgerId?: unknown; username?: unknown }
+    return parsed?.ledgerId === ledgerId && typeof parsed.username === 'string' ? parsed.username : null
+  } catch {
+    return null
+  }
+}
+
+function writeAccountHint(ledgerId: string, username: string | null): void {
+  try {
+    if (!username) globalThis.localStorage?.removeItem(ACCOUNT_HINT_KEY)
+    else globalThis.localStorage?.setItem(ACCOUNT_HINT_KEY, JSON.stringify({ ledgerId, username }))
+  } catch { /* ignore */ }
+}
+
+function clearAccountHint(): void {
+  try { globalThis.localStorage?.removeItem(ACCOUNT_HINT_KEY) } catch { /* ignore */ }
+}
 
 export type CloudSyncPhase = 'disabled' | 'idle' | 'syncing' | 'offline' | 'error'
 
@@ -48,6 +73,7 @@ export interface CloudSyncState {
   clockSkewMs: number | null
   clockSkewWarning: string | null
   error: string | null
+  cachedUsername?: string | null
 }
 
 export interface CloudSyncClientOptions {
@@ -57,6 +83,7 @@ export interface CloudSyncClientOptions {
   now?: () => number
   isOnline?: () => boolean
   debounceMs?: number
+  timeoutMs?: number
 }
 
 function normalizePartial(remote: Partial<LedgerSnapshot>): LedgerSnapshot {
@@ -149,6 +176,20 @@ class SyncHttpError extends Error {
   }
 }
 
+class SyncTimeoutError extends Error {
+  constructor() {
+    super('连接服务器超时，请检查网络或代理后再试')
+    this.name = 'SyncTimeoutError'
+  }
+}
+
+class SyncNetworkError extends Error {
+  constructor() {
+    super('连不上服务器，请稍后再试')
+    this.name = 'SyncNetworkError'
+  }
+}
+
 const DISABLED_STATE: CloudSyncState = {
   enabled: false,
   phase: 'disabled',
@@ -159,7 +200,8 @@ const DISABLED_STATE: CloudSyncState = {
   pendingChanges: false,
   clockSkewMs: null,
   clockSkewWarning: null,
-  error: null
+  error: null,
+  cachedUsername: null
 }
 
 export class CloudSyncClient {
@@ -169,15 +211,18 @@ export class CloudSyncClient {
   private readonly now: () => number
   private readonly isOnline: () => boolean
   private readonly debounceMs: number
+  private readonly timeoutMs: number
 
   private config: CloudSyncConfig | null = null
   private credentials: SyncCredentials | null = null
   private inFlight: Promise<CloudSyncState> | null = null
+  private initPromise: Promise<CloudSyncState> | null = null
   private rerunNeeded = false
   private suppressChange = false
   private debounceTimer: ReturnType<typeof setTimeout> | null = null
   private unsubRepo: (() => void) | null = null
   private unsubReset: (() => void) | null = null
+  private channel: BroadcastChannel | null = null
   private listeners = new Set<(state: CloudSyncState) => void>()
 
   private state = DISABLED_STATE
@@ -189,8 +234,141 @@ export class CloudSyncClient {
     this.now = options.now ?? (() => Date.now())
     this.isOnline = options.isOnline ?? (() => (typeof navigator === 'undefined' || typeof navigator.onLine !== 'boolean' ? true : navigator.onLine))
     this.debounceMs = options.debounceMs ?? DEFAULT_DEBOUNCE_MS
+    this.timeoutMs = options.timeoutMs ?? SYNC_REQUEST_TIMEOUT_MS
     this.unsubRepo = this.repo.onChange(() => this.markLocalChange())
     this.unsubReset = this.repo.onReset(() => this.forgetLocalConnection())
+  }
+
+  private broadcastChange(): void {
+    if (typeof BroadcastChannel === 'undefined') return
+    try {
+      const ch = this.channel ?? new BroadcastChannel(SYNC_CHANNEL_NAME)
+      ch.postMessage('changed')
+      if (!this.channel) ch.close()
+    } catch { /* ignore */ }
+  }
+
+  private async fetchLedger(init: RequestInit): Promise<Response> {
+    const controller = new AbortController()
+    let timedOut = false
+    const timer = setTimeout(() => {
+      timedOut = true
+      controller.abort()
+    }, this.timeoutMs)
+    try {
+      return await this.fetchFn(this.endpoint, {
+        ...init,
+        redirect: 'error',
+        signal: controller.signal
+      })
+    } catch (error) {
+      if (timedOut || (error instanceof DOMException && error.name === 'AbortError')) throw new SyncTimeoutError()
+      if (error instanceof TypeError) throw new SyncNetworkError()
+      throw error
+    } finally {
+      clearTimeout(timer)
+    }
+  }
+
+  private async checkApiResponse(response: Response, context: 'create' | 'fetch' | 'update' | 'delete'): Promise<void> {
+    if (response.status === 404 && context === 'create') {
+      throw new SyncHttpError(404, '当前地址没有可用的云同步接口', new AccountError('api_unavailable'))
+    }
+    const contentType = response.headers.get('Content-Type') ?? ''
+    const maybeHtml = response.status === 200 || response.status === 404 || response.status === 405 || response.status >= 500
+    if (/^text\/html\b/i.test(contentType)) {
+      const pageError = htmlResponseError(response)
+      if (pageError) {
+        const message = pageError.code === 'api_unavailable' ? '当前地址没有可用的云同步接口' : `同步失败（${pageError.detail}）`
+        throw new SyncHttpError(response.status, message, pageError)
+      }
+    }
+    if (response.status === 404 && context !== 'delete' && /json/i.test(contentType)) {
+      const text = await response.clone().text().catch(() => '')
+      try {
+        const body = JSON.parse(text) as { error?: unknown }
+        if (body && body.error !== 'not_found') {
+          throw new SyncHttpError(404, '当前地址没有可用的云同步接口，请使用线上地址或正式安装包', new AccountError('api_unavailable'))
+        }
+      } catch (err) {
+        if (err instanceof SyncHttpError) throw err
+      }
+    } else if (maybeHtml && response.ok && context !== 'fetch') {
+      const text = await response.clone().text().catch(() => '')
+      const pageError = htmlResponseError(response, text)
+      if (pageError) {
+        const message = pageError.code === 'api_unavailable' ? '当前地址没有可用的云同步接口' : `同步失败（${pageError.detail}）`
+        throw new SyncHttpError(response.status, message, pageError)
+      }
+    }
+  }
+
+  async whenReady(): Promise<void> {
+    if (this.initPromise) {
+      await this.initPromise.catch(() => undefined)
+    }
+  }
+
+  async rememberUsername(syncCode: string, username: string | null): Promise<void> {
+    if (!this.config || this.config.syncCode !== syncCode) return
+    const creds = await this.getCredentials(syncCode)
+    const ledgerId = await sha256Hex(creds.accessToken)
+    writeAccountHint(ledgerId, username)
+    if (this.state.cachedUsername !== username) {
+      this.setState({ cachedUsername: username })
+    }
+  }
+
+  async refreshConnectionFromStorage(): Promise<CloudSyncState> {
+    if (this.inFlight) return this.getState()
+    const saved = await this.repo.getMeta<CloudSyncConfig>(CLOUD_SYNC_META_KEY)
+    if (!saved?.enabled || !saved.syncCode) {
+      if (this.config) return this.forgetConnection(this.config.syncCode)
+      return this.getState()
+    }
+    if (this.config?.syncCode === saved.syncCode) {
+      this.config = saved
+      return this.setState({
+        enabled: true,
+        revision: saved.revision,
+        lastSyncedAt: saved.lastSyncedAt,
+        pendingChanges: saved.pendingUpload
+      })
+    }
+    try {
+      const credentials = await deriveSyncCredentials(saved.syncCode)
+      const ledgerId = await sha256Hex(credentials.accessToken)
+      this.credentials = credentials
+      this.config = saved
+      return this.setState({
+        enabled: true,
+        phase: saved.pendingUpload ? 'offline' : 'idle',
+        statusText: saved.pendingUpload ? '还没同步' : '已连接云同步',
+        syncCode: saved.syncCode,
+        revision: saved.revision,
+        lastSyncedAt: saved.lastSyncedAt,
+        pendingChanges: saved.pendingUpload,
+        cachedUsername: readAccountHint(ledgerId),
+        error: null
+      })
+    } catch (error) {
+      const message = error instanceof Error ? error.message : '同步配置无效'
+      return this.setState({ enabled: false, phase: 'error', statusText: message, error: message })
+    }
+  }
+
+  async resetCorruptConnection(): Promise<CloudSyncState> {
+    const saved = await this.repo.getMeta<CloudSyncConfig>(CLOUD_SYNC_META_KEY)
+    if (saved?.syncCode) {
+      await this.repo.updateCloudConnection(saved.syncCode)
+    }
+    this.clearDebounce()
+    this.rerunNeeded = false
+    this.config = null
+    this.credentials = null
+    clearAccountHint()
+    this.broadcastChange()
+    return this.setState(DISABLED_STATE)
   }
 
   localEpoch(): Promise<string> {
@@ -343,6 +521,7 @@ export class CloudSyncClient {
     )
     this.credentials = credentials
     this.config = config
+    this.broadcastChange()
     return prepareCloudSnapshot(local)
   }
 
@@ -359,6 +538,14 @@ export class CloudSyncClient {
   }
 
   async init(): Promise<CloudSyncState> {
+    if (this.initPromise) return this.initPromise
+    this.initPromise = this.runInit().finally(() => {
+      this.initPromise = null
+    })
+    return this.initPromise
+  }
+
+  private async runInit(): Promise<CloudSyncState> {
     const expectedEpoch = await this.repo.localEpoch()
     const saved = await this.repo.getMeta<CloudSyncConfig>(CLOUD_SYNC_META_KEY)
     if (!saved?.enabled || !saved.syncCode) {
@@ -368,7 +555,8 @@ export class CloudSyncClient {
     }
     try {
       const credentials = await deriveSyncCredentials(saved.syncCode)
-      await this.repo.rememberLedger(saved.syncCode, await sha256Hex(credentials.accessToken), expectedEpoch)
+      const ledgerId = await sha256Hex(credentials.accessToken)
+      await this.repo.rememberLedger(saved.syncCode, ledgerId, expectedEpoch)
       const latest = await this.repo.getMeta<CloudSyncConfig>(CLOUD_SYNC_META_KEY)
       if (latest?.syncCode !== saved.syncCode || await this.repo.localEpoch() !== expectedEpoch) {
         return this.config ? this.getState() : this.setState(DISABLED_STATE)
@@ -383,6 +571,7 @@ export class CloudSyncClient {
         revision: latest.revision,
         lastSyncedAt: latest.lastSyncedAt,
         pendingChanges: latest.pendingUpload,
+        cachedUsername: readAccountHint(ledgerId),
         error: null
       })
       return this.syncNow()
@@ -426,7 +615,7 @@ export class CloudSyncClient {
         body = await encryptLedgerSnapshot(local, credentials.encryptionKey)
       }
       await this.ensureEpoch(expectedEpoch)
-      const response = await this.fetchFn(this.endpoint, {
+      const response = await this.fetchLedger({
         method: 'PUT',
         headers: this.authHeaders(credentials.accessToken, {
           'If-None-Match': '*',
@@ -437,12 +626,7 @@ export class CloudSyncClient {
       })
       this.updateClockSkew(response)
       // 注册第一步是建账本。静态站点可能把首页当作 PUT 成功返回，不能据此保存同步码。
-      const pageError = response.status === 404 ? new AccountError('api_unavailable')
-        : htmlResponseError(response, response.status === 200 ? await response.text() : undefined)
-      if (pageError) {
-        const message = pageError.code === 'api_unavailable' ? '当前地址没有可用的云同步接口' : `同步失败（${pageError.detail}）`
-        throw new SyncHttpError(response.status, message, pageError)
-      }
+      await this.checkApiResponse(response, 'create')
       if (!response.ok) {
         throw new SyncHttpError(response.status, errorMessageForStatus(response.status, 'create'))
       }
@@ -476,11 +660,17 @@ export class CloudSyncClient {
         const state = this.config ? this.getState() : this.setState(DISABLED_STATE)
         return { ...state, connectionChanged: true }
       }
-      if (error instanceof TypeError) {
-        return this.setState({ phase: 'offline', statusText: '还没同步（网络不可用）', error: '连不上服务器，请稍后再试' })
+      if (error instanceof SyncTimeoutError) {
+        return this.setState({ phase: 'offline', statusText: '还没同步（连接超时）', error: error.message })
+      }
+      if (error instanceof SyncNetworkError) {
+        return this.setState({ phase: 'offline', statusText: '还没同步（网络不可用）', error: error.message })
       }
       const message = error instanceof Error ? error.message : '开启云同步失败'
       const state = this.setState({ phase: 'error', statusText: message, error: message })
+      if (error instanceof SyncCryptoError && error.code === 'crypto_unavailable') {
+        return { ...state, accountError: new AccountError('insecure_context') }
+      }
       return error instanceof SyncHttpError ? { ...state, httpStatus: error.status, accountError: error.accountError } : state
     }
   }
@@ -499,8 +689,11 @@ export class CloudSyncClient {
       if ((error instanceof AccountError && error.code === 'connection_changed') || await this.repo.localEpoch() !== expectedEpoch) {
         return this.config ? this.getState() : this.setState(DISABLED_STATE)
       }
-      if (error instanceof TypeError) {
-        return this.setState({ phase: 'offline', statusText: '还没同步（网络不可用）', error: '连不上服务器，请稍后再试' })
+      if (error instanceof SyncTimeoutError) {
+        return this.setState({ phase: 'offline', statusText: '还没同步（连接超时）', error: error.message })
+      }
+      if (error instanceof SyncNetworkError) {
+        return this.setState({ phase: 'offline', statusText: '还没同步（网络不可用）', error: error.message })
       }
       const message = error instanceof Error ? error.message : '连接云端账本失败'
       return this.setState({ phase: 'error', statusText: message, error: message })
@@ -531,9 +724,18 @@ export class CloudSyncClient {
       return await this.join(code, choice, epoch)
     } catch (error) {
       if (!this.config) this.setState(DISABLED_STATE)
-      if (error instanceof TypeError) throw new AccountError('offline')
-      if (error instanceof SyncHttpError) throw new AccountError(error.status === 404 ? 'ledger_missing' : 'sync_failed')
-      if (error instanceof SyncCryptoError && !error.code.startsWith('vault_')) throw new AccountError('decrypt_failed')
+      if (error instanceof SyncTimeoutError) throw new AccountError('timeout')
+      if (error instanceof SyncNetworkError) throw new AccountError('offline')
+      if (error instanceof SyncHttpError) {
+        if (error.accountError) throw error.accountError
+        if (error.status === 404) throw new AccountError('ledger_missing')
+        if (error.status >= 500) throw new AccountError('server_error', undefined, 'HTTP ' + error.status)
+        throw new AccountError('sync_failed')
+      }
+      if (error instanceof SyncCryptoError) {
+        if (error.code === 'crypto_unavailable') throw new AccountError('insecure_context')
+        if (!error.code.startsWith('vault_')) throw new AccountError('decrypt_failed')
+      }
       if (error instanceof DOMException || error instanceof Dexie.DexieError) throw new AccountError('storage_error')
       throw error
     }
@@ -544,13 +746,12 @@ export class CloudSyncClient {
     const syncCode = normalizeSyncCode(rawSyncCode)
     const credentials = await deriveSyncCredentials(syncCode)
 
-    const response = await this.fetchFn(this.endpoint, {
+    const response = await this.fetchLedger({
       method: 'GET',
       headers: this.authHeaders(credentials.accessToken)
     })
     this.updateClockSkew(response)
-    const pageError = login && htmlResponseError(response)
-    if (pageError) throw pageError
+    await this.checkApiResponse(response, 'fetch')
     if (!response.ok) {
       throw new SyncHttpError(response.status, errorMessageForStatus(response.status, 'fetch'))
     }
@@ -622,11 +823,12 @@ export class CloudSyncClient {
 
       for (let attempt = 1; attempt <= MAX_CONFLICT_RETRIES; attempt += 1) {
         if (attempt > 1 && !await this.isCurrent(config.syncCode, expectedEpoch)) return this.abortStaleSync(config.syncCode)
-        const getRes = await this.fetchFn(this.endpoint, {
+        const getRes = await this.fetchLedger({
           method: 'GET',
           headers: this.authHeaders(credentials.accessToken)
         })
         this.updateClockSkew(getRes)
+        await this.checkApiResponse(getRes, 'fetch')
         if (!getRes.ok) {
           throw new SyncHttpError(getRes.status, errorMessageForStatus(getRes.status, 'fetch'))
         }
@@ -671,7 +873,7 @@ export class CloudSyncClient {
           this.rerunNeeded = true
           return this.setState({ phase: 'idle', statusText: '有改动待同步', pendingChanges: true })
         }
-        const putRes = await this.fetchFn(this.endpoint, {
+        const putRes = await this.fetchLedger({
           method: 'PUT',
           headers: this.authHeaders(credentials.accessToken, {
             'If-Match': `"${remoteRevision}"`,
@@ -680,6 +882,7 @@ export class CloudSyncClient {
           body: encrypted as BodyInit
         })
         this.updateClockSkew(putRes)
+        await this.checkApiResponse(putRes, 'update')
         if (putRes.status === 412) {
           if (attempt < MAX_CONFLICT_RETRIES) continue
           throw new SyncHttpError(412, errorMessageForStatus(412, 'update'))
@@ -706,28 +909,37 @@ export class CloudSyncClient {
       }
       throw new SyncHttpError(412, errorMessageForStatus(412, 'update'))
     } catch (error) {
-      if (!await this.persistConfig({ ...config, pendingUpload: true }, expectedEpoch)) return this.abortStaleSync(config.syncCode)
-      if (error instanceof TypeError) {
-        return this.setState({ phase: 'offline', statusText: '还没同步（网络不可用）', pendingChanges: true, error: null })
+      const keepPending = config.pendingUpload || this.rerunNeeded
+      if (!await this.persistConfig({ ...config, pendingUpload: keepPending }, expectedEpoch)) return this.abortStaleSync(config.syncCode)
+      if (error instanceof SyncTimeoutError) {
+        return this.setState({ phase: 'offline', statusText: '还没同步（连接超时）', pendingChanges: keepPending, error: null })
+      }
+      if (error instanceof SyncNetworkError) {
+        return this.setState({ phase: 'offline', statusText: '还没同步（网络不可用）', pendingChanges: keepPending, error: null })
       }
       if (error instanceof SyncCryptoError) {
-        return this.setState({ phase: 'error', statusText: error.message, pendingChanges: true, error: error.message })
+        return this.setState({ phase: 'error', statusText: error.message, pendingChanges: keepPending, error: error.message })
       }
       const message = error instanceof Error ? error.message : '同步失败'
-      return this.setState({ phase: 'error', statusText: message, pendingChanges: true, error: message })
+      return this.setState({ phase: 'error', statusText: message, pendingChanges: keepPending, error: message })
     }
   }
 
   async disconnect(): Promise<CloudSyncState> {
     const code = this.config?.syncCode
     if (code) await this.repo.updateCloudConnection(code)
-    return this.forgetConnection(code)
+    clearAccountHint()
+    const next = this.forgetConnection(code)
+    this.broadcastChange()
+    return next
   }
 
   async clearLocalOnLogout(): Promise<CloudSyncState> {
     const epoch = await this.repo.localEpoch()
     const code = await this.accountSyncCode()
+    clearAccountHint()
     await this.repo.clearLocalForLogout(epoch, code)
+    this.broadcastChange()
     return this.getState()
   }
 
@@ -810,19 +1022,25 @@ export class CloudSyncClient {
     try {
       const credentials = await this.getCredentials(config.syncCode)
       if (!await this.isCurrent(config.syncCode)) return this.forgetConnection(config.syncCode)
-      const response = await this.fetchFn(this.endpoint, {
+      const response = await this.fetchLedger({
         method: 'DELETE',
         headers: this.authHeaders(credentials.accessToken)
       })
       this.updateClockSkew(response)
+      await this.checkApiResponse(response, 'delete')
       if (!response.ok && response.status !== 404) {
         throw new SyncHttpError(response.status, errorMessageForStatus(response.status, 'delete'))
       }
       await this.repo.updateCloudConnection(config.syncCode)
-      return this.forgetConnection(config.syncCode)
+      const next = this.forgetConnection(config.syncCode)
+      this.broadcastChange()
+      return next
     } catch (error) {
-      if (error instanceof TypeError) {
-        return this.setState({ phase: 'offline', statusText: '还没同步（网络不可用）', error: '连不上服务器，请稍后再试' })
+      if (error instanceof SyncTimeoutError) {
+        return this.setState({ phase: 'offline', statusText: '还没同步（连接超时）', error: error.message })
+      }
+      if (error instanceof SyncNetworkError) {
+        return this.setState({ phase: 'offline', statusText: '还没同步（网络不可用）', error: error.message })
       }
       const message = error instanceof Error ? error.message : '删除云端数据失败'
       return this.setState({ phase: 'error', statusText: message, error: message })
@@ -831,17 +1049,38 @@ export class CloudSyncClient {
 
   attachLifecycleListeners(): () => void {
     if (typeof window === 'undefined' || typeof document === 'undefined') return () => {}
+    const hasActiveFlow = () => Boolean(document.querySelector('[aria-modal="true"], .acct-step'))
     const onVisible = () => {
-      if (document.visibilityState === 'visible') void this.syncNow()
+      if (document.visibilityState === 'visible') {
+        if (hasActiveFlow()) void this.syncNow()
+        else void this.refreshConnectionFromStorage().then(() => this.syncNow())
+      }
     }
     const onOnline = () => {
-      void this.syncNow()
+      if (hasActiveFlow()) void this.syncNow()
+      else void this.refreshConnectionFromStorage().then(() => this.syncNow())
+    }
+    const onChannel = () => {
+      if (!hasActiveFlow()) void this.refreshConnectionFromStorage()
+    }
+    if (typeof BroadcastChannel !== 'undefined' && !this.channel) {
+      try {
+        this.channel = new BroadcastChannel(SYNC_CHANNEL_NAME)
+        this.channel.addEventListener('message', onChannel)
+      } catch {
+        this.channel = null
+      }
     }
     document.addEventListener('visibilitychange', onVisible)
     window.addEventListener('online', onOnline)
     return () => {
       document.removeEventListener('visibilitychange', onVisible)
       window.removeEventListener('online', onOnline)
+      if (this.channel) {
+        this.channel.removeEventListener('message', onChannel)
+        this.channel.close()
+        this.channel = null
+      }
     }
   }
 

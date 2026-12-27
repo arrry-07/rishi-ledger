@@ -47,7 +47,11 @@ const CUTS = {
   chat: ['M2.8 4.2l18.3-.4.3 12.3-9.1.2-5.4 4.5.1-4.3-4 .1zM6.3 7.8v1.9l11.2-.2V7.6z', 'M6.3 11.4v1.8l6.9-.1v-1.8z'],
   scan: ['M2.6 2.7l6.6-.1v2.7l-3.9.1.1 3.8H2.7zM14.7 2.6l6.7.1-.1 6.5h-2.7l-.1-3.8-3.8-.1zM2.6 14.7h2.7l.1 3.8 3.9.1v2.7l-6.7-.1zM18.6 14.7h2.8l.1 6.6-6.8.1v-2.8l3.9-.1zM1.7 10.6l20.6-.2v2.9l-20.6.1z'],
   card: ['M2.5 4.8l18.8-.4.2 3.2-19 .4zM2.6 10.2l19-.3.2 8.9-19.1.5z', 'M5.2 14.4v2.1l5.3-.1v-2.1z'],
-  cash: ['M1.9 6.1l19.9-.4.3 12.1-20 .5zM12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7zM12 10.4a1.6 1.6 0 1 1 0 3.2 1.6 1.6 0 0 1 0-3.2z', 'M4.3 10.8v2.5h1.7v-2.5zM18 10.7v2.5h1.7v-2.5z']
+  cash: ['M1.9 6.1l19.9-.4.3 12.1-20 .5zM12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7zM12 10.4a1.6 1.6 0 1 1 0 3.2 1.6 1.6 0 0 1 0-3.2z', 'M4.3 10.8v2.5h1.7v-2.5zM18 10.7v2.5h1.7v-2.5z'],
+  sound: ['M3.2 9.1h4.1l5.4-4.5.2 14.8-5.6-4.4H3.2zM15.4 8.7l1.5-1.3a6.5 6.5 0 0 1 0 9.2l-1.5-1.3a4.5 4.5 0 0 0 0-6.6zM18.2 6.1l1.5-1.4a10.2 10.2 0 0 1 0 14.6l-1.5-1.4a8.2 8.2 0 0 0 0-11.8z'],
+  soundoff: ['M3.2 9.1h4.1l5.4-4.5.2 14.8-5.6-4.4H3.2zM15.6 9.3l1.4-1.4 2.1 2.1 2.1-2.1 1.4 1.4-2.1 2.1 2.1 2.1-1.4 1.4-2.1-2.1-2.1 2.1-1.4-1.4 2.1-2.1z'],
+  haptics: ['M7.9 4.2l8.2-.2.2 16-8.4.2zM9.8 6.3v10.2h4.4V6.3zM10.8 17.8v1.2h2.4v-1.2zM4.3 7.6h2v8.8h-2zM17.7 7.6h2v8.8h-2zM1.9 9.8h1.6v4.4H1.9zM20.5 9.8h1.6v4.4h-1.6z'],
+  hapticsoff: ['M7.9 4.2l8.2-.2.2 16-8.4.2zM9.8 6.3v10.2h4.4V6.3zM10.8 17.8v1.2h2.4v-1.2zM3.8 5.2l1.4-1.4 15 15-1.4 1.4z']
 } satisfies Record<string, readonly [shape: string, fine?: string]>
 
 /** 只表示方向和开关的几个保留线条，直角端点。 */
@@ -55,13 +59,10 @@ const LINES = {
   search: <><circle cx="10.6" cy="10.6" r="6.6" /><path d="m15.4 15.4 5.6 5.6" /></>,
   left: <path d="m15.2 5.2-6.8 6.8 6.8 6.8" />,
   right: <path d="m8.8 5.2 6.8 6.8-6.8 6.8" />,
+  down: <path d="M5.2 8.8 12 15.6l6.8-6.8" />,
   close: <path d="M5.5 5.5l13 13M18.5 5.5l-13 13" />,
   plus: <path d="M12 4v16M4 12h16" />,
-  rail: <><path d="M3.5 4.9h17v14.200h-17z" /><path d="M9.5 4.9v14.200" /></>,
-  sound: <><path d="M4 9.5h3.6L12.5 5.5v13l-4.9-4H4z" /><path d="M16 9.2a4 4 0 0 1 0 5.6M18.6 6.8a7.4 7.4 0 0 1 0 10.4" /></>,
-  soundoff: <><path d="M4 9.5h3.6L12.5 5.5v13l-4.9-4H4z" /><path d="M16 9.5l5 5M21 9.5l-5 5" /></>,
-  haptics: <><path d="M8.5 5h7v14h-7z" /><path d="M5 8v8M19 8v8M2.5 10v4M21.5 10v4" /></>,
-  hapticsoff: <><path d="M8.5 5h7v14h-7z" /><path d="M4.5 4.5l15 15" /></>
+  rail: <><path d="M3.5 4.9h17v14.200h-17z" /><path d="M9.5 4.9v14.200" /></>
 } satisfies Record<string, ReactNode>
 
 export type IconName = keyof typeof CUTS | keyof typeof LINES
@@ -74,13 +75,13 @@ export function Icon({ name, small, detail, className = '', color }: Props & { c
   const kind = ['icon', isLine(name) && 'ln', small && 'small', className].filter(Boolean).join(' ')
   const [shape, fine] = isLine(name) ? [] : CUTS[name] as readonly [string, string?]
   const showFine = detail ?? !small
-  const style = { ...(color ? cssVars({ '--c': color }) : {}), ...(name === 'search' ? { strokeWidth: 2.4 } : {}) }
+  const style = { ...(color ? cssVars({ '--c': color }) : {}), ...(name === 'search' ? { strokeWidth: 2.1 } : {}) }
   return <svg className={kind} viewBox="0 0 24 24" aria-hidden="true" style={Object.keys(style).length ? style : undefined}>{isLine(name) ? LINES[name] : <path d={showFine ? `${shape}${fine ?? ''}` : shape} />}</svg>
 }
 
 /** 带颜色的图标。color 传 CSS 颜色：分类用 --c-*，设置用 --i-*。瑞士主题一律墨色。 */
 export function Duo({ name, color, small, fine }: Props & { color: string; fine?: boolean }) {
-  return <Icon name={name} small={small} detail={Boolean(fine)} className="duo" color={color} />
+  return <Icon name={name} small={small} detail={fine ?? !small} className="duo" color={color} />
 }
 
 /** 列表和标题前的图标位：没有底板，宽度固定，后面的文字才对得齐。 */
@@ -97,7 +98,7 @@ export function Logo() {
 export function Moon({ level }: { level: number }) {
   const phase = [0, -1, -0.5, 0, 0.5, 1][level] ?? 0
   return <svg viewBox="0 0 30 30" aria-hidden="true">
-    <circle cx="15" cy="15" r="11" fill={level === 5 ? 'currentColor' : 'none'} stroke="currentColor" strokeWidth="1.7" />
+    <circle cx="15" cy="15" r="11" fill={level === 5 ? 'currentColor' : 'none'} stroke="currentColor" strokeWidth="2.1" />
     {level > 1 && level < 5 && <path d={`M15 4A11 11 0 0 1 15 26A${Math.abs(phase) * 11} 11 0 0 ${phase >= 0 ? 1 : 0} 15 4Z`} fill="currentColor" />}
   </svg>
 }

@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef } from 'react'
 import { useApp } from '../../app-context'
 import { ComposerCard, QueryAnswer, useComposer } from '../../components/composer'
 import { Icon } from '../../components/icons'
-import { Button, Card, play } from '../../components/kit'
+import { Button, Card, FootBar, play } from '../../components/kit'
 import { JournalRow, TxRow } from '../../components/records'
 import { useHorizontalSwipe } from '../../components/SwipeRow'
 import { Drawer, Empty, PageHead, Stepper } from '../../components/ui'
@@ -97,7 +97,7 @@ export function DayDrawer({ date, onClose }: { date: string; onClose: () => void
   const dayIncome = flow(items, 'income')
   const daySpent = flow(items, 'expense')
   const dayNet = net(items)
-  return <Drawer title={dayLabel(date)} sub={`${longWeekday(date)}${date === today ? '，今天' : date > today ? '，还没到' : ''}${mood ? `，心情${MOODS[mood]}` : ''}`} onClose={onClose}>
+  return <Drawer inlineFeedback={false} title={dayLabel(date)} sub={`${longWeekday(date)}${date === today ? '，今天' : date > today ? '，还没到' : ''}${mood ? `，心情${MOODS[mood]}` : ''}`} onClose={onClose}>
     <div className="trio"><div><span>收入</span><b className="num in">{dayIncome > 0 ? `+${yuan(dayIncome)}` : yuan(0)}</b></div><div><span>支出</span><b className="num">{yuan(daySpent)}</b></div><div><span>结余</span><b className={`num ${dayNet > 0 ? 'in' : ''}`}>{dayNet > 0 ? `+${yuan(dayNet)}` : yuan(dayNet)}</b></div></div>
     {line && <p className="quote">“{line}”</p>}
     {items.length || journals.length ? <div className="daylists">
@@ -106,8 +106,8 @@ export function DayDrawer({ date, onClose }: { date: string; onClose: () => void
         {items.length ? <div className="rows">{items.map((item) => <TxRow key={item.id} item={item} photos />)}</div> : <p className="none">没有记账。</p>}
       </Card>
     </div> : <Empty title="这一天还空着">点「补一条」，账和事都能补上。</Empty>}
-    <div className="rva"><Button onClick={() => openDay(date)}>打开这一天</Button><span className="sp" /><Button kind="pri" onClick={() => open({ kind: 'compose', date })}><Icon name="plus" />补一条</Button></div>
     {echo && <Card className="dayecho" title={echo.date.slice(5) === date.slice(5) ? '那年今日' : `往日回响，${qty(daysBetween(echo.date, date), '天')}前`}><button type="button" className="quote" onClick={() => open({ kind: 'journal', record: echo })}>{echo.title}</button>{echo.body !== echo.title && <p>{echo.body}</p>}</Card>}
+    <FootBar><Button onClick={() => openDay(date)}>打开这一天</Button><span className="sp" /><Button kind="pri" onClick={() => open({ kind: 'compose', date })}><Icon name="plus" />补一条</Button></FootBar>
   </Drawer>
 }
 

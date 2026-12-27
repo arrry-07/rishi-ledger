@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useApp } from '../../app-context'
 import { AI_PROVIDER_NAMES, AIProfileSelect } from '../../components/composer'
+import { Icon } from '../../components/icons'
 import { Button, Card, Pick, Row } from '../../components/kit'
 import { Seg } from '../../components/ui'
 import { repository, snapshotEpoch } from '../../db/repository'
@@ -393,7 +394,7 @@ export function ReadPanel() {
             <select id="ai-new-kind" className="ai-sel" aria-label="新配置提供商" value={newKind} onChange={(event) => setNewKind(event.target.value as AIProviderKind)}>
               {providerOptions.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
             </select>
-            <span className="ai-sel-arrow" aria-hidden="true"><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M4 6l4 4 4-4" /></svg></span>
+            <span className="ai-sel-arrow" aria-hidden="true"><Icon name="down" small /></span>
           </span>
         </Row>
         <div className="do-row">

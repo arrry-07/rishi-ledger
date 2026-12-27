@@ -18,7 +18,15 @@ const KEY_INFO = encoder.encode('rishi-ledger-encryption-key-v1')
 const VAULT_INFO = encoder.encode('rishi-ledger-secrets-vault-v1')
 const VAULT_MAGIC = encoder.encode('RSV1')
 
-export type SyncCryptoErrorCode = 'invalid_sync_code' | 'payload_too_large' | 'decrypt_failed' | 'invalid_ledger' | 'vault_invalid' | 'vault_encrypt_failed' | 'vault_decrypt_failed'
+export type SyncCryptoErrorCode = 'invalid_sync_code' | 'payload_too_large' | 'decrypt_failed' | 'invalid_ledger' | 'vault_invalid' | 'vault_encrypt_failed' | 'vault_decrypt_failed' | 'crypto_unavailable'
+
+export function requireSubtleCrypto(): SubtleCrypto {
+  const subtle = globalThis.crypto?.subtle
+  if (!subtle) {
+    throw new SyncCryptoError('crypto_unavailable', '当前页面不是 HTTPS 安全环境，浏览器禁用了加密接口。请使用 HTTPS 线上地址、localhost 或正式安装包。')
+  }
+  return subtle
+}
 
 export class SyncCryptoError extends Error {
   readonly code: SyncCryptoErrorCode
@@ -57,9 +65,10 @@ export function decodeSyncCode(input: string): Uint8Array {
 }
 
 export async function deriveSyncCredentials(syncCode: string): Promise<SyncCredentials> {
+  const subtle = requireSubtleCrypto()
   const codeBytes = decodeSyncCode(syncCode)
-  const material = await crypto.subtle.importKey('raw', codeBytes as BufferSource, 'HKDF', false, ['deriveBits', 'deriveKey'])
-  const deriveEncryptionKey = (info: Uint8Array<ArrayBuffer>) => crypto.subtle.deriveKey(
+  const material = await subtle.importKey('raw', codeBytes as BufferSource, 'HKDF', false, ['deriveBits', 'deriveKey'])
+  const deriveEncryptionKey = (info: Uint8Array<ArrayBuffer>) => subtle.deriveKey(
     { name: 'HKDF', hash: 'SHA-256', salt: HKDF_SALT, info },
     material,
     { name: 'AES-GCM', length: 256 },
@@ -67,7 +76,7 @@ export async function deriveSyncCredentials(syncCode: string): Promise<SyncCrede
     ['encrypt', 'decrypt']
   )
   const [tokenBits, encryptionKey, secretsVaultKey] = await Promise.all([
-    crypto.subtle.deriveBits({ name: 'HKDF', hash: 'SHA-256', salt: HKDF_SALT, info: TOKEN_INFO }, material, 256),
+    subtle.deriveBits({ name: 'HKDF', hash: 'SHA-256', salt: HKDF_SALT, info: TOKEN_INFO }, material, 256),
     deriveEncryptionKey(KEY_INFO),
     deriveEncryptionKey(VAULT_INFO)
   ])
@@ -89,11 +98,12 @@ function vaultPayload(value: unknown): ApiKeysVaultPayload {
 }
 
 export async function encryptApiKeysVault(payload: ApiKeysVaultPayload, key: CryptoKey): Promise<string> {
+  const subtle = requireSubtleCrypto()
   const plain = encoder.encode(JSON.stringify(vaultPayload(payload)))
   const iv = crypto.getRandomValues(new Uint8Array(IV_BYTES))
   let cipher: ArrayBuffer
   try {
-    cipher = await crypto.subtle.encrypt({ name: 'AES-GCM', iv, additionalData: VAULT_MAGIC }, key, plain)
+    cipher = await subtle.encrypt({ name: 'AES-GCM', iv, additionalData: VAULT_MAGIC }, key, plain)
   } catch {
     throw new SyncCryptoError('vault_encrypt_failed', 'API Key 保险箱加密失败')
   }
@@ -105,6 +115,7 @@ export async function encryptApiKeysVault(payload: ApiKeysVaultPayload, key: Cry
 }
 
 export async function decryptApiKeysVault(cipher: string, key: CryptoKey): Promise<ApiKeysVaultPayload> {
+  const subtle = requireSubtleCrypto()
   const headerSize = VAULT_MAGIC.length + IV_BYTES
   const envelope = decodeBase64Url(cipher, Math.floor(cipher.length * 3 / 4))
   if (!envelope || envelope.length < headerSize + AUTH_TAG_BYTES || !VAULT_MAGIC.every((byte, i) => envelope[i] === byte)) {
@@ -113,7 +124,7 @@ export async function decryptApiKeysVault(cipher: string, key: CryptoKey): Promi
   const iv = envelope.slice(VAULT_MAGIC.length, headerSize)
   let plain: ArrayBuffer
   try {
-    plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv, additionalData: VAULT_MAGIC }, key, envelope.slice(headerSize))
+    plain = await subtle.decrypt({ name: 'AES-GCM', iv, additionalData: VAULT_MAGIC }, key, envelope.slice(headerSize))
   } catch {
     throw new SyncCryptoError('vault_decrypt_failed', 'API Key 保险箱密钥不匹配或密文已损坏')
   }
@@ -142,11 +153,12 @@ export function prepareCloudSnapshot(snapshot: LedgerSnapshot): LedgerSnapshot {
 }
 
 export async function encryptLedgerSnapshot(snapshot: LedgerSnapshot, key: CryptoKey): Promise<Uint8Array> {
+  const subtle = requireSubtleCrypto()
   const plain = strToU8(JSON.stringify(normalizeLedger(prepareCloudSnapshot(snapshot))))
   if (plain.length > MAX_LEDGER_BYTES) throw new SyncCryptoError('payload_too_large', new LedgerSizeError().message)
   const compressed = deflateSync(plain)
   const iv = crypto.getRandomValues(new Uint8Array(IV_BYTES))
-  const cipher = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv, additionalData: MAGIC }, key, compressed as BufferSource))
+  const cipher = new Uint8Array(await subtle.encrypt({ name: 'AES-GCM', iv, additionalData: MAGIC }, key, compressed as BufferSource))
   const envelope = new Uint8Array(MAGIC.byteLength + IV_BYTES + cipher.byteLength)
   envelope.set(MAGIC, 0)
   envelope.set(iv, MAGIC.byteLength)
@@ -167,11 +179,12 @@ export async function decryptLedgerSnapshot(envelope: Uint8Array, key: CryptoKey
       throw new SyncCryptoError('decrypt_failed', '同步码不正确或云端数据已损坏')
     }
   }
+  const subtle = requireSubtleCrypto()
   const iv = envelope.slice(MAGIC.byteLength, MAGIC.byteLength + IV_BYTES)
   const cipher = envelope.slice(MAGIC.byteLength + IV_BYTES)
   let compressed: Uint8Array
   try {
-    compressed = new Uint8Array(await crypto.subtle.decrypt({ name: 'AES-GCM', iv, additionalData: MAGIC }, key, cipher as BufferSource))
+    compressed = new Uint8Array(await subtle.decrypt({ name: 'AES-GCM', iv, additionalData: MAGIC }, key, cipher as BufferSource))
   } catch {
     throw new SyncCryptoError('decrypt_failed', '同步码不正确或云端数据已损坏')
   }

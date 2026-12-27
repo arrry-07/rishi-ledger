@@ -92,6 +92,22 @@ export function DailyChart({ points, mode, month, legend }: { points: DayPoint[]
   const tipLeft = Math.max(0, Math.min(width - tipWidth, cross > width / 2 ? cross - tipWidth - 10 : cross + 10))
   const entries = active ? [...active.entries].sort((a, b) => b.cents - a.cents) : []
 
+  const touchStart = useRef<{ x: number; y: number } | null>(null)
+  const onChartPointerDown = (event: React.PointerEvent<SVGSVGElement>) => {
+    if (event.pointerType === 'mouse') { move(event); return }
+    touchStart.current = { x: event.clientX, y: event.clientY }
+  }
+  const onChartPointerMove = (event: React.PointerEvent<SVGSVGElement>) => {
+    if (event.pointerType === 'mouse') move(event)
+  }
+  const onChartPointerUp = (event: React.PointerEvent<SVGSVGElement>) => {
+    if (event.pointerType === 'mouse' || !touchStart.current) return
+    const dx = Math.abs(event.clientX - touchStart.current.x)
+    const dy = Math.abs(event.clientY - touchStart.current.y)
+    touchStart.current = null
+    if (dx < 8 && dy < 8) move(event)
+  }
+
   return <div className="chart" ref={ref}>
     {mode === 'spend'
       ? <p className="chart-read chart-legend">
@@ -101,7 +117,7 @@ export function DailyChart({ points, mode, month, legend }: { points: DayPoint[]
       </p>
       : <p className="chart-read mu">所有账户合计，转账不影响，纵轴不从 0 开始</p>}
     <div className="chart-plot">
-      <svg viewBox={`0 0 ${width} ${height}`} height={height} role="img" aria-label={mode === 'spend' ? '每日支出柱状图' : '账户余额曲线'} onPointerMove={move} onPointerDown={move} onPointerLeave={(event) => { if (event.pointerType === 'mouse') setHover(null) }} style={{ touchAction: 'pan-y' }}>
+      <svg viewBox={`0 0 ${width} ${height}`} height={height} role="img" aria-label={mode === 'spend' ? '每日支出柱状图' : '账户余额曲线'} onPointerMove={onChartPointerMove} onPointerDown={onChartPointerDown} onPointerUp={onChartPointerUp} onPointerCancel={() => { touchStart.current = null }} onPointerLeave={(event) => { if (event.pointerType === 'mouse') setHover(null) }} style={{ touchAction: 'pan-y' }}>
         <rect width={width} height={height} fill="transparent" />
         {hover !== null && (mode === 'spend' ? <rect x={hover * step} y={top - 8} width={step} height={base - top + 8} style={{ fill: 'var(--sf2)' }} /> : <line className="cross" x1={cross} x2={cross} y1={top - 8} y2={base} />)}
         {mode === 'spend' ? <>

@@ -6,6 +6,7 @@ import { account, AccountError, type AccountErrorCode, type LoginChoice, type Lo
 import { SyncCryptoError } from '../../domain/sync/cloudCrypto'
 import { cloudSync } from '../../domain/sync/cloudSync'
 import { qrDataUrl } from '../../domain/sync/qrTransfer'
+import { apiUrl, isNativeApiMode } from '../../lib/apiBase'
 import { reason, saveZip } from './shared'
 
 /** 账号界面：登录、注册、忘记密码、补设账号、恢复码、两份账的选择。协议见 docs/login-design.md。 */
@@ -28,6 +29,8 @@ const MESSAGES: Record<Exclude<AccountErrorCode, 'locked'>, string> = {
   corrupt_envelope: '账号里存的钥匙读不出来。点「忘记密码」用恢复码重设一次。',
   ledger_missing: '云端找不到这本账了，可能已经删掉。本机的账还在，可以重新注册。',
   offline: '连不上服务器。检查网络后再试。',
+  timeout: '连接服务器超时，请检查网络或代理后再试。',
+  insecure_context: '当前页面不是 HTTPS 安全环境，浏览器禁用了加密接口。请改用 HTTPS 线上地址、localhost 或正式安装包。',
   api_unavailable: '当前页面没有可用的账号接口。请使用线上地址或正式安装包。',
   server_error: '服务器出错了，过几分钟再试。',
   sync_failed: '同步没成功。本机的账还在，稍后再试。'
@@ -36,15 +39,36 @@ const MESSAGES: Record<Exclude<AccountErrorCode, 'locked'>, string> = {
 const VAULT_MESSAGES: Partial<Record<SyncCryptoError['code'], string>> = {
   vault_invalid: '云端 API Key 密文格式不正确或已损坏，未覆盖本机 Key。请核对同步状态或重新开启并保存。',
   vault_decrypt_failed: '云端 API Key 密文无法解密（密钥不匹配或密文已损坏），未覆盖本机 Key。',
-  vault_encrypt_failed: 'API Key 独立加密失败，未上传本机 Key，请稍后重试。'
+  vault_encrypt_failed: 'API Key 独立加密失败，未上传本机 Key，请稍后重试。',
+  crypto_unavailable: '当前页面不是 HTTPS 安全环境，浏览器禁用了加密接口。请改用 HTTPS 线上地址、localhost 或正式安装包。'
 }
 
-function explain(error: unknown): string {
+function apiEndpointHint(): string {
+  if (!isNativeApiMode()) return '当前接口：本站同源'
+  try {
+    return `当前接口：${new URL(apiUrl('/api/account')).host}`
+  } catch {
+    return '当前接口：独立服务端'
+  }
+}
+
+function explain(error: unknown, mode?: Mode): string {
   if (error instanceof SyncCryptoError && VAULT_MESSAGES[error.code]) return VAULT_MESSAGES[error.code]!
   if (!(error instanceof AccountError)) return '没成功。本机的账还在，过一会儿再试。'
-  if (error.code !== 'locked') return MESSAGES[error.code] + (error.detail ? `（${error.detail}）` : '')
-  const minutes = Math.ceil(error.retryAfter! / 60)
-  return `试错次数太多，这个用户名暂时锁住了。还要等 ${minutes} 分钟，急用就点「忘记密码」重设。`
+  if (error.code === 'locked') {
+    const minutes = Math.ceil(error.retryAfter! / 60)
+    return `试错次数太多，这个用户名暂时锁住了。还要等 ${minutes} 分钟，急用就点「忘记密码」重设。`
+  }
+  const base = mode === 'login' && error.code === 'weak_password'
+    ? '密码至少 10 个字符，请检查是否输错。'
+    : MESSAGES[error.code] + (error.detail ? `（${error.detail}）` : '')
+  if (error.passwordChanged) {
+    return `新密码已经生效，但连接云端账本没成功：${base} 不用再重设，稍后直接用新密码登录即可。`
+  }
+  if (error.code === 'api_unavailable' || error.code === 'timeout' || error.code === 'offline') {
+    return `${base}（${apiEndpointHint()}）`
+  }
+  return base
 }
 
 type Choice = Extract<LoginResult, { status: 'choice_required' }>
@@ -92,7 +116,9 @@ export function useAccount() {
 
   const code = syncState.enabled ? syncState.syncCode : null
   /** 字符串是已登录，null 是这本账还没设账号，undefined 是还不知道（在查或查不到） */
-  const username = who && who.code === code ? who.name : undefined
+  const username = who && who.code === code
+    ? who.name
+    : (!lookupError && code && syncState.cachedUsername ? syncState.cachedUsername : undefined)
   // 只在下一次同步完成后补查。不能因刚写入查询错误就再触发一轮请求。
   const previousPhase = useRef(syncState.phase)
   useEffect(() => {
@@ -101,28 +127,63 @@ export function useAccount() {
   }, [lookupError, syncState.phase])
   useEffect(() => {
     if (!code || busy) return
+    if (attempt === 0 && who && who.code === code && who.name !== undefined) return
     let alive = true
     const epoch = flowEpoch
     account.currentUsername().then(
-      (name) => { if (alive && flowEpoch === epoch) { setFlow({ who: { code, name } }); setLookupError('') } },
-      (failure: unknown) => { if (alive && flowEpoch === epoch) setLookupError(failure instanceof AccountError && failure.code === 'offline' ? '现在连不上服务器，查不到用户名。账目照常记，连上后会再查。' : `暂时查不到用户名。${explain(failure)}`) }
+      (name) => {
+        if (alive && flowEpoch === epoch) {
+          setFlow({ who: { code, name } })
+          setLookupError('')
+          if (name) setError('')
+        }
+      },
+      (failure: unknown) => {
+        if (alive && flowEpoch === epoch) {
+          setLookupError(
+            failure instanceof AccountError && (failure.code === 'offline' || failure.code === 'timeout')
+              ? '现在连不上服务器，查不到用户名。账目照常记，连上后会再查。'
+              : `暂时查不到用户名。${explain(failure)}`
+          )
+        }
+      }
     )
     return () => { alive = false }
-  }, [code, busy, attempt])
+  }, [code, busy, attempt, who])
 
   const set = (patch: Partial<typeof EMPTY>) => setFields((current) => ({ ...current, ...patch }))
   const clear = () => { setFields(EMPTY); setError(''); setMode('login') }
   const switchMode = (next: Mode) => { if (flow.busy) return; setMode(next); setError(''); set({ password: '', again: '' }) }
   const mismatch = () => {
+    if (flow.busy) return true
     if (fields.password === fields.again) return false
     setError('两遍密码不一样，重新输一下。')
     return true
   }
-  const act = (name: Exclude<Busy, ''>, work: (epoch: number) => Promise<void>, failed: (failure: unknown) => void = (failure) => setError(explain(failure))) =>
+  const act = (
+    name: Exclude<Busy, ''>,
+    work: (epoch: number) => Promise<void>,
+    failed?: (failure: unknown) => void
+  ) =>
     exclusive(name, async () => {
       const epoch = flowEpoch
       setError('')
-      try { await work(epoch) } catch (failure) { if (flowEpoch === epoch) failed(failure) }
+      try {
+        await work(epoch)
+      } catch (failure) {
+        if (flowEpoch !== epoch) return
+        if (failure instanceof AccountError && (failure.code === 'another_ledger' || failure.code === 'connection_changed')) {
+          void cloudSync.refreshConnectionFromStorage().then(() => refresh())
+        }
+        if (failure instanceof AccountError && failure.passwordChanged) {
+          setMode('login')
+          set({ password: '', again: '', recoveryCode: '' })
+          setError(explain(failure, 'login'))
+          return
+        }
+        if (failed) failed(failure)
+        else setError(explain(failure, name === 'login' ? 'login' : undefined))
+      }
     })
 
   const finish = async (result: LoginResult, reset: boolean, epoch: number) => {
@@ -131,7 +192,7 @@ export function useAccount() {
     setFlow({ choice: null, who: { code: cloudSync.getState().syncCode!, name: result.username } })
     clear()
     await refresh()
-    toast('已登录')
+    toast(result.pendingUpload ? '已登录，合并结果将在联网后自动同步' : '已登录')
   }
 
   const create = async (kind: 'register' | 'setup') => {
@@ -173,8 +234,8 @@ export function useAccount() {
 
 export type AccountFlow = ReturnType<typeof useAccount>
 
-function Field({ id, title, hint, type = 'password', autoComplete, value, onChange }: { id: string; title: string; hint?: string; type?: 'text' | 'password'; autoComplete: string; value: string; onChange: (value: string) => void }) {
-  return <Row wide title={title} hint={hint} htmlFor={id}><input id={id} name={autoComplete === 'off' ? id : autoComplete} type={type} autoComplete={autoComplete} autoCapitalize="none" spellCheck={false} value={value} onChange={(event) => onChange(event.target.value)} /></Row>
+function Field({ id, title, hint, type = 'password', autoComplete, value, disabled, onChange }: { id: string; title: string; hint?: string; type?: 'text' | 'password'; autoComplete: string; value: string; disabled?: boolean; onChange: (value: string) => void }) {
+  return <Row wide title={title} hint={hint} htmlFor={id}><input id={id} name={autoComplete === 'off' ? id : autoComplete} type={type} autoComplete={autoComplete} autoCapitalize="none" spellCheck={false} disabled={disabled} value={value} onChange={(event) => onChange(event.target.value)} /></Row>
 }
 
 /** 提交按钮：进行中换字、禁用。 */
@@ -182,53 +243,55 @@ function Submit({ flow: { busy }, when, ready, doing, children }: { flow: Accoun
   return <Button kind="pri" type="submit" disabled={Boolean(busy) || !ready} aria-busy={busy === when}>{busy === when ? doing : children}</Button>
 }
 
-const Problem = ({ text }: { text: string }) => text ? <p className="msg" role="alert">{text}</p> : null
+const Problem = ({ text }: { text: string }) => text ? <p className="msg bad" role="alert">{text}</p> : null
 
 const NAME_RULE = '2 到 32 个字，可用文字、数字、_ 和 -。定了不能改'
 const PASSWORD_RULE = '至少 10 个字符'
 
 function NameField({ flow, fresh }: { flow: AccountFlow; fresh?: boolean }) {
-  return <Field id="account-name" title="用户名" hint={fresh ? NAME_RULE : undefined} type="text" autoComplete="username" value={flow.fields.name} onChange={(name) => flow.set({ name })} />
+  return <Field id="account-name" title="用户名" hint={fresh ? NAME_RULE : undefined} type="text" autoComplete="username" disabled={Boolean(flow.busy)} value={flow.fields.name} onChange={(name) => flow.set({ name })} />
 }
 
 function NewPassword({ flow, noun = '密码' }: { flow: AccountFlow; noun?: string }) {
+  const locked = Boolean(flow.busy)
   return <>
-    <Field id="account-password" title={noun} hint={PASSWORD_RULE} autoComplete="new-password" value={flow.fields.password} onChange={(password) => flow.set({ password })} />
-    <Field id="account-again" title={`再输一次${noun}`} autoComplete="new-password" value={flow.fields.again} onChange={(again) => flow.set({ again })} />
+    <Field id="account-password" title={noun} hint={PASSWORD_RULE} autoComplete="new-password" disabled={locked} value={flow.fields.password} onChange={(password) => flow.set({ password })} />
+    <Field id="account-again" title={`再输一次${noun}`} autoComplete="new-password" disabled={locked} value={flow.fields.again} onChange={(again) => flow.set({ again })} />
   </>
 }
 
 /** 没连接时：登录、注册、忘记密码。 */
 export function AccountEntry({ flow }: { flow: AccountFlow }) {
   const { fields, mode } = flow
+  const locked = Boolean(flow.busy)
   const filled = Boolean(fields.name.trim() && fields.password)
   if (mode === 'forgot') return <Card title="用恢复码重设密码">
     <form onSubmit={submit(flow.reset)}>
       <NameField flow={flow} />
-      <Field id="account-recovery" title="恢复码" hint="注册时让你存的那串，也就是同步码" autoComplete="off" value={fields.recoveryCode} onChange={(recoveryCode) => flow.set({ recoveryCode })} />
+      <Field id="account-recovery" title="恢复码" hint="注册时让你存的那串，也就是同步码" autoComplete="off" disabled={locked} value={fields.recoveryCode} onChange={(recoveryCode) => flow.set({ recoveryCode })} />
       <NewPassword flow={flow} noun="新密码" />
       <div className="do-row">
         <Submit flow={flow} when="reset" doing="重设中…" ready={filled && Boolean(fields.again && fields.recoveryCode.trim())}>重设并登录</Submit>
-        <Button kind="ghost" disabled={Boolean(flow.busy)} onClick={() => flow.switchMode('login')}>返回登录</Button>
+        <Button kind="ghost" disabled={locked} onClick={() => flow.switchMode('login')}>返回登录</Button>
       </div>
       <Problem text={flow.error} />
     </form>
   </Card>
   return <>
-    <Card><Pick name="account-way" label="账号" value={mode} options={[['login', '登录', '已经有账号，在这台接上账本。'], ['register', '注册', '第一次用。要填部署网站时设的开启口令。']]} onChange={flow.switchMode} /></Card>
+    <Card className="acct-pick"><Pick name="account-way" label="账号" value={mode} options={[['login', '登录', '已有账号，连接云端'], ['register', '注册', '初次注册，需填口令']]} onChange={flow.switchMode} /></Card>
     <Card>
       {mode === 'login' ? <form onSubmit={submit(flow.login)}>
         <NameField flow={flow} />
-        <Field id="account-password" title="密码" autoComplete="current-password" value={fields.password} onChange={(password) => flow.set({ password })} />
+        <Field id="account-password" title="密码" autoComplete="current-password" disabled={locked} value={fields.password} onChange={(password) => flow.set({ password })} />
         <div className="do-row">
           <Submit flow={flow} when="login" doing="登录中…" ready={filled}>登录</Submit>
-          <Button kind="ghost" disabled={Boolean(flow.busy)} onClick={() => flow.switchMode('forgot')}>忘记密码</Button>
+          <Button kind="ghost" disabled={locked} onClick={() => flow.switchMode('forgot')}>忘记密码</Button>
         </div>
         <Problem text={flow.error} />
       </form> : <form onSubmit={submit(flow.register)}>
         <NameField flow={flow} fresh />
         <NewPassword flow={flow} />
-        <Field id="account-setup" title="开启口令" hint="部署网站时设的口令" autoComplete="off" value={fields.setupCode} onChange={(setupCode) => flow.set({ setupCode })} />
+        <Field id="account-setup" title="开启口令" hint="部署网站时设的口令" autoComplete="off" disabled={locked} value={fields.setupCode} onChange={(setupCode) => flow.set({ setupCode })} />
         <div className="do-row"><Submit flow={flow} when="register" doing="注册中…" ready={filled && Boolean(fields.again && fields.setupCode.trim())}>注册</Submit></div>
         <Problem text={flow.error} />
       </form>}

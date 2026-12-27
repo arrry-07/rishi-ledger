@@ -14,6 +14,7 @@ import {
   type ShibaoState
 } from '../lib/shibaoState'
 import { SpringDriver } from '../lib/spring'
+import { Icon } from './icons'
 import { quiet } from './motion'
 
 const AVATAR_SIZE = 44
@@ -312,9 +313,29 @@ export function ShibaoCompanion({ snapshot }: { snapshot: ShibaoSnapshot }) {
     }
   }, [hideBubble, shibaoPrefs.visible, shibaoPrefs.quiet])
 
+  // 气泡展开时支持点外部或按 Esc 立即收起，避免挡住页面操作
+  useEffect(() => {
+    if (!bubbleOpen) return
+    const onOutside = (event: PointerEvent) => {
+      if (stageRef.current && event.target instanceof Node && !stageRef.current.contains(event.target)) {
+        hideBubble()
+      }
+    }
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') hideBubble()
+    }
+    window.addEventListener('pointerdown', onOutside, true)
+    window.addEventListener('keydown', onKey)
+    return () => {
+      window.removeEventListener('pointerdown', onOutside, true)
+      window.removeEventListener('keydown', onKey)
+    }
+  }, [bubbleOpen, hideBubble])
+
   const stopSprings = useCallback(() => {
     xDriver.current?.stop()
     yDriver.current?.stop()
+    if (stageRef.current) stageRef.current.style.transform = ''
   }, [])
 
   useEffect(() => {
@@ -336,7 +357,7 @@ export function ShibaoCompanion({ snapshot }: { snapshot: ShibaoSnapshot }) {
     }
   }, [clearBubbleTimer, stopSprings])
 
-  // 默认未手动拖动时，若右下角停靠位与「最近七天」图表重叠，则自动停在图表卡片上方留白处
+  // 默认未手动拖动时，若右下角停靠位与「最近七天」图表或「换一句」按钮重叠，则自动停到卡片上方留白处
   useEffect(() => {
     if (!derived.visible || pos !== null) {
       setAvoidTop(null)
@@ -349,27 +370,41 @@ export function ShibaoCompanion({ snapshot }: { snapshot: ShibaoSnapshot }) {
         setAvoidTop(null)
         return
       }
-      const wk = document.querySelector<HTMLElement>('.wk')
-      if (!wk) {
+      const targets = Array.from(document.querySelectorAll<HTMLElement>('.wk, .quote-next'))
+      if (!targets.length) {
         setAvoidTop(null)
         return
       }
       const b = safeBounds()
       const defaultTop = b.maxY
-      const defaultBottom = defaultTop + AVATAR_SIZE
-      const wkRect = wk.getBoundingClientRect()
-      const overlapsChart = wkRect.height > 0 && defaultBottom > wkRect.top - 4 && defaultTop < wkRect.bottom + 4
-      if (!overlapsChart) {
+      const hits = (top: number, el: HTMLElement) => {
+        const rect = el.getBoundingClientRect()
+        if (rect.width <= 0 || rect.height <= 0) return false
+        const bottom = top + AVATAR_SIZE
+        return bottom > rect.top - 4 && top < rect.bottom + 4 && b.maxX + AVATAR_SIZE > rect.left - 4 && b.maxX < rect.right + 4
+      }
+      const blocking = targets.find((el) => hits(defaultTop, el))
+      if (!blocking) {
         setAvoidTop(null)
         return
       }
-      const card = wk.closest<HTMLElement>('.card') ?? wk
-      const cardRect = card.getBoundingClientRect()
-      const above = Math.floor(cardRect.top) - AVATAR_SIZE - 8
-      const below = Math.ceil(cardRect.bottom) + 8
-      let next: number | null = null
-      if (above >= b.minY) next = clamp(above, b.minY, b.maxY)
-      else if (below <= b.maxY) next = clamp(below, b.minY, b.maxY)
+      const liftAbove = (el: HTMLElement) => {
+        const card = el.closest<HTMLElement>('.card') ?? el
+        const cardRect = card.getBoundingClientRect()
+        const above = Math.floor(cardRect.top) - AVATAR_SIZE - 8
+        const below = Math.ceil(cardRect.bottom) + 8
+        if (above >= b.minY) return clamp(above, b.minY, b.maxY)
+        if (below <= b.maxY) return clamp(below, b.minY, b.maxY)
+        return null
+      }
+      let next = liftAbove(blocking)
+      if (next !== null) {
+        const second = targets.find((el) => el !== blocking && hits(next!, el))
+        if (second) {
+          const higher = liftAbove(second)
+          if (higher !== null) next = higher
+        }
+      }
       setAvoidTop((prev) => {
         if (prev === next) return prev
         if (prev !== null && next !== null && Math.abs(prev - next) < 2) return prev
@@ -541,24 +576,37 @@ export function ShibaoCompanion({ snapshot }: { snapshot: ShibaoSnapshot }) {
       setDockSide(snapX === b.minX ? 'left' : 'right')
       if (!shibaoPrefs.quiet) openBubble(true)
       dispatch('landing')
-      if (cancelled || quiet()) {
+      if (cancelled || quiet() || !stageRef.current) {
+        if (stageRef.current) stageRef.current.style.transform = ''
         applyPos({ x: snapX, y: snapY })
         return
       }
-      let liveX = cur.x
-      let liveY = cur.y
-      const xd = new SpringDriver(cur.x, (val) => {
-        liveX = clamp(val, b.minX, b.maxX)
-        applyPos({ x: liveX, y: liveY })
-      })
-      const yd = new SpringDriver(cur.y, (val) => {
-        liveY = clamp(val, b.minY, b.maxY)
-        applyPos({ x: liveX, y: liveY })
-      })
+      // 先将锚点一次落位到目标停靠点，再用 GPU transform 从松手位置弹性滑回，避免 60fps 重渲与重排
+      const stage = stageRef.current
+      applyPos({ x: snapX, y: snapY })
+      let offsetX = cur.x - snapX
+      let offsetY = cur.y - snapY
+      let xDone = Math.abs(offsetX) < 0.5
+      let yDone = Math.abs(offsetY) < 0.5
+      const paint = () => {
+        stage.style.transform = `translate3d(${offsetX.toFixed(2)}px, ${offsetY.toFixed(2)}px, 0)`
+      }
+      const settle = () => {
+        if (xDone && yDone) stage.style.transform = ''
+      }
+      paint()
+      const xd = new SpringDriver(offsetX, (val) => {
+        offsetX = val
+        paint()
+      }, () => { xDone = true; settle() })
+      const yd = new SpringDriver(offsetY, (val) => {
+        offsetY = val
+        paint()
+      }, () => { yDone = true; settle() })
       xDriver.current = xd
       yDriver.current = yd
-      xd.start(snapX, 'interactive', drag.vx)
-      yd.start(snapY, 'interactive', drag.vy)
+      xd.start(0, 'interactive', drag.vx)
+      yd.start(0, 'interactive', drag.vy)
       return
     }
 
@@ -632,9 +680,7 @@ export function ShibaoCompanion({ snapshot }: { snapshot: ShibaoSnapshot }) {
             aria-label="收起气泡"
             onClick={hideBubble}
           >
-            <svg viewBox="0 0 12 12" width="10" height="10" aria-hidden="true">
-              <path d="M2.5 2.5l7 7M9.5 2.5l-7 7" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
-            </svg>
+            <Icon name="close" small />
           </button>
         </div>
       )}

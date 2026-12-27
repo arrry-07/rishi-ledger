@@ -68,7 +68,7 @@ export function AIProfileSelect({ id, config, label = '当前 API 配置', class
       {!value && <option value="">未选择配置（本地规则）</option>}
       {normalized.profiles.map((profile) => <option key={profile.id} value={profile.id}>{aiProfileOptionLabel(profile)}</option>)}
     </select>
-    <span className="ai-sel-arrow" aria-hidden="true"><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M4 6l4 4 4-4" /></svg></span>
+    <span className="ai-sel-arrow" aria-hidden="true"><Icon name="down" small /></span>
   </span>
 }
 

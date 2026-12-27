@@ -52,7 +52,7 @@
 .sg .card > h2 { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px 14px; min-height: 36px; margin-bottom: 10px; }
 .sg .card.list > h2 { min-height: 0; margin-bottom: 0; }
 .chart svg { display: block; width: 100%; overflow: visible; }
-.chart text { font: var(--t-sm) var(--body); fill: var(--mu); }
+.chart text { font: var(--t-sm) var(--body); font-variant-numeric: tabular-nums; fill: var(--mu); }
 /* 压在柱子上的字描一圈卡片色 */
 .chart text.over { fill: var(--ink); stroke: var(--sf); stroke-width: 3.5px; paint-order: stroke; }
 .chart .cross { stroke: var(--ctl); stroke-width: 1; }
@@ -154,6 +154,7 @@
 .rg > aside { grid-template-columns: minmax(0, 1fr); }
 .search-row { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; }
 .search-row .searchbox { flex: 1 1 auto; margin-bottom: 0; }
+.search-row .adv-toggle { min-height: 44px; height: 44px; flex: none; }
 .adv-toggle.is-on { background: var(--wash); color: var(--deep); border-color: rgba(var(--ac-rgb), .28); }
 [data-look='swiss'] .adv-toggle.is-on { background: var(--ink); color: var(--bg); border-color: var(--ink); }
 .adv-panel { display: grid; gap: 12px; margin-bottom: 12px; }
@@ -177,13 +178,17 @@
 .adv-kpis > div { background: var(--sf2); border: 1px solid var(--ln); border-radius: var(--r-ctl); padding: 8px 10px; display: grid; gap: 2px; }
 .adv-kpis span { font-size: var(--t-sm); color: var(--mu); }
 .adv-kpis b { font-size: var(--t-num); line-height: 1.25; white-space: nowrap; }
-.adv-results { padding: 0 18px; }
+.adv-results { padding: 0 var(--card-px, 20px); }
 .searchbox { position: relative; margin-bottom: 12px; }
-.searchbox .icon { position: absolute; left: 14px; top: 14px; color: var(--mu); }
-.searchbox input[type='search'] { height: 46px; background: var(--sf); padding-left: 42px; border-radius: 999px; border-color: var(--ln); box-shadow: var(--lift); }
+.searchbox .icon { position: absolute; left: 14px; top: 12px; color: var(--mu); }
+.searchbox input[type='search'] { height: 44px; background: var(--sf); padding-left: 42px; border-radius: 999px; border-color: var(--ln); box-shadow: var(--lift); }
 [data-look='swiss'] .searchbox input[type='search'] { border-radius: var(--r-ctl); border-color: var(--ctl); box-shadow: none; }
 .tags { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 10px; }
 .tags button { min-height: 34px; padding: 0 13px; border-radius: 999px; border: 1px solid var(--ln); background: var(--sf); box-shadow: var(--lift); font-size: var(--t-md); transition: opacity .12s, border-color .15s, background .15s; }
+@media (hover: hover) {
+  .tags button:not([aria-pressed='true']):hover { background: var(--sf2); border-color: var(--edge); }
+  .adv-chips button:not([aria-pressed='true']):hover { background: var(--sf); border-color: var(--ctl); }
+}
 [data-look='swiss'] .tags button { border-radius: var(--r-ctl); border-color: var(--edge); box-shadow: none; }
 .tags button[aria-pressed='true'] { background: var(--wash); color: var(--deep); border-color: rgba(var(--ac-rgb), .24); font-weight: 600; box-shadow: none; }
 .tags button[aria-expanded] { color: var(--mu); }
@@ -198,9 +203,9 @@
 .tday::before { content: ''; position: absolute; left: calc(var(--axis) - 5px); top: calc(12px * var(--gap) + 15px); width: 11px; height: 11px; border-radius: 50%; background: var(--bg); border: 2px solid var(--ink); }
 .tday.hi::before { background: var(--ac); border-color: var(--ac); }
 .tday .dd { font-size: var(--t-h1); line-height: 1; padding-top: 6px; align-self: start; color: var(--ac); }
-.tday .dd:hover { color: var(--deep); }
+@media (hover: hover) { .tday .dd:hover { color: var(--deep); } }
 .tday .dd small { display: block; font: 400 var(--t-sm) var(--body); color: var(--mu); margin-top: 6px; }
-.tday .bdy { margin-left: 26px; padding: 0 18px; }
+.tday .bdy { margin-left: 26px; padding: 0 var(--card-px, 20px); }
 .tday .jr, .tday .tx { border-bottom: 0; }
 .tday .jr .ttl { font-size: var(--t-h2); }
 .tday .jr .bd { font-size: var(--t-own); line-height: 1.7; }
@@ -239,6 +244,9 @@
   .rg > aside { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .rpt-head { grid-template-columns: minmax(0, 1fr); }
   .rpt .ctl { justify-content: flex-start; }
+}
+@media (max-width: 1080px) and (min-width: 601px) {
+  .rg > aside > :last-child:nth-child(odd) { grid-column: 1 / -1; }
 }
 @media (max-width: 860px) {
   .sg { grid-template-columns: minmax(0, 1fr); }
@@ -294,10 +302,10 @@
   .search-row { margin-bottom: 8px; gap: 6px; }
   .search-row .searchbox { margin-bottom: 0; }
   .rpt .seg button { min-height: 44px; padding: 0 12px; }
-  .adv-toggle { min-height: 38px; padding: 0 11px; flex: none; }
+  .search-row .adv-toggle { min-height: 38px; height: 38px; padding: 0 11px; flex: none; }
   .adv-chips { gap: 8px; }
   .adv-chips button { min-height: 44px; padding: 0 12px; font-size: var(--t-sm); }
-  .adv-results { padding: 0 10px; }
+  .adv-results { padding: 0 14px; }
   .adv-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
   .adv-kpis > div:last-child { grid-column: 1 / -1; }
   .adv-kpis > div { padding: 8px 10px; }
@@ -310,9 +318,10 @@
   .annual-tbl th, .annual-tbl td { padding: 7px 6px; }
   .searchbox .icon { left: 11px; top: 10px; width: 18px; height: 18px; }
   .searchbox input[type='search'] { height: 38px; padding-left: 36px; }
-  .tags { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; gap: 6px; margin-bottom: 8px; padding-bottom: 2px; -webkit-overflow-scrolling: touch; }
+  .tags { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; gap: 6px; margin-bottom: 8px; padding: 4px 0 6px; -webkit-overflow-scrolling: touch; }
   .tags::-webkit-scrollbar { display: none; }
-  .tags button { min-height: 32px; padding: 0 11px; flex: none; font-size: var(--t-sm); white-space: nowrap; }
+  .tags button { position: relative; min-height: 34px; padding: 0 11px; flex: none; font-size: var(--t-sm); white-space: nowrap; }
+  .tags button::after { content: ''; position: absolute; inset: -5px -2px; }
   .tl { --axis: 34px; }
   .tlm { padding: 10px 0 0 calc(var(--axis) + 10px); }
   .tlm::before { top: 18px; width: 9px; height: 9px; left: calc(var(--axis) - 4px); }

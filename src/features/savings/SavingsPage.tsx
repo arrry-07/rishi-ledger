@@ -72,6 +72,7 @@ function GoalCard({ goal, onEdit, onBuy }: { goal: SavingsGoal; onEdit: () => vo
   const { toast } = useApp()
   const deposit = useDeposit()
   const [amount, setAmount] = useState('')
+  const [moving, setMoving] = useState(false)
   const amtId = useId()
   const jar = useSink(goal.currentCents)
   const today = todayISO()
@@ -79,13 +80,20 @@ function GoalCard({ goal, onEdit, onBuy }: { goal: SavingsGoal; onEdit: () => vo
   const done = plan.status === 'done'
   const quickDue = !amount.trim() && plan.dueTodayCents > 0
   const move = async (sign: 1 | -1, allowQuick = false) => {
+    if (moving) return
     if (sign === 1 && allowQuick && !amount.trim() && plan.dueTodayCents > 0) {
-      await deposit(goal, plan.dueTodayCents)
+      setMoving(true)
+      try { await deposit(goal, plan.dueTodayCents) } finally { setMoving(false) }
       return
     }
     const cents = toCents(amount)
     if (cents <= 0) { toast('先填一个大于 0 的金额'); return }
-    if (await deposit(goal, sign * cents)) setAmount('')
+    setMoving(true)
+    try {
+      if (await deposit(goal, sign * cents)) setAmount('')
+    } finally {
+      setMoving(false)
+    }
   }
   const progress = percent(goal.currentCents, goal.targetCents)
   const liveDeposits = goal.deposits.filter((item) => !item.deletedAt)
@@ -105,9 +113,9 @@ function GoalCard({ goal, onEdit, onBuy }: { goal: SavingsGoal; onEdit: () => vo
       <p className="sm">{outlook(goal, plan, today)}</p>
       <form className="putin" onSubmit={submit(() => move(1, false))}>
         <label className="sm mu" htmlFor={amtId}>金额（元）</label>
-        <input id={amtId} type="text" className="num" inputMode="decimal" aria-label={`${goal.name}的金额`} placeholder={plan.dueTodayCents ? '存别的数' : '金额'} value={amount} onChange={(event) => setAmount(event.target.value)} />
-        <Button type="button" kind={done ? undefined : 'pri'} className="in-pot" onClick={() => void move(1, true)}>{quickDue ? `存入 ${yuan(plan.dueTodayCents)}` : '存入'}</Button><Button onClick={() => void move(-1)}>取出</Button>
-        <Button kind={done ? 'pri' : 'ghost'} className="buy" onClick={onBuy}>买到了</Button>
+        <input id={amtId} type="text" className="num" inputMode="decimal" disabled={moving} aria-label={`${goal.name}的金额`} placeholder={plan.dueTodayCents ? '存别的数' : '金额'} value={amount} onChange={(event) => setAmount(event.target.value)} />
+        <Button type="button" kind={done ? undefined : 'pri'} className="in-pot" disabled={moving} aria-busy={moving} onClick={() => void move(1, true)}>{moving ? '处理中…' : (quickDue ? `存入 ${yuan(plan.dueTodayCents)}` : '存入')}</Button><Button disabled={moving} onClick={() => void move(-1)}>取出</Button>
+        <Button kind={done ? 'pri' : 'ghost'} className="buy" disabled={moving} onClick={onBuy}>买到了</Button>
       </form>
       {liveDeposits.length > 0 && <details className="sm"><summary>存取记录，{qty(liveDeposits.length, '笔')}</summary>
         {liveDeposits.slice(-20).reverse().map((item) => <div className="li" key={item.id}><div>{fullDate(item.date, today)}{item.note && <small>{item.note}</small>}</div><span className={`num ${item.amountCents < 0 ? '' : 'in'}`}>{item.amountCents < 0 ? '取出' : '存入'} {yuan(Math.abs(item.amountCents))}</span></div>)}

@@ -875,3 +875,73 @@ it('待选择期间导出备份等正常元信息更新不影响确认替换，�
   expect(await stackOther.undo(staleUndo)).toBe(false)
   expect(await b.ids()).toEqual(['remote'])
 })
+
+it('请求超时中止挂起的登录并返回 timeout，不卡死后续操作', async () => {
+  const b = device()
+  const hangingFetch: typeof fetch = (_input, init) => new Promise((_resolve, reject) => {
+    init?.signal?.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')), { once: true })
+  })
+  const fastTimeoutClient = new AccountClient(b.sync, hangingFetch, 40)
+  await expect(fastTimeoutClient.login(user, password)).rejects.toMatchObject({ code: 'timeout' })
+})
+
+it('非安全上下文缺失 crypto.subtle 时返回 insecure_context 而非误报 offline', async () => {
+  const b = device()
+  const original = crypto.subtle
+  Object.defineProperty(crypto, 'subtle', { value: undefined, configurable: true })
+  try {
+    await expect(b.client.login(user, password)).rejects.toMatchObject({ code: 'insecure_context' })
+  } finally {
+    Object.defineProperty(crypto, 'subtle', { value: original, configurable: true })
+  }
+})
+
+it('合并入库后首次增量上传失败仍视为已登录且标记 pendingUpload，避免退出时复活旧选择卡', async () => {
+  await registered()
+  let failPut = false
+  const b = device(async (input, init) => {
+    if (failPut && String(input).endsWith('/ledger') && init?.method === 'PUT') {
+      throw new TypeError('network down')
+    }
+    return send(input, init)
+  })
+  await b.put('mine')
+  const choice = await b.client.login(user, password)
+  assert(choice.status === 'choice_required')
+  failPut = true
+  const done = await choice.proceed('merge')
+  expect(done).toEqual({ status: 'connected', username: 'test_账', pendingUpload: true })
+  expect(b.sync.getState().enabled).toBe(true)
+  expect(await b.ids()).toEqual(['mine', 'remote'])
+})
+
+it('重设密码成功后第二步登录失败时标记 passwordChanged，提示用户新密码已生效', async () => {
+  const recoveryCode = (await registered()).sync.getState().syncCode!
+  let failLogin = false
+  const b = device(async (input, init) => {
+    if (failLogin && String(input).endsWith('/account/login')) {
+      throw new TypeError('network down')
+    }
+    return send(input, init)
+  })
+  failLogin = true
+  await expect(b.client.resetPassword(user, recoveryCode, 'new-pass-987654')).rejects.toMatchObject({
+    code: 'offline',
+    passwordChanged: true
+  })
+})
+
+it('另一标签页登录后 refreshConnectionFromStorage 自动同步连接状态，解除 another_ledger 界面死锁', async () => {
+  await registered()
+  const a = device()
+  const siblingSync = new CloudSyncClient({ repository: new LedgerRepository(a.db, new UndoStack()), fetch: send, debounceMs: 60000 })
+  try {
+    await a.client.login(user, password)
+    expect(siblingSync.getState().enabled).toBe(false)
+    const refreshed = await siblingSync.refreshConnectionFromStorage()
+    expect(refreshed.enabled).toBe(true)
+    expect(refreshed.syncCode).toBe(a.sync.getState().syncCode)
+  } finally {
+    siblingSync.dispose()
+  }
+})

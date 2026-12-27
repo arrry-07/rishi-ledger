@@ -94,8 +94,8 @@ async function handlePut(request: Request, env: Env, ledgerId: string): Promise<
     if (ifNoneMatch.trim() !== '*') {
       return jsonResponse(400, { error: 'invalid_precondition' })
     }
-    const expectedCode = env.SETUP_CODE ?? ''
-    if (!expectedCode.trim()) {
+    const expectedCode = (env.SETUP_CODE ?? '').trim()
+    if (!expectedCode) {
       return jsonResponse(503, { error: 'setup_code_unconfigured' })
     }
     const providedCode = request.headers.get('X-Setup-Code')
