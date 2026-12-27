@@ -49,7 +49,8 @@ function parseMirror(raw: string | null): LocalSettingsMirror {
           if (!Array.isArray(ai.profiles) || !ai.profiles.every(profile => typeof profile.apiKey === 'string')) continue
         } else if (typeof ai.apiKey !== 'string' && typeof ai.enabled !== 'boolean' && !ai.zhipu) continue
         normalizeSettingsMeta({ key: AI_PROFILES_KEY, value: aiProfilesPref(ai), updatedAt })
-        result[field] = { value, updatedAt }
+        const pending = (entry as Entry).pending === true
+        result[field] = { value, updatedAt, ...(pending ? { pending: true } : {}) }
       } else {
         const pending = Object.hasOwn(BROWSER_PREFS, key) && (entry as Entry).pending === true
         result[field] = {
@@ -105,7 +106,7 @@ export function mirrorLocalSetting(
 ): Promise<void> {
   if (!Object.hasOwn(fields, key)) return Promise.resolve()
   const field = fields[key as Key]
-  const pending = options?.pending === true && Object.hasOwn(BROWSER_PREFS, key)
+  const pending = options?.pending === true && (Object.hasOwn(BROWSER_PREFS, key) || key === 'aiConfig')
   const saved = parseMirror(readStored(LOCAL_SETTINGS_STORAGE_KEY))
   const mirror: LocalSettingsMirror = epoch && saved.epoch !== epoch ? { v: 1, epoch } : saved
   const stamp = pending ? Math.max(updatedAt, (saved[field]?.updatedAt ?? 0) + 1) : updatedAt
@@ -126,6 +127,13 @@ export function mirrorLocalSetting(
     update(merged)
     await writeNative(merged)
   }).catch(() => {})
+}
+
+/** 仅当本地镜像与当前代次一致时同步暂存待落盘的 aiConfig，防 WebKit 0ms 刷新丢失切项且绝不覆写别处新代次。 */
+export function stagePendingAIConfig(value: AIConfig, expectedEpoch: string): void {
+  const saved = parseMirror(readStored(LOCAL_SETTINGS_STORAGE_KEY))
+  if (saved.epoch && saved.epoch !== expectedEpoch) return
+  void mirrorLocalSetting('aiConfig', value, Date.now(), expectedEpoch, { pending: true })
 }
 
 /** 整本接入、启动补齐后按已提交的完整集合重建，不能沿用上个账号缺省的字段。 */
@@ -165,13 +173,17 @@ async function hydrate(repo: LedgerRepository): Promise<void> {
     const entry = mirror[fields[key]]
     if (entry) {
       candidates.push({ key, value: entry.value, updatedAt: entry.updatedAt })
-      if (Object.hasOwn(BROWSER_PREFS, key) && entry.pending === true) pendingKeys.add(key)
+      if ((Object.hasOwn(BROWSER_PREFS, key) || key === 'aiConfig') && entry.pending === true) pendingKeys.add(key)
     } else if (Object.hasOwn(BROWSER_PREFS, key)) {
       const legacy = readLegacyPreference(key as BrowserPrefKey)
       if (legacy) candidates.push(legacy)
     }
   }
   const meta = await repo.restoreMissingSettings(candidates, epoch, mirror.epoch, pendingKeys)
+  if (meta && pendingKeys.has('aiConfig')) {
+    const aiRow = meta.find((item) => item.key === 'aiConfig')
+    if (aiRow) void mirrorLocalSetting('aiConfig', aiRow.value, aiRow.updatedAt, epoch)
+  }
   if (meta && (meta.length || candidates.length)) await applySyncedPrefsToLocal({ meta }, { epoch, hydrating: true })
 }
 

@@ -275,7 +275,11 @@ exit-shadow .palb { animation: away var(--t-out) ease both !important; }
 .pal-head > .icon { color: var(--mu); flex: none; }
 .pal-head > input[type='text'] { flex: 1 1 auto; min-width: 0; height: 54px; border: 0; border-radius: 0; background: none; padding: 0; font-size: var(--t-own); outline: none; }
 .pal-head .pal-esc { flex: none; }
-.pall { max-height: 52vh; overflow: auto; padding: 6px 6px 14px; scrollbar-width: thin; scrollbar-color: var(--scroll-thumb) transparent; }
+.pall { max-height: 50vh; overflow: auto; padding: 6px 6px 16px; scroll-padding-bottom: 16px; scrollbar-width: thin; scrollbar-color: var(--scroll-thumb) transparent; }
+.pal-foot { display: flex; align-items: center; gap: 16px; padding: 8px 16px; border-top: 1px solid var(--ln); background: var(--sf2); color: var(--mu); font-size: var(--t-xs); }
+.pal-foot > span { display: inline-flex; align-items: center; gap: 4px; }
+.pal-foot kbd { padding: 1px 5px; font-size: var(--t-xs); }
+[data-look='swiss'] .pal-foot { background: var(--sf); }
 .pall button { width: 100%; min-height: 44px; display: flex; align-items: center; gap: 12px; padding: 8px 14px; border-radius: var(--r-ctl); transition: background var(--t-out), color var(--t-out), opacity .12s; }
 .pall button span { flex: 1; overflow-wrap: anywhere; }
 .pall button small { color: var(--mu); font-size: var(--t-sm); white-space: nowrap; }
@@ -318,6 +322,9 @@ body:has([aria-modal='true'], .review) .toast:not(:has(button)) { display: none;
 .shibao-avatar.pose-stamp { transform: translateY(2px) scale(1.04, .95); }
 .shibao-avatar.pose-cheer { transform: translateY(-3px) scale(1.05); }
 .shibao-avatar.pose-sleepy { opacity: .84; }
+.shibao-avatar[data-rest-dim='true'] { opacity: .34; }
+.shibao-avatar[data-rest-dim='true']:active, .shibao-avatar[data-rest-dim='true']:focus-visible { opacity: 1; }
+@media (hover: hover) { .shibao-avatar[data-rest-dim='true']:hover { opacity: 1; } }
 .shibao-svg { display: block; width: 34px; height: 34px; }
 .shibao-bubble { pointer-events: auto; display: flex; align-items: center; gap: 6px; max-width: min(244px, calc(100vw - 84px)); padding: 6px 6px 6px 11px; border-radius: var(--r-ctl); background: var(--sf-hi); border: 1px solid var(--edge); box-shadow: var(--float); color: var(--ink); font-size: var(--t-sm); line-height: 1.38; animation: sb-pop var(--t-out) var(--ease); transform-origin: right center; }
 .shibao-stage.side-left .shibao-bubble { transform-origin: left center; }
@@ -473,6 +480,18 @@ body:has([aria-modal='true'], .review) .toast:not(:has(button)) { display: none;
 }
 @media (max-width: 400px) {
   h1 { font-size: var(--t-sub); }
+}
+/* 手机超矮横屏（如 802×345）：收起拾宝、压缩顶栏与悬浮底栏为紧凑横排，避免遮挡输入与情绪条 */
+@media (max-height: 480px) and (max-width: 960px) {
+  .shibao-stage { display: none; }
+  .app, .app.slim { padding-bottom: calc(64px + var(--sab)); }
+  .top { min-height: 40px; }
+  .tab-fade { height: calc(52px + var(--sab)); }
+  .tab { bottom: calc(4px + var(--sab)); padding: 2px 6px; }
+  .tab a { min-height: 36px; grid-auto-flow: column; gap: 4px; }
+  .tab a .icon { padding: 2px 4px; width: 18px; height: 18px; }
+  .tab a[aria-current]::before { inset: 4px 6px; width: auto; height: auto; }
+  .tab .rec { width: 42px; min-height: 34px; height: 34px; }
 }
 @media (max-width: 860px) {
   :root[data-kb-open] .tab,

@@ -141,16 +141,16 @@ export function UpdateDrawer({ pushed = false, onClose }: { pushed?: boolean; on
       />
 
       <p className="foot-note">全程在应用内下载并唤起系统安装，无需跳转外部浏览器；覆盖安装会完整保留本机账本与设置。</p>
-    </div>
 
-    <FootBar>
-      {!downloading && (
-        <Button kind="ghost" onClick={() => { dismissUpdate(latest.version); onClose() }}>
-          暂不提醒此版本
-        </Button>
-      )}
-      <span className="sp" />
-      <Button disabled={downloading} onClick={onClose}>稍后再说</Button>
-    </FootBar>
+      <FootBar>
+        {!downloading && (
+          <Button kind="ghost" onClick={() => { dismissUpdate(latest.version); onClose() }}>
+            暂不提醒此版本
+          </Button>
+        )}
+        <span className="sp" />
+        <Button disabled={downloading} onClick={onClose}>稍后再说</Button>
+      </FootBar>
+    </div>
   </Drawer>
 }

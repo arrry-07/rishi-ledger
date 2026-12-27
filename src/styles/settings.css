@@ -178,6 +178,8 @@
 .sample b { margin: 9px 9px 9px 2px; border-radius: min(6px, var(--r-ctl)); border: 1px solid var(--ln); background: linear-gradient(var(--ac) 0 0) 8px 46px / 42% 8px no-repeat, linear-gradient(var(--edge) 0 0) 8px 33px / 72% 4px no-repeat, var(--sf); padding: 5px 8px; font: var(--num-w) var(--t-h2)/1 var(--num); color: var(--ac); }
 .looks input:checked + .sample { outline: 2px solid var(--ac); outline-offset: 2px; }
 .looks input:focus-visible + .sample { outline: 3px solid var(--ac); outline-offset: 5px; }
+[data-look='swiss'] .looks .sample { border-radius: 0; }
+[data-look='swiss'] .looks input:checked + .sample { outline-color: var(--ink); }
 .dots { display: flex; gap: 4px; }
 .dots label { position: relative; width: 40px; height: 40px; display: grid; place-items: center; cursor: pointer; }
 .dots i { width: 28px; height: 28px; border-radius: 50%; background: var(--c); box-shadow: 0 0 0 2.5px var(--sf), 0 0 0 3.5px var(--edge); }

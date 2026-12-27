@@ -207,6 +207,7 @@ export function ShibaoCompanion({ snapshot }: { snapshot: ShibaoSnapshot }) {
   const [bubbleOpen, setBubbleOpen] = useState(false)
   const [pos, setPos] = useState<{ x: number; y: number } | null>(null)
   const [avoidTop, setAvoidTop] = useState<number | null>(null)
+  const [restDim, setRestDim] = useState(false)
   const [dockSide, setDockSide] = useState<'left' | 'right'>('right')
   const stageRef = useRef<HTMLDivElement>(null)
   const avatarRef = useRef<HTMLButtonElement>(null)
@@ -361,6 +362,7 @@ export function ShibaoCompanion({ snapshot }: { snapshot: ShibaoSnapshot }) {
   useEffect(() => {
     if (!derived.visible || pos !== null) {
       setAvoidTop(null)
+      setRestDim(false)
       return
     }
     let raf = 0
@@ -368,11 +370,7 @@ export function ShibaoCompanion({ snapshot }: { snapshot: ShibaoSnapshot }) {
       raf = 0
       if (posRef.current !== null || window.innerWidth > 860 || document.documentElement.hasAttribute('data-kb-open')) {
         setAvoidTop(null)
-        return
-      }
-      const targets = Array.from(document.querySelectorAll<HTMLElement>('.wk, .quote-next, #set-look .seg'))
-      if (!targets.length) {
-        setAvoidTop(null)
+        setRestDim(false)
         return
       }
       const b = safeBounds()
@@ -383,28 +381,32 @@ export function ShibaoCompanion({ snapshot }: { snapshot: ShibaoSnapshot }) {
         const bottom = top + AVATAR_SIZE
         return bottom > rect.top - 4 && top < rect.bottom + 4 && b.maxX + AVATAR_SIZE > rect.left - 4 && b.maxX < rect.right + 4
       }
+      const targets = Array.from(document.querySelectorAll<HTMLElement>('.wk, .quote-next, #set-look .seg'))
       const blocking = targets.find((el) => hits(defaultTop, el))
-      if (!blocking) {
-        setAvoidTop(null)
-        return
-      }
-      const liftAbove = (el: HTMLElement) => {
-        const card = el.closest<HTMLElement>('.card') ?? el
-        const cardRect = card.getBoundingClientRect()
-        const above = Math.floor(cardRect.top) - AVATAR_SIZE - 8
-        const below = Math.ceil(cardRect.bottom) + 8
-        if (above >= b.minY) return clamp(above, b.minY, b.maxY)
-        if (below <= b.maxY) return clamp(below, b.minY, b.maxY)
-        return null
-      }
-      let next = liftAbove(blocking)
-      if (next !== null) {
-        const second = targets.find((el) => el !== blocking && hits(next!, el))
-        if (second) {
-          const higher = liftAbove(second)
-          if (higher !== null) next = higher
+      let next: number | null = null
+      if (blocking) {
+        const liftAbove = (el: HTMLElement) => {
+          const card = el.closest<HTMLElement>('.card') ?? el
+          const cardRect = card.getBoundingClientRect()
+          const above = Math.floor(cardRect.top) - AVATAR_SIZE - 8
+          const below = Math.ceil(cardRect.bottom) + 8
+          if (above >= b.minY) return clamp(above, b.minY, b.maxY)
+          if (below <= b.maxY) return clamp(below, b.minY, b.maxY)
+          return null
+        }
+        next = liftAbove(blocking)
+        if (next !== null) {
+          const second = targets.find((el) => el !== blocking && hits(next!, el))
+          if (second) {
+            const higher = liftAbove(second)
+            if (higher !== null) next = higher
+          }
         }
       }
+      const finalTop = next ?? defaultTop
+      const staticNumbers = Array.from(document.querySelectorAll<HTMLElement>('.cat .num, .hb .v, .tx .amt, .past-amts'))
+      const dim = staticNumbers.some((el) => hits(finalTop, el))
+      setRestDim(dim)
       setAvoidTop((prev) => {
         if (prev === next) return prev
         if (prev !== null && next !== null && Math.abs(prev - next) < 2) return prev
@@ -689,6 +691,7 @@ export function ShibaoCompanion({ snapshot }: { snapshot: ShibaoSnapshot }) {
         type="button"
         className={`shibao-avatar ${derived.pose ? `pose-${derived.pose}` : ''}`}
         data-shibao="avatar"
+        data-rest-dim={restDim && !bubbleOpen && !derived.pose ? 'true' : undefined}
         aria-label="拾宝桌宠"
         aria-expanded={bubbleOpen}
         title="轻点拾宝，长按摸摸，拖动可挪到角落"
