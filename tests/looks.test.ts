@@ -152,6 +152,33 @@ it('样式里的字号统一走 --t-* 变量，不另写零散 rem', () => {
   expect(offenders).toEqual([])
 })
 
+describe('设计反模板防回归门禁', () => {
+  const STYLE_FILES = ['base.css', 'entry.css', 'today.css', 'pages.css', 'settings.css']
+
+  it('禁止 transition: all 与 >1px 侧边彩色粗竖条', () => {
+    const violations: string[] = []
+    for (const name of STYLE_FILES) {
+      readFileSync(`src/styles/${name}`, 'utf8').split(/\r?\n/).forEach((line, idx) => {
+        if (/transition\s*:\s*all\b/i.test(line)) violations.push(`${name}:${idx + 1} transition:all`)
+        if (/border-(?:left|right)\s*:\s*[2-9]px\b/i.test(line)) violations.push(`${name}:${idx + 1} thick side border`)
+      })
+    }
+    expect(violations).toEqual([])
+  })
+
+  it('组件样式文件不写死主题字面 #hex 色值（色值单一真源在 looks.css）', () => {
+    const allowedLine = /@supports\b.*color-mix|\.lb\b|\.qr\s+img\b|\.cam\s+video\b/
+    const offenders: string[] = []
+    for (const name of STYLE_FILES) {
+      readFileSync(`src/styles/${name}`, 'utf8').split(/\r?\n/).forEach((line, idx) => {
+        if (allowedLine.test(line)) return
+        if (/#[0-9a-fA-F]{3,6}\b/.test(line)) offenders.push(`${name}:${idx + 1}: ${line.trim()}`)
+      })
+    }
+    expect(offenders).toEqual([])
+  })
+})
+
 describe.each(Object.entries(THEMES))('%s 的颜色', (_name, color) => {
   const categories = ['food', 'social', 'digital', 'learn', 'move', 'home', 'fun', 'other'].map((id) => color[`c-${id}`])
   it('相邻两个分类色看得出区别，色弱也行，对底色不低于 3:1', () => {

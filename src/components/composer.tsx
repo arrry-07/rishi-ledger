@@ -463,6 +463,7 @@ export function ComposerCard({ c, bare, placeholder }: { c: Composer; bare?: boo
       {(!listed || query) && <Button kind="pri" disabled={c.busy || c.saving} title="Ctrl + 回车" onClick={main}>{c.busy ? '识别中' : asking && !manual ? '查账' : '记下'}</Button>}
     </div>
     {!manual && <div className="api-strip">
+      <i className={`api-dot ${c.canRead ? 'is-live' : 'is-local'}`} aria-hidden="true" />
       <span className="mu xs">识别</span>
       <AIProfileSelect config={c.config} label="记账栏 API 配置" disabled={c.busy || c.reading || c.saving} onChange={(id) => void c.switchProfile(id)} />
     </div>}
@@ -508,7 +509,7 @@ function DraftReview({ c, bare }: { c: Composer; bare?: boolean }) {
     {draft.fromImage && c.photos.length > 0 && draft.notices?.some((text) => text.includes('不止一个日期')) && <div className="hintline"><span>想保留每笔各自日期，可以切到多日审核台。</span><Button small onClick={() => open({ kind: 'import', initialImages: c.photos.map((item) => item.blob) })}>按多日审核导入</Button></div>}
     {stale && <div className="hintline"><span>{known ? '文字后来改过，下面还是按原来那段列的。' : '下面是之前列的，不会跟着文字变。'}{c.live && c.canRead && `点「${again}」会发给${RECEIVER[c.parseMode]}。`}</span>{(c.live || c.photos.length > 0) && <Button small disabled={c.busy || c.reading} onClick={() => void c.recognize()}>{again}</Button>}</div>}
     {draft.fromImage && c.photos.length > 0 && <details className="shots"><summary>看原图，对照金额</summary><div>{c.photos.map((item) => <Shot key={item.id} asset={item} />)}</div></details>}
-    <Rows className="lines" stagger>{draft.tx.map((item) => {
+    <Rows className="lines">{draft.tx.map((item) => {
       const badge = ix.badge(categoryFor(ix.categories, item.category, item.type === 'income' ? 'income' : 'expense')?.id ?? '', item.type)
       return <Grow key={item.id} id={item.id}><div className={`line ${item.check ? 'chk' : ''}`}>
         <Tile name={badge.icon} color={badge.color} />

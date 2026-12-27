@@ -4,7 +4,7 @@
 
 > **边界与原则**：
 > - 所有外部仓库仅作为设计规范与交互参考，不直接覆盖项目权威设计规范 [docs/DESIGN_SPEC.md](./DESIGN_SPEC.md)，亦不改变后端接口、数据模型、同步协议与正式签名配置。
-> - **零盲装、零自动执行**：未安装任何外部可执行脚本或 `node_modules`，所有归档文件均为经只读扫描的纯 Markdown 文档，统一保存在 `.gitignore` 忽略目录 `output/design-references/` 中，避免污染正式构建产物 `dist/` 与业务代码目录 `src/`。
+> - **零盲装、零自动执行**：未安装任何外部可执行脚本或 `node_modules`，所有归档文件均为经只读扫描的纯 Markdown 文档，统一保存在项目外的全局参考仓库目录 `D:/codex/参考仓库/UI/`（总索引见 `D:/codex/参考仓库/INDEX.md`），避免污染正式构建产物 `dist/` 与业务代码目录 `src/`。
 
 ---
 
@@ -12,16 +12,16 @@
 
 | # | 名称 | 完整官方 GitHub 仓库 | 许可证 | Stars（核验时） | 安全扫描（`node_modules` / 脚本 / 风险） | 本地存放位置 |
 |---|---|---|---|---:|---|---|
-| 1 | **Taste Skill** | `https://github.com/Leonxlnx/taste-skill` | MIT | 134,073 | `node_modules: 0`；含 716 个脚本、`install.sh` 及 Claude `Stop` Hook（600s）；无 `surge.sh`/`curl\|sh`/`npx -y` | `output/design-references/taste-skill/`（纯 Markdown 参考） |
+| 1 | **Taste Skill** | `https://github.com/Leonxlnx/taste-skill` | MIT | 134,073 | `node_modules: 0`；含 716 个脚本、`install.sh` 及 Claude `Stop` Hook（600s）；无 `surge.sh`/`curl\|sh`/`npx -y` | `D:/codex/参考仓库/UI/taste-skill/`（纯 Markdown 参考） |
 | 2 | **Impeccable** | `https://github.com/pbakaus/impeccable` | Apache-2.0 | 131,502 | 已装于本机技能库，官方自带 `impeccable.cmd` 机械检测器，可安全只读检测 | 已在本机：`C:/Users/Administrator/.gemini/config/skills/impeccable/` |
 | 3 | **UI UX Pro Max** | `https://github.com/nextlevelbuilder/ui-ux-pro-max-skill` | MIT | 173,562 | 已装于本机技能库，纯 Python 标准库检索脚本 `search.py` | 已在本机：`C:/Users/Administrator/.gemini/config/skills/ui-ux-pro-max/` |
-| 4 | **No Slop Design** | `https://github.com/agshinrajabov/no-slop-design` | MIT | 134 | `node_modules: 0`；含 9 个 Python 3.9+ 标准库脚本；无 `surge.sh`/`curl\|sh`/`npx -y`（仅存档文档，未运行外部脚本） | `output/design-references/no-slop-design/`（纯 Markdown 参考） |
+| 4 | **No Slop Design** | `https://github.com/agshinrajabov/no-slop-design` | MIT | 134 | `node_modules: 0`；含 9 个 Python 3.9+ 标准库脚本；无 `surge.sh`/`curl\|sh`/`npx -y`（仅存档文档，未运行外部脚本） | `D:/codex/参考仓库/UI/no-slop-design/`（纯 Markdown 参考） |
 | 5 | **Frontend Design** | `https://github.com/anthropics/skills`（`frontend-design`） | 仓内 `LICENSE.txt`（仓库元数据 NONE） | 212,700 | Anthropic 官方技能仓库，纯规范文档 | 已在本机：`C:/Users/Administrator/.gemini/config/skills/frontend-design/` |
-| 6 | **Hallmark** | `https://github.com/Nutlope/hallmark` | MIT | 73,049 | `node_modules: 0`；含 50 个评测/检测脚本，可选 `TOGETHER_API_KEY` 外调；无 `surge.sh`/`curl\|sh`/`npx -y`（仅存档文档） | `output/design-references/hallmark/`（纯 Markdown 参考） |
+| 6 | **Hallmark** | `https://github.com/Nutlope/hallmark` | MIT | 73,049 | `node_modules: 0`；含 50 个评测/检测脚本，可选 `TOGETHER_API_KEY` 外调；无 `surge.sh`/`curl\|sh`/`npx -y`（仅存档文档） | `D:/codex/参考仓库/UI/hallmark/`（纯 Markdown 参考） |
 | 7 | **Design Anti Slop** | `https://github.com/prathameshagrawal/design-anti-slop` | **仓库元数据 NONE**（README 称 MIT，缺 `LICENSE` 文件） | 160 | `node_modules: 0`；`scripts: 0`；纯 8 篇 Markdown；因缺少显式 `LICENSE` 文件不拷贝原文件，仅提炼方法论 | 不拷原文件（见本索引采用矩阵摘要） |
-| 8 | **Affect UI** | `https://github.com/flohoeller/affectui` | MIT（核心）+ 商业 Pro | 2,721 | `node_modules: 0`；`scripts: 0`；但依赖 shadcn/MCP 远端注册表且核心 Agent 组件含 Pro 付费墙 | `output/design-references/affectui/`（仅留 `README/SKILL/catalog` 参考） |
-| 9 | **No Slop UI** | `https://github.com/LeoStehlik/no-slop-ui` | MIT | 417 | `node_modules: 0`；仅 1 个仓内校验脚本；明确要求人工确认后方可装依赖；无风险命令 | `output/design-references/no-slop-ui/`（纯 Markdown 参考） |
-| 10 | **Emil Skills** | `https://github.com/emilkowalski/skills` | MIT | 68,584 | `node_modules: 0`；`scripts: 0`；纯 Markdown 规范，含防提示词注入边界声明 | `output/design-references/emil-skills/`（纯 Markdown 参考） |
+| 8 | **Affect UI** | `https://github.com/flohoeller/affectui` | MIT（核心）+ 商业 Pro | 2,721 | `node_modules: 0`；`scripts: 0`；但依赖 shadcn/MCP 远端注册表且核心 Agent 组件含 Pro 付费墙 | `D:/codex/参考仓库/UI/affectui/`（仅留 `README/SKILL/catalog` 参考） |
+| 9 | **No Slop UI** | `https://github.com/LeoStehlik/no-slop-ui` | MIT | 417 | `node_modules: 0`；仅 1 个仓内校验脚本；明确要求人工确认后方可装依赖；无风险命令 | `D:/codex/参考仓库/UI/no-slop-ui/`（纯 Markdown 参考） |
+| 10 | **Emil Skills** | `https://github.com/emilkowalski/skills` | MIT | 68,584 | `node_modules: 0`；`scripts: 0`；纯 Markdown 规范，含防提示词注入边界声明 | `D:/codex/参考仓库/UI/emil-skills/`（纯 Markdown 参考） |
 
 ---
 
@@ -44,7 +44,7 @@
 
 ## 三、后续复用方式
 
-1. **查看已保存规范**：直接阅读 `output/design-references/<slug>/` 下的 `SKILL.md` 与 `references/*.md`（例如 `output/design-references/no-slop-ui/SKILL.md`、`output/design-references/emil-skills/skills/emil-design-eng/SKILL.md`、`output/design-references/hallmark/skills/hallmark/references/dark-mode.md`）。
+1. **查看已保存规范**：先查总索引 `D:/codex/参考仓库/INDEX.md`，再按需阅读 `D:/codex/参考仓库/UI/<slug>/` 下的 `SKILL.md` 与 `references/*.md`（例如 `D:/codex/参考仓库/UI/no-slop-ui/SKILL.md`、`D:/codex/参考仓库/UI/emil-skills/skills/emil-design-eng/SKILL.md`、`D:/codex/参考仓库/UI/hallmark/skills/hallmark/references/dark-mode.md`）。
 2. **复用本机已装技能**：
    - 机械质检：`& "C:\Users\Administrator\.gemini\config\skills\impeccable\scripts\impeccable.cmd" detect --json src/styles src/components src/features`
    - 规范速查：`python "C:/Users/Administrator/.gemini/config/skills/ui-ux-pro-max/scripts/search.py" "<query>" --domain <ux|chart|typography|color>`

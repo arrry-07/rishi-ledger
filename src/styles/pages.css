@@ -83,8 +83,9 @@
 .chart-tip li span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .chart-tip li em { font-style: normal; white-space: nowrap; }
 .chart-tip small { color: var(--mu); }
-/* 分类排行和预算：沿用今日页预算里带图标的行 */
-.rank .cat { margin-top: 0; padding: calc(7px * var(--gap)) 0; }
+/* 分类排行和预算：沿用今日页预算里带图标的行，补齐细墨行分隔线提升扫读节奏 */
+.rank .cat { margin-top: 0; padding: calc(8px * var(--gap)) 0; }
+.rank .cat + .cat { border-top: 1px solid var(--ln); }
 .rank .v { white-space: nowrap; }
 .rank .x { grid-column: 2 / -1; }
 .rank .run { margin: 2px 0; }
@@ -116,10 +117,15 @@
 .annual-col.peak .annual-m { color: var(--deep); font-weight: 600; }
 .annual-tbl-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; border: 1px solid var(--ln); border-radius: var(--r-ctl); }
 .annual-tbl { width: 100%; border-collapse: collapse; font-size: var(--t-sm); font-variant-numeric: tabular-nums; }
-.annual-tbl th, .annual-tbl td { padding: 8px 10px; text-align: right; border-top: 1px solid var(--ln); white-space: nowrap; }
+.annual-tbl th, .annual-tbl td { padding: 9px 10px; text-align: right; border-top: 1px solid var(--ln); white-space: nowrap; }
 .annual-tbl thead th { border-top: 0; background: var(--sf2); color: var(--mu); font-weight: 500; }
-.annual-tbl th:first-child, .annual-tbl td:first-child { text-align: left; }
+.annual-tbl th:first-child, .annual-tbl td:first-child { position: sticky; left: 0; z-index: 1; text-align: left; background: var(--sf); }
+.annual-tbl thead th:first-child { background: var(--sf2); z-index: 2; }
 .annual-tbl tr.peak td { background: var(--wash); font-weight: 500; }
+.annual-tbl tr.peak td:first-child { background: var(--wash); }
+@media (hover: hover) {
+  .annual-tbl tbody tr:not(.peak):hover td { background: rgba(var(--sf2-rgb), .52); }
+}
 .annual-peak { display: inline-block; margin-left: 6px; padding: 0 5px; border-radius: var(--rad-bar); background: var(--ac); color: var(--acx); font-size: var(--t-xs); line-height: 1.45; }
 
 /* 攒钱：只有一个目标时占满整行，电脑上分左右两栏 */

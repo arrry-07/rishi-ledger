@@ -320,9 +320,17 @@ export function Empty({ title, children }: { title: string; children?: ReactNode
   return <div className="empty"><b>{title}</b>{children}</div>
 }
 
+function highlightHeadlineNumbers(text: string): ReactNode {
+  const tokens = text.split(/(¥[\d,]+(?:\.\d+)?|\d+(?:\.\d+)?%)/g)
+  if (tokens.length === 1) return text
+  return tokens.map((token, idx) =>
+    idx % 2 === 1 ? <em key={idx} className="vh-fig">{token}</em> : token
+  )
+}
+
 export function PageHead({ sub, title, long, children }: { sub: ReactNode; title: string; long?: boolean; children?: ReactNode }) {
   const parts = long ? (title.match(/[^，]+，?/g) ?? [title]) : null
-  return <header className={`vh ${long ? 'long' : ''}`}><div><p className="sub">{sub}</p><h1>{parts ? parts.map((part, index) => <span key={index}>{part}</span>) : title}</h1></div>{children && <div className="acts">{children}</div>}</header>
+  return <header className={`vh ${long ? 'long' : ''}`}><div><p className="sub">{sub}</p><h1>{parts ? parts.map((part, index) => <span key={index}>{highlightHeadlineNumbers(part)}</span>) : title}</h1></div>{children && <div className="acts">{children}</div>}</header>
 }
 
 export function Stepper({ unit, label, showReset, onStep, onReset }: { unit: string; label: string; showReset: boolean; onStep: (amount: number) => void; onReset: () => void }) {

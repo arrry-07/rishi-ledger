@@ -4,12 +4,16 @@
 .say::before { content: ''; position: absolute; left: 20px; right: 20px; top: -1px; height: 2px; border-radius: 99px; background: linear-gradient(90deg, transparent 0%, rgba(var(--ac-rgb), .36) 16%, rgba(var(--ac-rgb), .36) 84%, transparent 100%); pointer-events: none; transition: opacity var(--t-out), left var(--t-in) var(--ease), right var(--t-in) var(--ease); }
 .say:has(textarea:focus, input:focus, select:focus) { border-color: var(--ac); box-shadow: var(--float), 0 0 0 3px rgba(var(--ac-rgb), .08); }
 .say:has(textarea:focus, input:focus, select:focus)::before { left: 16px; right: 16px; background: linear-gradient(90deg, transparent 0%, var(--ac) 12%, var(--ac) 88%, transparent 100%); }
+[data-look='night'] .say { border-color: var(--edge); box-shadow: inset 0 1px 0 rgba(255, 246, 232, .06), var(--float); }
 [data-look='swiss'] .say { border-color: var(--ink); box-shadow: none; }
 [data-look='swiss'] .say::before { left: 0; right: 0; height: 2px; border-radius: 0; background: var(--ink); }
 .say.bare::before { display: none; }
 /* 极克制微状态胶囊：移至输入纸面下方，右对齐安静退居辅助态 */
 .api-strip { display: flex; align-items: center; justify-content: flex-end; gap: 6px; padding: 6px 0 0; margin-top: 4px; border-top: 1px solid var(--ln); }
-.api-strip > span:first-child { font-size: var(--t-xs); white-space: nowrap; flex: none; color: var(--mu); opacity: .72; }
+.api-strip .api-dot { width: 6px; height: 6px; border-radius: 50%; flex: none; background: var(--ctl); opacity: .65; }
+.api-strip .api-dot.is-live { background: var(--in); opacity: 1; }
+[data-look='swiss'] .api-strip .api-dot { border-radius: 1px; }
+.api-strip > span { font-size: var(--t-xs); white-space: nowrap; flex: none; color: var(--mu); opacity: .72; }
 .api-strip .ai-sel-wrap, .api-strip .sel-wrap { flex: 0 1 auto; width: auto; min-width: 0; max-width: calc(100% - 34px); }
 .api-strip .sel-wrap .sel-face, .api-strip .ai-sel { width: auto; max-width: 100%; justify-content: flex-start; gap: 6px; min-height: 28px; height: 28px; font-size: var(--t-xs); background: transparent; border-color: transparent; color: var(--mu); padding: 0 6px; border-radius: 99px; }
 .api-strip .sel-wrap .sel-face-text { flex: 0 1 auto; }
