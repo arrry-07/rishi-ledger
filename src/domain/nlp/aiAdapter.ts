@@ -81,7 +81,27 @@ function legacyProfileId(config: AIConfig | undefined, mode = modeOf(config)): A
 }
 
 const legacyNames: Record<AIProviderKind, string> = {
-  zhipu: '智谱', openai_compatible: '自己的接口', local_magpie: 'Magpie', local_model: '本地模型', rules: '本地规则'
+  zhipu: '智谱', openai_compatible: '自定义接口', local_magpie: '本机网关', local_model: '本机接口', rules: '本地规则'
+}
+const DEFAULT_PROFILE_KINDS: readonly AIProviderKind[] = ['zhipu', 'openai_compatible', 'local_model', 'rules']
+
+function isUntouchedLegacyMagpie(profile: AIProfile): boolean {
+  return profile.id === 'local_magpie'
+    && profile.providerKind === 'local_magpie'
+    && profile.updatedAt === 0
+    && !profile.apiKey.trim()
+    && profile.baseUrl === MAGPIE.baseUrl
+    && profile.model === MAGPIE.model
+}
+
+function migrateProfileName(profile: AIProfile): AIProfile {
+  if (profile.id === 'openai_compatible' && profile.name === '自己的接口') {
+    return { ...profile, name: '自定义接口' }
+  }
+  if (profile.id === 'local_model' && profile.name === '本地模型') {
+    return { ...profile, name: '本机接口' }
+  }
+  return profile
 }
 
 function legacyProfile(config: AIConfig, providerKind: AIProviderKind): AIProfile {
@@ -123,12 +143,28 @@ function absorbLegacy(raw: AIConfig, profile: AIProfile): AIProfile {
 export function normalizeAIConfig(raw: AIConfig | undefined): NormalizedAIConfig {
   const base = raw ?? EMPTY_CONFIG
   if (!raw?.profiles) {
-    const profiles = (Object.keys(legacyNames) as AIProviderKind[]).map(kind => legacyProfile(base, kind))
     const activeProfileId = legacyProfileId(raw)
+    const hasCustomLegacyLocal = Boolean(
+      raw?.local && (
+        raw.local.apiKey?.trim()
+        || raw.local.baseUrl !== MAGPIE.baseUrl
+        || raw.local.model !== MAGPIE.model
+        || (raw.local.effort ?? '') !== (MAGPIE.effort ?? '')
+      )
+    )
+    const kinds: readonly AIProviderKind[] = activeProfileId === 'local_magpie' || hasCustomLegacyLocal
+      ? ['zhipu', 'openai_compatible', 'local_magpie', 'local_model', 'rules']
+      : DEFAULT_PROFILE_KINDS
+    const profiles = kinds.map(kind => legacyProfile(base, kind))
     return mirrorProfile({ ...base, profiles, activeProfileId }, profiles.find(profile => profile.id === activeProfileId))
   }
+  const activeHint = raw.activeProfileId === null ? undefined : getActiveAIProfile(raw) ?? raw.profiles[0]
   const profiles = raw.profiles
-  const active = raw.activeProfileId === null ? undefined : getActiveAIProfile(raw) ?? profiles[0]
+    .filter((profile) => profile.id === activeHint?.id || !isUntouchedLegacyMagpie(profile))
+    .map(migrateProfileName)
+  const active = raw.activeProfileId === null
+    ? undefined
+    : profiles.find(profile => profile.id === raw.activeProfileId) ?? profiles[0]
   const mirrored = mirrorProfile({ ...raw, profiles, activeProfileId: active?.id ?? null }, active)
   const modeChanged = raw.mode !== undefined && raw.mode !== mirrored.mode
   const enabledChanged = raw.enabled !== mirrored.enabled

@@ -100,13 +100,13 @@ test.describe('智谱', () => {
     await card(app).getByLabel('智谱 Key').fill('zhipu-key')
     await card(app).getByText('换模型').click()
     await card(app).getByLabel('文字模型').fill('glm-text-x')
-    await card(app).getByRole('radio', { name: '自己的 Key' }).check()
+    await card(app).getByRole('radio', { name: '自定义接口' }).check()
     await expect(card(app).getByLabel(/^Key/)).toHaveValue('')
     await card(app).getByLabel(/^Key/).fill('own-key')
     await card(app).getByRole('radio', { name: '智谱', exact: true }).check()
     await expect(card(app).getByLabel('智谱 Key')).toHaveValue('zhipu-key')
     await expect(card(app).getByLabel('文字模型')).toHaveValue('glm-text-x')
-    await card(app).getByRole('radio', { name: '自己的 Key' }).check()
+    await card(app).getByRole('radio', { name: '自定义接口' }).check()
     await expect(card(app).getByLabel(/^Key/)).toHaveValue('own-key')
 
     await card(app).getByRole('radio', { name: '智谱', exact: true }).check()
@@ -134,7 +134,7 @@ test.describe('智谱', () => {
     await app.setViewportSize({ width: 375, height: 812 })
     await go(app, 'settings', 'read')
     await card(app).scrollIntoViewIfNeeded()
-    for (const name of ['智谱', '本地规则', '本机接口', '自己的 Key']) {
+    for (const name of ['智谱', '本地规则', '本机接口', '自定义接口']) {
       if (name !== '智谱') await card(app).getByRole('radio', { name, exact: true }).check()
       const wide = await app.evaluate(() => {
         const box = document.querySelector('#set-read')!.getBoundingClientRect()

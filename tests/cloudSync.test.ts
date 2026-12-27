@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { LedgerRepository, UndoStack } from '../src/db/repository'
 import { FolioDB } from '../src/db/schema'
 import { decryptLedgerSnapshot, deriveSyncCredentials, encryptLedgerSnapshot, generateSyncCode, MAX_CLOUD_PAYLOAD_BYTES } from '../src/domain/sync/cloudCrypto'
-import { CLOCK_SKEW_WARN_MS, CloudSyncClient, parseRevisionEtag } from '../src/domain/sync/cloudSync'
+import { CLOCK_SKEW_WARN_MS, CloudSyncClient, DEFAULT_DEBOUNCE_MS, parseRevisionEtag } from '../src/domain/sync/cloudSync'
 import type { LedgerSnapshot, MediaAsset, SavingsGoal, Transaction } from '../src/domain/types'
 import { buildIndex } from '../src/lib/ledger'
 import { handleRequest, type Env } from '../worker/index'
@@ -1257,5 +1257,89 @@ describe('CloudSyncClient', () => {
     const joined = await local404.sync.connectExisting(on.syncCode!)
     expect(joined.enabled).toBe(false)
     expect(joined.error).toContain('没有可用的云同步接口')
+  })
+
+  it('S1-S5: 1.5s 防抖 + cache no-store + 启动早写不丢 + localEpoch 变更重试 + 同步摘要计数', async () => {
+    expect(DEFAULT_DEBOUNCE_MS).toBe(1_500)
+    const server = createServer()
+    const caches: Array<RequestCache | undefined> = []
+    const trackingFetch: typeof globalThis.fetch = async (input, init) => {
+      caches.push(init?.cache)
+      return server.fetch(input, init)
+    }
+
+    // 空库注册摘要：cloudEmpty=true, remoteTxCount=0
+    const a = createDevice(trackingFetch, { debounceMs: 60_000 })
+    const enabled = await a.sync.enableNew(SETUP_CODE)
+    expect(enabled.lastSyncSummary).toMatchObject({
+      remoteTxCount: 0,
+      remoteJournalCount: 0,
+      cloudEmpty: true,
+      uploaded: true,
+      revision: 1
+    })
+    expect(caches.every((c) => c === 'no-store')).toBe(true)
+
+    // S2: 启动未调用 init() 时早写仍通过 schedule() 持久化 pendingUpload
+    const cold = new CloudSyncClient({
+      repository: a.repo,
+      fetch: trackingFetch,
+      endpoint: 'https://rishi-ledger.example/api/ledger',
+      isOnline: () => false,
+      debounceMs: 60_000
+    })
+    try {
+      await a.repo.putTransaction(makeTx('tx-early', '启动早写', Date.now()))
+      await delay(30)
+      const saved = await a.repo.getMeta<{ pendingUpload: boolean }>('cloudSync')
+      expect(saved?.pendingUpload).toBe(true)
+    } finally {
+      cold.dispose()
+    }
+
+    // 上传后第二台拉取，应拿到 pulledCount=1 且 cloudEmpty=false
+    const uploaded = await a.sync.syncNow()
+    expect(uploaded.lastSyncSummary).toMatchObject({
+      remoteTxCount: 1,
+      uploaded: true,
+      cloudEmpty: false
+    })
+
+    // S3: 同步中另一标签推进 localEpoch 但 syncCode 仍在时，刷新 epoch 并重试而不是伪报已同步
+    let shiftedOnce = false
+    const otherRepo = new LedgerRepository(a.database, new UndoStack())
+    const shiftingFetch: typeof globalThis.fetch = async (input, init) => {
+      const res = await server.fetch(input, init)
+      if (!shiftedOnce && (!init?.method || init.method === 'GET')) {
+        shiftedOnce = true
+        const saved = await otherRepo.getMeta('cloudSync')
+        await otherRepo.clearLedger({ mode: 'local' })
+        await otherRepo.commitCloudConnection({ key: 'cloudSync', value: saved, updatedAt: Date.now() })
+      }
+      return res
+    }
+    const aShift = new CloudSyncClient({
+      repository: a.repo,
+      fetch: shiftingFetch,
+      endpoint: 'https://rishi-ledger.example/api/ledger',
+      debounceMs: 60_000
+    })
+    try {
+      await aShift.init()
+      expect(shiftedOnce).toBe(true)
+      expect(aShift.getState().phase).toBe('idle')
+      expect(liveTxIds(await a.repo.snapshot())).toEqual(['tx-early'])
+    } finally {
+      aShift.dispose()
+    }
+
+    const b = createDevice(trackingFetch, { debounceMs: 60_000 })
+    const joined = await b.sync.connectExisting(enabled.syncCode!)
+    expect(joined.lastSyncSummary).toMatchObject({
+      remoteTxCount: 1,
+      pulledCount: 1,
+      cloudEmpty: false,
+      uploaded: false
+    })
   })
 })

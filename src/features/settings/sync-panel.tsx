@@ -11,6 +11,7 @@ import { cloudSync } from '../../domain/sync/cloudSync'
 import { getSyncApiKeysOption, setSyncApiKeysOption } from '../../domain/sync/settingsSync'
 import { AutoBookkeeping } from '../../lib/autoBookkeepingNative'
 import { dayLabel, toISO } from '../../lib/date'
+import { triggerFeedback } from '../../lib/feedback'
 import { AccountEntry, AccountSetup, ChoiceCard, CodeShare, exclusive, RecoveryStep, resetAccountFlow, useAccount, type AccountFlow } from './account-panel'
 import { Camera, reason, saveZip } from './shared'
 
@@ -151,8 +152,20 @@ function Synced({ flow }: { flow: AccountFlow }) {
     try {
       const next = await cloudSync.syncNow()
       await refresh()
-      if (next.phase === 'idle') toast('已同步')
-      else if (next.phase === 'offline') setSyncNotice(navigator.onLine === false ? '当前离线，账已记在本机，联网后会自动同步。' : '连不上服务器，账已记在本机，请稍后再试。')
+      if (next.phase === 'idle') {
+        const s = next.lastSyncSummary
+        if (s?.cloudEmpty && !s.uploaded) {
+          const tip = `已连上云端（版本 #${s.revision}），当前云端为 0 笔账目；若原设备刚记账或仅载入了未改动的演示数据，请先在原设备确认已联网同步`
+          setSyncNotice(tip)
+          toast(`已连上云端（版本 #${s.revision}），云端暂无账目`)
+        } else if (s?.uploaded) {
+          toast(`已同步并上传（版本 #${s.revision}）`)
+        } else if (s && s.pulledCount > 0) {
+          toast(`已同步，拉取 ${s.pulledCount} 条更新`)
+        } else {
+          toast('已同步')
+        }
+      } else if (next.phase === 'offline') setSyncNotice(navigator.onLine === false ? '当前离线，账已记在本机，联网后会自动同步。' : '连不上服务器，账已记在本机，请稍后再试。')
     } catch (error) {
       setMessage(reason(error, '同步失败，请稍后再试'))
     } finally {
@@ -168,6 +181,7 @@ function Synced({ flow }: { flow: AccountFlow }) {
     }
     setKeyBusy(true)
     setMessage('')
+    void triggerFeedback('tap')
     try {
       await setSyncApiKeysOption(true)
       await refresh()
@@ -276,7 +290,7 @@ function Synced({ flow }: { flow: AccountFlow }) {
       {!none && <Row title="用户名" hint={username === undefined ? flow.lookupError || '正在查账号…' : undefined}>
         {username ? <b className="who">{username}</b> : flow.lookupError && <Button onClick={flow.lookUp}>重试</Button>}
       </Row>}
-      <Row badge={{ icon: 'sync', color: fine ? 'var(--i-teal)' : 'var(--bad)' }} title={fine ? syncState.statusText : <span className="bad">{syncState.statusText}</span>} hint={[syncState.revision && `版本 #${syncState.revision}`, syncState.lastSyncedAt && `上次同步 ${formatSyncTime(syncState.lastSyncedAt)}`].filter(Boolean).join('，')}><Button kind={none ? undefined : 'pri'} disabled={busy || syncing} aria-busy={syncing} onClick={() => void syncNow()}>{syncing ? '同步中…' : '立即同步'}</Button></Row>
+      <Row badge={{ icon: 'sync', color: fine ? 'var(--i-teal)' : 'var(--bad)' }} title={fine ? syncState.statusText : <span className="bad">{syncState.statusText}</span>} hint={[syncState.revision && `版本 #${syncState.revision}`, syncState.lastSyncSummary && `云端 ${syncState.lastSyncSummary.remoteTxCount} 笔账 · ${syncState.lastSyncSummary.remoteJournalCount} 条记事`, syncState.lastSyncedAt && `上次同步 ${formatSyncTime(syncState.lastSyncedAt)}`].filter(Boolean).join('，')}><Button kind={none ? undefined : 'pri'} disabled={busy || syncing} aria-busy={syncing} onClick={() => void syncNow()}>{syncing ? '同步中…' : '立即同步'}</Button></Row>
       {syncState.clockSkewWarning && <p className="msg bad" role="alert">{syncState.clockSkewWarning}</p>}
       {syncState.error && <p className="msg bad" role="alert">{syncState.error}</p>}
       {syncNotice && <p className="msg" role="status">{syncNotice}</p>}

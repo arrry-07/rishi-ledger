@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useApp } from '../../app-context'
-import { Icon } from '../../components/icons'
 import { Button, Card, Row } from '../../components/kit'
 import { TxRow } from '../../components/records'
+import { Select } from '../../components/Select'
 import { Seg } from '../../components/ui'
 import { LedgerRuleError, repository, snapshotEpoch } from '../../db/repository'
 import {
@@ -497,20 +497,15 @@ export function AutoBookPanel() {
 
     <Card title="模拟测试">
       <Row wide title="通知来源" htmlFor="ab-sim-platform">
-        <span className="ai-sel-wrap">
-          <select
-            id="ab-sim-platform"
-            className="ai-sel"
-            aria-label="模拟测试平台"
-            value={simPackage}
-            onChange={(event) => { setSimPackage(event.target.value); setSimPreview(undefined); setSimMessage('') }}
-          >
-            {SIM_SOURCE_OPTIONS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-          </select>
-          <span className="ai-sel-arrow" aria-hidden="true">
-            <Icon name="down" small />
-          </span>
-        </span>
+        <Select
+          id="ab-sim-platform"
+          className="ai-sel"
+          aria-label="模拟测试平台"
+          value={simPackage}
+          onChange={(event) => { setSimPackage(event.target.value); setSimPreview(undefined); setSimMessage('') }}
+        >
+          {SIM_SOURCE_OPTIONS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+        </Select>
       </Row>
       <Row wide title="通知标题（选填）" htmlFor="ab-sim-title">
         <input

@@ -21,7 +21,9 @@ import { Icon, Tile } from './icons'
 import { Button, Card, Grow, quiet, Rows, Tool } from './kit'
 import { PendingPhotos, PhotoInput, Shot } from './photos'
 import { TxRow } from './records'
+import { Select } from './Select'
 import { Field, InlineFeedback, Star } from './ui'
+import { isNativeAndroid } from '../lib/nativeAndroid'
 
 interface SpeechResultEvent { results: ArrayLike<ArrayLike<{ transcript: string }>> }
 interface SpeechRecognitionLike { lang: string; start: () => void; onresult: ((event: SpeechResultEvent) => void) | null; onend: (() => void) | null; onerror: (() => void) | null }
@@ -36,21 +38,40 @@ function takeTags(input: string): { text: string; tags: string[] } {
 export const AI_PROVIDER_NAMES: Record<AIProviderKind, string> = {
   zhipu: '智谱',
   openai_compatible: '自定义接口',
-  local_magpie: 'Magpie',
-  local_model: '本地模型',
+  local_magpie: '本机接口',
+  local_model: '本机接口',
   rules: '本地规则'
 }
 
+export function canUseLocalApi(): boolean {
+  return !isNativeAndroid() && typeof location !== 'undefined' && ['localhost', '127.0.0.1'].includes(location.hostname)
+}
+
+function displayProfileName(profile: AIProfile): string {
+  const name = profile.name.trim()
+  if (profile.providerKind === 'local_magpie' && name === 'Magpie') return '本机网关'
+  return name
+}
+
 export function aiProfileKeyStatus(profile: AIProfile): string {
-  if (profile.providerKind === 'rules') return '本地规则'
-  return profile.apiKey.trim() ? '已填Key' : '未填Key'
+  if (profile.providerKind === 'rules') return '离线可用'
+  if (profile.providerKind === 'local_model' || profile.providerKind === 'local_magpie') {
+    return profile.apiKey.trim() ? '已填 Key' : '免 Key'
+  }
+  return profile.apiKey.trim() ? '已填 Key' : '未填 Key'
 }
 
 export function aiProfileOptionLabel(profile: AIProfile): string {
   const provider = AI_PROVIDER_NAMES[profile.providerKind]
-  const model = profile.providerKind === 'rules' ? '无需模型' : (profile.model.trim() || '未填模型')
-  const name = profile.name.trim()
+  const name = displayProfileName(profile)
+  if (profile.providerKind === 'rules') {
+    return `${name && name !== '本地规则' ? `${name} · 本地规则` : '本地规则'} · 离线可用`
+  }
   const head = !name || name === provider ? provider : `${name} · ${provider}`
+  const isUnconfigured = (profile.providerKind === 'openai_compatible' || profile.providerKind === 'local_model')
+    && !profile.baseUrl.trim() && !profile.model.trim() && !profile.apiKey.trim()
+  if (isUnconfigured) return `${head} · 未配置`
+  const model = profile.model.trim() || '未填模型'
   return `${head} · ${model} · ${aiProfileKeyStatus(profile)}`
 }
 
@@ -64,13 +85,16 @@ export function AIProfileSelect({ id, config, label = '当前 API 配置', class
 }) {
   const normalized = normalizeAIConfig(config)
   const value = normalized.activeProfileId ?? ''
-  return <span className={`ai-sel-wrap ${className}`.trim()}>
-    <select id={id} className="ai-sel" aria-label={label} value={value} disabled={disabled} onChange={(event) => { if (event.target.value) onChange(event.target.value) }}>
-      {!value && <option value="">未选择配置（本地规则）</option>}
-      {normalized.profiles.map((profile) => <option key={profile.id} value={profile.id}>{aiProfileOptionLabel(profile)}</option>)}
-    </select>
-    <span className="ai-sel-arrow" aria-hidden="true"><Icon name="down" small /></span>
-  </span>
+  const allowLocal = canUseLocalApi()
+  const profiles = normalized.profiles.filter((profile) => {
+    if (allowLocal) return true
+    if (profile.id === value) return true
+    return profile.providerKind !== 'local_model' && profile.providerKind !== 'local_magpie'
+  })
+  return <Select id={id} className={`ai-sel ${className}`.trim()} aria-label={label} value={value} disabled={disabled} onChange={(event) => { if (event.target.value) onChange(event.target.value) }}>
+    {!value && <option value="">未选择配置（本地规则）</option>}
+    {profiles.map((profile) => <option key={profile.id} value={profile.id}>{aiProfileOptionLabel(profile)}</option>)}
+  </Select>
 }
 
 export interface Saved { date: string; ids: string[] }
@@ -371,11 +395,11 @@ function Manual({ c, bare, amountError, amountErrorId }: { c: Composer; bare?: b
   const set = (patch: Partial<Composer['manual']>) => c.setManual((current) => ({ ...current, ...patch }))
   const pair = manual.type === 'transfer' ? transferPair(ix.accounts, manual.account, manual.target) : undefined
   const account = (label: string, value: string | undefined, options: typeof ix.accounts, key: 'account' | 'target') =>
-    <Field label={label}><select value={value} onChange={(event) => set({ [key]: event.target.value })}>{options.map((item) => <option key={item.id} value={item.name}>{item.name}</option>)}</select></Field>
+    <Field label={label}><Select aria-label={label} value={value} onChange={(event) => set({ [key]: event.target.value })}>{options.map((item) => <option key={item.id} value={item.name}>{item.name}</option>)}</Select></Field>
   return <div className="manual">
-    <Field label="类型"><select value={manual.type} onChange={(event) => set({ type: event.target.value as Transaction['type'], category: '' })}><option value="expense">支出</option><option value="income">收入</option><option value="transfer">转账</option></select></Field>
+    <Field label="类型"><Select aria-label="类型" value={manual.type} onChange={(event) => set({ type: event.target.value as Transaction['type'], category: '' })}><option value="expense">支出</option><option value="income">收入</option><option value="transfer">转账</option></Select></Field>
     <Field label="金额（元）" error={amountError} errorId={amountErrorId}><input type="text" id={bare ? 'cin-drawer' : 'cin'} data-autofocus className="num" inputMode="decimal" placeholder="0.00" aria-invalid={amountError ? true : undefined} aria-describedby={amountError ? amountErrorId : undefined} value={manual.amount} onChange={(event) => set({ amount: event.target.value })} /></Field>
-    {manual.type !== 'transfer' && <Field label="分类"><select value={manual.category} onChange={(event) => set({ category: event.target.value })}>{pickable(ix.categories, manual.type).map((item, index) => <option key={item.id} value={index === 0 ? '' : item.name}>{item.name}</option>)}</select></Field>}
+    {manual.type !== 'transfer' && <Field label="分类"><Select aria-label="分类" value={manual.category} onChange={(event) => set({ category: event.target.value })}>{pickable(ix.categories, manual.type).map((item, index) => <option key={item.id} value={index === 0 ? '' : item.name}>{item.name}</option>)}</Select></Field>}
     {account(pair ? '转出账户' : '账户', manual.account || accountFor(ix.accounts, '')?.name, ix.accounts, 'account')}
     {pair?.target && account('转入账户', pair.target.name, pair.others, 'target')}
     <div className="broad"><Field label="备注"><input type="text" placeholder={pair ? '可以不写' : '这笔钱去了哪里'} value={manual.note} onChange={(event) => set({ note: event.target.value })} /></Field></div>
@@ -449,7 +473,7 @@ export function ComposerCard({ c, bare, placeholder }: { c: Composer; bare?: boo
 /** 文字大约占几个字宽，给不支持 field-sizing 的浏览器定输入框宽度。 */
 const width = (text: string) => cssVars({ '--n': Math.max(1, [...text].reduce((sum, char) => sum + (char.charCodeAt(0) > 255 ? 1 : .58), 0)) })
 const Choice = ({ label, value, options, onChange }: { label: string; value?: string; options: string[]; onChange: (value: string) => void }) =>
-  <select className="ed" aria-label={label} value={value} style={width(value ?? '')} onChange={(event) => onChange(event.target.value)}>{options.map((item) => <option key={item}>{item}</option>)}</select>
+  <Select className="ed" variant="inline" aria-label={label} value={value} style={width(value ?? '')} onChange={(event) => onChange(event.target.value)}>{options.map((item) => <option key={item}>{item}</option>)}</Select>
 const Remove = ({ label, onClick }: { label: string; onClick: () => void }) => <button type="button" className="x" aria-label={label} title={label} onClick={onClick}><Icon name="close" /></button>
 
 /** 会记成这样：每一项看着是带虚线的文字，点进去就能改。 */

@@ -23,7 +23,7 @@ import { getSyncApiKeysOption, prepareLocalSettingsForCloud } from './settingsSy
 export const CLOUD_SYNC_META_KEY = 'cloudSync'
 export const CLOCK_SKEW_WARN_MS = 5 * 60 * 1000
 export const MAX_CONFLICT_RETRIES = 3
-export const DEFAULT_DEBOUNCE_MS = 5_000
+export const DEFAULT_DEBOUNCE_MS = 1_500
 export const SYNC_REQUEST_TIMEOUT_MS = 25_000
 const SYNC_CHANNEL_NAME = 'rishi-cloud-sync'
 const ACCOUNT_HINT_KEY = 'rishi-account-hint-v1'
@@ -62,6 +62,15 @@ export interface CloudSyncConfig {
   pendingUpload: boolean
 }
 
+export interface CloudSyncSummary {
+  remoteTxCount: number
+  remoteJournalCount: number
+  pulledCount: number
+  uploaded: boolean
+  cloudEmpty: boolean
+  revision: number
+}
+
 export interface CloudSyncState {
   enabled: boolean
   phase: CloudSyncPhase
@@ -74,6 +83,7 @@ export interface CloudSyncState {
   clockSkewWarning: string | null
   error: string | null
   cachedUsername?: string | null
+  lastSyncSummary?: CloudSyncSummary | null
 }
 
 export interface CloudSyncClientOptions {
@@ -190,6 +200,51 @@ class SyncNetworkError extends Error {
   }
 }
 
+function countActive(items: readonly { deletedAt?: number | null }[] | undefined): number {
+  if (!items) return 0
+  let count = 0
+  for (const item of items) if (!item.deletedAt) count += 1
+  return count
+}
+
+function activeVersions(items: readonly { id: string; updatedAt?: number; deletedAt?: number | null }[] | undefined): Map<string, number> {
+  const map = new Map<string, number>()
+  if (items) for (const item of items) if (!item.deletedAt) map.set(item.id, item.updatedAt ?? 0)
+  return map
+}
+
+function countPulled(
+  before: Map<string, number>,
+  after: readonly { id: string; updatedAt?: number; deletedAt?: number | null }[] | undefined
+): number {
+  if (!after) return 0
+  let pulled = 0
+  for (const item of after) {
+    if (item.deletedAt) continue
+    const prev = before.get(item.id)
+    if (prev === undefined || (item.updatedAt ?? 0) > prev) pulled += 1
+  }
+  return pulled
+}
+
+function buildSummary(
+  snapshot: Partial<LedgerSnapshot>,
+  revision: number,
+  pulledCount: number,
+  uploaded: boolean
+): CloudSyncSummary {
+  const remoteTxCount = countActive(snapshot.transactions)
+  const remoteJournalCount = countActive(snapshot.journalEntries)
+  return {
+    remoteTxCount,
+    remoteJournalCount,
+    pulledCount,
+    uploaded,
+    cloudEmpty: remoteTxCount === 0 && remoteJournalCount === 0,
+    revision
+  }
+}
+
 const DISABLED_STATE: CloudSyncState = {
   enabled: false,
   phase: 'disabled',
@@ -201,7 +256,8 @@ const DISABLED_STATE: CloudSyncState = {
   clockSkewMs: null,
   clockSkewWarning: null,
   error: null,
-  cachedUsername: null
+  cachedUsername: null,
+  lastSyncSummary: null
 }
 
 export class CloudSyncClient {
@@ -258,6 +314,7 @@ export class CloudSyncClient {
     try {
       return await this.fetchFn(this.endpoint, {
         ...init,
+        cache: 'no-store',
         redirect: 'error',
         signal: controller.signal
       })
@@ -422,12 +479,38 @@ export class CloudSyncClient {
     return this.setState({
       enabled: true,
       phase: 'idle',
-      statusText: saved.pendingUpload ? '有改动待同步' : '已同步',
+      statusText: saved.pendingUpload ? '有改动待同步' : '同步未完成，请重试',
       syncCode: saved.syncCode,
       revision: saved.revision,
       lastSyncedAt: saved.lastSyncedAt,
       pendingChanges: saved.pendingUpload,
       error: null
+    })
+  }
+
+  private async resolveStaleSync(
+    code: string,
+    expectedEpoch: string
+  ): Promise<{ action: 'retry'; epoch: string } | { action: 'stop'; state: CloudSyncState }> {
+    const saved = await this.repo.getMeta<CloudSyncConfig>(CLOUD_SYNC_META_KEY)
+    if (this.config?.syncCode !== code || saved?.syncCode !== code) {
+      return { action: 'stop', state: this.forgetConnection(code) }
+    }
+    const currentEpoch = await this.repo.localEpoch()
+    if (currentEpoch !== expectedEpoch) {
+      this.config = saved
+      return { action: 'retry', epoch: currentEpoch }
+    }
+    return { action: 'stop', state: await this.abortStaleSync(code) }
+  }
+
+  private abortEpochRetryExhausted(): CloudSyncState {
+    this.rerunNeeded = false
+    return this.setState({
+      phase: 'error',
+      statusText: '同步未完成，请重试',
+      pendingChanges: true,
+      error: '同步期间本机状态多次变化，请稍后重试'
     })
   }
 
@@ -447,7 +530,12 @@ export class CloudSyncClient {
   }
 
   private markLocalChange(): void {
-    if (this.suppressChange || !this.config?.enabled) return
+    if (this.suppressChange) return
+    if (!this.config) {
+      void this.schedule()
+      return
+    }
+    if (!this.config.enabled) return
     const nextConfig: CloudSyncConfig = { ...this.config, pendingUpload: true }
     this.config = nextConfig
     void this.repo.updateCloudConnection(nextConfig.syncCode, nextConfig).then((saved) => {
@@ -653,7 +741,8 @@ export class CloudSyncClient {
         revision,
         lastSyncedAt: now,
         pendingChanges: false,
-        error: null
+        error: null,
+        lastSyncSummary: buildSummary(local, revision, 0, true)
       })
     } catch (error) {
       if ((error instanceof AccountError && error.code === 'connection_changed') || await this.repo.localEpoch() !== expectedEpoch) {
@@ -766,7 +855,11 @@ export class CloudSyncClient {
       lastSyncedAt: this.now(),
       pendingUpload: false
     }
+    const localBefore = await this.repo.snapshot()
+    const beforeTx = activeVersions(localBefore.transactions)
+    const beforeJournal = activeVersions(localBefore.journalEntries)
     const localCloud = await this.commitConnection(newConfig, credentials, remoteSnapshot, login, epoch)
+    const pulledCount = countPulled(beforeTx, remoteSnapshot.transactions) + countPulled(beforeJournal, remoteSnapshot.journalEntries)
     this.setState({
       enabled: true,
       phase: 'idle',
@@ -775,7 +868,8 @@ export class CloudSyncClient {
       revision,
       lastSyncedAt: newConfig.lastSyncedAt,
       pendingChanges: false,
-      error: null
+      error: null,
+      lastSyncSummary: buildSummary(remoteSnapshot, revision ?? 1, pulledCount, false)
     })
 
     if (hasUploadableDiff(remoteSnapshot, localCloud)) {
@@ -813,16 +907,29 @@ export class CloudSyncClient {
     if (!this.isOnline()) {
       return this.setState({ phase: 'offline', statusText: '还没同步（当前离线）', pendingChanges: true, error: null })
     }
-    const expectedEpoch = await this.repo.localEpoch()
+    let expectedEpoch = await this.repo.localEpoch()
     this.setState({ phase: 'syncing', statusText: '正在同步', error: null })
 
     try {
       const credentials = await this.getCredentials(config.syncCode)
-      if (!await this.isCurrent(config.syncCode, expectedEpoch)) return this.abortStaleSync(config.syncCode)
+      if (!await this.isCurrent(config.syncCode, expectedEpoch)) {
+        const res = await this.resolveStaleSync(config.syncCode, expectedEpoch)
+        if (res.action === 'stop') return res.state
+        expectedEpoch = res.epoch
+      }
       this.credentials = credentials
 
-      for (let attempt = 1; attempt <= MAX_CONFLICT_RETRIES; attempt += 1) {
-        if (attempt > 1 && !await this.isCurrent(config.syncCode, expectedEpoch)) return this.abortStaleSync(config.syncCode)
+      let conflictAttempts = 0
+      let epochRetries = 0
+      while (conflictAttempts < MAX_CONFLICT_RETRIES) {
+        if (!await this.isCurrent(config.syncCode, expectedEpoch)) {
+          const res = await this.resolveStaleSync(config.syncCode, expectedEpoch)
+          if (res.action === 'stop') return res.state
+          if (epochRetries >= MAX_CONFLICT_RETRIES) return this.abortEpochRetryExhausted()
+          epochRetries += 1
+          expectedEpoch = res.epoch
+          continue
+        }
         const getRes = await this.fetchLedger({
           method: 'GET',
           headers: this.authHeaders(credentials.accessToken)
@@ -837,6 +944,9 @@ export class CloudSyncClient {
           throw new SyncHttpError(500, '服务器缺少版本号，请稍后重试')
         }
         const remoteSnapshot = await decryptLedgerSnapshot(new Uint8Array(await getRes.arrayBuffer()), credentials.encryptionKey)
+        const localBefore = await this.repo.snapshot()
+        const beforeTx = activeVersions(localBefore.transactions)
+        const beforeJournal = activeVersions(localBefore.journalEntries)
 
         // 先将远端合并进本地（单一读写事务，跳过撤销栈且不触发 onChange）
         const localAfterMerge = await this.repo.mergeSnapshot(remoteSnapshot, {
@@ -845,7 +955,15 @@ export class CloudSyncClient {
           expectedEpoch,
           secretsVaultKey: credentials.secretsVaultKey
         })
-        if (!localAfterMerge) return this.abortStaleSync(config.syncCode)
+        if (!localAfterMerge) {
+          const res = await this.resolveStaleSync(config.syncCode, expectedEpoch)
+          if (res.action === 'stop') return res.state
+          if (epochRetries >= MAX_CONFLICT_RETRIES) return this.abortEpochRetryExhausted()
+          epochRetries += 1
+          expectedEpoch = res.epoch
+          continue
+        }
+        const pulledCount = countPulled(beforeTx, remoteSnapshot.transactions) + countPulled(beforeJournal, remoteSnapshot.journalEntries)
         const localCloud = prepareCloudSnapshot(localAfterMerge)
 
         if (!hasUploadableDiff(remoteSnapshot, localCloud)) {
@@ -855,19 +973,34 @@ export class CloudSyncClient {
             revision: remoteRevision,
             lastSyncedAt: syncedAt,
             pendingUpload: this.rerunNeeded
-          }, expectedEpoch)) return this.abortStaleSync(config.syncCode)
+          }, expectedEpoch)) {
+            const res = await this.resolveStaleSync(config.syncCode, expectedEpoch)
+            if (res.action === 'stop') return res.state
+            if (epochRetries >= MAX_CONFLICT_RETRIES) return this.abortEpochRetryExhausted()
+            epochRetries += 1
+            expectedEpoch = res.epoch
+            continue
+          }
           return this.setState({
             phase: 'idle',
             statusText: '已同步',
             revision: remoteRevision,
             lastSyncedAt: syncedAt,
             pendingChanges: false,
-            error: null
+            error: null,
+            lastSyncSummary: buildSummary(remoteSnapshot, remoteRevision, pulledCount, false)
           })
         }
 
         const encrypted = await encryptLedgerSnapshot(localAfterMerge, credentials.encryptionKey)
-        if (!await this.isCurrent(config.syncCode, expectedEpoch)) return this.abortStaleSync(config.syncCode)
+        if (!await this.isCurrent(config.syncCode, expectedEpoch)) {
+          const res = await this.resolveStaleSync(config.syncCode, expectedEpoch)
+          if (res.action === 'stop') return res.state
+          if (epochRetries >= MAX_CONFLICT_RETRIES) return this.abortEpochRetryExhausted()
+          epochRetries += 1
+          expectedEpoch = res.epoch
+          continue
+        }
         if (getSyncApiKeysOption(localCloud)
             && !(await this.repo.getMeta<SyncOptions>(SYNC_OPTIONS_KEY))?.syncApiKeys) {
           this.rerunNeeded = true
@@ -884,7 +1017,8 @@ export class CloudSyncClient {
         this.updateClockSkew(putRes)
         await this.checkApiResponse(putRes, 'update')
         if (putRes.status === 412) {
-          if (attempt < MAX_CONFLICT_RETRIES) continue
+          conflictAttempts += 1
+          if (conflictAttempts < MAX_CONFLICT_RETRIES) continue
           throw new SyncHttpError(412, errorMessageForStatus(412, 'update'))
         }
         if (!putRes.ok) {
@@ -897,14 +1031,22 @@ export class CloudSyncClient {
           revision: nextRevision,
           lastSyncedAt: syncedAt,
           pendingUpload: this.rerunNeeded
-        }, expectedEpoch)) return this.abortStaleSync(config.syncCode)
+        }, expectedEpoch)) {
+          const res = await this.resolveStaleSync(config.syncCode, expectedEpoch)
+          if (res.action === 'stop') return res.state
+          if (epochRetries >= MAX_CONFLICT_RETRIES) return this.abortEpochRetryExhausted()
+          epochRetries += 1
+          expectedEpoch = res.epoch
+          continue
+        }
         return this.setState({
           phase: 'idle',
           statusText: this.rerunNeeded ? '有改动待同步' : '已同步',
           revision: nextRevision,
           lastSyncedAt: syncedAt,
           pendingChanges: this.rerunNeeded,
-          error: null
+          error: null,
+          lastSyncSummary: buildSummary(localCloud, nextRevision, pulledCount, true)
         })
       }
       throw new SyncHttpError(412, errorMessageForStatus(412, 'update'))
@@ -1050,11 +1192,21 @@ export class CloudSyncClient {
   attachLifecycleListeners(): () => void {
     if (typeof window === 'undefined' || typeof document === 'undefined') return () => {}
     const hasActiveFlow = () => Boolean(document.querySelector('[aria-modal="true"], .acct-step'))
+    const flushPending = () => {
+      if (this.config?.enabled && (this.debounceTimer !== null || this.config.pendingUpload)) {
+        void this.syncNow()
+      }
+    }
     const onVisible = () => {
       if (document.visibilityState === 'visible') {
         if (hasActiveFlow()) void this.syncNow()
         else void this.refreshConnectionFromStorage().then(() => this.syncNow())
+      } else if (document.visibilityState === 'hidden') {
+        flushPending()
       }
+    }
+    const onPageHide = () => {
+      flushPending()
     }
     const onOnline = () => {
       if (hasActiveFlow()) void this.syncNow()
@@ -1072,9 +1224,11 @@ export class CloudSyncClient {
       }
     }
     document.addEventListener('visibilitychange', onVisible)
+    window.addEventListener('pagehide', onPageHide)
     window.addEventListener('online', onOnline)
     return () => {
       document.removeEventListener('visibilitychange', onVisible)
+      window.removeEventListener('pagehide', onPageHide)
       window.removeEventListener('online', onOnline)
       if (this.channel) {
         this.channel.removeEventListener('message', onChannel)

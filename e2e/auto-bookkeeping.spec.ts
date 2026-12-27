@@ -223,8 +223,11 @@ test.describe('Stage 3B 自动记账 UI 与闭环', () => {
           heights.push({ sel, h: Math.round(el.getBoundingClientRect().height) })
         }
       }
-      const selEl = document.querySelector('#ab-sim-platform')!
-      const padRight = parseFloat(getComputedStyle(selEl).paddingRight) || 0
+      const selFace = document.querySelector('#ab-sim-platform')?.closest('.sel-wrap')?.querySelector('.sel-face')
+      const selArrow = selFace?.querySelector('.sel-arrow')
+      const padRight = selFace && selArrow
+        ? selFace.getBoundingClientRect().right - selArrow.getBoundingClientRect().left + (parseFloat(getComputedStyle(selFace).gap) || 0)
+        : 0
       return { overflow, heights, padRight }
     })
     expect(settingsCheck.overflow).toBe(false)

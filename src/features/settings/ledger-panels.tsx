@@ -2,6 +2,7 @@ import { useId, useRef, useState } from 'react'
 import { useApp } from '../../app-context'
 import { Icon, Tile, type IconName } from '../../components/icons'
 import { Button, Card, FootBar, Grow, Meter, MoneyInput, quiet, Row, Rows, submit, Tool } from '../../components/kit'
+import { Select } from '../../components/Select'
 import { Drawer, Field } from '../../components/ui'
 import { useSaveLock } from '../../components/useLocalDraft'
 import { LedgerRuleError, repository } from '../../db/repository'
@@ -99,7 +100,7 @@ export function BudgetPanel() {
     <Card title="收入分类"><Rows>{pickable(ix.categories, 'income').map((item) => <Grow key={item.id} id={item.id}><Row badge={ix.badge(item.id)} title={item.name} hint={`本月收到 ${wholeYuan(flow(items.filter((entry) => entry.categoryId === item.id), 'income'))}`}>{trash(item)}</Row></Grow>)}</Rows></Card>
     <Card title="加一个分类"><form className="form" onSubmit={submit(add)}>
       <div className="grid">
-        <Field label="收支"><select value={type} onChange={(event) => setType(event.target.value as 'expense' | 'income')}><option value="expense">支出</option><option value="income">收入</option></select></Field>
+        <Field label="收支"><Select aria-label="收支" value={type} onChange={(event) => setType(event.target.value as 'expense' | 'income')}><option value="expense">支出</option><option value="income">收入</option></Select></Field>
         <Field label="分类名"><input type="text" placeholder="比如宠物" value={name} onChange={(event) => setName(event.target.value)} /></Field>
       </div>
       <details className="lookpick"><summary><Tile name={chosenIcon} color={`var(--c-${chosenColor})`} />换图标和颜色</summary>
@@ -156,7 +157,7 @@ function AccountDrawer({ account, balance, onClose }: { account: Account; balanc
     <form onSubmit={submit(save)}>
       <div className="fgrid">
         <Field label="名字"><input type="text" value={name} onChange={(event) => setName(event.target.value)} /></Field>
-        <Field label="类型"><select value={kind} onChange={(event) => setKind(event.target.value as Account['kind'])}>{kindOptions}</select></Field>
+        <Field label="类型"><Select aria-label="类型" value={kind} onChange={(event) => setKind(event.target.value as Account['kind'])}>{kindOptions}</Select></Field>
         <Field label="现在实际余额（元）" full error={actualError} errorId={errId}><input ref={actualRef} type="text" className="num" inputMode="decimal" aria-invalid={actualError ? true : undefined} aria-describedby={actualError ? errId : undefined} value={actual} onChange={(event) => { setActual(event.target.value); if (actualError) setActualError('') }} /></Field>
         {/* 有的手机数字键盘没有减号 */}
         <label className="check full"><input type="checkbox" checked={/^\s*[-−－]/.test(actual)} onChange={(event) => setActual(event.target.checked ? `-${actual.trim()}` : actual.trim().replace(/^[-−－]/, ''))} />这是欠的钱，记成负数</label>
@@ -196,7 +197,7 @@ export function AccountsPanel() {
       : <Card title="恢复一个账户"><p className="msg">现在一个在用的账户都没有，记的账没地方放。两台设备各停用了一个时会这样。恢复一个，或在下面新加一个。</p>{stoppedRows}</Card>}
     {ix.accounts.length > 0 && stopped.length > 0 && <Card><details><summary>已停用 {stopped.length} 个账户</summary>{stoppedRows}</details></Card>}
     <Card title="加一个账户"><form className="form" onSubmit={submit(add)}>
-      <div className="grid"><Field label="名字"><input type="text" placeholder="比如校园卡" value={name} onChange={(event) => setName(event.target.value)} /></Field><Field label="类型"><select value={kind} onChange={(event) => setKind(event.target.value as Account['kind'])}>{kindOptions}</select></Field></div>
+      <div className="grid"><Field label="名字"><input type="text" placeholder="比如校园卡" value={name} onChange={(event) => setName(event.target.value)} /></Field><Field label="类型"><Select aria-label="类型" value={kind} onChange={(event) => setKind(event.target.value as Account['kind'])}>{kindOptions}</Select></Field></div>
       <div className="do-row"><Button type="submit" kind="pri" disabled={saving}>添加账户</Button></div>
     </form></Card>
     {chosen && <AccountDrawer account={chosen} balance={balances.get(chosen.id) ?? 0} onClose={() => setEditing(undefined)} />}
@@ -238,16 +239,16 @@ function RuleFields({ form, set, categoryId, accountId }: ReturnType<typeof useR
   return <div className="grid">
     <Field label="名称"><input type="text" placeholder="比如话费" value={form.title} onChange={(event) => set({ title: event.target.value })} /></Field>
     <Field label="金额"><input type="text" className="num" inputMode="decimal" placeholder="0.00" value={form.amount} onChange={(event) => set({ amount: event.target.value })} /></Field>
-    <Field label="收支"><select value={form.type} onChange={(event) => set({ type: event.target.value as 'income' | 'expense', categoryId: '' })}><option value="expense">支出</option><option value="income">收入</option></select></Field>
-    <Field label="分类"><select value={categoryId} onChange={(event) => set({ categoryId: event.target.value })}>
+    <Field label="收支"><Select aria-label="收支" value={form.type} onChange={(event) => set({ type: event.target.value as 'income' | 'expense', categoryId: '' })}><option value="expense">支出</option><option value="income">收入</option></Select></Field>
+    <Field label="分类"><Select aria-label="分类" value={categoryId} onChange={(event) => set({ categoryId: event.target.value })}>
       {categoryId && !categories.some((item) => item.id === categoryId) && <option value={categoryId}>{ix.category(categoryId)?.name ?? '原分类'}（已删除）</option>}
       {categories.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
-    </select></Field>
-    <Field label="账户"><select value={accountId} onChange={(event) => set({ accountId: event.target.value })}>
+    </Select></Field>
+    <Field label="账户"><Select aria-label="账户" value={accountId} onChange={(event) => set({ accountId: event.target.value })}>
       {accountId && !ix.accounts.some((item) => item.id === accountId) && <option value={accountId}>{ix.account(accountId)?.name ?? '原账户'}（已停用）</option>}
       {ix.accounts.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
-    </select></Field>
-    <Field label="周期"><select value={form.cadence} onChange={(event) => set({ cadence: event.target.value as RecurringRule['cadence'] })}>{Object.entries(CADENCE).map(([id, text]) => <option key={id} value={id}>{text}</option>)}</select></Field>
+    </Select></Field>
+    <Field label="周期"><Select aria-label="周期" value={form.cadence} onChange={(event) => set({ cadence: event.target.value as RecurringRule['cadence'] })}>{Object.entries(CADENCE).map(([id, text]) => <option key={id} value={id}>{text}</option>)}</Select></Field>
     {form.cadence !== 'daily' && <Field label={form.cadence === 'weekly' ? '周几，1 是周一' : '几号，1 到 31'}><input type="text" inputMode="numeric" value={form.day} onChange={(event) => set({ day: event.target.value })} /></Field>}
     <label className="check"><input type="checkbox" checked={form.auto} onChange={(event) => set({ auto: event.target.checked })} />到期自动入账</label>
   </div>

@@ -4,6 +4,7 @@ import { Icon } from '../../components/icons'
 import { Button, Card, play } from '../../components/kit'
 import { PhotoInput, PhotoStrip } from '../../components/photos'
 import { JournalRow, TxRow } from '../../components/records'
+import { Select } from '../../components/Select'
 import { Empty, Field, PageHead } from '../../components/ui'
 import { exportTransactionsCsv } from '../../domain/export/csvExporter'
 import { filterTransactions, summarizeFilteredTransactions, type TransactionFilter } from '../../domain/filter/transactionFilter'
@@ -219,7 +220,7 @@ export function ReviewPage() {
             <Field label="最低金额（元）" error={minParsed.invalid ? '请填合法的非负金额' : undefined} errorId="adv-min-err"><input type="text" className="num" inputMode="decimal" aria-label="最低金额" aria-invalid={minParsed.invalid || undefined} aria-describedby={minParsed.invalid ? 'adv-min-err' : undefined} placeholder="不限" value={adv.minText} onChange={(event) => updateAdv({ minText: event.target.value })} /></Field>
             <Field label="最高金额（元）" error={maxParsed.invalid ? '请填合法的非负金额' : undefined} errorId="adv-max-err"><input type="text" className="num" inputMode="decimal" aria-label="最高金额" aria-invalid={maxParsed.invalid || undefined} aria-describedby={maxParsed.invalid ? 'adv-max-err' : undefined} placeholder="不限" value={adv.maxText} onChange={(event) => updateAdv({ maxText: event.target.value })} /></Field>
             <Field label="账目关键词" full><input type="search" aria-label="账目关键词" placeholder="备注、分类、账户或标签" value={adv.keyword} onChange={(event) => updateAdv({ keyword: event.target.value })} /></Field>
-            <Field label="排序方式" full><select aria-label="排序方式" value={adv.sortBy} onChange={(event) => updateAdv({ sortBy: event.target.value as AdvState['sortBy'] })}>{SORT_OPTIONS.map(([id, text]) => <option key={id} value={id}>{text}</option>)}</select></Field>
+            <Field label="排序方式" full><Select aria-label="排序方式" value={adv.sortBy} onChange={(event) => updateAdv({ sortBy: event.target.value as AdvState['sortBy'] })}>{SORT_OPTIONS.map(([id, text]) => <option key={id} value={id}>{text}</option>)}</Select></Field>
           </div>
           <div className="adv-group" role="group" aria-label="收支类型">
             <span className="adv-label">收支类型</span>

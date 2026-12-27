@@ -34,6 +34,7 @@ import { accountFor, pickable } from '../lib/ledger'
 import { AIProfileSelect } from './composer'
 import { Icon, Tile } from './icons'
 import { Button, FootBar } from './kit'
+import { Select } from './Select'
 import { Drawer, Seg } from './ui'
 import { useSaveLock } from './useLocalDraft'
 
@@ -505,13 +506,13 @@ export function FileImportDrawer({ initialImages, onClose }: { initialImages?: B
       <div className="fimp-toolbar">
         <label className="fimp-batch-acct">
           <span className="mu sm">整批账户</span>
-          <select aria-label="整批指定账户" value={batchAccountId} onChange={(event) => {
+          <Select aria-label="整批指定账户" value={batchAccountId} onChange={(event) => {
             const nextId = event.target.value
             if (nextId) setSession((current) => current && setBatchAccount(current, nextId))
           }}>
             <option value="">按各笔识别（混合）</option>
             {ix.accounts.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
-          </select>
+          </Select>
         </label>
         {canScreenDups && <Button small disabled={screeningDups || classifying} onClick={() => void runDuplicateScreen()} title="仅发送脱敏后的疑似重复对（日期、时间、金额、账户、备注），不确定项绝不擅自删除">{screeningDups ? '筛查中…' : `AI 筛查重复 (${softDupCount})`}</Button>}
         {canClassify && <Button small disabled={classifying || screeningDups} onClick={() => void runClassify()} title="仅发送去重后的商户名，不附带日期、金额或备注">{classifying ? '分类中…' : 'AI 细化分类'}</Button>}
@@ -573,23 +574,23 @@ export function FileImportDrawer({ initialImages, onClose }: { initialImages?: B
             <div className="fimp-fields">
               <input type="date" aria-label="日期" disabled={hard} value={row.date} onChange={(event) => updateRow(row.id, { date: event.target.value })} />
               <input type="time" aria-label="时间" disabled={hard} value={row.time} onChange={(event) => updateRow(row.id, { time: event.target.value })} />
-              <select aria-label="收支方向" disabled={hard} value={row.type} onChange={(event) => updateFlow(row, event.target.value as FlowType)}>
+              <Select aria-label="收支方向" disabled={hard} value={row.type} onChange={(event) => updateFlow(row, event.target.value as FlowType)}>
                 {(['expense', 'income', 'transfer'] as const).map((item) => <option key={item} value={item}>{FLOW_NAMES[item]}</option>)}
-              </select>
-              {row.type !== 'transfer' && <select aria-label="分类" disabled={hard} value={row.categoryId} onChange={(event) => {
+              </Select>
+              {row.type !== 'transfer' && <Select aria-label="分类" disabled={hard} value={row.categoryId} onChange={(event) => {
                 const nextId = event.target.value
                 setChangedCategoryIds((current) => ({ ...current, [row.id]: true }))
                 updateRow(row.id, { categoryId: nextId })
               }}>
                 {pickable(ix.categories, row.type).map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
-              </select>}
-              <select aria-label={row.type === 'transfer' ? '转出账户' : '账户'} disabled={hard} value={row.accountId} onChange={(event) => updateRow(row.id, { accountId: event.target.value })}>
+              </Select>}
+              <Select aria-label={row.type === 'transfer' ? '转出账户' : '账户'} disabled={hard} value={row.accountId} onChange={(event) => updateRow(row.id, { accountId: event.target.value })}>
                 {ix.accounts.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
-              </select>
-              {row.type === 'transfer' && <select aria-label="转入账户" disabled={hard} value={row.targetAccountId ?? ''} onChange={(event) => updateRow(row.id, { targetAccountId: event.target.value })}>
+              </Select>
+              {row.type === 'transfer' && <Select aria-label="转入账户" disabled={hard} value={row.targetAccountId ?? ''} onChange={(event) => updateRow(row.id, { targetAccountId: event.target.value })}>
                 <option value="">选转入账户</option>
                 {ix.accounts.filter((item) => item.id !== row.accountId).map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
-              </select>}
+              </Select>}
             </div>
 
             {row.duplicateOf && <div className={`fimp-evidence ${row.aiDupVerdict === 'uncertain' ? 'bad' : 'warn'}`}>

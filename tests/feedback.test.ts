@@ -99,15 +99,27 @@ describe('feedback', () => {
     expect(vibrate).not.toHaveBeenCalled()
   })
 
-  it('routes the exact channel flags to Android without a second web vibration', async () => {
+  it('routes haptics to Android plugin and plays Web Audio sound without a second web vibration', async () => {
+    vi.resetModules()
+    const { triggerFeedback: triggerFresh, setFeedbackPrefs: setPrefsFresh } = await import('../src/lib/feedback')
     native.android.mockReturnValue(true)
-    await triggerFeedback('swipeThreshold')
-    setFeedbackPrefs({ hapticsEnabled: false })
-    await triggerFeedback('shibaoGrab')
+    const start = vi.fn()
+    const stop = vi.fn()
+    const param = { setValueAtTime: vi.fn(), linearRampToValueAtTime: vi.fn(), exponentialRampToValueAtTime: vi.fn() }
+    vi.stubGlobal('AudioContext', class {
+      currentTime = 1
+      state = 'running'
+      async resume() { this.state = 'running' }
+      createOscillator() { return { frequency: param, connect: (node: unknown) => node, start, stop } }
+      createGain() { return { gain: param, connect: vi.fn() } }
+    })
+    await triggerFresh('swipeThreshold')
+    setPrefsFresh({ hapticsEnabled: false })
+    await triggerFresh('shibaoGrab')
     expect(native.feedback.mock.calls).toEqual([
-      [{ kind: 'swipeThreshold', sound: false, haptics: true }],
-      [{ kind: 'shibaoGrab', sound: true, haptics: false }]
+      [{ kind: 'swipeThreshold', sound: false, haptics: true }]
     ])
+    expect(start).toHaveBeenCalledOnce()
     expect(vibrate).not.toHaveBeenCalled()
   })
 

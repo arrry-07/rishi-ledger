@@ -35,20 +35,30 @@ interface Bounds {
   width: number
 }
 
-function safeBounds(): Bounds {
+let cachedBarMetrics: { minY: number; maxY: number; width: number } | null = null
+
+function refreshBarMetrics(): { minY: number; maxY: number; width: number } {
   const width = window.innerWidth
   const height = window.innerHeight
   const topBar = document.querySelector<HTMLElement>('.top')
   const tabBar = document.querySelector<HTMLElement>('.tab')
   const topRect = topBar && getComputedStyle(topBar).display !== 'none' ? topBar.getBoundingClientRect() : null
   const tabRect = tabBar && getComputedStyle(tabBar).display !== 'none' ? tabBar.getBoundingClientRect() : null
-  const minX = PAD
-  const maxX = Math.max(minX, width - AVATAR_SIZE - PAD)
   const minY = topRect ? Math.ceil(topRect.bottom) + 8 : 16
   const maxY = tabRect
     ? Math.max(minY, Math.floor(tabRect.top) - AVATAR_SIZE - 12)
     : Math.max(minY, height - AVATAR_SIZE - 20)
-  return { minX, maxX, minY, maxY, width }
+  cachedBarMetrics = { minY, maxY, width }
+  return cachedBarMetrics
+}
+
+function safeBounds(forceRefresh = false): Bounds {
+  const metrics = (!forceRefresh && cachedBarMetrics && cachedBarMetrics.width === window.innerWidth)
+    ? cachedBarMetrics
+    : refreshBarMetrics()
+  const minX = PAD
+  const maxX = Math.max(minX, metrics.width - AVATAR_SIZE - PAD)
+  return { minX, maxX, minY: metrics.minY, maxY: metrics.maxY, width: metrics.width }
 }
 
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value))
@@ -334,16 +344,19 @@ export function ShibaoCompanion({ snapshot }: { snapshot: ShibaoSnapshot }) {
   }, [bubbleOpen, hideBubble])
 
   const stopSprings = useCallback(() => {
+    const running = Boolean(xDriver.current || yDriver.current)
     xDriver.current?.stop()
     yDriver.current?.stop()
-    if (stageRef.current) stageRef.current.style.transform = ''
+    xDriver.current = null
+    yDriver.current = null
+    if (running && stageRef.current) stageRef.current.style.transform = ''
   }, [])
 
   useEffect(() => {
     const onResize = () => {
+      const b = safeBounds(true)
       const current = posRef.current
       if (!current) return
-      const b = safeBounds()
       const nextX = clamp(current.x, b.minX, b.maxX)
       const nextY = clamp(current.y, b.minY, b.maxY)
       setPos({ x: nextX, y: nextY })
@@ -366,6 +379,7 @@ export function ShibaoCompanion({ snapshot }: { snapshot: ShibaoSnapshot }) {
       return
     }
     let raf = 0
+    let scrollTimer = 0
     const compute = () => {
       raf = 0
       if (posRef.current !== null || window.innerWidth > 860 || document.documentElement.hasAttribute('data-kb-open')) {
@@ -416,20 +430,35 @@ export function ShibaoCompanion({ snapshot }: { snapshot: ShibaoSnapshot }) {
     const schedule = () => {
       if (!raf) raf = requestAnimationFrame(compute)
     }
+    const onScroll = () => {
+      if (scrollTimer) window.clearTimeout(scrollTimer)
+      scrollTimer = window.setTimeout(() => {
+        scrollTimer = 0
+        schedule()
+      }, 140)
+    }
+    const onBoundsDirty = () => {
+      safeBounds(true)
+      schedule()
+    }
+    safeBounds(true)
     schedule()
-    window.addEventListener('scroll', schedule, { passive: true })
-    window.addEventListener('resize', schedule)
-    window.addEventListener('hashchange', schedule)
-    window.addEventListener('rishi-kb-change', schedule)
+    window.addEventListener('scroll', onScroll, { passive: true })
+    window.addEventListener('scrollend', schedule, { passive: true })
+    window.addEventListener('resize', onBoundsDirty)
+    window.addEventListener('hashchange', onBoundsDirty)
+    window.addEventListener('rishi-kb-change', onBoundsDirty)
     const main = document.querySelector('main')
     const observer = main && typeof ResizeObserver !== 'undefined' ? new ResizeObserver(schedule) : null
     if (main && observer) observer.observe(main)
     return () => {
       if (raf) cancelAnimationFrame(raf)
-      window.removeEventListener('scroll', schedule)
-      window.removeEventListener('resize', schedule)
-      window.removeEventListener('hashchange', schedule)
-      window.removeEventListener('rishi-kb-change', schedule)
+      if (scrollTimer) window.clearTimeout(scrollTimer)
+      window.removeEventListener('scroll', onScroll)
+      window.removeEventListener('scrollend', schedule)
+      window.removeEventListener('resize', onBoundsDirty)
+      window.removeEventListener('hashchange', onBoundsDirty)
+      window.removeEventListener('rishi-kb-change', onBoundsDirty)
       observer?.disconnect()
     }
   }, [derived.visible, pos, snapshot])
@@ -440,9 +469,9 @@ export function ShibaoCompanion({ snapshot }: { snapshot: ShibaoSnapshot }) {
       void syncAndroidGestureExclusionRects([])
       return
     }
-    let raf = 0
+    let syncTimer = 0
     const syncRect = () => {
-      raf = 0
+      syncTimer = 0
       if (document.documentElement.hasAttribute('data-kb-open')) {
         void syncAndroidGestureExclusionRects([])
         return
@@ -461,13 +490,14 @@ export function ShibaoCompanion({ snapshot }: { snapshot: ShibaoSnapshot }) {
       }])
     }
     const schedule = () => {
-      if (!raf) raf = requestAnimationFrame(syncRect)
+      if (syncTimer) window.clearTimeout(syncTimer)
+      syncTimer = window.setTimeout(syncRect, 180)
     }
     schedule()
     window.addEventListener('resize', schedule)
     window.addEventListener('rishi-kb-change', schedule)
     return () => {
-      if (raf) cancelAnimationFrame(raf)
+      if (syncTimer) window.clearTimeout(syncTimer)
       window.removeEventListener('resize', schedule)
       window.removeEventListener('rishi-kb-change', schedule)
       void syncAndroidGestureExclusionRects([])
@@ -481,8 +511,8 @@ export function ShibaoCompanion({ snapshot }: { snapshot: ShibaoSnapshot }) {
 
   const onPointerDown = (event: ReactPointerEvent<HTMLButtonElement>) => {
     if (!event.isPrimary || (event.pointerType === 'mouse' && event.button !== 0)) return
-    stopSprings()
     const rect = avatarRef.current?.getBoundingClientRect()
+    stopSprings()
     const originX = posRef.current?.x ?? rect?.left ?? safeBounds().maxX
     const originY = posRef.current?.y ?? rect?.top ?? safeBounds().maxY
     const edgeBlocked = event.clientX <= 32 || event.clientX >= window.innerWidth - 32
@@ -639,6 +669,7 @@ export function ShibaoCompanion({ snapshot }: { snapshot: ShibaoSnapshot }) {
   if (!derived.visible) return null
 
   const positioned = pos !== null
+  const avoidDy = !positioned && avoidTop !== null ? avoidTop - safeBounds().maxY : 0
   const stageStyle = positioned
     ? {
         left: dockSide === 'left' ? `${pos.x}px` : undefined,
@@ -646,8 +677,8 @@ export function ShibaoCompanion({ snapshot }: { snapshot: ShibaoSnapshot }) {
         top: `${pos.y}px`,
         bottom: 'auto'
       }
-    : avoidTop !== null
-      ? { top: `${avoidTop}px`, bottom: 'auto' }
+    : avoidDy !== 0
+      ? { transform: `translate3d(0, ${avoidDy}px, 0)` }
       : undefined
 
   return (

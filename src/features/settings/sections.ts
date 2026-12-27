@@ -61,7 +61,7 @@ export const KEYS = [['写一段话', 'N'], ['记下', 'Ctrl ↵'], ['搜索和�
 export interface Status { text: string; bad?: boolean }
 interface Now { snapshot: LedgerSnapshot; ix: LedgerIndex; look: Look; hasPin: boolean; syncState: CloudSyncState; now?: number; appVersion?: string; appUpdate?: UpdateCheckResult | null }
 
-const MODE_NAMES = { zhipu: '智谱', rules: '本地规则', local: '本机接口', custom: '自己的 Key' }
+const MODE_NAMES = { zhipu: '智谱', rules: '本地规则', local: '本机接口', custom: '自定义接口' }
 
 /** 目录每一行右边的当前状态。红色只给真出了问题的：没备份、同步出错。 */
 export function statusOf(id: SectionId, { snapshot, ix, look, hasPin, syncState, now, appVersion, appUpdate }: Now): Status {

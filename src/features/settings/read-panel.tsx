@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { useApp } from '../../app-context'
-import { AI_PROVIDER_NAMES, AIProfileSelect } from '../../components/composer'
-import { Icon } from '../../components/icons'
+import { AI_PROVIDER_NAMES, AIProfileSelect, canUseLocalApi } from '../../components/composer'
 import { Button, Card, Pick, Row } from '../../components/kit'
+import { Select } from '../../components/Select'
 import { Seg } from '../../components/ui'
 import { repository, snapshotEpoch } from '../../db/repository'
 import {
@@ -33,23 +33,21 @@ import { isNativeAndroid } from '../../lib/nativeAndroid'
 const ZHIPU_KEYS_URL = 'https://bigmodel.cn/usercenter/proj-mgmt/apikeys'
 const MODES: ReadonlyArray<readonly [ParseMode, string, string]> = [
   ['zhipu', '智谱', '免费，更懂「AA 了 120 我出一半」。点「记下」时那段话、点「读取图片」时图片和文字会发给智谱，由本站转发，不保存。没填 Key 就一直用本地规则。'],
-  ['rules', '本地规则', '不联网，什么都不发，边写边列。绕一点的说法会请你核对。'],
-  ['local', '本机接口', '转发到这台电脑上的模型服务。要用 npm run dev 或 npm run preview 打开页面才能转发。'],
-  ['custom', '自己的 Key', '接任何兼容 OpenAI 格式的 HTTPS 接口。测试和文字识别经本站转发，不保存内容和 Key；读图仍由浏览器直连。']
+  ['custom', '自定义接口', '接任何兼容 OpenAI 格式的 HTTPS 接口。测试和文字识别经本站转发，不保存内容和 Key；读图仍由浏览器直连。'],
+  ['local', '本机接口', '转发到这台电脑上的本机模型服务（如 Ollama、LM Studio、llama.cpp 或兼容网关）。仅限电脑本地打开页面时使用。'],
+  ['rules', '本地规则', '不联网，什么都不发，边写边列。绕一点的说法会请你核对。']
 ]
 const PRESET_NOTE: Record<LocalPreset, string> = {
-  magpie: '用这台电脑上 Magpie 里的 DeepSeek，不用填 Key。DeepSeek 在云端运行，那段话会由 Magpie 发出去。',
-  model: '用在这台电脑上运行的模型，装好 Ollama、LM Studio 这类工具后填地址和模型名，那段话不出这台电脑。应用不会替你安装或下载模型。'
+  magpie: '当前使用已保存的本机兼容网关配置（支持 OpenAI chat/completions 格式，可不填 Key）。',
+  model: '连接在这台电脑上运行的模型服务（如 Ollama、LM Studio、llama.cpp 或其他兼容网关），填地址和模型名即可使用。'
 }
-const PRESETS = [['magpie', 'Magpie DeepSeek'], ['model', '本地模型']] as const
 const PROVIDER_OPTIONS: ReadonlyArray<readonly [AIProviderKind, string]> = [
   ['zhipu', '智谱'],
   ['openai_compatible', '自定义接口'],
-  ['local_magpie', 'Magpie'],
-  ['local_model', '本地模型'],
+  ['local_model', '本机接口'],
   ['rules', '本地规则']
 ]
-const MODE_NAMES: Record<ParseMode, string> = { zhipu: '智谱', rules: '本地规则', local: '本机接口', custom: '自己的 Key' }
+const MODE_NAMES: Record<ParseMode, string> = { zhipu: '智谱', rules: '本地规则', local: '本机接口', custom: '自定义接口' }
 
 function defaultProfile(providerKind: AIProviderKind, id: string, name?: string): AIProfile {
   const baseName = name?.trim() || AI_PROVIDER_NAMES[providerKind]
@@ -253,7 +251,9 @@ export function ReadPanel() {
   }
 
   const switchMode = async (nextMode: ParseMode) => {
-    const targetKind = providerOfMode(nextMode, config.preset === 'model' ? 'model' : 'magpie')
+    const targetKind = nextMode === 'local'
+      ? (config.profiles.some((item) => item.providerKind === 'local_magpie') ? 'local_magpie' : 'local_model')
+      : providerOfMode(nextMode, 'model')
     await switchProvider(targetKind, `已改用${MODE_NAMES[nextMode]}`)
   }
 
@@ -378,10 +378,11 @@ export function ReadPanel() {
   }
 
   const nativeAndroid = isNativeAndroid()
-  const showLocal = (!nativeAndroid && typeof location !== 'undefined' && ['localhost', '127.0.0.1'].includes(location.hostname)) || mode === 'local'
+  const showLocal = canUseLocalApi() || mode === 'local'
   const modes = showLocal ? MODES : MODES.filter(([id]) => id !== 'local')
-  const providerOptions = showLocal ? PROVIDER_OPTIONS : PROVIDER_OPTIONS.filter(([id]) => id !== 'local_magpie' && id !== 'local_model')
+  const providerOptions = showLocal ? PROVIDER_OPTIONS : PROVIDER_OPTIONS.filter(([id]) => id !== 'local_model')
   const localUnavailable = nativeAndroid && mode === 'local'
+  const hasLegacyLocal = config.profiles.some((item) => item.providerKind === 'local_magpie')
 
   return <>
     <Card>
@@ -397,12 +398,9 @@ export function ReadPanel() {
       {adding && <div className="ai-add-box">
         <Row wide title="配置名" htmlFor="ai-new-name"><input id="ai-new-name" type="text" placeholder="例如：备用智谱 / 公司网关" value={newName} onChange={(event) => setNewName(event.target.value)} /></Row>
         <Row wide title="提供商" htmlFor="ai-new-kind">
-          <span className="ai-sel-wrap">
-            <select id="ai-new-kind" className="ai-sel" aria-label="新配置提供商" value={newKind} onChange={(event) => setNewKind(event.target.value as AIProviderKind)}>
-              {providerOptions.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
-            </select>
-            <span className="ai-sel-arrow" aria-hidden="true"><Icon name="down" small /></span>
-          </span>
+          <Select id="ai-new-kind" className="ai-sel" aria-label="新配置提供商" value={newKind} onChange={(event) => setNewKind(event.target.value as AIProviderKind)}>
+            {providerOptions.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+          </Select>
         </Row>
         <div className="do-row">
           <Button kind="pri" onClick={() => void createProfile()}>确认新增</Button>
@@ -411,9 +409,9 @@ export function ReadPanel() {
       </div>}
     </Card>
     <Card><Pick name="read-mode" label="识别方式" value={mode} options={modes} onChange={(value) => void switchMode(value)} /></Card>
-    {nativeAndroid && mode !== 'local' && <p className="aside">「本机接口」只在电脑运行网页时转发本机模型，安卓应用里不可用；手机上请使用「智谱」「本地规则」或「自己的 Key」。</p>}
+    {nativeAndroid && mode !== 'local' && <p className="aside">「本机接口」只在电脑运行网页时转发本机模型，安卓应用里不可用；手机上请使用「智谱」「自定义接口」或「本地规则」。</p>}
     <Card>
-      {localUnavailable && <p className="msg bad" role="alert">「本机接口」只在电脑运行网页时转发本机模型，安卓应用里不可用。请改选「智谱」「本地规则」或「自己的 Key」。</p>}
+      {localUnavailable && <p className="msg bad" role="alert">「本机接口」只在电脑运行网页时转发本机模型，安卓应用里不可用。请改选「智谱」「自定义接口」或「本地规则」。</p>}
       {!active && <Row title="当前没有可用配置" hint="将使用本地规则，点上方「新增」或选识别方式即可恢复" />}
       {active && <Row wide title="配置名" htmlFor="ai-profile-name"><input id="ai-profile-name" type="text" placeholder={AI_PROVIDER_NAMES[active.providerKind]} value={active.name} onChange={(event) => editActive({ name: event.target.value })} /></Row>}
       {active && activeKind === 'zhipu' && <>
@@ -424,7 +422,8 @@ export function ReadPanel() {
         </details>
       </>}
       {active && activeKind === 'rules' && <Row title="不用填任何东西" hint="识别不了图片" />}
-      {active && mode === 'local' && <Row wide title="预设" hint={PRESET_NOTE[preset]}><Seg label="本机接口预设" value={preset} options={PRESETS} onChange={(value) => void switchProvider(value === 'model' ? 'local_model' : 'local_magpie', `已切换到${value === 'model' ? '本地模型' : 'Magpie DeepSeek'}`)} /></Row>}
+      {active && mode === 'local' && hasLegacyLocal && <Row wide title="本机网关" hint={PRESET_NOTE[preset]}><Seg label="本机接口预设" value={preset} options={[['magpie', '已存网关'], ['model', '本机接口']] as const} onChange={(value) => void switchProvider(value === 'model' ? 'local_model' : 'local_magpie', `已切换到${value === 'model' ? '本机接口' : '已存网关'}`)} /></Row>}
+      {active && mode === 'local' && !hasLegacyLocal && <Row title="本机接口" hint={PRESET_NOTE.model} />}
       {active && (mode === 'local' || mode === 'custom') && <>
         <Row wide title="接口地址" htmlFor="ai-url"><input id="ai-url" type="url" placeholder={offline ? 'http://127.0.0.1:11434/v1' : mode === 'local' ? MAGPIE.baseUrl : 'https://api.example.com'} value={active.baseUrl} onChange={(event) => editActive({ baseUrl: event.target.value })} /></Row>
         <Row wide title="模型名" htmlFor="ai-model"><input id="ai-model" type="text" placeholder={offline ? '工具里显示的模型名' : mode === 'local' ? MAGPIE.model : '模型名'} value={active.model} onChange={(event) => editActive({ model: event.target.value })} /></Row>

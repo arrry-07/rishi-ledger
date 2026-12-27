@@ -55,7 +55,7 @@ test.describe('本地设置与 API Key 持久化及自动恢复', () => {
 
     await go(reopened, 'settings', 'read')
     await expect(reopened.locator('#set-read #ai-zhipu-key')).toHaveValue('zhipu-local-persist-001')
-    await reopened.locator('#set-read #ai-profile-select').selectOption({ label: '备用自定义 · 自定义接口 · gpt-test-model · 已填Key' })
+    await reopened.locator('#set-read #ai-profile-select').selectOption({ label: '备用自定义 · 自定义接口 · gpt-test-model · 已填 Key' })
     await expect(reopened.locator('#set-read #ai-key')).toHaveValue('custom-local-persist-002')
 
     await go(reopened, 'settings', 'look')

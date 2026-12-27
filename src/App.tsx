@@ -828,9 +828,9 @@ export default function App() {
 
   const here = (item: Route) => route === item ? 'page' as const : undefined
   const mark = (item: Route) => <Icon name={item as IconName} />
-  const link = (item: Route) => <a key={item} href={`#${item}`} title={ROUTE_NAMES[item]} aria-current={here(item)}>{mark(item)}<span>{ROUTE_NAMES[item]}</span></a>
-  const tab = (item: Route) => <a key={item} href={`#${item}`} aria-current={here(item)}>{mark(item)}{ROUTE_NAMES[item]}</a>
-  const corner = (item: Route) => <a className="tool" href={`#${item}`} aria-label={ROUTE_NAMES[item]} aria-current={here(item)}>{mark(item)}</a>
+  const link = (item: Route) => <a key={item} href={`#${item}`} title={ROUTE_NAMES[item]} aria-current={here(item)} onClick={() => void triggerFeedback('tap')}>{mark(item)}<span>{ROUTE_NAMES[item]}</span></a>
+  const tab = (item: Route) => <a key={item} href={`#${item}`} aria-current={here(item)} onClick={() => void triggerFeedback('tap')}>{mark(item)}{ROUTE_NAMES[item]}</a>
+  const corner = (item: Route) => <a className="tool" href={`#${item}`} aria-label={ROUTE_NAMES[item]} aria-current={here(item)} onClick={() => void triggerFeedback('tap')}>{mark(item)}</a>
   const slim = look.slim ? '展开侧栏' : '收起侧栏'
   const backup = backupAlert(context.snapshot, Date.now(), syncState.enabled)
   const keepMounted = !locked || everUnlocked.current

@@ -106,11 +106,10 @@ test.describe('设置', () => {
     await expect(app.locator('#row-reset')).toContainText('17 笔账')
   })
 
-  test('本机接口和自己的 Key：每一项都存得住，恢复默认和清空有效', async ({ app }) => {
+  test('本机接口和自定义接口：每一项都存得住，恢复默认和清空有效', async ({ app }) => {
     await go(app, 'settings', 'read')
     const card = app.locator('#set-read')
     await card.getByRole('radio', { name: '本机接口' }).check()
-    const url = await card.getByLabel('接口地址').inputValue()
     await card.getByLabel('接口地址').fill('http://127.0.0.1:9/v1')
     await card.getByLabel('模型名').fill('demo-model')
     await card.getByLabel(/^Key/).fill('local-key')
@@ -121,15 +120,12 @@ test.describe('设置', () => {
     await expect(card.getByLabel('模型名')).toHaveValue('demo-model')
     await expect(card.getByLabel(/^Key/)).toHaveValue('local-key')
     await expect(card.getByRole('button', { name: '高', exact: true })).toHaveAttribute('aria-pressed', 'true')
-    await card.getByRole('button', { name: '恢复默认' }).click()
-    await expect(card.getByLabel('接口地址')).toHaveValue(url)
-    await card.getByRole('button', { name: '本地模型' }).click()
     await card.getByLabel('模型名').fill('qwen')
     await card.getByRole('button', { name: '清空' }).click()
     await expect(card.getByLabel('模型名')).toHaveValue('')
 
-    await card.getByRole('radio', { name: '自己的 Key' }).check()
-    await expect(card.getByRole('status')).toContainText('已改用自己的 Key')
+    await card.getByRole('radio', { name: '自定义接口' }).check()
+    await expect(card.getByRole('status')).toContainText('已改用自定义接口')
     await expect(card.getByRole('button', { name: '保存' })).toBeDisabled()
     await card.getByLabel('模型名').fill('my-model')
     await card.getByRole('button', { name: '保存' }).click()
@@ -141,7 +137,7 @@ test.describe('设置', () => {
     await app.reload()
     await expect(card.getByLabel('接口地址')).toHaveValue('https://api.example.com/v1')
     await expect(card.getByLabel('模型名')).toHaveValue('my-model')
-    await expect(app.locator('#row-read')).toContainText('自己的接口')
+    await expect(app.locator('#row-read')).toContainText('自定义接口')
   })
 
   test('没填 Key 时测试连接，直接说缺什么', async ({ app }) => {

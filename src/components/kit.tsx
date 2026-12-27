@@ -3,6 +3,7 @@ import { useApp } from '../app-context'
 import { useLocalText } from './useLocalText'
 import { cssVars } from '../lib/css'
 import { formatCents, inputCents, toCents } from '../domain/money'
+import { triggerFeedback } from '../lib/feedback'
 import type { Badge } from '../lib/categoryLook'
 import { Tile } from './icons'
 import { InlineFeedback } from './ui'
@@ -12,13 +13,13 @@ export * from './motion'
 /** 共用小件：按钮、卡片、设置行、进度条、单选列表、金额输入。样式都在 base.css；动效在 motion.tsx，从这里一起导出。 */
 
 type ButtonProps = ComponentProps<'button'> & { kind?: 'pri' | 'danger' | 'ghost'; small?: boolean }
-export function Button({ kind, small, className = '', type = 'button', ...rest }: ButtonProps) {
-  return <button type={type} className={['btn', kind, small && 'small', className].filter(Boolean).join(' ')} {...rest} />
+export function Button({ kind, small, className = '', type = 'button', onClick, disabled, ...rest }: ButtonProps) {
+  return <button type={type} disabled={disabled} className={['btn', kind, small && 'small', className].filter(Boolean).join(' ')} onClick={(event) => { if (!disabled) void triggerFeedback('tap'); onClick?.(event) }} {...rest} />
 }
 
 /** 带文字或只有图标的安静按钮，label 在只剩图标时给读屏用。 */
-export function Tool({ label, className = '', type = 'button', ...rest }: ComponentProps<'button'> & { label?: string }) {
-  return <button type={type} className={`tool ${className}`} aria-label={label} title={label} {...rest} />
+export function Tool({ label, className = '', type = 'button', onClick, disabled, ...rest }: ComponentProps<'button'> & { label?: string }) {
+  return <button type={type} disabled={disabled} className={`tool ${className}`} aria-label={label} title={label} onClick={(event) => { if (!disabled) void triggerFeedback('tap'); onClick?.(event) }} {...rest} />
 }
 
 export function Card({ title, extra, className = '', label, id, children }: { title?: ReactNode; extra?: ReactNode; className?: string; label?: string; id?: string; children: ReactNode }) {
@@ -38,7 +39,7 @@ export function Meter({ value, color, mark, thin, title }: { value: number; colo
 
 /** 带说明的单选列表。 */
 export function Pick<T extends string>({ name, label, value, options, onChange }: { name: string; label: string; value: T; options: ReadonlyArray<readonly [T, string, ReactNode]>; onChange: (value: T) => void }) {
-  return <div className="pick" role="radiogroup" aria-label={label}>{options.map(([id, text, hint]) => <label key={id}><input type="radio" name={name} value={id} checked={value === id} onChange={() => onChange(id)} aria-describedby={`${name}-${id}`} aria-label={text} /><span>{text}</span><small id={`${name}-${id}`}>{hint}</small></label>)}</div>
+  return <div className="pick" role="radiogroup" aria-label={label}>{options.map(([id, text, hint]) => <label key={id}><input type="radio" name={name} value={id} checked={value === id} onChange={() => { void triggerFeedback('tap'); onChange(id) }} aria-describedby={`${name}-${id}`} aria-label={text} /><span>{text}</span><small id={`${name}-${id}`}>{hint}</small></label>)}</div>
 }
 
 /** 失焦或回车时保存的金额输入。grouped：没在打字时带千分位显示。认不出时不保存并提示原因。 */

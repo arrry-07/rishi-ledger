@@ -1,6 +1,10 @@
 package dev.rishi.ledger;
 
+import android.content.Context;
 import android.os.Build;
+import android.os.VibrationEffect;
+import android.os.Vibrator;
+import android.os.VibratorManager;
 import android.view.HapticFeedbackConstants;
 import android.view.SoundEffectConstants;
 import android.view.View;
@@ -23,12 +27,57 @@ public class InteractionFeedbackPlugin extends Plugin {
         }
 
         getBridge().executeOnMainThread(() -> {
-            // View 使用系统的触觉与按键音设置，无需申请 VIBRATE 权限。
             View view = getBridge().getWebView();
-            if (haptics) view.performHapticFeedback(hapticFor(kind));
-            if (sound) view.playSoundEffect(soundFor(kind));
+            if (haptics) {
+                boolean vibrated = vibrateDirect(kind);
+                if (!vibrated) {
+                    view.performHapticFeedback(hapticFor(kind), HapticFeedbackConstants.FLAG_IGNORE_VIEW_SETTING);
+                }
+            }
+            if (sound) {
+                view.playSoundEffect(soundFor(kind));
+            }
             call.resolve();
         });
+    }
+
+    private boolean vibrateDirect(String kind) {
+        try {
+            Context context = getContext();
+            if (context == null) return false;
+            Vibrator vibrator = null;
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                VibratorManager manager = (VibratorManager) context.getSystemService(Context.VIBRATOR_MANAGER_SERVICE);
+                if (manager != null) vibrator = manager.getDefaultVibrator();
+            } else {
+                vibrator = (Vibrator) context.getSystemService(Context.VIBRATOR_SERVICE);
+            }
+            if (vibrator == null || !vibrator.hasVibrator()) return false;
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                int effectId = switch (kind) {
+                    case "stamp", "shibaoCombo3", "shibaoGrab", "shibaoLand", "delete" -> VibrationEffect.EFFECT_HEAVY_CLICK;
+                    case "complete", "syncDone", "coin", "shibaoCheer" -> VibrationEffect.EFFECT_DOUBLE_CLICK;
+                    case "swipeThreshold" -> VibrationEffect.EFFECT_TICK;
+                    default -> VibrationEffect.EFFECT_TICK;
+                };
+                vibrator.vibrate(VibrationEffect.createPredefined(effectId));
+                return true;
+            }
+            long ms = switch (kind) {
+                case "stamp", "shibaoCombo3", "shibaoGrab", "shibaoLand", "delete" -> 22L;
+                case "complete", "syncDone", "coin", "shibaoCheer" -> 18L;
+                case "swipeThreshold" -> 14L;
+                default -> 10L;
+            };
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                vibrator.vibrate(VibrationEffect.createOneShot(ms, VibrationEffect.DEFAULT_AMPLITUDE));
+            } else {
+                vibrator.vibrate(ms);
+            }
+            return true;
+        } catch (Throwable ignored) {
+            return false;
+        }
     }
 
     private static int hapticFor(String kind) {

@@ -2,6 +2,7 @@ import { useRef, useState } from 'react'
 import { useApp } from '../../app-context'
 import { Button, Card, Grow, Row, Rows } from '../../components/kit'
 import { PhotoStrip } from '../../components/photos'
+import { Select } from '../../components/Select'
 import { useSaveLock } from '../../components/useLocalDraft'
 import { Seg, ConfirmDrawer } from '../../components/ui'
 import { LedgerRuleError, recentlyDeleted, repository, snapshotEpoch, snapshotSyncCode } from '../../db/repository'
@@ -316,7 +317,7 @@ export function ImportPanel() {
           const transfer = item.type === 'transfer'
           const same = preview.changed[item.id] ? namesakes(item) : []
           return <Row key={item.id} badge={ix.badge(chosen.id, item.type)} title={item.note} hint={`${item.date} ${item.time}${transfer ? '，转账' : ''}`} below={same.length > 0 && <Button small onClick={() => recategorize(same, chosen.id)}>同名的 {qty(same.length, '笔')}一起改</Button>}>
-            {!transfer && <select aria-label={`${item.note}的分类`} value={chosen.id} onChange={(event) => recategorize([item], event.target.value)}>{pickable(ix.categories, flowOf(item)).map((entry) => <option key={entry.id} value={entry.id}>{entry.name}</option>)}</select>}
+            {!transfer && <Select aria-label={`${item.note}的分类`} value={chosen.id} onChange={(event) => recategorize([item], event.target.value)}>{pickable(ix.categories, flowOf(item)).map((entry) => <option key={entry.id} value={entry.id}>{entry.name}</option>)}</Select>}
             <span className={`num ${item.type === 'income' ? 'in' : ''}`}>{listAmount(item.amountCents, item.type === 'income')}</span>
           </Row>
         })}

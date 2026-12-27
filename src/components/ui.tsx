@@ -11,7 +11,7 @@ import { Button, FootBar, pop, quiet, useExit, useGlide } from './kit'
 
 export function Seg<T extends string>({ value, options, onChange, label }: { value: T; options: ReadonlyArray<readonly [T, string]>; onChange: (value: T) => void; label: string }) {
   const box = useGlide<HTMLDivElement>()
-  return <div ref={box} className="seg" role="group" aria-label={label}>{options.map(([id, text]) => <button key={id} type="button" aria-pressed={value === id} onClick={() => onChange(id)}>{text}</button>)}</div>
+  return <div ref={box} className="seg" role="group" aria-label={label}>{options.map(([id, text]) => <button key={id} type="button" aria-pressed={value === id} onClick={() => { void triggerFeedback('tap'); onChange(id) }}>{text}</button>)}</div>
 }
 
 /** 金额变化时从旧值滚到新值，默认带 ¥ 和两位小数。 */
@@ -115,9 +115,22 @@ if (depth()) unwind(0)
 
 export function hasLayer(): boolean { return layers.length > 0 }
 let layerLocked = false
+const topDismissers: Array<() => void> = []
+export function registerTopDismiss(close: () => void): () => void {
+  topDismissers.push(close)
+  return () => {
+    const idx = topDismissers.indexOf(close)
+    if (idx >= 0) topDismissers.splice(idx, 1)
+  }
+}
 export function setLayerLocked(locked: boolean): void { layerLocked = locked }
 export function closeTopLayer(): boolean {
-  if (layerLocked || !layers.length) return false
+  if (layerLocked) return false
+  if (topDismissers.length) {
+    topDismissers.at(-1)?.()
+    return true
+  }
+  if (!layers.length) return false
   layers.at(-1)?.close()
   return true
 }
@@ -153,7 +166,10 @@ export function useLayer(onClose: () => void, onKey?: (event: KeyboardEvent) => 
     if (node && !node.contains(document.activeElement)) resolveLayerFocusTarget(node).focus({ preventScroll: true })
     const listener = (event: KeyboardEvent) => {
       if (layerLocked || layers.at(-1) !== id) return
-      if (event.key === 'Escape') { event.preventDefault(); event.stopImmediatePropagation(); handlers.current.onClose(); return }
+      if (event.key === 'Escape') {
+        if (topDismissers.length) return
+        event.preventDefault(); event.stopImmediatePropagation(); handlers.current.onClose(); return
+      }
       if (event.key === 'Tab' && node) {
         const items = [...node.querySelectorAll<HTMLElement>('button:not(:disabled), input:not([hidden]), select, textarea, a[href]')].filter((item) => item.offsetParent !== null)
         const edge = event.shiftKey ? items[0] : items.at(-1)
@@ -276,7 +292,7 @@ export function Drawer({ title, sub, wide, inlineFeedback = true, onClose, child
   return <div ref={scrim} className="scrim" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose() }}>
     <div ref={ref} className={`drw ${wide ? 'wide' : ''}`} role="dialog" aria-modal="true" aria-label={title} tabIndex={-1}>
       <div className="drw-handle" aria-hidden="true" onMouseDown={(event) => event.preventDefault()} onPointerDown={onPullDown}><i /></div>
-      <div className="dh" onPointerDown={onPullDown}><div>{sub && <p className="mu">{sub}</p>}<h2>{title}</h2></div><button type="button" className="ib" aria-label="关闭" onClick={onClose}><Icon name="close" /></button></div>
+      <div className="dh" onPointerDown={onPullDown}><div>{sub && <p className="mu">{sub}</p>}<h2>{title}</h2></div><button type="button" className="ib" aria-label="关闭" onClick={() => { void triggerFeedback('tap'); onClose() }}><Icon name="close" /></button></div>
       {children}
       {inlineFeedback && <InlineFeedback />}
     </div>

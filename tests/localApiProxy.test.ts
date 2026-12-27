@@ -92,6 +92,6 @@ describe('本机接口转发', () => {
   it('接口没开时说明原因', async () => {
     const result = await send({ ...own(), 'X-Local-Api-Base': 'http://127.0.0.1:9/v1' })
     expect(result.status).toBe(502)
-    expect(result.body).toContain('Magpie')
+    expect(result.body).toContain('本机接口')
   })
 })

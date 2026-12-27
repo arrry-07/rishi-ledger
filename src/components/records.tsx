@@ -13,6 +13,7 @@ import { filesToAssets } from '../lib/photos'
 import { Icon, Tile } from './icons'
 import { AddPhotos, PendingPhotos, PhotoInput, PhotoStrip, type PhotoOwner } from './photos'
 import { FootBar, quiet } from './kit'
+import { Select } from './Select'
 import { SwipeRow } from './SwipeRow'
 import { Drawer, Field, Seg, Star } from './ui'
 
@@ -63,7 +64,7 @@ export function TxRow({ item, fresh, photos, gallery, dated }: { item: Transacti
       rightAction={{ label: item.worthy ? '取消值得' : '值得', icon: item.worthy ? 'staroff' : 'star', tone: 'worthy', onTrigger: toggleWorthy }}
       leftAction={{ label: '删除', icon: 'trash', tone: 'delete', onTrigger: removeItem }}
     >
-      <button type="button" className={`tx has-bar ${fresh ? 'fresh' : ''}`} style={cssVars({ '--bar': badge.color })} onClick={() => open({ kind: 'tx', record: item })} title="编辑这笔">
+      <button type="button" className={`tx has-bar ${fresh ? 'fresh' : ''}`} style={cssVars({ '--bar': badge.color })} onClick={() => { void triggerFeedback('tap'); open({ kind: 'tx', record: item }) }} title="编辑这笔">
         <i className="sem-bar" aria-hidden="true" />
         <Tile name={badge.icon} color={badge.color} />
         <span>
@@ -259,19 +260,19 @@ export function TxEditor({ record, onClose }: { record: Transaction; onClose: ()
       <div className="fgrid">
         {form.type !== 'transfer' && <div className="full"><Seg label="收支类型" value={form.type} options={[['expense', '支出'], ['income', '收入']]} onChange={(type) => set({ type, categoryId: pickable(ix.categories, type)[0]?.id ?? form.categoryId })} /></div>}
         <Field label="金额（元）" error={amountError} errorId={amountErrId}><input ref={amountRef} type="text" className="num" inputMode="decimal" aria-invalid={amountError ? true : undefined} aria-describedby={amountError ? amountErrId : undefined} value={form.amount} onChange={(event) => { set({ amount: event.target.value }); if (amountError) setAmountError('') }} /></Field>
-        <Field label="分类"><select value={form.categoryId} onChange={(event) => set({ categoryId: event.target.value })}>{!choices.some((item) => item.id === form.categoryId) && <option value={form.categoryId}>{ix.category(form.categoryId)?.name ?? '未分类'}</option>}{choices.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></Field>
+        <Field label="分类"><Select aria-label="分类" value={form.categoryId} onChange={(event) => set({ categoryId: event.target.value })}>{!choices.some((item) => item.id === form.categoryId) && <option value={form.categoryId}>{ix.category(form.categoryId)?.name ?? '未分类'}</option>}{choices.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</Select></Field>
         <Field label="日期"><input type="date" required value={form.date} onChange={(event) => redate(event.target.value)} /></Field>
         <Field label="时间"><input type="time" value={form.time} onChange={(event) => set({ time: event.target.value })} /></Field>
-        <Field label={form.type === 'transfer' ? '转出账户' : '账户'} full={form.type !== 'transfer'}><select value={form.accountId} onChange={(event) => set({ accountId: event.target.value })}><AccountOptions value={form.accountId} /></select></Field>
-        {form.type === 'transfer' && <Field label="转入账户"><select value={form.targetAccountId ?? ''} onChange={(event) => set({ targetAccountId: event.target.value })}><AccountOptions value={form.targetAccountId ?? ''} /></select></Field>}
+        <Field label={form.type === 'transfer' ? '转出账户' : '账户'} full={form.type !== 'transfer'}><Select aria-label={form.type === 'transfer' ? '转出账户' : '账户'} value={form.accountId} onChange={(event) => set({ accountId: event.target.value })}><AccountOptions value={form.accountId} /></Select></Field>
+        {form.type === 'transfer' && <Field label="转入账户"><Select aria-label="转入账户" value={form.targetAccountId ?? ''} onChange={(event) => set({ targetAccountId: event.target.value })}><AccountOptions value={form.targetAccountId ?? ''} /></Select></Field>}
         <Field label="备注" full><input type="text" value={form.note} onChange={(event) => set({ note: event.target.value })} /></Field>
         <Field label="标签" full><input type="text" value={form.tagText} placeholder="用空格分开" onChange={(event) => set({ tagText: event.target.value })} /></Field>
-        <Field label="关联记事" full><select value={form.link} onChange={(event) => set({ link: event.target.value })}>
+        <Field label="关联记事" full><Select aria-label="关联记事" value={form.link} onChange={(event) => set({ link: event.target.value })}>
           <option value="">不关联</option>
           {gone && <option value={original}>原记事已删除，找回后自动接上</option>}
           {kept && <option value={kept.id}>{dayLabel(kept.date)}：{kept.title}</option>}
           {sameDay.map((item) => <option key={item.id} value={item.id}>{item.title}</option>)}
-        </select></Field>
+        </Select></Field>
         <label className="check full"><input type="checkbox" checked={form.worthy} onChange={(event) => set({ worthy: event.target.checked })} />值得的花费，放进回顾</label>
         {photos.field}
       </div>

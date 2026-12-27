@@ -3,6 +3,7 @@ import { useApp } from '../../app-context'
 import { useSaveLock } from '../../components/useLocalDraft'
 import { Icon, Tile } from '../../components/icons'
 import { Button, Card, FootBar, Meter, play, quiet, submit } from '../../components/kit'
+import { Select } from '../../components/Select'
 import { Drawer, Empty, Field, PageHead, Rolling, Seg } from '../../components/ui'
 import { repository } from '../../db/repository'
 import { inputCents, toCents } from '../../domain/money'
@@ -213,8 +214,8 @@ function BuyDrawer({ goal, onClose }: { goal: SavingsGoal; onClose: () => void }
   return <Drawer title={`买到了「${goal.name}」`} sub="会记一笔今天的支出，这个目标收进「已经买到」" inlineFeedback={false} onClose={onClose}>
     <form inert={saving} onSubmit={submit(() => run(buy, '没有保存成功，刚填的还在，再试一次；一直不行就看看手机空间'))}><div className="fgrid">
       <Field label="实际花了（元）" full error={amountError} errorId={amountErrId}><input ref={amountRef} type="text" data-autofocus className="num" inputMode="decimal" aria-invalid={amountError ? true : undefined} aria-describedby={amountError ? amountErrId : undefined} value={form.amount} onChange={(event) => set({ amount: event.target.value })} /></Field>
-      <Field label="分类"><select value={form.categoryId} onChange={(event) => set({ categoryId: event.target.value })}>{pickable(ix.categories, 'expense').map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></Field>
-      <Field label="付款账户"><select value={form.accountId} onChange={(event) => set({ accountId: event.target.value })}>{ix.accounts.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></Field>
+      <Field label="分类"><Select aria-label="分类" value={form.categoryId} onChange={(event) => set({ categoryId: event.target.value })}>{pickable(ix.categories, 'expense').map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</Select></Field>
+      <Field label="付款账户"><Select aria-label="付款账户" value={form.accountId} onChange={(event) => set({ accountId: event.target.value })}>{ix.accounts.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</Select></Field>
     </div><FootBar><span className="sp" /><button type="button" className="btn" onClick={onClose}>取消</button><button type="submit" disabled={saving} className="btn pri">记下来</button></FootBar></form>
   </Drawer>
 }

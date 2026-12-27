@@ -40,6 +40,31 @@ interface NativeFeedback {
 const InteractionFeedback = registerPlugin<NativeFeedback>('InteractionFeedback')
 const lastPlayed = new Map<FeedbackKind, number>()
 let context: AudioContext | undefined
+let unlockBound = false
+
+function ensureAudioContext(): AudioContext | undefined {
+  if (typeof AudioContext === 'undefined') return undefined
+  context ??= new AudioContext()
+  return context
+}
+
+/** 首次用户手势时立刻预热并 resume AudioContext，避免异步 await 后或 WebView 内静音。 */
+export function bindAudioUnlock(): void {
+  if (unlockBound || typeof window === 'undefined') return
+  unlockBound = true
+  const unlock = () => {
+    const audio = ensureAudioContext()
+    if (audio && audio.state === 'suspended') {
+      void audio.resume().catch(() => undefined)
+    }
+    window.removeEventListener('pointerdown', unlock, true)
+    window.removeEventListener('touchstart', unlock, true)
+  }
+  window.addEventListener('pointerdown', unlock, { capture: true, passive: true })
+  window.addEventListener('touchstart', unlock, { capture: true, passive: true })
+}
+
+bindAudioUnlock()
 
 // 短促的撞击声：起止频率（Hz）、衰减时长（秒）、震动（毫秒）。过滑动阈值只震动。
 const effects: Record<FeedbackKind, [number, number, number, number]> = {
@@ -89,17 +114,34 @@ function paper(audio: AudioContext, duration: number) {
 }
 
 async function playSound(kind: FeedbackKind) {
-  if (typeof AudioContext === 'undefined' || navigator.userActivation?.hasBeenActive === false) return
-  context ??= new AudioContext()
-  if (context.state === 'suspended') await context.resume()
+  if (!isNativeAndroid() && navigator.userActivation?.hasBeenActive === false) return
+  const audio = ensureAudioContext()
+  if (!audio) return
+  if (audio.state === 'suspended') await audio.resume()
   const [from, to, duration] = effects[kind]
-  impact(context, from, to, duration, 0.065)
-  if (kind === 'stamp' || kind === 'delete') paper(context, kind === 'stamp' ? 0.022 : 0.065)
-  if (kind === 'coin') impact(context, 3870, 3720, 0.075, 0.032)
+  if (!from || !duration) return
+  const volume = kind === 'tap' ? 0.13 : kind === 'stamp' || kind === 'delete' ? 0.15 : kind === 'coin' || kind === 'complete' || kind === 'syncDone' ? 0.11 : 0.1
+  impact(audio, from, to, duration, volume)
+  if (kind === 'stamp' || kind === 'delete') paper(audio, kind === 'stamp' ? 0.024 : 0.065)
+  if (kind === 'coin') impact(audio, 3870, 3720, 0.075, 0.055)
+  if (kind === 'syncDone' || kind === 'complete') {
+    const start = audio.currentTime + 0.055
+    const osc = audio.createOscillator()
+    const g = audio.createGain()
+    osc.type = 'sine'
+    osc.frequency.setValueAtTime(kind === 'syncDone' ? 1480 : 1760, start)
+    g.gain.setValueAtTime(0, start)
+    g.gain.linearRampToValueAtTime(0.08, start + 0.004)
+    g.gain.exponentialRampToValueAtTime(0.0001, start + 0.09)
+    osc.connect(g).connect(audio.destination)
+    osc.start(start)
+    osc.stop(start + 0.09)
+  }
 }
 
 /** 由手势处理器调用。预览只绕过限频，仍尊重两个独立开关。 */
 export async function triggerFeedback(kind: FeedbackKind, options: { preview?: boolean } = {}): Promise<void> {
+  bindAudioUnlock()
   const prefs = getFeedbackPrefs()
   const sound = prefs.soundEnabled && kind !== 'swipeThreshold'
   const haptics = prefs.hapticsEnabled
@@ -110,10 +152,20 @@ export async function triggerFeedback(kind: FeedbackKind, options: { preview?: b
     if (last !== undefined && now - last < 80) return
     lastPlayed.set(kind, now)
   }
+  const tasks: Array<Promise<void>> = []
   if (isNativeAndroid() && Capacitor.isPluginAvailable('InteractionFeedback')) {
-    return InteractionFeedback.feedback({ kind, sound, haptics }).catch(error => {
-      console.warn('[rishi] InteractionFeedback failed', error)
-    })
+    if (haptics) {
+      tasks.push(InteractionFeedback.feedback({ kind, sound: false, haptics: true }).catch(error => {
+        console.warn('[rishi] InteractionFeedback failed', error)
+      }))
+    }
+    if (sound) {
+      tasks.push(playSound(kind).catch(error => {
+        console.warn('[rishi] Web Audio feedback failed', error)
+      }))
+    }
+    await Promise.all(tasks)
+    return
   }
   if (haptics) globalThis.navigator?.vibrate?.(effects[kind][3])
   if (sound) await playSound(kind).catch(error => {

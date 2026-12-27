@@ -24,20 +24,39 @@ export function Toast({
   useLayoutEffect(() => {
     const node = ref.current
     if (!action || !node) return
+    let raf = 0
+    let above = node.classList.contains('above-review')
     const position = () => {
+      raf = 0
       const review = document.querySelector('.review')
-      node.classList.remove('above-review')
-      if (!review) return
+      if (!review) {
+        if (above) {
+          above = false
+          node.classList.remove('above-review')
+        }
+        return
+      }
       const card = review.getBoundingClientRect()
       const bar = node.getBoundingClientRect()
-      if (bar.top < card.bottom && bar.bottom > card.top && bar.left < card.right && bar.right > card.left) node.classList.add('above-review')
+      const next = bar.top < card.bottom && bar.bottom > card.top && bar.left < card.right && bar.right > card.left
+      if (next !== above) {
+        above = next
+        node.classList.toggle('above-review', next)
+      }
     }
-    const observer = new ResizeObserver(position)
+    const schedule = () => {
+      if (!raf) raf = requestAnimationFrame(position)
+    }
+    const observer = new ResizeObserver(schedule)
     observer.observe(document.body)
     observer.observe(node)
     position()
-    window.addEventListener('scroll', position, true)
-    return () => { observer.disconnect(); window.removeEventListener('scroll', position, true) }
+    window.addEventListener('scroll', schedule, { passive: true, capture: true })
+    return () => {
+      if (raf) cancelAnimationFrame(raf)
+      observer.disconnect()
+      window.removeEventListener('scroll', schedule, true)
+    }
   }, [action])
   const remaining = useRef(notice.duration ?? (action?.scope === 'ledger' ? LEDGER_SHOWN : SHOWN))
   const feedbackId = feedback?.id

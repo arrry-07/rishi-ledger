@@ -50,12 +50,12 @@ it('配置可复制、编辑、切换和删除，且独立选择图像模型及�
 
 it('编辑非激活项也刷新旧通道槽位，纯切换保留更新后的配置', () => {
   const initial = normalizeAIConfig(custom)
+  expect(initial.profiles.some(profile => profile.providerKind === 'local_magpie')).toBe(false)
   const edits = initial.profiles.filter(profile => profile.id !== 'rules').map(profile => ({
     ...profile, model: `edited-${profile.id}`, apiKey: `fixture-${profile.id}`
   }))
   const updated = edits.reduce(upsertAIProfile, initial)
   expect.soft(updated.zhipu).toMatchObject({ model: 'edited-zhipu', apiKey: 'fixture-zhipu' })
-  expect.soft(updated.local).toMatchObject({ model: 'edited-local_magpie', apiKey: 'fixture-local_magpie' })
   expect.soft(updated.offline).toMatchObject({ model: 'edited-local_model', apiKey: 'fixture-local_model' })
   expect.soft(updated).toMatchObject({ model: 'edited-openai_compatible', apiKey: 'fixture-openai_compatible' })
   const switched = normalizeAIConfig({ ...updated, mode: 'zhipu', enabled: true })
@@ -65,6 +65,45 @@ it('编辑非激活项也刷新旧通道槽位，纯切换保留更新后的配�
   expect(withOther.apiKey).toBe('fixture-openai_compatible')
   expect(setActiveAIProfile(withOther, 'other').apiKey).toBe('other-fixture')
   expect(removeAIProfile(withOther, 'openai_compatible').apiKey).toBe('other-fixture')
+})
+
+it('新用户默认不含 Magpie，已保存的本地 Magpie 配置 100% 保留并正常路由', () => {
+  const fresh = normalizeAIConfig(undefined)
+  expect(fresh.profiles.map(p => p.providerKind)).toEqual(['zhipu', 'openai_compatible', 'local_model', 'rules'])
+  expect(fresh.profiles.find(p => p.providerKind === 'openai_compatible')?.name).toBe('自定义接口')
+  expect(fresh.profiles.find(p => p.providerKind === 'local_model')?.name).toBe('本机接口')
+
+  // 已激活的旧版 Magpie 配置保持完整
+  const legacySaved = normalizeAIConfig({
+    baseUrl: '', model: '', apiKey: '', enabled: true, mode: 'local', preset: 'magpie',
+    local: { baseUrl: 'http://127.0.0.1:3425/v1', model: 'workbuddy-ai/deepseek-v4.1-flash', apiKey: '', effort: 'high' }
+  })
+  const active = getActiveAIProfile(legacySaved)
+  expect(active?.providerKind).toBe('local_magpie')
+  expect(active?.baseUrl).toBe('http://127.0.0.1:3425/v1')
+  expect(routeFor(legacySaved)).toMatchObject({
+    url: '/local-api/chat/completions',
+    model: 'workbuddy-ai/deepseek-v4.1-flash',
+    effort: 'high'
+  })
+
+  // 未修改的旧版默认名自动迁移为统一分类名
+  const migrated = normalizeAIConfig({
+    ...EMPTY_CONFIG,
+    profiles: [
+      { id: 'openai_compatible', name: '自己的接口', providerKind: 'openai_compatible', baseUrl: '', model: '', apiKey: '', updatedAt: 0 },
+      { id: 'local_model', name: '本地模型', providerKind: 'local_model', baseUrl: '', model: '', apiKey: '', updatedAt: 0 },
+      { id: 'local_magpie', name: 'Magpie', providerKind: 'local_magpie', baseUrl: MAGPIE.baseUrl, model: MAGPIE.model, apiKey: '', effort: MAGPIE.effort, updatedAt: 0 },
+      { id: 'rules', name: '本地规则', providerKind: 'rules', baseUrl: '', model: '', apiKey: '', updatedAt: 0 }
+    ],
+    activeProfileId: 'rules'
+  })
+  expect(migrated.profiles.map(p => [p.id, p.name])).toEqual([
+    ['openai_compatible', '自定义接口'],
+    ['local_model', '本机接口'],
+    ['rules', '本地规则'],
+    ['zhipu', '智谱']
+  ])
 })
 
 describe('解析方式', () => {

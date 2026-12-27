@@ -8,7 +8,6 @@ async function useModel(page: Page, url: string) {
   await go(page, 'settings', 'read')
   const card = page.locator('#set-read')
   await card.getByRole('radio', { name: '本机接口' }).check()
-  await card.getByRole('button', { name: '本地模型' }).click()
   await card.getByLabel('接口地址').fill(url)
   await card.getByLabel('模型名', { exact: true }).fill('fake-vision')
   await card.getByRole('button', { name: '保存' }).click()

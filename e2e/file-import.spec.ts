@@ -237,7 +237,7 @@ test('Cashbook 非标 CSV：AI 映射、503 自动离线兜底、401 真实报�
 
   await app.locator('.composer').getByLabel('导入文件').click()
   const drawer = app.getByRole('dialog', { name: '导入文件' })
-  await expect(drawer.getByLabel('导入抽屉 API 配置').locator('option:checked')).toContainText('智谱 · glm-4.7-flash · 已填Key')
+  await expect(drawer.getByLabel('导入抽屉 API 配置').locator('option:checked')).toContainText('智谱 · glm-4.7-flash · 已填 Key')
   await expect(drawer.getByLabel('导入抽屉 API 配置').locator('option:checked')).not.toContainText('智谱 · 智谱')
 
   await drawer.locator('#import-file-input').setInputFiles({

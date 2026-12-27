@@ -202,7 +202,7 @@ export async function postChat(
   } catch (error) {
     if (request.signal.aborted) return fail(499, '请求已取消')
     if (error instanceof DOMException && error.name === 'TimeoutError') return fail(504, '模型服务响应超时')
-    return fail(502, local ? '本机接口没有响应，请确认 Magpie 或本地模型服务已经打开' : kind === 'custom' ? '连不上目标接口，请稍后再试' : '连不上智谱服务，请稍后再试')
+    return fail(502, local ? '本机接口没有响应，请确认本机模型或网关服务已经打开' : kind === 'custom' ? '连不上目标接口，请稍后再试' : '连不上智谱服务，请稍后再试')
   }
   if (upstream.status >= 300 && upstream.status < 400) {
     // 已经拒绝跳转，清理断流失败也按同一个上游错误响应。

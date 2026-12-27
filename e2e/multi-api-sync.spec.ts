@@ -39,7 +39,7 @@ test.describe('Stage 2B 多 API 配置与同步增强', () => {
     await card.locator('#ai-key').fill('corp-secret-key')
     await card.getByRole('button', { name: '保存' }).click()
     await expect(card.getByRole('status')).toContainText('已保存')
-    await expect(select.locator('option:checked')).toContainText('公司网关 · 自定义接口 · gpt-4o-mini · 已填Key')
+    await expect(select.locator('option:checked')).toContainText('公司网关 · 自定义接口 · gpt-4o-mini · 已填 Key')
 
     // 复制配置
     await card.getByRole('button', { name: '复制' }).click()
@@ -67,7 +67,7 @@ test.describe('Stage 2B 多 API 配置与同步增强', () => {
     await expect(card.getByRole('status')).toContainText('当前使用本地规则')
   })
 
-  test('同会话内往返切换并保存 Magpie ↔ Ollama 与智谱 ↔ 自定义，前一次参数绝不丢失', async ({ emptyApp: app }) => {
+  test('同会话内往返切换并保存智谱 ↔ 自定义接口 ↔ 本机接口，前一次参数绝不丢失', async ({ emptyApp: app }) => {
     await go(app, 'settings', 'read')
     const card = app.locator('#set-read')
 
@@ -80,47 +80,27 @@ test.describe('Stage 2B 多 API 配置与同步增强', () => {
     await expect(card.getByRole('status')).toContainText('已保存')
 
     // 2. 切到自定义接口并保存
-    await card.getByRole('radio', { name: '自己的 Key', exact: true }).check()
+    await card.getByRole('radio', { name: '自定义接口', exact: true }).check()
     await card.locator('#ai-url').fill('https://api.custom.example/v1')
     await card.locator('#ai-model').fill('custom-model-v1')
     await card.locator('#ai-key').fill('custom-key-v1')
     await card.getByRole('button', { name: '保存' }).click()
     await expect(card.getByRole('status')).toContainText('已保存')
 
-    // 3. 切到本机接口 Magpie 并保存
+    // 3. 切到本机接口并保存
     await card.getByRole('radio', { name: '本机接口', exact: true }).check()
-    await card.locator('#ai-url').fill('http://127.0.0.1:3425/v1')
-    await card.locator('#ai-model').fill('magpie-deepseek-saved')
-    await card.locator('#ai-key').fill('magpie-key-1')
-    await card.getByRole('button', { name: '保存' }).click()
-    await expect(card.getByRole('status')).toContainText('已保存')
-
-    // 4. 切到本机预设 Ollama 并保存
-    await card.getByRole('button', { name: '本地模型', exact: true }).click()
     await card.locator('#ai-url').fill('http://127.0.0.1:11434/v1')
     await card.locator('#ai-model').fill('qwen2.5:7b')
     await card.locator('#ai-key').fill('ollama-local-key')
     await card.getByRole('button', { name: '保存' }).click()
     await expect(card.getByRole('status')).toContainText('已保存')
 
-    // 5. 同会话内再次切回 Magpie 改模型并保存
-    await card.getByRole('button', { name: 'Magpie DeepSeek', exact: true }).click()
-    await expect(card.locator('#ai-model')).toHaveValue('magpie-deepseek-saved')
-    await card.locator('#ai-model').fill('magpie-deepseek-v2')
-    await card.getByRole('button', { name: '保存' }).click()
-    await expect(card.getByRole('status')).toContainText('已保存')
-
-    // 6. 往返核对全部四条通道（刷新后再核对持久化）
-    await card.getByRole('button', { name: '本地模型', exact: true }).click()
-    await expect(card.locator('#ai-url')).toHaveValue('http://127.0.0.1:11434/v1')
-    await expect(card.locator('#ai-model')).toHaveValue('qwen2.5:7b')
-    await expect(card.locator('#ai-key')).toHaveValue('ollama-local-key')
-
+    // 4. 往返核对全部通道（刷新后再核对持久化）
     await card.getByRole('radio', { name: '智谱', exact: true }).check()
     await expect(card.locator('#ai-zhipu-key')).toHaveValue('zhipu-persist-key')
     await expect(card.locator('#ai-zhipu-model')).toHaveValue('glm-4.7-custom')
 
-    await card.getByRole('radio', { name: '自己的 Key', exact: true }).check()
+    await card.getByRole('radio', { name: '自定义接口', exact: true }).check()
     await expect(card.locator('#ai-url')).toHaveValue('https://api.custom.example/v1')
     await expect(card.locator('#ai-model')).toHaveValue('custom-model-v1')
     await expect(card.locator('#ai-key')).toHaveValue('custom-key-v1')
@@ -131,9 +111,9 @@ test.describe('Stage 2B 多 API 配置与同步增强', () => {
     await expect(card.locator('#ai-model')).toHaveValue('custom-model-v1')
     await expect(card.locator('#ai-key')).toHaveValue('custom-key-v1')
     await card.getByRole('radio', { name: '本机接口', exact: true }).check()
+    await expect(card.locator('#ai-url')).toHaveValue('http://127.0.0.1:11434/v1')
     await expect(card.locator('#ai-model')).toHaveValue('qwen2.5:7b')
-    await card.getByRole('button', { name: 'Magpie DeepSeek', exact: true }).click()
-    await expect(card.locator('#ai-model')).toHaveValue('magpie-deepseek-v2')
+    await expect(card.locator('#ai-key')).toHaveValue('ollama-local-key')
   })
 
   test('记账栏与导入抽屉下拉快捷切换，且无 API 离线文本导入可进入多日审核台', async ({ emptyApp: app }) => {

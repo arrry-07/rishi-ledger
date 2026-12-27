@@ -44,7 +44,10 @@ const VAULT_MESSAGES: Partial<Record<SyncCryptoError['code'], string>> = {
 }
 
 function apiEndpointHint(): string {
-  if (!isNativeApiMode()) return '当前接口：本站同源'
+  if (!isNativeApiMode()) {
+    const host = typeof location !== 'undefined' ? location.host : ''
+    return host ? `当前接口：本站同源（${host}）` : '当前接口：本站同源'
+  }
   try {
     return `当前接口：${new URL(apiUrl('/api/account')).host}`
   } catch {

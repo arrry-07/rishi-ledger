@@ -125,6 +125,7 @@ export class AccountClient {
           method: data ? 'POST' : 'GET',
           headers,
           body: JSON.stringify(data),
+          cache: 'no-store',
           redirect: 'error',
           signal: controller.signal
         })

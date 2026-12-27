@@ -122,16 +122,17 @@
   .demo button { position: relative; min-height: 32px; padding: 0 8px; font-size: var(--t-sm); }
   .demo button::after { content: ''; position: absolute; inset: -6px -2px; }
   .head { column-gap: 10px; padding: 2px 2px 0; }
-  .head .bigday { font-size: 3.45rem; line-height: .82; padding: 2px 4px 2px 0; }
+  .head .bigday { font-size: 4.1rem; line-height: .82; padding: 2px 4px 2px 0; }
   [data-look='swiss'] .head .bigday { padding-top: 4px; }
   .head h1 { font-size: var(--t-sub); line-height: 1.2; }
-  .head .on { font-size: var(--t-sm); line-height: 1.35; }
+  .head .on { font-size: var(--t-sm); line-height: 1.35; white-space: nowrap; }
   .head .step { margin: -4px -6px 0 0; }
-  .head .moods { margin-top: 6px; padding: 1px 10px; font-size: var(--t-xs); }
-  .moods button { position: relative; width: 36px; height: 36px; }
-  .moods button::after { content: ''; position: absolute; inset: -4px; }
-  .moods svg { width: 18px; height: 18px; }
-  .head input.dline { height: 36px; padding: 4px 4px; margin-top: 4px; font-size: var(--t-base); }
+  .head .step .pill.off { display: none; }
+  .head .moods { margin-top: 8px; padding: 2px 12px; font-size: var(--t-xs); }
+  .moods button { position: relative; width: 42px; height: 42px; }
+  .moods button::after { content: ''; position: absolute; inset: -2px; }
+  .moods svg { width: 21px; height: 21px; }
+  .head input.dline { height: 42px; padding: 6px 6px; margin-top: 6px; font-size: var(--t-base); }
   @supports (-webkit-touch-callout: none) {
     .head input.dline { font-size: max(16px, var(--t-name)); }
   }

@@ -3,6 +3,7 @@ import { useApp } from '../../app-context'
 import { Icon, Tile } from '../../components/icons'
 import { play } from '../../components/kit'
 import { hasLayer, layerHistoryPending } from '../../components/ui'
+import { triggerFeedback } from '../../lib/feedback'
 import { backToIndex, NARROW } from '../../lib/settingsHistory'
 import { AboutPanel } from './about-panel'
 import { AutoBookPanel } from './autobook-panel'
@@ -46,7 +47,7 @@ function Index({ current, onLeave }: { current?: SectionId; onLeave: (id: Sectio
     {group.name && <h2>{group.name}</h2>}
     <div className={`card ${group.name ? '' : 'alone'}`}>{group.items.filter((item) => !noHover || item.id !== 'keys').map((item) => {
       const status = statusOf(item.id, app)
-      return <a key={item.id} id={`row-${item.id}`} className="ix" href={`#settings/${item.id}`} aria-current={current === item.id ? 'true' : undefined} onClick={() => onLeave(item.id)}>
+      return <a key={item.id} id={`row-${item.id}`} className="ix" href={`#settings/${item.id}`} aria-current={current === item.id ? 'true' : undefined} onClick={() => { void triggerFeedback('tap'); onLeave(item.id) }}>
         <Tile name={item.icon} color={item.color} /><b>{item.name}</b><span className={`v ${status.bad ? 'bad' : ''}`}>{status.text}</span><Icon name="right" />
       </a>
     })}</div>
