@@ -76,6 +76,7 @@
 :is(.review, .review-out) .review-tools { display: flex; align-items: center; gap: 10px; padding: 12px 0 10px; font-size: var(--t-md); flex-wrap: wrap; border-top: 1px solid var(--ln); }
 :is(.review, .review-out) footer { position: sticky; bottom: 0; z-index: 2; display: flex; align-items: center; justify-content: flex-end; gap: 10px; margin: 0 calc(var(--card-px, 20px) * -1) -4px; padding: 10px var(--card-px, 20px) 12px; font-size: var(--t-md); background: var(--sf-hi); border-top: 1px solid var(--ln); border-radius: 0 0 var(--r-say) var(--r-say); }
 .bare :is(.review, .review-out) footer { background: var(--bg); margin-inline: 0; padding-inline: 0; border-radius: 0; }
+[data-look='night'] .bare :is(.review, .review-out) footer { background: var(--sf); }
 .whenpick { position: relative; display: inline-flex; align-items: center; gap: 6px; min-height: 34px; color: var(--mu); }
 .whenpick b { font-weight: 400; color: var(--ink); text-decoration: underline dotted var(--ctl) 1.5px; text-underline-offset: 5px; }
 .whenpick input[type='date'] { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
@@ -146,6 +147,7 @@
 
 /* 编辑抽屉的底栏：内容长了、键盘弹起时，保存都还在手边 */
 .footbar { position: sticky; bottom: 0; z-index: 3; margin: 16px -24px 0; padding: 10px 24px calc(14px + var(--sab)); background: var(--bg); border-top: 1px solid var(--ln); }
+[data-look='night'] .drw .footbar { background: var(--sf); }
 .footbar .rva { margin: 0; justify-content: flex-end; }
 .footbar .footbar-sum { margin-bottom: 8px; }
 .footbar .msg { margin: 0 0 8px; }

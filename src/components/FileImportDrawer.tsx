@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useApp } from '../app-context'
 import { repository, snapshotEpoch, LedgerRuleError } from '../db/repository'
+import { stagePendingAIConfig } from '../lib/localSettingsStore'
 import {
   applyAIDuplicateResults,
   canCommitSession,
@@ -91,8 +92,10 @@ export function FileImportDrawer({ initialImages, onClose }: { initialImages?: B
   const [pastedText, setPastedText] = useState('')
 
   const switchProfile = async (profileId: string) => {
+    const epoch = snapshotEpoch(snapshot)
     const latest = normalizeAIConfig(await repository.getMeta<AIConfig>('aiConfig'))
     const next = setActiveAIProfile(latest, profileId)
+    stagePendingAIConfig(next, epoch)
     await repository.setMeta('aiConfig', next)
     await refresh()
     const active = next.profiles.find((item) => item.id === next.activeProfileId)

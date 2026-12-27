@@ -1,6 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { useApp } from '../app-context'
-import { LedgerRuleError, repository, undoStack } from '../db/repository'
+import { LedgerRuleError, repository, snapshotEpoch, undoStack } from '../db/repository'
 import { isReady, modeOf, normalizeAIConfig, parseWithAIFallback, readImages, setActiveAIProfile, type AIConfig, type AIProfile, type AIProviderKind, type ParseMode } from '../domain/nlp/aiAdapter'
 import { findAmounts } from '../domain/nlp/amount'
 import { parseNaturalLanguage } from '../domain/nlp/localParser'
@@ -15,6 +15,7 @@ import { triggerFeedback } from '../lib/feedback'
 import { qty, uid, yuan } from '../lib/format'
 import { accountFor, categoryFor, pickable } from '../lib/ledger'
 import { filesToAssets } from '../lib/photos'
+import { stagePendingAIConfig } from '../lib/localSettingsStore'
 import { useLocalDraft, useSaveLock } from './useLocalDraft'
 import { Icon, Tile } from './icons'
 import { Button, Card, Grow, quiet, Rows, Tool } from './kit'
@@ -319,8 +320,10 @@ export function useComposer(initial: string, onSaved: (saved: Saved) => void, dr
   }, [busy, reading, setBusyActivity])
 
   const switchProfile = async (profileId: string) => {
+    const epoch = snapshotEpoch(snapshot)
     const latest = normalizeAIConfig(await repository.getMeta<AIConfig>('aiConfig'))
     const next = setActiveAIProfile(latest, profileId)
+    stagePendingAIConfig(next, epoch)
     await repository.setMeta('aiConfig', next)
     await refresh()
     const active = next.profiles.find((item) => item.id === next.activeProfileId)

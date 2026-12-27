@@ -88,4 +88,11 @@ test('窄屏开着拾宝时，带撤销按钮的提示条在抽屉打开时贴�
   expect(toastBox).not.toBeNull()
   expect(toastBox!.height).toBeLessThan(96)
   expect(toastBox!.y).toBeLessThan(80)
+  // 抽屉内聚焦弹出软键盘（data-kb-open）时也不得与贴顶 top 冲突拉伸成竖条
+  await app.evaluate(() => document.documentElement.setAttribute('data-kb-open', ''))
+  const toastWithKb = await app.locator('.toast').boundingBox()
+  expect(toastWithKb).not.toBeNull()
+  expect(toastWithKb!.height).toBeLessThan(96)
+  expect(toastWithKb!.y).toBeLessThan(80)
+  await app.evaluate(() => document.documentElement.removeAttribute('data-kb-open'))
 })

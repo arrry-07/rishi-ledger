@@ -385,7 +385,7 @@ body:has([aria-modal='true'], .review) .toast:not(:has(button)) { display: none;
   .pall kbd, .pal-head .pal-esc { display: none; }
   :is(.toast, .toast-out) { bottom: calc(84px + var(--sab)); min-height: 44px; padding: 8px 16px; }
   html:not([data-kb-open]) body:has(.shibao-stage):not(:has([aria-modal='true'])) :is(.toast, .toast-out):not(.above-review) { bottom: calc(134px + var(--sab)); }
-  html[data-kb-open] :is(.toast, .toast-out):not(.above-review) { bottom: calc(12px + var(--sab)); }
+  html[data-kb-open] body:not(:has([aria-modal='true'])) :is(.toast, .toast-out):not(.above-review) { bottom: calc(12px + var(--sab)); }
   :is(.toast, .toast-out):has(button) { padding: 2px 6px 2px 16px; }
   /* 手指点得准，iOS 聚焦时不放大 */
   .btn, .btn.small, .seg button, .check { min-height: 44px; }
@@ -457,7 +457,7 @@ body:has([aria-modal='true'], .review) .toast:not(:has(button)) { display: none;
   }
   :is(.toast, .toast-out) { bottom: calc(74px + var(--sab)); min-height: 38px; padding: 6px 14px; font-size: var(--t-md); gap: 10px; }
   html:not([data-kb-open]) body:has(.shibao-stage):not(:has([aria-modal='true'])) :is(.toast, .toast-out):not(.above-review) { bottom: calc(130px + var(--sab)); }
-  html[data-kb-open] :is(.toast, .toast-out):not(.above-review) { bottom: calc(12px + var(--sab)); }
+  html[data-kb-open] body:not(:has([aria-modal='true'])) :is(.toast, .toast-out):not(.above-review) { bottom: calc(12px + var(--sab)); }
   :is(.toast, .toast-out):has(button) { padding: 3px 6px 3px 14px; }
   :is(.toast, .toast-out) button { min-height: 32px; padding: 0 10px; font-size: var(--t-sm); }
   :is(.drw, .drw-out), :is(.drw, .drw-out).wide { height: auto; max-height: 88vh; max-height: 88dvh; width: 100%; align-self: flex-end; border-radius: var(--r-pop) var(--r-pop) 0 0; padding: 16px 16px calc(16px + var(--sab)); animation: sheet .24s var(--ease); }
@@ -488,7 +488,7 @@ body:has([aria-modal='true'], .review) .toast:not(:has(button)) { display: none;
   .top { min-height: 40px; }
   .tab-fade { height: calc(52px + var(--sab)); }
   .tab { bottom: calc(4px + var(--sab)); padding: 2px 6px; }
-  .tab a { min-height: 36px; grid-auto-flow: column; gap: 4px; }
+  .tab a { min-height: 36px; grid-auto-flow: column; justify-content: center; gap: 5px; }
   .tab a .icon { padding: 2px 4px; width: 18px; height: 18px; }
   .tab a[aria-current]::before { inset: 4px 6px; width: auto; height: auto; }
   .tab .rec { width: 42px; min-height: 34px; height: 34px; }

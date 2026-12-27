@@ -80,7 +80,8 @@ if ($existingPid) {
   $isSameRepo = $normCmd.Contains($normRoot)
   $isViteNode = $procInfo -and $procInfo.Name -match '^node(\.exe)?$' -and $normCmd -match 'vite'
 
-  $needApiRestart = (-not $NoApi) -and (-not (Get-PortPid -TargetPort $ApiPort))
+  $hasPresetProxy = -not [string]::IsNullOrWhiteSpace($env:VITE_DEV_API_PROXY)
+  $needApiRestart = (-not $NoApi) -and (-not $hasPresetProxy) -and (-not (Get-PortPid -TargetPort $ApiPort))
   if ($Restart -or $needApiRestart -or (-not $isSameRepo -and $isViteNode)) {
     if (-not $isSameRepo) {
       Write-Host "检测到端口 $Port 正被其他目录的旧 Vite（PID=$existingPid）占用，正在自动切换为当前目录…" -ForegroundColor Yellow
@@ -127,8 +128,11 @@ if (-not $NoBrowser) {
 }
 
 $wranglerProc = $null
+$hasPresetProxy = -not [string]::IsNullOrWhiteSpace($env:VITE_DEV_API_PROXY)
 try {
-  if (-not $NoApi) {
+  if ($hasPresetProxy) {
+    Write-Host "已保留预设远端代理 VITE_DEV_API_PROXY=$($env:VITE_DEV_API_PROXY)" -ForegroundColor Green
+  } elseif (-not $NoApi) {
     $localWrangler = Join-Path $RepoRoot 'node_modules\.bin\wrangler.cmd'
     $wranglerExe = $null
     $wranglerPrefix = @()

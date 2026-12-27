@@ -34,12 +34,18 @@ function useDeposit() {
 export function TodaySavings() {
   const { snapshot, go } = useApp()
   const deposit = useDeposit()
+  const [busyId, setBusyId] = useState<string | null>(null)
   const today = todayISO()
   const goals = openGoals(snapshot.savingsGoals).map((goal) => ({ goal, plan: savingsPlan(goal, today) }))
   if (!goals.length) return null
+  const quickSave = async (goal: SavingsGoal, cents: number) => {
+    if (busyId) return
+    setBusyId(goal.id)
+    try { await deposit(goal, cents) } finally { setBusyId(null) }
+  }
   return <Card id="today-savings" title="攒钱" extra={<button type="button" className="link sm" onClick={() => go('savings')}>全部</button>}>
     {goals.map(({ goal, plan }) => <div key={goal.id}>
-      <div className="pot-row"><Tile name="savings" color="var(--in)" /><b>{goal.name}</b>{plan.dueTodayCents > 0 ? <Button small onClick={() => void deposit(goal, plan.dueTodayCents)}>存 {yuan(plan.dueTodayCents)}</Button> : <span className="sm mu">{plan.status === 'done' ? '可以买了' : plan.status === 'overdue' ? '' : '今天已存够'}</span>}</div>
+      <div className="pot-row"><Tile name="savings" color="var(--in)" /><b>{goal.name}</b>{plan.dueTodayCents > 0 ? <Button small disabled={busyId === goal.id} aria-busy={busyId === goal.id} onClick={() => void quickSave(goal, plan.dueTodayCents)}>{busyId === goal.id ? '处理中…' : `存 ${yuan(plan.dueTodayCents)}`}</Button> : <span className="sm mu">{plan.status === 'done' ? '可以买了' : plan.status === 'overdue' ? '' : '今天已存够'}</span>}</div>
       <Meter value={goal.currentCents / Math.max(1, goal.targetCents) * 100} color="var(--in)" />
       <p className="mu">{plan.status === 'done' ? '已经攒够了' : plan.status === 'overdue' ? `过了计划日期，还差 ${yuan(plan.leftCents)}` : `还差 ${yuan(plan.leftCents)}，剩 ${qty(plan.daysLeft, '天')}`}</p>
     </div>)}
@@ -145,7 +151,8 @@ function GoalEditor({ goal, onClose }: { goal?: SavingsGoal; onClose: () => void
   const draft: SavingsGoal = { id: '', deposits: [], ...goal, name: form.name.trim(), targetCents, currentCents: savedCents, deadline, updatedAt: Date.now(), deletedAt: null }
   const ready = targetCents > 0 && Boolean(deadline)
   const preview = ready ? savingsPlan(draft, today) : undefined
-  const save = async () => {
+  const { saving, run } = useSaveLock()
+  const save = () => run(async () => {
     const next: typeof errors = {}
     if (!draft.name) next.name = '先起个名字'
     if (targetCents <= 0) next.target = '金额要大于 0'
@@ -161,13 +168,13 @@ function GoalEditor({ goal, onClose }: { goal?: SavingsGoal; onClose: () => void
     }
     await repository.putSavingsGoal({ ...draft, id: goal?.id ?? uid('goal') })
     await refresh(); onClose(); toast(goal ? '改好了' : `开始为「${draft.name}」攒钱`, true)
-  }
-  const remove = async () => {
+  })
+  const remove = () => run(async () => {
     if (!goal) return
     const stamp = Date.now()
     await repository.putSavingsGoal({ ...goal, deletedAt: stamp, updatedAt: stamp })
     await refresh(); void triggerFeedback('delete'); onClose(); toast(`删掉了「${goal.name}」`, true)
-  }
+  })
   return <Drawer title={goal ? '修改目标' : '想买什么？'} inlineFeedback={false} onClose={onClose}>
     <form onSubmit={submit(save)}><div className="fgrid">
       <Field label="名称" full error={errors.name} errorId={`${errPrefix}-name`}><input ref={nameRef} type="text" data-autofocus maxLength={40} placeholder="例如降噪耳机" aria-invalid={errors.name ? true : undefined} aria-describedby={errors.name ? `${errPrefix}-name` : undefined} value={form.name} onChange={(event) => set({ name: event.target.value })} /></Field>
@@ -178,7 +185,7 @@ function GoalEditor({ goal, onClose }: { goal?: SavingsGoal; onClose: () => void
         : <Field label="每天存（元）" full error={errors.daily || errors.deadline} errorId={`${errPrefix}-daily`}><input ref={dailyRef} type="text" className="num" inputMode="decimal" placeholder="0.00" aria-invalid={errors.daily || errors.deadline ? true : undefined} aria-describedby={errors.daily || errors.deadline ? `${errPrefix}-daily` : undefined} value={form.daily} onChange={(event) => set({ daily: event.target.value })} /></Field>}
     </div>
       {preview && <p className="msg" role="status">{preview.status === 'done' ? '已经攒够了。' : preview.status === 'overdue' ? '这个日期已经过了。' : `还差 ${yuan(preview.leftCents)}，${fullDate(deadline, today)}前攒够，每天存 ${yuan(preview.perDayCents)}，一共 ${qty(preview.daysLeft, '天')}。`}</p>}
-      <FootBar>{goal && <button type="button" className="btn ghost" onClick={() => void remove()}><Icon name="trash" />删除</button>}<span className="sp" /><button type="button" className="btn" onClick={onClose}>取消</button><button type="submit" className="btn pri">{goal ? '保存' : '开始攒'}</button></FootBar>
+      <FootBar>{goal && <button type="button" className="btn ghost bad-ghost" disabled={saving} onClick={() => void remove()}><Icon name="trash" />删除</button>}<span className="sp" /><button type="button" className="btn" disabled={saving} onClick={onClose}>取消</button><button type="submit" className="btn pri" disabled={saving} aria-busy={saving}>{saving ? '保存中…' : (goal ? '保存' : '开始攒')}</button></FootBar>
     </form>
   </Drawer>
 }
