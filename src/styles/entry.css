@@ -1,12 +1,12 @@
 /* 记一笔的输入框、确认清单、查账结果、账目和记事行：今日页、抽屉和回顾共用 */
 .say { background: var(--sf-hi); border: 1px solid var(--edge); border-radius: var(--r-say); box-shadow: var(--float); padding: 14px var(--card-px, 20px) 10px; transition: border-color var(--t-out), box-shadow var(--t-in); }
-.say:focus-within { border-color: var(--ac); box-shadow: var(--float), 0 0 0 3px rgba(var(--ac-rgb), .12); }
+.say:has(textarea:focus, input:focus, select:focus) { border-color: var(--ac); box-shadow: var(--float), 0 0 0 2px rgba(var(--ac-rgb), .09); }
 .api-strip { display: flex; align-items: center; gap: 8px; padding: 0 2px 8px; margin-bottom: 6px; border-bottom: 1px solid var(--ln); }
 .api-strip > span:first-child { font-size: var(--t-xs); white-space: nowrap; flex: none; }
 .api-strip .ai-sel-wrap { flex: 1 1 auto; min-width: 0; max-width: 100%; }
-.api-strip .ai-sel { height: 34px; font-size: var(--t-sm); background: var(--sf2); border-color: var(--ln); color: var(--ink); padding: 0 32px 0 10px; }
-.api-strip .ai-sel:focus { border-color: var(--ac); background: var(--sf); }
-[data-look='swiss'] .say:focus-within { box-shadow: none; }
+.api-strip .ai-sel { height: 34px; font-size: var(--t-sm); background: transparent; border-color: var(--ln); color: var(--mu); padding: 0 32px 0 10px; }
+.api-strip .ai-sel:focus { border-color: var(--ac); background: var(--sf); color: var(--ink); }
+[data-look='swiss'] .say:has(textarea:focus, input:focus, select:focus) { box-shadow: none; }
 .say.bare { border: 0; box-shadow: none; background: none; padding: 0; }
 .say.bare:focus-within { box-shadow: none; }
 .say.bare .paper { border: 1px solid var(--ctl); border-radius: var(--r-ctl); background: var(--sf); padding: 6px 10px; }
@@ -280,8 +280,12 @@
 .fimp-foot-btns { display: flex; flex-wrap: wrap; gap: 10px 8px; margin-left: auto; }
 .fimp-bar-sum { margin: 0; }
 @media (max-width: 600px) {
-  .api-strip { padding: 0 0 6px; margin-bottom: 4px; }
-  .api-strip .ai-sel, .fimp-api-bar .ai-sel { min-height: 44px; height: 44px; font-size: max(16px, var(--t-md)); padding: 0 34px 0 10px; }
+  .api-strip { padding: 0 0 4px; margin-bottom: 4px; }
+  .api-strip .ai-sel { min-height: 44px; height: 44px; font-size: var(--t-sm); padding: 0 30px 0 10px; }
+  .fimp-api-bar .ai-sel { min-height: 44px; height: 44px; font-size: max(16px, var(--t-md)); padding: 0 34px 0 10px; }
+  @supports (-webkit-touch-callout: none) {
+    .api-strip .ai-sel { font-size: max(16px, var(--t-md)); }
+  }
   .fimp-paste .btn, .fimp-actions .btn { min-height: 44px; }
   .fimp-row { padding: 10px; }
   .fimp-row-head { grid-template-columns: 28px 30px minmax(0, 1fr); }

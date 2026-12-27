@@ -423,10 +423,10 @@ export function ComposerCard({ c, bare, placeholder }: { c: Composer; bare?: boo
   }
   const sends = c.canRead && !manual && !listed && !c.busy && c.live !== null
   return <section className={`say composer ${bare ? 'bare' : 'card'}`} aria-label="记一笔" inert={c.saving} onKeyDown={onKey}>
-    <div className="api-strip">
+    {!manual && <div className="api-strip">
       <span className="mu xs">接口</span>
       <AIProfileSelect config={c.config} label="记账栏 API 配置" disabled={c.busy || c.reading || c.saving} onChange={(id) => void c.switchProfile(id)} />
-    </div>
+    </div>}
     {manual ? <Manual c={c} bare={bare} amountError={manualError} amountErrorId={amountErrId} /> : <div className="paper"><Mirror text={c.input || placeholder} highlight={Boolean(c.input)} /><textarea id={id} data-autofocus aria-label="写一段话" rows={2} value={c.input} onChange={(event) => c.setInput(event.target.value)} placeholder={placeholder} /></div>}
     <Photos c={c} />
     {(c.busy || c.reading) && <div className="hintline ai-busy" role="status"><span className="ai-track" aria-hidden="true"><i /></span><span>{c.reading ? '正在读图片，要等一会儿' : '正在识别'}</span><Button small onClick={c.cancel}>取消识别</Button>{c.live && <Button small onClick={() => void c.recognize(true)}>先用本地结果</Button>}</div>}

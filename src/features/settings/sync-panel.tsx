@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useApp } from '../../app-context'
+import { Icon } from '../../components/icons'
 import { Button, Card, FootBar, Pick, Row, submit } from '../../components/kit'
 import { ConfirmDrawer, Drawer } from '../../components/ui'
 import { invalidateLocalDrafts } from '../../components/useLocalDraft'
@@ -100,7 +101,7 @@ function CodeWay({ busy, onStart }: { busy: boolean; onStart: () => void }) {
   </>
   return <>
     <details className="codeway" open={open} onToggle={(event) => setOpen(event.currentTarget.open)}>
-      <summary>用同步码</summary>
+      <summary><span>用同步码</span><Icon name="down" small /></summary>
       <Card><Pick name="sync-way" label="开启方式" value={tab} options={[['new', '这是第一台设备', '会生成一串同步码，记得抄下来。丢了就解不开云端那份，只能从还有数据的设备重新建立。'], ['join', '另一台已经开了', '把那边的同步码填进来。']]} onChange={(value) => { if (busy) return; setTab(value); setMessage('') }} /></Card>
       {tab === 'new' ? <Card>
         <form onSubmit={submit(enableNew)}>

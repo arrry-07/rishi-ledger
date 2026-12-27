@@ -370,7 +370,7 @@ export function ShibaoCompanion({ snapshot }: { snapshot: ShibaoSnapshot }) {
         setAvoidTop(null)
         return
       }
-      const targets = Array.from(document.querySelectorAll<HTMLElement>('.wk, .quote-next'))
+      const targets = Array.from(document.querySelectorAll<HTMLElement>('.wk, .quote-next, #set-look .seg'))
       if (!targets.length) {
         setAvoidTop(null)
         return

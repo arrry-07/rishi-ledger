@@ -54,6 +54,7 @@
 .past .past-body { min-width: 0; display: grid; gap: 2px; }
 .past .past-title-line { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .past .past-count { flex: none; font-size: var(--t-xs); color: var(--mu); background: var(--sf2); border-radius: 99px; padding: 1px 7px; }
+[data-look='swiss'] .past .past-count { border-radius: var(--r-ctl); }
 .past .past-meta { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .past .past-amts { display: grid; justify-items: end; gap: 1px; }
 .past .nt.own { font: var(--disp-w) var(--t-own)/1.4 var(--disp); }
