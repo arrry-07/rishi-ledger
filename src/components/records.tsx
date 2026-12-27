@@ -64,8 +64,7 @@ export function TxRow({ item, fresh, photos, gallery, dated }: { item: Transacti
       rightAction={{ label: item.worthy ? '取消值得' : '值得', icon: item.worthy ? 'staroff' : 'star', tone: 'worthy', onTrigger: toggleWorthy }}
       leftAction={{ label: '删除', icon: 'trash', tone: 'delete', onTrigger: removeItem }}
     >
-      <button type="button" className={`tx has-bar ${fresh ? 'fresh' : ''}`} style={cssVars({ '--bar': badge.color })} onClick={() => { void triggerFeedback('tap'); open({ kind: 'tx', record: item }) }} title="编辑这笔">
-        <i className="sem-bar" aria-hidden="true" />
+      <button type="button" className={`tx ${fresh ? 'fresh' : ''}`} onClick={() => { void triggerFeedback('tap'); open({ kind: 'tx', record: item }) }} title="编辑这笔">
         <Tile name={badge.icon} color={badge.color} />
         <span>
           <span className="nt">{item.note}</span>
@@ -105,8 +104,7 @@ export function JournalRow({ item, fresh, large, gallery, linked = [] }: { item:
   const body = item.body.trim()
   // 自动生成的标题就是正文开头，不重复显示
   const repeated = body === item.title || (item.title.endsWith('…') && body.startsWith(item.title.slice(0, -1)))
-  return <article className={`jr has-bar ${item.highlight ? 'hi' : ''} ${fresh ? 'fresh' : ''}`}>
-    <i className="sem-bar" aria-hidden="true" />
+  return <article className={`jr ${item.highlight ? 'hi' : ''} ${fresh ? 'fresh' : ''}`}>
     <button type="button" className="ttl" title="编辑这条记事" onClick={() => open({ kind: 'journal', record: item })}>{repeated ? body : item.title}</button>
     <Star on={item.highlight} label={item.highlight ? '取消「有意义」' : '标为有意义'} onClick={() => void toggle()} />
     {!repeated && body && <p className="bd">{body}</p>}

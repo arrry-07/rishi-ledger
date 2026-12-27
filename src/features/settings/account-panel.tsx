@@ -281,7 +281,7 @@ export function AccountEntry({ flow }: { flow: AccountFlow }) {
     </form>
   </Card>
   return <>
-    <Card className="acct-pick"><Pick name="account-way" label="账号" value={mode} options={[['login', '登录', '已有账号，连接云端'], ['register', '注册', '初次注册，需填口令']]} onChange={flow.switchMode} /></Card>
+    <div className="acct-pick"><Pick name="account-way" label="账号" value={mode} options={[['login', '登录', '已有账号，连接云端'], ['register', '注册', '初次注册，需填口令']]} onChange={flow.switchMode} /></div>
     <Card>
       {mode === 'login' ? <form onSubmit={submit(flow.login)}>
         <NameField flow={flow} />

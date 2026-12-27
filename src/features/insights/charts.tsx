@@ -64,8 +64,8 @@ export function DailyChart({ points, mode, month, legend }: { points: DayPoint[]
     document.addEventListener('pointerdown', away)
     return () => document.removeEventListener('pointerdown', away)
   }, [hover, ref])
-  const height = 220
-  const top = 42
+  const height = 224
+  const top = 36
   const base = height - 24
   const step = width / points.length
   const past = points.filter((item) => item.past)
@@ -76,6 +76,7 @@ export function DailyChart({ points, mode, month, legend }: { points: DayPoint[]
 
   const max = Math.max(1000, ...points.map((item) => item.expense))
   const bar = (value: number) => value / max * (base - top)
+  const midY = Math.round((top + base) / 2)
   const peak = points.reduce<DayPoint | undefined>((best, item) => item.expense > (best?.expense ?? 0) ? item : best, undefined)
   const balances = past.map((item) => item.balance)
   const low = Math.min(...balances)
@@ -113,34 +114,42 @@ export function DailyChart({ points, mode, month, legend }: { points: DayPoint[]
       ? <p className="chart-read chart-legend">
         {legend.map((item) => <span className="mleg" key={item.id}><i style={{ background: item.color }} />{item.name}</span>)}
         {points.some((item) => item.income > 0) && <span className="mleg dot-leg"><i />收入</span>}
-        {average > 0 && <span>虚线是日均</span>}
+        {average > 0 && <span className="mleg avg-leg">日均 <b className="num">{yuan(average)}</b></span>}
       </p>
       : <p className="chart-read mu">所有账户合计，转账不影响，纵轴不从 0 开始</p>}
     <div className="chart-plot">
       <svg viewBox={`0 0 ${width} ${height}`} height={height} role="img" aria-label={mode === 'spend' ? '每日支出柱状图' : '账户余额曲线'} onPointerMove={onChartPointerMove} onPointerDown={onChartPointerDown} onPointerUp={onChartPointerUp} onPointerCancel={() => { touchStart.current = null }} onPointerLeave={(event) => { if (event.pointerType === 'mouse') setHover(null) }} style={{ touchAction: 'pan-y' }}>
         <rect width={width} height={height} fill="transparent" />
-        {hover !== null && (mode === 'spend' ? <rect x={hover * step} y={top - 8} width={step} height={base - top + 8} style={{ fill: 'var(--sf2)' }} /> : <line className="cross" x1={cross} x2={cross} y1={top - 8} y2={base} />)}
+        {mode === 'spend' && <>
+          <line x1={0} x2={width} y1={top} y2={top} style={{ stroke: 'var(--ln)' }} />
+          <line x1={0} x2={width} y1={midY} y2={midY} style={{ stroke: 'var(--ln)', opacity: .7 }} />
+          <text x={2} y={top - 5} className="axis-tick">{wholeYuan(max)}</text>
+          <text x={2} y={midY - 4} className="axis-tick">{wholeYuan(Math.round(max / 2))}</text>
+        </>}
+        {hover !== null && (mode === 'spend' ? <rect x={hover * step} y={top - 6} width={step} height={base - top + 6} style={{ fill: 'var(--sf2)', opacity: .75 }} /> : <line className="cross" x1={cross} x2={cross} y1={top - 8} y2={base} />)}
         {mode === 'spend' ? <>
           {points.map((item, index) => {
-            const x = index * step + step * .16
+            const x = index * step + step * .18
+            const barW = Math.min(20, step * .64)
+            const barX = index * step + (step - barW) / 2
             let floor = base
-            return <g key={item.day} className={`day ${intro ? 'sprout' : ''}`} style={intro ? { transformOrigin: `0px ${base}px`, animationDelay: `${index * 14}ms` } : undefined}>
+            return <g key={item.day} className={`day ${intro ? 'sprout' : ''}`} style={intro ? { transformOrigin: `0px ${base}px`, animationDelay: `${index * 12}ms` } : undefined}>
               {item.parts.map((part, at) => {
                 const tall = bar(part.cents)
                 floor -= tall
                 // 段与段之间留 2px 底色，挨着的两类分得开
                 const shown = at > 0 && tall > 4 ? tall - 2 : tall
-                return at === item.parts.length - 1 ? <path key={part.id} d={capped(x, floor, step * .68, shown)} style={{ fill: part.color }} /> : <rect key={part.id} x={x} y={floor} width={step * .68} height={shown} style={{ fill: part.color }} />
+                return at === item.parts.length - 1 ? <path key={part.id} d={capped(barX, floor, barW, shown)} style={{ fill: part.color }} /> : <rect key={part.id} x={barX} y={floor} width={barW} height={shown} style={{ fill: part.color }} />
               })}
-              {item.income > 0 && <circle cx={index * step + step / 2} cy={9} r={Math.min(5, step * .28)} style={{ fill: 'var(--in)' }} />}
-              {item.today && <rect x={x} y={base + 2} width={step * .68} height={2.5} rx={1} style={{ fill: 'var(--ac)' }} />}
+              {item.income > 0 && <circle cx={index * step + step / 2} cy={12} r={Math.min(4.5, step * .24)} style={{ fill: 'var(--in)' }} />}
+              {item.today && <rect x={x} y={base + 2} width={step * .64} height={2} rx={1} style={{ fill: 'var(--ac)' }} />}
             </g>
           })}
-          {peak && <text x={Math.min(width - 18, Math.max(18, (peak.day - 1) * step + step / 2))} y={Math.max(24, base - bar(peak.expense) - 6)} textAnchor="middle" className="over">{wholeYuan(peak.expense)}</text>}
-          {average > 0 && <><line x1={0} x2={width} y1={base - bar(average)} y2={base - bar(average)} style={{ stroke: 'var(--ink)', strokeDasharray: '3 4', opacity: .55 }} /><text x={width - 2} y={base - bar(average) - 6} textAnchor="end" className="over">日均 {yuan(average)}</text></>}
+          {peak && <text x={Math.min(width - 22, Math.max(46, (peak.day - 1) * step + step / 2))} y={Math.max(20, base - bar(peak.expense) - 6)} textAnchor="middle" className="over">{wholeYuan(peak.expense)}</text>}
+          {average > 0 && <line x1={0} x2={width} y1={base - bar(average)} y2={base - bar(average)} style={{ stroke: 'var(--ink)', strokeDasharray: '3 4', opacity: .45 }} />}
         </> : past.length > 0 && <>
-          <line x1={0} x2={width} y1={maxY} y2={maxY} style={{ stroke: 'var(--ln)', strokeDasharray: '3 4' }} />
-          <line x1={0} x2={width} y1={minY} y2={minY} style={{ stroke: 'var(--ln)', strokeDasharray: '3 4' }} />
+          <line x1={0} x2={width} y1={maxY} y2={maxY} style={{ stroke: 'var(--ln)' }} />
+          <line x1={0} x2={width} y1={minY} y2={minY} style={{ stroke: 'var(--ln)' }} />
           <text x={2} y={maxY - 5}>最高 {wholeYuan(high)}</text>
           <text x={2} y={minY + 11}>最低 {wholeYuan(low)}</text>
           <path d={stepPath(line)} fill="none" style={{ stroke: 'var(--chart)', strokeWidth: 2.2 }} strokeLinecap="round" strokeLinejoin="round" />
@@ -166,12 +175,14 @@ export function MonthsChart({ data, current }: { data: Array<{ month: string; in
   const first = data.findIndex((item) => item.income > 0 || item.expense > 0)
   const shown = data.slice(Math.min(first === -1 ? data.length : first, Math.max(0, data.length - 3)))
   const active = shown.find((item) => item.month === picked) ?? shown.find((item) => item.month === current) ?? shown.at(-1)
-  const height = 224
+  const height = 216
+  const top = 26
   const base = height - 26
   const step = width / Math.max(1, shown.length)
-  const size = Math.min(22, step * .3)
+  const size = Math.min(20, step * .24)
   const max = Math.max(1000, ...shown.flatMap((item) => [item.income, item.expense]))
-  const tall = (value: number) => value / max * (base - 30)
+  const tall = (value: number) => value / max * (base - top)
+  const midY = Math.round((top + base) / 2)
   return <div className="chart" ref={ref}>
     {active && <p className="chart-read month-read">
       <b>{Number(active.month.slice(5))}月</b>
@@ -179,12 +190,17 @@ export function MonthsChart({ data, current }: { data: Array<{ month: string; in
       <span className="mleg"><i style={{ background: 'var(--chart)' }} />支出 <b className="num">{wholeYuan(active.expense)}</b></span>
     </p>}
     <svg viewBox={`0 0 ${width} ${height}`} height={height} role="img" aria-label="近六个月收入和支出">
+      <line x1={0} x2={width} y1={top} y2={top} style={{ stroke: 'var(--ln)' }} />
+      <line x1={0} x2={width} y1={midY} y2={midY} style={{ stroke: 'var(--ln)', opacity: .7 }} />
+      <text x={2} y={top - 5} className="axis-tick">{wholeYuan(max)}</text>
+      <text x={2} y={midY - 4} className="axis-tick">{wholeYuan(Math.round(max / 2))}</text>
       {shown.map((item, index) => {
         const x = index * step + step / 2
         const isActive = item.month === active?.month
-        const opacity = isActive ? 1 : .55
+        const opacity = isActive ? 1 : .58
+        const colW = Math.min(step - 10, size * 2 + 28)
         return <g key={item.month} onPointerEnter={() => setPicked(item.month)} onClick={() => setPicked(item.month)} style={{ cursor: 'pointer' }}>
-          {isActive && <rect x={index * step + 2} y={8} width={Math.max(0, step - 4)} height={base - 8} rx={6} style={{ fill: 'var(--sf2)' }} />}
+          {isActive && <rect x={x - colW / 2} y={top + 1} width={colW} height={base - top - 1} rx={4} style={{ fill: 'var(--sf2)', opacity: .55 }} />}
           <rect x={index * step} y={0} width={step} height={height} fill="transparent" />
           <rect x={x - size - 2} y={base - tall(item.income)} width={size} height={tall(item.income)} rx={3} style={{ fill: 'var(--in)', opacity }}><title>{Number(item.month.slice(5))}月收入 {yuan(item.income)}</title></rect>
           <rect x={x + 2} y={base - tall(item.expense)} width={size} height={tall(item.expense)} rx={3} style={{ fill: 'var(--chart)', opacity }}><title>{Number(item.month.slice(5))}月支出 {yuan(item.expense)}</title></rect>
