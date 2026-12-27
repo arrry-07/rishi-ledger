@@ -2,6 +2,16 @@
 
 同步码和[账号登录](#最简登录客户端交接)均已上线，入口在「设置 → 账号和同步」。现有生产库已建 `accounts`，无需重复执行迁移。未完成的实测见[长期规划](ROADMAP.md#32-做了但没有实测)。
 
+## 2026-12-27 登录同步加固与三主题工艺升级（PR #45，v0.2.7）
+
+- **已合入 `master`（`45a694e` / 提交 `8e1c012`、`63a29d9`、`9bc445e`）并触发发布 `v0.2.7` 正式签名 Android APK 与 Cloudflare Workers 生产部署**：
+  - **账号登录与云同步全链路加固**：`account.ts` / `cloudSync.ts` / `cloudCrypto.ts` / `accountTypes.ts` 补齐 20s/25s `AbortController` 超时、`redirect:'error'` 与 HTML/404 协议门卫、`requireSubtleCrypto()` 非安全上下文显式引导、`BroadcastChannel('rishi-cloud-sync')` 跨标签自愈（模态开启时不打断）、损坏配置恢复入口与 `pendingUpload` 状态；`worker/index.ts` 对 `SETUP_CODE` 统一 `.trim()`；`vite.config.ts` 远端代理自动 `changeOrigin: true`。
+  - **三主题（纸本 / 夜读 / 瑞士）视觉与交互工艺升级**：收口剪纸图标体系、命令面板增加 `.pal-foot` 快捷键底栏与底部留白、瑞士主题 `.looks .sample` 统一 0px 直角与锋利黑框、夜读抽屉顶边高光与禁用按钮对比度提升、手动「逐项填」隐藏 AI 条、编辑抽屉 FootBar 三级按钮分级与报错警示红框。
+  - **P0 移动端抽屉+撤销 Toast 拉伸修复与超矮横屏适配**：`base.css` 将拾宝态 Toast 偏移限定为 `html:not([data-kb-open]) body:has(.shibao-stage):not(:has([aria-modal='true']))`，消除抽屉叠加撤销 Toast 时的 ~700px 竖直黑柱，并在 `@media (max-height: 480px) and (max-width: 960px)` 下隐藏拾宝、压缩底栏为紧凑横排；`ShibaoCompanion.tsx` 重叠右对齐静态数字时自动应用 `data-rest-dim="true"`（`opacity: 0.34`）。
+  - **CI 作用域与 WebKit 0ms 刷新持久化修复**：`UpdateDrawer.tsx` 将 `<FootBar>` 收回 `.upd-drawer` 内恢复 `in-app-update.spec.ts`；`useLocalDraft.ts` 同标签同代次 `sessionStorage` 透写与 `localSettingsStore.ts` `stagePendingAIConfig()`（严格 `sourceEpoch` 守卫）根治 WebKit 0ms `reload()` IDB 竞态。
+- **验证统计（PR #45，`9bc445e` → `45a694e`）**：`npm run typecheck` 0 错；Vitest `51/51` 文件（`1314 passed | 3 skipped`）；`impeccable detect --json` `[]`；PR #45 GitHub Actions CI run `52064885636` `2/2 passed`（58s + 11m2s）；受影响 7 套定向 E2E 三引擎全绿（Chrome `46/46`、Firefox `44 passed | 2 skipped`、WebKit `44 passed | 2 skipped`）；隔离 Android 15 AVD `cx-journal-iso35` 重编实测 `5/5 passed`（`data-rest-dim`、抽屉+Toast 38px 贴顶、Gboard IME 避让、`802×345` 超矮横屏、`logcat` 零异常）+ 11 张截图 0k 视觉复检。
+- **未测项**：物理安卓真机长期使用、真实支付通知自动记账与应用内更新下载安装全流程待真机覆装复核；超矮横屏（`802×345`）底栏 `.tab a` 图标与文字间距可后续加 `justify-content: center` 微调。
+
 ## 2026-12-27 Android 15 实测体验修复（PR #44，v0.2.6）
 
 - **已合入 `master`（`d393e85` / 提交 `ecdf717`）并触发发布 `v0.2.6` 正式签名 Android APK**：
