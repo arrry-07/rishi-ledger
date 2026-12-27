@@ -111,6 +111,7 @@ function CodeWay({ busy, onStart }: { busy: boolean; onStart: () => void }) {
           {notes}
         </form>
       </Card> : <Card>
+        <p className="mu sm">接入后会与本机现有记录合并。</p>
         <form onSubmit={submit(connectExisting)}>
           <Row wide title="同步码" htmlFor="cloud-code-in"><input id="cloud-code-in" type="password" autoComplete="off" disabled={busy} placeholder="粘贴另一台的同步码" value={joinCode} onChange={(event) => setJoinCode(event.target.value)} /><Button disabled={busy} onClick={() => setScanOpen(true)}>相机扫码</Button></Row>
           <div className="do-row"><Button kind="pri" type="submit" disabled={busy || !joinCode.trim()} aria-busy={submitting === 'join'}>{submitting === 'join' ? '连接中…' : '连接并同步'}</Button></div>
@@ -155,9 +156,7 @@ function Synced({ flow }: { flow: AccountFlow }) {
       if (next.phase === 'idle') {
         const s = next.lastSyncSummary
         if (s?.cloudEmpty && !s.uploaded) {
-          const tip = `已连上云端（版本 #${s.revision}），当前云端为 0 笔账目；若原设备刚记账或仅载入了未改动的演示数据，请先在原设备确认已联网同步`
-          setSyncNotice(tip)
-          toast(`已连上云端（版本 #${s.revision}），云端暂无账目`)
+          toast(`已同步（版本 #${s.revision}），当前云端暂无账目`)
         } else if (s?.uploaded) {
           toast(`已同步并上传（版本 #${s.revision}）`)
         } else if (s && s.pulledCount > 0) {
@@ -338,7 +337,7 @@ function Synced({ flow }: { flow: AccountFlow }) {
     {confirmLogout && <Drawer title={none ? '断开同步？' : '退出账号？'} inlineFeedback={false} onClose={() => { if (!locked) setConfirmLogout(false) }}>
       <div className="confirm-body">
         <p className="mu">云端账本会保留。请选择如何处理这台设备上的本机数据：</p>
-        <p className="mu sm">「清除本机全部数据」会删掉这台的账本、草稿、API Key、PIN 与偏好设置。</p>
+        <p className="mu sm">「清除本机全部数据」会删掉这台的账本、草稿、API Key 与偏好设置；PIN 隐私锁会保留。</p>
       </div>
       <FootBar>
         <Button disabled={locked} onClick={() => setConfirmLogout(false)}>取消</Button>

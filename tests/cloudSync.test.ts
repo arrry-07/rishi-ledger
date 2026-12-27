@@ -1342,4 +1342,196 @@ describe('CloudSyncClient', () => {
       uploaded: false
     })
   })
+
+  it('响应头到达后正文读取挂起仍按全流程硬超时取消 reader', async () => {
+    const server = createServer()
+    let hangBody = false
+    let cancelled = false
+    const fetchFn: typeof globalThis.fetch = async (input, init) => {
+      const req = input instanceof Request ? input : new Request(String(input), init)
+      if (hangBody && req.method === 'GET') {
+        const body = new ReadableStream<Uint8Array>({
+          pull() {
+            return new Promise(() => {})
+          },
+          cancel() {
+            cancelled = true
+          }
+        })
+        return new Response(body, {
+          status: 200,
+          headers: { 'Content-Type': 'application/octet-stream', ETag: '"2"' }
+        })
+      }
+      return server.fetch(req)
+    }
+    const a = createDevice(fetchFn, { debounceMs: 60000, timeoutMs: 40 })
+    expect((await a.sync.enableNew(SETUP_CODE)).enabled).toBe(true)
+    hangBody = true
+    const state = await a.sync.syncNow()
+    expect(state).toMatchObject({ enabled: true, phase: 'offline' })
+    expect(state.statusText).toContain('超时')
+    expect(cancelled).toBe(true)
+  })
+
+  it('whenReady 只等本地配置，启动期网络失败仍保持 enabled', async () => {
+    const server = createServer()
+    const a = createDevice(server.fetch, { debounceMs: 60000 })
+    await a.sync.enableNew(SETUP_CODE)
+    const cold = new CloudSyncClient({
+      repository: a.repo,
+      fetch: (_input, init) => new Promise((_resolve, reject) => {
+        init?.signal?.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')), { once: true })
+      }),
+      endpoint: 'https://rishi-ledger.example/api/ledger',
+      debounceMs: 60000,
+      timeoutMs: 80
+    })
+    cleanup.push(async () => cold.dispose())
+    let startupSettled = false
+    const startup = cold.init().then(state => {
+      startupSettled = true
+      return state
+    })
+    await cold.whenReady()
+    expect(startupSettled).toBe(false)
+    expect(cold.getState().enabled).toBe(true)
+    const settled = await startup
+    expect(settled.enabled).toBe(true)
+    expect(settled.phase).toBe('offline')
+  })
+
+  it('connectAccount 在配置已提交后抛错也不停留在 syncing', async () => {
+    const server = createServer()
+    const source = createDevice(server.fetch, { debounceMs: 60000 })
+    const enabled = await source.sync.enableNew(SETUP_CODE)
+    const target = createDevice(server.fetch, { debounceMs: 60000 })
+    const commit = target.repo.commitCloudConnection.bind(target.repo)
+    vi.spyOn(target.repo, 'commitCloudConnection').mockImplementationOnce(async (...args) => {
+      const local = await commit(...args)
+      return { ...local, meta: undefined } as never
+    })
+    await expect(target.sync.connectAccount(enabled.syncCode!)).rejects.toThrow()
+    expect(target.sync.getState().enabled).toBe(true)
+    expect(target.sync.getState().phase).not.toBe('syncing')
+  })
+
+  it('doSync 在 localEpoch 或失败落盘抛错时也会退出 syncing', async () => {
+    const server = createServer()
+    const a = createDevice(server.fetch, { debounceMs: 60000 })
+    await a.sync.enableNew(SETUP_CODE)
+    vi.spyOn(a.repo, 'localEpoch').mockRejectedValueOnce(new Error('epoch unavailable'))
+    const epochFailed = await a.sync.syncNow()
+    expect(epochFailed.enabled).toBe(true)
+    expect(epochFailed.phase).toBe('error')
+
+    let offline = false
+    const b = createDevice(async (input, init) => {
+      if (offline) throw new TypeError('offline')
+      return server.fetch(input, init)
+    }, { debounceMs: 60000 })
+    await b.sync.enableNew(SETUP_CODE)
+    offline = true
+    vi.spyOn(b.repo, 'updateCloudConnection').mockRejectedValueOnce(new Error('disk full'))
+    const persistFailed = await b.sync.syncNow()
+    expect(persistFailed.enabled).toBe(true)
+    expect(persistFailed.phase).toBe('error')
+    expect(persistFailed.error).toContain('未能保存待同步状态')
+  })
+
+  it('PUT 成功响应缺少有效 ETag 时返回 502，不伪报已同步', async () => {
+    const server = createServer()
+    let stripEtag = false
+    const a = createDevice(async (input, init) => {
+      const req = input instanceof Request ? input : new Request(String(input), init)
+      const response = await server.fetch(req)
+      if (stripEtag && req.method === 'PUT') {
+        const headers = new Headers(response.headers)
+        headers.delete('ETag')
+        return new Response(response.body, { status: response.status, headers })
+      }
+      return response
+    }, { debounceMs: 60000 })
+    expect((await a.sync.enableNew(SETUP_CODE)).revision).toBe(1)
+    await a.repo.putTransaction(makeTx('tx-no-etag', '缺版本号', Date.now()))
+    stripEtag = true
+    const state = await a.sync.syncNow()
+    expect(state).toMatchObject({
+      enabled: true,
+      phase: 'error',
+      statusText: '服务器未返回有效版本号，请稍后重试'
+    })
+    expect(state.revision).toBe(1)
+  })
+
+  it('删除云端带当前版本号，412 时提示先同步确认', async () => {
+    const server = createServer()
+    const sentIfMatch: Array<string | null> = []
+    const a = createDevice(async (input, init) => {
+      const req = input instanceof Request ? input : new Request(String(input), init)
+      if (req.method === 'DELETE') sentIfMatch.push(req.headers.get('If-Match'))
+      return server.fetch(req)
+    }, { debounceMs: 60000 })
+    const b = createDevice(server.fetch, { debounceMs: 60000 })
+    const enabled = await a.sync.enableNew(SETUP_CODE)
+    await b.sync.connectExisting(enabled.syncCode!)
+    await b.repo.putTransaction(makeTx('tx-b-delete', '另一台新增', Date.now()))
+    await b.sync.syncNow()
+
+    const stale = await a.sync.deleteCloudAndDisconnect()
+    expect(sentIfMatch).toEqual(['"1"'])
+    expect(stale).toMatchObject({ enabled: true, phase: 'error' })
+    expect(stale.error).toContain('请先同步确认后再删除')
+    await a.sync.syncNow()
+    const deleted = await a.sync.deleteCloudAndDisconnect()
+    expect(sentIfMatch).toEqual(['"1"', '"2"'])
+    expect(deleted.enabled).toBe(false)
+  })
+
+  it('连跑补同步最多等待 debounce 与 200ms 的较小值', async () => {
+    const server = createServer()
+    let releaseGet: (() => void) | undefined
+    let blockGet = false
+    const pausedFetch: typeof globalThis.fetch = async (input, init) => {
+      const req = input instanceof Request ? input : new Request(String(input), init)
+      if (req.method === 'GET' && blockGet) {
+        blockGet = false
+        await new Promise<void>(resolve => {
+          releaseGet = resolve
+        })
+      }
+      return server.fetch(req)
+    }
+    const a = createDevice(pausedFetch, { debounceMs: 60000 })
+    await a.sync.enableNew(SETUP_CODE)
+    blockGet = true
+    const timer = vi.spyOn(globalThis, 'setTimeout')
+    const syncing = a.sync.syncNow()
+    await vi.waitFor(() => expect(releaseGet).toBeTypeOf('function'))
+    await a.repo.putTransaction(makeTx('tx-rerun', '同步中新增', Date.now()))
+    releaseGet!()
+    await syncing
+    expect(timer.mock.calls.some(call => call[1] === 200)).toBe(true)
+  })
+
+  it('updateCloudConnection 不回退 lastSyncedAt', async () => {
+    const server = createServer()
+    const a = createDevice(server.fetch)
+    const enabled = await a.sync.enableNew(SETUP_CODE)
+    const code = enabled.syncCode!
+    const saved = await a.repo.getMeta<{
+      enabled: boolean
+      syncCode: string
+      revision: number | null
+      lastSyncedAt: number | null
+      pendingUpload: boolean
+    }>('cloudSync')
+    const latest = saved!.lastSyncedAt!
+    const older = { ...saved!, lastSyncedAt: latest - 5000 }
+    await a.repo.updateCloudConnection(code, older)
+    expect((await a.repo.getMeta<typeof older>('cloudSync'))?.lastSyncedAt).toBe(latest)
+    const newer = { ...saved!, lastSyncedAt: latest + 5000 }
+    await a.repo.updateCloudConnection(code, newer)
+    expect((await a.repo.getMeta<typeof newer>('cloudSync'))?.lastSyncedAt).toBe(latest + 5000)
+  })
 })

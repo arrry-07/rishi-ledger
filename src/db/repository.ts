@@ -995,7 +995,11 @@ export class LedgerRepository {
     return result.merged
   }
 
-  async updateCloudConnection(expectedCode: string, value?: { syncCode: string; revision: number | null }, expectedEpoch?: string): Promise<boolean> {
+  async updateCloudConnection(
+    expectedCode: string,
+    value?: { syncCode: string; revision: number | null; lastSyncedAt?: number | null },
+    expectedEpoch?: string
+  ): Promise<boolean> {
     await this.ready()
     return this.database.transaction('rw', this.database.meta, async () => {
       if (expectedEpoch !== undefined && await this.readEpochInTx() !== expectedEpoch) return false
@@ -1005,7 +1009,12 @@ export class LedgerRepository {
       if (!value) await this.database.meta.bulkDelete(['cloudSync', PENDING_CLEAR, CLEAR_UNDO])
       else {
         const revision = Math.max(saved.revision ?? 0, value.revision ?? 0) || null
-        await this.database.meta.put({ key: 'cloudSync', value: { ...value, revision }, updatedAt: nextStamp(current?.updatedAt) })
+        const lastSyncedAt = Math.max(saved.lastSyncedAt ?? 0, value.lastSyncedAt ?? 0) || null
+        await this.database.meta.put({
+          key: 'cloudSync',
+          value: { ...value, revision, lastSyncedAt },
+          updatedAt: nextStamp(current?.updatedAt)
+        })
       }
       return true
     })

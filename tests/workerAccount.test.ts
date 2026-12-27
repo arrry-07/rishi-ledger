@@ -39,6 +39,26 @@ it('原生账号 POST 在成功和失败时均可读取响应头', async () => {
   }
 })
 
+it('账号 POST 要求 JSON 内容类型，并拒绝跨站 Origin，兼容同源、原生与无 Origin', async () => {
+  const request = (path: string, headers: Record<string, string>, body: BodyInit = JSON.stringify(credentials)) => {
+    const method = 'POST'
+    return handleRequest(new Request(`https://local.test/api/${path}`, { method, headers, body }), {
+      DB: server.db,
+      SETUP_CODE: 'fake-setup'
+    })
+  }
+  for (const path of ['account/login', 'account/register', 'account/password']) {
+    expect((await request(path, { 'Content-Type': 'application/json', Origin: 'https://evil.example' })).status).toBe(403)
+    expect((await request(path, { 'Content-Type': 'text/plain' })).status).toBe(415)
+    expect((await request(path, {}, new TextEncoder().encode(JSON.stringify(credentials)))).status).toBe(415)
+  }
+  expect(await (await request('account/login', {
+    'Content-Type': 'application/json; charset=utf-8',
+    Origin: 'https://local.test'
+  })).json()).toEqual({ error: 'invalid_credentials' })
+  expect((await request('account/register', {}, new TextEncoder().encode(JSON.stringify(credentials)))).status).toBe(415)
+})
+
 it('只允许已有账本绑定，规范化用户名，原样重发成功，不能覆盖同账本的凭据', async () => {
   expect((await call('account', 'one')).status).toBe(404)
   expect((await call('account/register', undefined, account)).status).toBe(401)

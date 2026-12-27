@@ -115,6 +115,7 @@ export class AccountClient {
     if (data) headers.set('Content-Type', 'application/json')
     const fetchOnce = async () => {
       const controller = new AbortController()
+      const deadline = Date.now() + this.timeoutMs
       let timedOut = false
       const timer = setTimeout(() => {
         timedOut = true
@@ -129,7 +130,7 @@ export class AccountClient {
           redirect: 'error',
           signal: controller.signal
         })
-        return { response: res, timer, isTimedOut: () => timedOut }
+        return { response: res, timer, controller, deadline, isTimedOut: () => timedOut }
       } catch (error) {
         clearTimeout(timer)
         if (timedOut || (error instanceof DOMException && error.name === 'AbortError')) throw new AccountError('timeout')
@@ -138,7 +139,7 @@ export class AccountClient {
       }
     }
     let attempt = await fetchOnce()
-    if ((action === '' || action === '/login') && [502, 503, 504].includes(attempt.response.status)) {
+    if (action === '' && [502, 503, 504].includes(attempt.response.status)) {
       clearTimeout(attempt.timer)
       await attempt.response.body?.cancel().catch(() => undefined)
       await new Promise(resolve => setTimeout(resolve, 800))
@@ -146,13 +147,25 @@ export class AccountClient {
     }
     const { response } = attempt
     let text: string
+    let bodyTimer: ReturnType<typeof setTimeout> | undefined
     try {
-      text = await response.text()
+      text = await Promise.race([
+        response.text(),
+        new Promise<never>((_resolve, reject) => {
+          bodyTimer = setTimeout(() => {
+            reject(new AccountError('timeout'))
+            attempt.controller.abort()
+            void response.body?.cancel().catch(() => undefined)
+          }, Math.max(0, attempt.deadline - Date.now()))
+        })
+      ])
     } catch (error) {
+      if (error instanceof AccountError && error.code === 'timeout') throw error
       if (attempt.isTimedOut() || (error instanceof DOMException && error.name === 'AbortError')) throw new AccountError('timeout')
       if (error instanceof TypeError) throw new AccountError('offline')
       throw error
     } finally {
+      if (bodyTimer !== undefined) clearTimeout(bodyTimer)
       clearTimeout(attempt.timer)
     }
     const { status } = response

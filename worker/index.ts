@@ -5,6 +5,45 @@ import { relayAI } from './aiRelay'
 import { baseHeaders, type HeadersArg, jsonResponse, nativeOrigin, parseBearerToken, readBoundedBody, withNativeCors } from './http'
 
 export const MAX_LEDGER_BYTES = 1_800_000
+const SETUP_FAILURE_LIMIT = 10
+const SETUP_FAILURE_WINDOW_MS = 10 * 60_000
+const setupCodeFailures = new Map<string, number[]>()
+
+export function clearSetupCodeRateLimit(): void {
+  setupCodeFailures.clear()
+}
+
+function activeSetupFailures(ip: string, now: number): number[] {
+  return (setupCodeFailures.get(ip) ?? []).filter(timestamp => timestamp > now - SETUP_FAILURE_WINDOW_MS)
+}
+
+function setupRetryAfter(ip: string, failures: number[], now: number): number | null {
+  if (failures.length < SETUP_FAILURE_LIMIT) return null
+  const retryAfter = Math.max(1, Math.ceil((failures[0] + SETUP_FAILURE_WINDOW_MS - now) / 1000))
+  setupCodeFailures.set(ip, failures)
+  return retryAfter
+}
+
+function recordSetupFailure(ip: string): number | null {
+  const now = Date.now()
+  const failures = activeSetupFailures(ip, now)
+  const limited = setupRetryAfter(ip, failures, now)
+  if (limited !== null) return limited
+  failures.push(now)
+  setupCodeFailures.set(ip, failures)
+  return null
+}
+
+function existingSetupLimit(ip: string): number | null {
+  const now = Date.now()
+  const failures = activeSetupFailures(ip, now)
+  const limited = setupRetryAfter(ip, failures, now)
+  if (limited === null) {
+    if (failures.length) setupCodeFailures.set(ip, failures)
+    else setupCodeFailures.delete(ip)
+  }
+  return limited
+}
 
 export interface Env {
   DB: D1Database
@@ -98,8 +137,18 @@ async function handlePut(request: Request, env: Env, ledgerId: string): Promise<
     if (!expectedCode) {
       return jsonResponse(503, { error: 'setup_code_unconfigured' })
     }
+    const clientIp = request.headers.get('CF-Connecting-IP')?.trim() || 'unknown'
+    const existingLimit = existingSetupLimit(clientIp)
+    if (existingLimit !== null) {
+      return jsonResponse(429, { error: 'rate_limited' }, { 'Retry-After': String(existingLimit) })
+    }
     const providedCode = request.headers.get('X-Setup-Code')
-    if (!providedCode || !(await constantTimeEqual(providedCode, expectedCode))) {
+    const validCode = providedCode ? await constantTimeEqual(providedCode, expectedCode) : false
+    if (!validCode) {
+      const retryAfter = recordSetupFailure(clientIp)
+      if (retryAfter !== null) {
+        return jsonResponse(429, { error: 'rate_limited' }, { 'Retry-After': String(retryAfter) })
+      }
       return jsonResponse(403, { error: 'forbidden' })
     }
     const body = await readLedgerBody(request)

@@ -663,7 +663,7 @@ const htmlFailure = (status: number) => [200, 201, 404, 405].includes(status)
 it.each(htmlStatuses)('登录 HTML %i 仅静态回退和缺路由提示接口不可用', async status => {
   const reply = vi.fn(async () => htmlPage(status))
   await expect(device(reply).client.login(user, password)).rejects.toMatchObject(htmlFailure(status))
-  expect(reply).toHaveBeenCalledTimes([502, 503, 504].includes(status) ? 2 : 1)
+  expect(reply).toHaveBeenCalledTimes(1)
 })
 
 it.each(htmlStatuses)('注册建账本 HTML %i 保留异常状态且不开启同步', async status => {
@@ -693,18 +693,19 @@ it.each(htmlStatuses)('登录后拉账本 HTML %i 保留异常状态且不误报
   expect(b.sync.getState().enabled).toBe(false)
 })
 
-it('取消网关错误响应流失败不影响登录重试', async () => {
+it('取消网关错误响应流失败不影响幂等账号查询重试', async () => {
+  const a = await registered()
   const first = htmlPage(502)
   const cancel = vi.spyOn(first.body!, 'cancel').mockRejectedValue(new TypeError('closed'))
   const reply = vi.fn<typeof fetch>().mockResolvedValueOnce(first).mockResolvedValueOnce(
-    Response.json({ error: 'invalid_credentials' }, { status: 401 })
+    Response.json({ username: user })
   )
-  await expect(device(reply).client.login(user, password)).rejects.toMatchObject({ code: 'invalid_credentials' })
+  expect(await new AccountClient(a.sync, reply).currentUsername()).toBe(user)
   expect(cancel).toHaveBeenCalledOnce()
   expect(reply).toHaveBeenCalledTimes(2)
 })
 
-it('仅登录和查询在网关暂时不可用时退避 800ms 重试一次', async () => {
+it('仅幂等账号查询在网关暂时不可用时退避 800ms 重试一次', async () => {
   const a = device()
   const code = (await a.sync.enableNew(setup)).syncCode!
   const gateway = (status: number) => new Response('private', { status })
@@ -715,8 +716,8 @@ it('仅登录和查询在网关暂时不可用时退避 800ms 重试一次', asy
   expect(timer).toHaveBeenCalledWith(expect.any(Function), 800)
   expect(send).toHaveBeenCalledTimes(2)
   send.mockClear().mockResolvedValueOnce(gateway(503)).mockResolvedValueOnce(gateway(504))
-  await expect(client.login(user, password)).rejects.toMatchObject({ code: 'server_error', detail: 'HTTP 504 non_json_response' })
-  expect(send).toHaveBeenCalledTimes(2)
+  await expect(client.login(user, password)).rejects.toMatchObject({ code: 'server_error', detail: 'HTTP 503 non_json_response' })
+  expect(send).toHaveBeenCalledTimes(1)
   send.mockClear().mockImplementation(async () => gateway(504))
   await expect(client.register(user, password)).rejects.toMatchObject({ code: 'server_error' })
   await expect(client.resetPassword(user, code, password)).rejects.toMatchObject({ code: 'server_error' })
@@ -882,6 +883,20 @@ it('请求超时中止挂起的登录并返回 timeout，不卡死后续操作',
     init?.signal?.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')), { once: true })
   })
   const fastTimeoutClient = new AccountClient(b.sync, hangingFetch, 40)
+  await expect(fastTimeoutClient.login(user, password)).rejects.toMatchObject({ code: 'timeout' })
+})
+
+it('响应体忽略 AbortSignal 时仍按独立超时返回 timeout', async () => {
+  const body = new ReadableStream<Uint8Array>({
+    pull() {
+      return new Promise(() => {})
+    }
+  })
+  const b = device()
+  const fastTimeoutClient = new AccountClient(b.sync, async () => new Response(body, {
+    status: 200,
+    headers: { 'Content-Type': 'application/json' }
+  }), 40)
   await expect(fastTimeoutClient.login(user, password)).rejects.toMatchObject({ code: 'timeout' })
 })
 

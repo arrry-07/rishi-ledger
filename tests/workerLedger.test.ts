@@ -3,8 +3,9 @@ import { existsSync, readFileSync } from 'node:fs'
 import { createSqliteD1, type SqliteDatabase } from './sqliteD1'
 import { resolve } from 'node:path'
 import type { D1Database, Fetcher } from '@cloudflare/workers-types'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { handleRequest, MAX_LEDGER_BYTES, type Env } from '../worker/index'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { readBoundedBody } from '../worker/http'
+import { clearSetupCodeRateLimit, handleRequest, MAX_LEDGER_BYTES, type Env } from '../worker/index'
 
 const TOKEN_A = 'tok-device-alpha-very-secret-001'
 const TOKEN_B = 'tok-device-beta-very-secret-002'
@@ -46,9 +47,14 @@ describe('Cloudflare Worker /api/ledger', () => {
   let env: Env
 
   beforeEach(() => {
+    clearSetupCodeRateLimit()
     sqlite = createSqliteD1()
     assetsFetch = vi.fn(async () => new Response('static-ok', { status: 200 }))
     env = { DB: sqlite.db, ASSETS: { fetch: assetsFetch } as unknown as Fetcher, SETUP_CODE }
+  })
+  afterEach(() => {
+    clearSetupCodeRateLimit()
+    vi.restoreAllMocks()
   })
 
   it.each([
@@ -302,6 +308,59 @@ describe('Cloudflare Worker /api/ledger', () => {
     const resGet = await handleRequest(apiRequest('GET', '/api/ledger', { token: TOKEN_A }), env)
     expect(resGet.headers.get('ETag')).toBe('"1"')
     expect((await resGet.arrayBuffer()).byteLength).toBe(MAX_LEDGER_BYTES)
+  })
+
+  it('正文读取超时取消 reader 并返回 request_timeout', async () => {
+    let cancelled = false
+    let later: ReturnType<typeof setTimeout> | undefined
+    const stream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(new Uint8Array([1]))
+        later = setTimeout(() => controller.enqueue(new Uint8Array([2])), 100)
+      },
+      cancel() {
+        cancelled = true
+        if (later !== undefined) clearTimeout(later)
+      }
+    })
+    const request = apiRequest('PUT', undefined, { token: TOKEN_A, body: stream })
+    const result = await readBoundedBody(request, 1024, 20)
+    expect(result).toEqual({ ok: false, status: 408, code: 'request_timeout' })
+    expect(cancelled).toBe(true)
+  })
+
+  it('首次建账错误口令按 IP 十分钟滑窗限流，正确口令也不能绕过', async () => {
+    let now = 1_800_000_000_000
+    vi.spyOn(Date, 'now').mockImplementation(() => now)
+    const ip = { 'CF-Connecting-IP': '203.0.113.7' }
+    for (let index = 0; index < 10; index += 1) {
+      const failed = await handleRequest(apiRequest('PUT', undefined, {
+        token: TOKEN_A, ifNoneMatch: '*', setupCode: 'wrong', body: 'cipher', headers: ip
+      }), env)
+      expect(failed.status).toBe(403)
+    }
+    const limited = await handleRequest(apiRequest('PUT', undefined, {
+      token: TOKEN_A, ifNoneMatch: '*', setupCode: SETUP_CODE, body: 'cipher', headers: ip
+    }), env)
+    expect(limited.status).toBe(429)
+    expect(limited.headers.get('Retry-After')).toBe('600')
+    expect(await limited.json()).toEqual({ error: 'rate_limited' })
+
+    const otherIp = await handleRequest(apiRequest('PUT', undefined, {
+      token: TOKEN_B, ifNoneMatch: '*', setupCode: SETUP_CODE, body: 'cipher', headers: { 'CF-Connecting-IP': '203.0.113.8' }
+    }), env)
+    expect(otherIp.status).toBe(201)
+    now += 599_000
+    const soon = await handleRequest(apiRequest('PUT', undefined, {
+      token: TOKEN_A, ifNoneMatch: '*', setupCode: SETUP_CODE, body: 'cipher', headers: ip
+    }), env)
+    expect(soon.status).toBe(429)
+    expect(soon.headers.get('Retry-After')).toBe('1')
+    now += 1_000
+    const recovered = await handleRequest(apiRequest('PUT', undefined, {
+      token: TOKEN_A, ifNoneMatch: '*', setupCode: SETUP_CODE, body: 'cipher', headers: ip
+    }), env)
+    expect(recovered.status).toBe(201)
   })
 
   it('DELETE 幂等删除当前令牌对应的账本，不影响其他令牌，之后可重新创建', async () => {

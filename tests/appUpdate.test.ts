@@ -19,17 +19,21 @@ import {
   checkForAppUpdate,
   classifyUpdateImportance,
   compareVersions,
+  detectPostUpdateNotice,
   downloadAndInstallUpdate,
   dismissUpdateVersion,
   fetchExpectedApkSha256,
   formatBytes,
+  getCachedUpdateResult,
   getDismissedUpdateVersion,
+  getLastSeenAppVersion,
   getPushedMajorUpdateVersion,
   getInstalledAppVersion,
   hasMajorUpdateBeenPushed,
   installDownloadedApk,
   isNewerVersion,
   isMajorUpdate,
+  markAppVersionSeen,
   markMajorUpdatePushed,
   openInstallPermissionSettings,
   openExternalUrl,
@@ -162,6 +166,42 @@ describe('GitHub Release 解析与检查更新', () => {
     expect(getDismissedUpdateVersion()).toBeNull()
     dismissUpdateVersion('v0.2.0')
     expect(getDismissedUpdateVersion()).toBe('0.2.0')
+  })
+
+  it('更新后首次进入触发升级提醒、全新安装与无更新时不误弹，且冷却期内保留缓存结果', () => {
+    vi.stubGlobal('localStorage', makeStorage())
+    // 1. 全新安装：静默记录当前版本，不误弹
+    expect(detectPostUpdateNotice('0.2.8')).toBeNull()
+    expect(getLastSeenAppVersion()).toBe('0.2.8')
+
+    // 2. 同版本再次进入：不误弹
+    expect(detectPostUpdateNotice('0.2.8')).toBeNull()
+
+    // 3. 缓存一个远端新版本 0.2.9，冷却期内重开仍可恢复 update-available
+    const cachedRelease = makeRelease({ version: '0.2.9', tagName: 'v0.2.9', body: '## 亮点\n- 修复同步' })
+    recordUpdateCheck(5_000, {
+      status: 'update-available',
+      currentVersion: '0.2.8',
+      currentBuild: null,
+      latest: cachedRelease,
+      releasesUrl: 'https://github.com/arrry-07/rishi-ledger/releases',
+      checkedAt: 5_000,
+      importance: 'patch',
+      isMajor: false
+    })
+    const hydrated = getCachedUpdateResult('0.2.8', null)
+    expect(hydrated?.status).toBe('update-available')
+    if (hydrated?.status === 'update-available') expect(hydrated.latest.version).toBe('0.2.9')
+
+    // 4. 升级至 0.2.9 后首次进入：立即触发升级提醒并附带已缓存说明
+    const upgraded = detectPostUpdateNotice('0.2.9')
+    expect(upgraded).toMatchObject({ previousVersion: '0.2.8', currentVersion: '0.2.9' })
+    expect(upgraded?.release?.body).toContain('修复同步')
+
+    // 5. 确认关闭后记录 0.2.9，再次进入不再误弹，且缓存重新评估为 up-to-date
+    markAppVersionSeen('0.2.9')
+    expect(detectPostUpdateNotice('0.2.9')).toBeNull()
+    expect(getCachedUpdateResult('0.2.9', null)?.status).toBe('up-to-date')
   })
 })
 

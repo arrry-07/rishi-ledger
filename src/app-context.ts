@@ -2,7 +2,7 @@ import { createContext, useContext } from 'react'
 import type { DueRule } from './domain/recurring/scheduler'
 import type { CloudSyncState } from './domain/sync/cloudSync'
 import type { JournalEntry, LedgerSnapshot, Transaction } from './domain/types'
-import type { DownloadProgressEvent, ReleaseInfo, UpdateCheckResult } from './lib/appUpdate'
+import type { DownloadProgressEvent, PostUpdateNotice, ReleaseInfo, UpdateCheckResult } from './lib/appUpdate'
 import type { FeedbackPrefs } from './lib/feedback'
 import type { LedgerIndex } from './lib/ledger'
 import type { Look } from './lib/look'
@@ -20,6 +20,7 @@ export type Layer =
   | { kind: 'journal'; record: JournalEntry }
   | { kind: 'photos'; ids: string[]; index: number }
   | { kind: 'update'; pushed?: boolean }
+  | { kind: 'post-update'; notice: PostUpdateNotice }
 
 export interface InAppUpdateState {
   phase: 'idle' | 'downloading' | 'permission-required' | 'installer-launched' | 'web-downloaded' | 'error'

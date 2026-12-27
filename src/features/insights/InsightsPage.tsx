@@ -220,7 +220,14 @@ export function InsightsPage({ month, setMonth }: { month: string; setMonth: (mo
   if (!hasAnyFlow) {
     return <div className="view" ref={page}>
       <PageHead sub={monthLabel(month)} title="这个月还没有支出">{stepper}</PageHead>
-      <Card><Empty title="记几笔之后，这里会算出钱花在哪"><p style={{ marginTop: 14 }}><Button kind="pri" onClick={() => go('today', 'cin')}>去记一笔</Button></p></Empty></Card>
+      <Card><Empty title="记几笔之后，这里会算出钱花在哪">
+        <div className="insight-empty-bars" aria-hidden="true">
+          <span><i style={{ width: '76%' }} /></span>
+          <span><i style={{ width: '52%' }} /></span>
+          <span><i style={{ width: '34%' }} /></span>
+        </div>
+        <p style={{ marginTop: 14 }}><Button kind="pri" onClick={() => go('today', 'cin')}>去记一笔</Button></p>
+      </Empty></Card>
     </div>
   }
 

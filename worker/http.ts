@@ -48,9 +48,18 @@ export function parseBearerToken(header: string | null): string | null {
 }
 
 export type BodyFailure = { status: 400 | 413; code: 'invalid_content_length' | 'payload_too_large' | 'empty_body' | 'invalid_body' }
+export type BodyTimeoutFailure = { ok: false; status: 408; code: 'request_timeout' }
+export type BodyReadResult = { ok: true; bytes: Uint8Array } | ({ ok: false } & BodyFailure) | BodyTimeoutFailure
+
+export function readBoundedBody(request: Request, limit: number): Promise<{ ok: true; bytes: Uint8Array } | ({ ok: false } & BodyFailure)>
+export function readBoundedBody(request: Request, limit: number, timeoutMs: number): Promise<{ ok: true; bytes: Uint8Array } | ({ ok: false } & BodyFailure) | BodyTimeoutFailure>
 
 /** 代理重编码后长度头可能与实际流不一致。所有请求都按实际读取的字节数限流。 */
-export async function readBoundedBody(request: Request, limit: number): Promise<{ ok: true; bytes: Uint8Array } | ({ ok: false } & BodyFailure)> {
+export async function readBoundedBody(
+  request: Request,
+  limit: number,
+  timeoutMs = 30_000
+): Promise<BodyReadResult> {
   const encoding = request.headers.get('Content-Encoding')?.trim().toLowerCase()
   const contentLength = encoding && encoding !== 'identity' ? null : request.headers.get('Content-Length')
   if (contentLength !== null) {
@@ -63,20 +72,34 @@ export async function readBoundedBody(request: Request, limit: number): Promise<
   const reader = request.body.getReader()
   const chunks: Uint8Array[] = []
   let total = 0
+  let timedOut = false
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const timeout = new Promise<never>((_resolve, reject) => {
+    timer = setTimeout(() => {
+      timedOut = true
+      reject(new Error('request_timeout'))
+      void reader.cancel().catch(() => undefined)
+    }, timeoutMs)
+  })
   try {
     while (true) {
-      const { done, value } = await reader.read()
+      const { done, value } = await Promise.race([reader.read(), timeout])
+      if (timedOut) return { ok: false, status: 408, code: 'request_timeout' }
       if (done) break
       if (!value || value.byteLength === 0) continue
       total += value.byteLength
       if (total > limit) {
-        await reader.cancel().catch(() => undefined)
+        void reader.cancel().catch(() => undefined)
         return { ok: false, status: 413, code: 'payload_too_large' }
       }
       chunks.push(value)
     }
   } catch {
+    void reader.cancel().catch(() => undefined)
+    if (timedOut) return { ok: false, status: 408, code: 'request_timeout' }
     return { ok: false, status: 400, code: 'invalid_body' }
+  } finally {
+    if (timer !== undefined) clearTimeout(timer)
   }
 
   if (total === 0) return { ok: false, status: 400, code: 'empty_body' }

@@ -1,8 +1,10 @@
 import { useApp, type InAppUpdateState } from '../app-context'
 import { Button, FootBar } from './kit'
+import { ReleaseNotes } from './ReleaseNotes'
 import { Drawer } from './ui'
-import { canUseInAppNativeInstaller, formatBytes, type ReleaseInfo } from '../lib/appUpdate'
+import { canUseInAppNativeInstaller, formatBytes, type PostUpdateNotice, type ReleaseInfo } from '../lib/appUpdate'
 import { dayLabel, toISO } from '../lib/date'
+import { builtinReleaseNotesFor } from '../lib/releaseNotes'
 
 export function formatReleasePublishedDate(iso: string | null): string {
   if (!iso) return ''
@@ -125,11 +127,10 @@ export function UpdateDrawer({ pushed = false, onClose }: { pushed?: boolean; on
         {published && <span className="mu sm">发布于 {published}</span>}
       </div>
 
-      {latest.body ? (
-        <pre className="release-notes">{latest.body}</pre>
-      ) : (
-        <p className="mu">本次更新包含功能改进与稳定性优化，建议及时升级。</p>
-      )}
+      <ReleaseNotes
+        body={latest.body}
+        fallback="本次更新包含功能改进与稳定性优化，建议及时升级。"
+      />
 
       <UpdateInstallControls
         release={latest}
@@ -150,6 +151,36 @@ export function UpdateDrawer({ pushed = false, onClose }: { pushed?: boolean; on
         )}
         <span className="sp" />
         <Button disabled={downloading} onClick={onClose}>稍后再说</Button>
+      </FootBar>
+    </div>
+  </Drawer>
+}
+
+export function PostUpdateDrawer({ notice, onClose }: { notice: PostUpdateNotice; onClose: () => void }) {
+  const published = formatReleasePublishedDate(notice.release?.publishedAt ?? null)
+  const body = notice.release?.body?.trim() || builtinReleaseNotesFor(notice.currentVersion)
+
+  return <Drawer
+    wide
+    inlineFeedback={false}
+    title={`已更新至 v${notice.currentVersion}`}
+    sub={`从 v${notice.previousVersion} 升级完成${published ? ` · 发布于 ${published}` : ''}`}
+    onClose={onClose}
+  >
+    <div className="upd-drawer upd-whats-new" data-update-post="true" data-update-version={notice.currentVersion}>
+      <div className="upd-meta">
+        <span className="upd-badge upd-badge-done">已完成更新</span>
+        <span className="mu sm">本机账本、图片与个人设置均已完整保留</span>
+      </div>
+
+      <ReleaseNotes
+        body={body}
+        fallback="本次更新包含体验优化与稳定性修复，祝你记录顺手。"
+      />
+
+      <FootBar>
+        <span className="sp" />
+        <Button kind="pri" onClick={onClose}>知道了，开始使用</Button>
       </FootBar>
     </div>
   </Drawer>

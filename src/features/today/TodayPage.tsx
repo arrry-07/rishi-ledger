@@ -99,11 +99,13 @@ function Budget({ date }: { date: string }) {
 function Week({ date, onPick }: { date: string; onPick: (date: string) => void }) {
   const { ix } = useApp()
   const days = weekSpending(ix, date)
+  const total = days.reduce((sum, item) => sum + item.cents, 0)
   const top = Math.max(1, ...days.map((item) => item.cents))
-  return <Card title="最近七天" extra={<span className="num">{wholeYuan(days.reduce((sum, item) => sum + item.cents, 0))}</span>}>
-    <div className="wk">{days.map((item) => <button key={item.date} type="button" className={item.date === date ? 'cur' : item.cents ? '' : 'z'} aria-label={`${dayLabel(item.date)}支出 ${yuan(item.cents)}`} title={`${WEEKDAYS[weekday(item.date)]}，${item.cents ? yuan(item.cents) : '没有花钱'}`} onClick={() => onPick(item.date)}>
-      {item.cents ? Math.round(item.cents / 100) : ''}<i style={{ height: item.cents ? Math.max(3, item.cents / top * 76) : 3 }} />{WEEKDAYS[weekday(item.date)].slice(1)}
+  return <Card title="最近七天" extra={<span className="num">{wholeYuan(total)}</span>}>
+    <div className={`wk ${total === 0 ? 'is-zero' : ''}`}>{days.map((item) => <button key={item.date} type="button" className={item.date === date ? 'cur' : item.cents ? '' : 'z'} aria-label={`${dayLabel(item.date)}支出 ${yuan(item.cents)}`} title={`${WEEKDAYS[weekday(item.date)]}，${item.cents ? yuan(item.cents) : '没有花钱'}`} onClick={() => onPick(item.date)}>
+      {item.cents ? Math.round(item.cents / 100) : ''}<i style={{ height: item.cents ? Math.max(3, item.cents / top * 72) : 3 }} />{WEEKDAYS[weekday(item.date)].slice(1)}
     </button>)}</div>
+    {total === 0 && <p className="wk-empty-hint">记下第一笔，七天支出脉络会在这里展开</p>}
   </Card>
 }
 
@@ -409,7 +411,23 @@ export function TodayPage({ date, setDate }: { date: string; setDate: (date: str
         <Card className="list" title={`${date.slice(0, 4) === today.slice(0, 4) ? '' : `${date.slice(0, 4)}年`}${dayLabel(date)}的账${isToday ? ' · 今天' : ''}`} extra={items.length > 0 && <span className="day-head-sum"><span className="mu sm">{qty(items.length, '笔')}</span>{income > 0 && <span className="num in day-head-in">+¥{listAmount(income)}</span>}{spent > 0 ? <Rolling key={date} cents={spent} className="spent" format={(cents) => `¥${listAmount(cents)}`} /> : income === 0 ? <span className="mu sm">内部划转</span> : null}</span>}>
           <Rows scope={date} className="rows">
             {items.map((item) => <Grow key={item.id} id={item.id}><TxRow item={item} photos fresh={fresh.includes(item.id)} /></Grow>)}
-            {!items.length && <Grow id="none"><p className="none">没有记账。想起来了，写在上面就能补。</p></Grow>}
+            {!items.length && <Grow id="none"><div className="empty-ledger">
+              <p className="none">没有记账。想起来了，写在上面就能补。</p>
+              {isToday && !composer.input && composer.mode === 'natural' && <div className="quick-examples">
+                <span>试试一句：</span>
+                {['午饭 28', '咖啡 18', '地铁 5'].map((sample) => (
+                  <button
+                    key={sample}
+                    type="button"
+                    className="quick-chip"
+                    onClick={() => {
+                      composer.setInput(sample)
+                      document.getElementById('cin')?.focus()
+                    }}
+                  >{sample}</button>
+                ))}
+              </div>}
+            </div></Grow>}
           </Rows>
           {income > 0 && <div className="sum"><span>收入<b className="in">{listAmount(income, true)}</b></span><span>结余<b className={`net ${left > 0 ? 'in' : ''}`}>{listAmount(left, true)}</b></span></div>}
         </Card>

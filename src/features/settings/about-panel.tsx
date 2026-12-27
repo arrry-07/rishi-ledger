@@ -1,5 +1,6 @@
 import { useApp } from '../../app-context'
 import { Button, Card, Row } from '../../components/kit'
+import { ReleaseNotes } from '../../components/ReleaseNotes'
 import { formatReleasePublishedDate, UpdateInstallControls } from '../../components/UpdateDrawer'
 import { DEFAULT_GITHUB_REPO, formatBytes } from '../../lib/appUpdate'
 import { isNativeAndroid } from '../../lib/nativeAndroid'
@@ -60,7 +61,7 @@ export function AboutPanel() {
           <Button kind="ghost" onClick={() => dismissUpdate(latest.version)}>暂不提醒</Button>
         )}
       </Row>
-      {latest.body && <pre className="release-notes">{latest.body}</pre>}
+      {latest.body && <ReleaseNotes body={latest.body} />}
       <UpdateInstallControls
         release={latest}
         state={updateInstallState}

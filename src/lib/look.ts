@@ -47,9 +47,9 @@ const systemDark = () => matchMedia('(prefers-color-scheme: dark)')
 export function resolveSkin(skin: Skin): Exclude<Skin, 'auto'> { return skin === 'auto' ? (systemDark().matches ? 'night' : 'paper') : skin }
 
 const SKIN_BASE: Record<Exclude<Skin, 'auto'>, { bg: string; ink: string; sf: string }> = {
-  paper: { bg: '#faf7f2', ink: '#221f1c', sf: '#ffffff' },
+  paper: { bg: '#f6f1e8', ink: '#221f1c', sf: '#fdfbf7' },
   swiss: { bg: '#ffffff', ink: '#000000', sf: '#ffffff' },
-  night: { bg: '#181715', ink: '#f2eee7', sf: '#1f1e1b' }
+  night: { bg: '#151412', ink: '#f3efe8', sf: '#1d1b18' }
 }
 const HEX6 = /^#[0-9a-f]{6}$/i
 const parseHex = (hex: string): [number, number, number] => [parseInt(hex.slice(1, 3), 16), parseInt(hex.slice(3, 5), 16), parseInt(hex.slice(5, 7), 16)]

@@ -283,3 +283,54 @@ test('应用内下载支持中途取消且干净回到可重试状态', async ({
   expect(cancelCount).toBeGreaterThanOrEqual(1)
   expect(problems).toEqual([])
 })
+
+test('版本升级后首次进入首页自动弹出可读更新说明（无裸露 Markdown），关闭后与无更新时均不误弹', async ({ page }) => {
+  const mdBody = [
+    '## ✨ 本次更新亮点',
+    '- **首页体验升级**：界面更有纸本层次感，输入区一目了然',
+    '- 修复 `登录中` 与 `同步中` 偶发卡住的问题 (#99)',
+    '> 升级后本机账目和图片会自动保留。',
+    '**Full Changelog**: https://github.com/arrry-07/rishi-ledger/compare/v0.2.7...v0.2.8'
+  ].join('\n')
+  const payload = makeReleasePayload(PKG_VERSION, mdBody)
+  const { problems } = await setupUpdateRoutes(page, payload)
+  await page.route(`https://api.github.com/repos/arrry-07/rishi-ledger/releases/tags/v${PKG_VERSION}`, (route) =>
+    route.fulfill({ status: 200, json: payload })
+  )
+
+  // 模拟用户从上一版本 0.0.1 升级到当前版本
+  await page.addInitScript(() => {
+    if (!sessionStorage.getItem('__seeded_old_ver__')) {
+      sessionStorage.setItem('__seeded_old_ver__', '1')
+      localStorage.setItem('rishi-app-update', JSON.stringify({ lastSeenVersion: '0.0.1' }))
+    }
+  })
+
+  await page.goto('/')
+  await expect(page.locator('#cin')).toBeVisible()
+
+  const drawer = page.locator('.upd-whats-new')
+  await expect(drawer).toBeVisible()
+  await expect(page.getByRole('dialog')).toContainText(`已更新至 v${PKG_VERSION}`)
+  await expect(drawer.locator('.rn-h')).toContainText('本次更新亮点')
+  await expect(drawer.locator('.rn-list li')).toHaveCount(2)
+  await expect(drawer.locator('.rn-list strong')).toContainText('首页体验升级')
+  await expect(drawer.locator('.rn-code')).toHaveText(['登录中', '同步中'])
+
+  const renderedText = await drawer.locator('.release-notes').innerText()
+  expect(renderedText).not.toContain('##')
+  expect(renderedText).not.toContain('**')
+  expect(renderedText).not.toContain('`')
+  expect(renderedText).not.toContain('Full Changelog')
+  expect(renderedText).not.toContain('(#99)')
+
+  // 点击「知道了，开始使用」后关闭，刷新与重新进入首页均不再误弹
+  await drawer.getByRole('button', { name: '知道了，开始使用' }).click()
+  await expect(drawer).toHaveCount(0)
+  await page.reload()
+  await expect(page.locator('#cin')).toBeVisible()
+  await page.waitForTimeout(300)
+  await expect(page.locator('.upd-whats-new')).toHaveCount(0)
+  await expect(page.locator('.upd-drawer')).toHaveCount(0)
+  expect(problems).toEqual([])
+})

@@ -106,6 +106,17 @@ export interface StoredUpdateState {
   lastCheckedAt?: number
   dismissedVersion?: string
   pushedMajorVersion?: string
+  /** 上次用户已确认看到的当前应用版本；用于检测「刚完成更新后首次打开首页」的 What's New 提醒。 */
+  lastSeenVersion?: string
+  /** 12 小时节流期内缓存的最近一次 Release 信息，避免重启/刷新后丢失提醒。 */
+  cachedLatest?: ReleaseInfo | null
+  cachedReleasesUrl?: string
+}
+
+export interface PostUpdateNotice {
+  previousVersion: string
+  currentVersion: string
+  release: ReleaseInfo | null
 }
 
 interface GitHubAssetPayload {
@@ -314,8 +325,109 @@ export function shouldAutoCheckUpdate(now = Date.now()): boolean {
   return typeof lastCheckedAt !== 'number' || now - lastCheckedAt >= AUTO_CHECK_INTERVAL_MS
 }
 
-export function recordUpdateCheck(now = Date.now()): void {
-  writeStoredState({ lastCheckedAt: now })
+export function recordUpdateCheck(now = Date.now(), result?: UpdateCheckResult): void {
+  const patch: Partial<StoredUpdateState> = { lastCheckedAt: now }
+  if (result) {
+    if (result.status === 'update-available' || result.status === 'up-to-date') {
+      patch.cachedLatest = result.latest
+      patch.cachedReleasesUrl = result.releasesUrl
+    } else if (result.status === 'no-release') {
+      patch.cachedLatest = null
+      patch.cachedReleasesUrl = result.releasesUrl
+    }
+  }
+  writeStoredState(patch)
+}
+
+/** 读取冷却期内的缓存检查结果并按当前安装版本重新评估，避免刷新后丢失更新提醒。 */
+export function getCachedUpdateResult(currentVersion: string, currentBuild: string | null = null): UpdateCheckResult | null {
+  const stored = readStoredState()
+  if (!stored.cachedLatest || typeof stored.lastCheckedAt !== 'number') return null
+  const current = normalizeVersion(currentVersion)
+  const latest = stored.cachedLatest
+  const releasesUrl = stored.cachedReleasesUrl || releasesPageUrl()
+  if (!isNewerVersion(latest.version, current)) {
+    return { status: 'up-to-date', currentVersion: current, currentBuild, latest, releasesUrl, checkedAt: stored.lastCheckedAt }
+  }
+  const importance = classifyUpdateImportance(latest.version, current, latest.body)
+  return {
+    status: 'update-available',
+    currentVersion: current,
+    currentBuild,
+    latest,
+    releasesUrl,
+    checkedAt: stored.lastCheckedAt,
+    importance,
+    isMajor: importance === 'major'
+  }
+}
+
+export function getLastSeenAppVersion(): string | null {
+  const value = readStoredState().lastSeenVersion
+  return typeof value === 'string' && value.trim() ? normalizeVersion(value) : null
+}
+
+/** 记录当前版本为已确认版本（首次安装时静默落盘，不误弹；更新提醒关闭后调用，避免重复弹出）。 */
+export function markAppVersionSeen(version: string): void {
+  const normalized = normalizeVersion(version)
+  if (!normalized) return
+  writeStoredState({ lastSeenVersion: normalized })
+}
+
+/**
+ * 检测应用是否刚刚从旧版本升级到当前版本：
+ * - 全新安装（无 lastSeenVersion）：静默写入当前版本，返回 null（不误弹）；
+ * - 版本未变或回退：返回 null（不误弹）；
+ * - 真实升级（currentVersion > lastSeenVersion）：返回待展示的升级信息，并清理旧版节流缓存以便刷新最新说明。
+ */
+export function detectPostUpdateNotice(currentVersion: string): PostUpdateNotice | null {
+  const current = normalizeVersion(currentVersion)
+  if (!current || current === '0.0.0') return null
+  const stored = readStoredState()
+  const prev = typeof stored.lastSeenVersion === 'string' && stored.lastSeenVersion.trim()
+    ? normalizeVersion(stored.lastSeenVersion)
+    : null
+  if (!prev) {
+    writeStoredState({ lastSeenVersion: current })
+    return null
+  }
+  if (!isNewerVersion(current, prev)) {
+    return null
+  }
+  const matchedCached = stored.cachedLatest && compareVersions(stored.cachedLatest.version, current) === 0
+    ? stored.cachedLatest
+    : null
+  return {
+    previousVersion: prev,
+    currentVersion: current,
+    release: matchedCached
+  }
+}
+
+export async function fetchReleaseForVersion(
+  version: string,
+  options: { repo?: string; fetchImpl?: typeof fetch } = {}
+): Promise<ReleaseInfo | null> {
+  const repo = (options.repo ?? DEFAULT_GITHUB_REPO).trim()
+  const normalized = normalizeVersion(version)
+  if (!normalized) return null
+  const fetchFn = options.fetchImpl ?? fetch
+  const controller = typeof AbortController !== 'undefined' ? new AbortController() : null
+  const timer = controller ? globalThis.setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS) : null
+  try {
+    const response = await fetchFn(`https://api.github.com/repos/${repo}/releases/tags/v${encodeURIComponent(normalized)}`, {
+      method: 'GET',
+      headers: { Accept: 'application/vnd.github+json' },
+      cache: 'no-store',
+      signal: controller?.signal
+    })
+    if (!response.ok) return null
+    return parseGitHubRelease(await response.json(), repo)
+  } catch {
+    return null
+  } finally {
+    if (timer !== null) globalThis.clearTimeout(timer)
+  }
 }
 
 export function getDismissedUpdateVersion(): string | null {

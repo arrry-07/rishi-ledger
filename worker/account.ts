@@ -1,6 +1,6 @@
 import type { D1Database } from '@cloudflare/workers-types'
 import { decodeBase64Url, decodeEnvelope, normalizedUsername, sha256Hex } from '../src/domain/sync/accountProtocol'
-import { jsonResponse, parseBearerToken, readBoundedBody } from './http'
+import { jsonResponse, nativeOrigin, parseBearerToken, readBoundedBody } from './http'
 
 interface Account {
   username: string
@@ -64,6 +64,14 @@ export async function handleAccount(request: Request, path: string, db: D1Databa
   }
   const method = path === '/api/account' ? 'GET' : 'POST'
   if (request.method !== method) return jsonResponse(405, { error: 'method_not_allowed' }, { Allow: method })
+  if (method === 'POST') {
+    const origin = request.headers.get('Origin')
+    if (origin !== null && origin !== new URL(request.url).origin && origin !== nativeOrigin(request)) {
+      return fail(403, 'forbidden')
+    }
+    const contentType = request.headers.get('Content-Type')?.trim().toLowerCase()
+    if (!contentType?.startsWith('application/json')) return fail(415, 'unsupported_media_type')
+  }
   const token = parseBearerToken(request.headers.get('Authorization'))
   if (path !== '/api/account/login' && !token) return fail(401, 'unauthorized')
   if (method === 'GET') {

@@ -1,11 +1,23 @@
 /* 记一笔的输入框、确认清单、查账结果、账目和记事行：今日页、抽屉和回顾共用 */
-.say { background: var(--sf-hi); border: 1px solid var(--edge); border-radius: var(--r-say); box-shadow: var(--float); padding: 14px var(--card-px, 20px) 10px; transition: border-color var(--t-out), box-shadow var(--t-in); }
-.say:has(textarea:focus, input:focus, select:focus) { border-color: var(--ac); box-shadow: var(--float), 0 0 0 2px rgba(var(--ac-rgb), .09); }
-.api-strip { display: flex; align-items: center; gap: 8px; padding: 0 2px 8px; margin-bottom: 6px; border-bottom: 1px solid var(--ln); }
-.api-strip > span:first-child { font-size: var(--t-xs); white-space: nowrap; flex: none; }
-.api-strip .ai-sel-wrap { flex: 1 1 auto; min-width: 0; max-width: 100%; }
-.api-strip .ai-sel { height: 34px; font-size: var(--t-sm); background: transparent; border-color: var(--ln); color: var(--mu); padding: 0 32px 0 10px; }
-.api-strip .ai-sel:focus { border-color: var(--ac); background: var(--sf); color: var(--ink); }
+/* 唯一主写区：高光宣纸表层 + 顶部朱印细眉，把视觉第一焦点还给书写 */
+.say { position: relative; background: var(--sf-hi); border: 1px solid var(--edge); border-radius: var(--r-say); box-shadow: var(--float); padding: 18px var(--card-px, 20px) 12px; transition: border-color var(--t-out), box-shadow var(--t-in); overflow: visible; }
+.say::before { content: ''; position: absolute; left: 20px; right: 20px; top: -1px; height: 2px; border-radius: 99px; background: linear-gradient(90deg, transparent 0%, rgba(var(--ac-rgb), .36) 16%, rgba(var(--ac-rgb), .36) 84%, transparent 100%); pointer-events: none; transition: opacity var(--t-out), left var(--t-in) var(--ease), right var(--t-in) var(--ease); }
+.say:has(textarea:focus, input:focus, select:focus) { border-color: var(--ac); box-shadow: var(--float), 0 0 0 3px rgba(var(--ac-rgb), .08); }
+.say:has(textarea:focus, input:focus, select:focus)::before { left: 16px; right: 16px; background: linear-gradient(90deg, transparent 0%, var(--ac) 12%, var(--ac) 88%, transparent 100%); }
+[data-look='swiss'] .say { border-color: var(--ink); box-shadow: none; }
+[data-look='swiss'] .say::before { left: 0; right: 0; height: 2px; border-radius: 0; background: var(--ink); }
+.say.bare::before { display: none; }
+/* 极克制微状态胶囊：移至输入纸面下方，箭头紧贴文案不悬浮 */
+.api-strip { display: flex; align-items: center; gap: 6px; padding: 6px 2px 2px; margin-top: 4px; border-top: 1px dashed var(--ln); }
+.api-strip > span:first-child { font-size: var(--t-xs); white-space: nowrap; flex: none; color: var(--mu); opacity: .78; }
+.api-strip .ai-sel-wrap, .api-strip .sel-wrap { flex: 0 1 auto; width: auto; min-width: 0; max-width: calc(100% - 34px); }
+.api-strip .sel-wrap .sel-face, .api-strip .ai-sel { width: auto; max-width: 100%; justify-content: flex-start; gap: 6px; min-height: 28px; height: 28px; font-size: var(--t-xs); background: transparent; border-color: transparent; color: var(--mu); padding: 0 8px 0 6px; border-radius: 99px; }
+.api-strip .sel-wrap .sel-face-text { flex: 0 1 auto; }
+@media (hover: hover) {
+  .api-strip .sel-wrap:hover .sel-face { background: var(--sf2); border-color: var(--ln); color: var(--ink); }
+}
+.api-strip .sel-wrap[data-open='true'] .sel-face { background: var(--wash); border-color: rgba(var(--ac-rgb), .26); color: var(--deep); box-shadow: none; }
+[data-look='swiss'] .api-strip .sel-wrap .sel-face { border-radius: var(--r-ctl); }
 [data-look='swiss'] .say:has(textarea:focus, input:focus, select:focus) { box-shadow: none; }
 .say.bare { border: 0; box-shadow: none; background: none; padding: 0; }
 .say.bare:focus-within { box-shadow: none; }
@@ -284,8 +296,9 @@
 .fimp-foot-btns { display: flex; flex-wrap: wrap; gap: 10px 8px; margin-left: auto; }
 .fimp-bar-sum { margin: 0; }
 @media (max-width: 600px) {
-  .api-strip { padding: 0 0 4px; margin-bottom: 4px; }
-  .api-strip .ai-sel { min-height: 44px; height: 44px; font-size: var(--t-sm); padding: 0 30px 0 10px; }
+  .api-strip { padding: 4px 0 0; margin-top: 2px; }
+  .api-strip .sel-wrap { flex: 1 1 auto; }
+  .api-strip .sel-wrap .sel-face, .api-strip .ai-sel { min-height: 44px; height: 44px; font-size: var(--t-sm); padding: 0 8px 0 6px; }
   .fimp-api-bar .ai-sel { min-height: 44px; height: 44px; font-size: max(16px, var(--t-md)); padding: 0 34px 0 10px; }
   @supports (-webkit-touch-callout: none) {
     .api-strip .ai-sel { font-size: max(16px, var(--t-md)); }

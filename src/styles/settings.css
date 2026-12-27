@@ -60,10 +60,25 @@
 .det .aside { font-size: var(--t-md); color: var(--mu); padding: 0 4px; }
 .det .msg { margin: 0 0 12px; }
 .det .msg.bad { color: var(--bad); }
-.release-notes { margin: 4px 0 12px; padding: 12px 14px; border-radius: var(--r-ctl); background: var(--sf2); font: var(--t-md)/1.6 var(--body); color: var(--ink); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 280px; overflow: auto; }
+.release-notes { margin: 4px 0 12px; padding: 14px 16px; border-radius: var(--r-ctl); background: var(--sf2); border: 1px solid var(--ln); font: var(--t-md)/1.68 var(--body); color: var(--ink); overflow-wrap: anywhere; max-height: 300px; overflow: auto; display: grid; gap: 8px; }
+.release-notes.rn-empty { color: var(--mu); }
+.rn-h { font-family: var(--disp); font-weight: 600; color: var(--ink); margin: 4px 0 0; line-height: 1.4; }
+.rn-h:first-child { margin-top: 0; }
+.rn-h1, .rn-h2 { font-size: var(--t-name); }
+.rn-h3 { font-size: var(--t-md); color: var(--deep); }
+.rn-p { margin: 0; color: var(--ink); }
+.rn-list { margin: 0; padding: 0; display: grid; gap: 6px; }
+.rn-list li { position: relative; padding-left: 16px; }
+.rn-list:not(.is-ordered) li::before { content: ''; position: absolute; left: 3px; top: .68em; width: 5px; height: 5px; border-radius: 50%; background: var(--ac); }
+[data-look='swiss'] .rn-list:not(.is-ordered) li::before { border-radius: 0; background: var(--ink); }
+.rn-list.is-ordered { list-style: decimal; padding-left: 20px; }
+.rn-list.is-ordered li { padding-left: 2px; }
+.rn-quote { margin: 2px 0; padding: 8px 12px; border: 1px solid var(--ln); background: var(--sf); border-radius: var(--r-ctl); color: var(--mu); font-size: var(--t-sm); }
+.rn-code { display: inline-block; padding: 0 5px; border-radius: min(5px, var(--r-ctl)); background: var(--sf); border: 1px solid var(--ln); font: 500 var(--t-sm)/1.45 ui-monospace, Consolas, monospace; color: var(--deep); }
 .upd-drawer { display: grid; gap: 12px; }
 .upd-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
 .upd-badge { display: inline-flex; align-items: center; padding: 2px 9px; border-radius: 99px; background: var(--wash); color: var(--deep); font-size: var(--t-xs); font-weight: 600; }
+.upd-badge.upd-badge-done { background: rgba(31, 106, 67, .12); color: var(--in); }
 .upd-box { display: grid; gap: 8px; }
 .upd-actions { padding: 8px 0 4px; border-top: 0; }
 .upd-progress { display: grid; gap: 6px; padding: 10px 12px; border-radius: var(--r-ctl); background: var(--sf2); border: 1px solid var(--ln); }

@@ -8,7 +8,7 @@ import { Lightbox } from './components/photos'
 import { JournalEditor, TxEditor } from './components/records'
 import { ShibaoCompanion } from './components/ShibaoCompanion'
 import { Toast } from './components/toast'
-import { UpdateDrawer } from './components/UpdateDrawer'
+import { PostUpdateDrawer, UpdateDrawer } from './components/UpdateDrawer'
 import { closeTopLayer, hasLayer, layerHistoryPending, navigate, Seg, setLayerLocked } from './components/ui'
 import { invalidateLocalDrafts } from './components/useLocalDraft'
 import { repository, snapshotEpoch, undoStack, type UndoAction } from './db/repository'
@@ -29,7 +29,7 @@ import { CommandPalette } from './features/shell/CommandPalette'
 import { LockScreen } from './features/shell/LockScreen'
 import { TodayPage } from './features/today/TodayPage'
 import { budgetFigures } from './features/today/figures'
-import { BUILD_APP_VERSION, cancelNativeUpdateDownload, canUseInAppNativeInstaller, checkForAppUpdate, dismissUpdateVersion, downloadAndInstallUpdate, getDismissedUpdateVersion, getInstalledAppVersion, installDownloadedApk, markMajorUpdatePushed, openInstallPermissionSettings, recordUpdateCheck, shouldAutoCheckUpdate, shouldPushMajorUpdateOnHome, type ReleaseInfo, type UpdateCheckResult } from './lib/appUpdate'
+import { BUILD_APP_VERSION, cancelNativeUpdateDownload, canUseInAppNativeInstaller, checkForAppUpdate, detectPostUpdateNotice, dismissUpdateVersion, downloadAndInstallUpdate, fetchReleaseForVersion, getCachedUpdateResult, getDismissedUpdateVersion, getInstalledAppVersion, installDownloadedApk, markAppVersionSeen, markMajorUpdatePushed, openInstallPermissionSettings, recordUpdateCheck, shouldAutoCheckUpdate, shouldPushMajorUpdateOnHome, type PostUpdateNotice, type ReleaseInfo, type UpdateCheckResult } from './lib/appUpdate'
 import { AutoBookkeeping } from './lib/autoBookkeepingNative'
 import { backupAlert } from './lib/backup'
 import { addDays, shiftMonth, todayISO } from './lib/date'
@@ -112,6 +112,7 @@ export default function App() {
   const [appVersion, setAppVersion] = useState(BUILD_APP_VERSION)
   const [appBuild, setAppBuild] = useState<string | null>(null)
   const [appUpdate, setAppUpdate] = useState<UpdateCheckResult | null>(null)
+  const [postUpdateNotice, setPostUpdateNotice] = useState<PostUpdateNotice | null>(null)
   const [checkingUpdate, setCheckingUpdate] = useState(false)
   const [dismissedUpdateVersion, setDismissedUpdateVersion] = useState<string | null>(() => getDismissedUpdateVersion())
   const [updateInstallState, setUpdateInstallState] = useState<InAppUpdateState>(INITIAL_UPDATE_INSTALL_STATE)
@@ -592,7 +593,7 @@ export default function App() {
     try {
       const result = await checkForAppUpdate({ currentVersion: appVersion, currentBuild: appBuild })
       setAppUpdate(result)
-      recordUpdateCheck(result.checkedAt)
+      recordUpdateCheck(result.checkedAt, result)
       if (!silent) {
         if (result.status === 'update-available') toast(result.isMajor ? `发现重大更新 v${result.latest.version}` : `发现新版本 v${result.latest.version}`)
         else if (result.status === 'up-to-date') toast(`当前已是最新版本（v${result.currentVersion}）`)
@@ -748,8 +749,22 @@ export default function App() {
       if (!alive) return
       setAppVersion(version)
       setAppBuild(build)
+      const upgraded = detectPostUpdateNotice(version)
+      if (upgraded) {
+        setPostUpdateNotice(upgraded)
+        if (!upgraded.release) {
+          void fetchReleaseForVersion(version).then((rel) => {
+            if (!alive || !rel) return
+            setPostUpdateNotice((cur) => cur && cur.currentVersion === version ? { ...cur, release: rel } : cur)
+          })
+        }
+      }
+      const cached = getCachedUpdateResult(version, build)
+      if (cached && cached.status === 'update-available') {
+        setAppUpdate(cached)
+      }
       const isLocalWeb = !canUseInAppNativeInstaller() && (location.hostname === 'localhost' || location.hostname === '127.0.0.1')
-      if (isLocalWeb || !shouldAutoCheckUpdate()) return
+      if (isLocalWeb || (!upgraded && !shouldAutoCheckUpdate())) return
       timer = window.setTimeout(() => {
         if (!alive || checkingUpdateRef.current) return
         checkingUpdateRef.current = true
@@ -758,7 +773,10 @@ export default function App() {
           if (!alive) return
           if (result.status === 'update-available' || result.status === 'up-to-date') {
             setAppUpdate(result)
-            recordUpdateCheck(result.checkedAt)
+            recordUpdateCheck(result.checkedAt, result)
+            if (result.status === 'up-to-date' && result.latest.version === version) {
+              setPostUpdateNotice((cur) => cur && cur.currentVersion === version && !cur.release ? { ...cur, release: result.latest } : cur)
+            }
           }
         }).finally(() => {
           checkingUpdateRef.current = false
@@ -770,12 +788,19 @@ export default function App() {
   }, [])
 
   useEffect(() => {
-    if (locked !== false || route !== 'today') return
+    if (locked !== false || route !== 'today' || !postUpdateNotice) return
+    setLayers((current) => current.some((item) => item.kind === 'post-update')
+      ? current
+      : [...current, { kind: 'post-update', notice: postUpdateNotice }])
+  }, [locked, route, postUpdateNotice])
+
+  useEffect(() => {
+    if (locked !== false || route !== 'today' || postUpdateNotice) return
     if (!shouldPushMajorUpdateOnHome(appUpdate, dismissedUpdateVersion)) return
     if (appUpdate?.status !== 'update-available') return
     markMajorUpdatePushed(appUpdate.latest.version)
     openUpdateDrawer({ pushed: true })
-  }, [locked, route, appUpdate, dismissedUpdateVersion, openUpdateDrawer])
+  }, [locked, route, postUpdateNotice, appUpdate, dismissedUpdateVersion, openUpdateDrawer])
 
   const ix = useMemo(() => snapshot && buildIndex(snapshot), [snapshot])
   const shibaoSnapshot = useMemo<ShibaoSnapshot>(() => {
@@ -868,6 +893,11 @@ export default function App() {
         if (layer.kind === 'tx') return <TxEditor key={index} record={layer.record} onClose={close} />
         if (layer.kind === 'journal') return <JournalEditor key={index} record={layer.record} onClose={close} />
         if (layer.kind === 'update') return <UpdateDrawer key={index} pushed={layer.pushed} onClose={close} />
+        if (layer.kind === 'post-update') return <PostUpdateDrawer key={index} notice={postUpdateNotice ?? layer.notice} onClose={() => {
+          markAppVersionSeen(layer.notice.currentVersion)
+          setPostUpdateNotice(null)
+          close()
+        }} />
         return <Lightbox key={index} ids={layer.ids} index={layer.index} onClose={close} />
       })}
       {palette && <CommandPalette undo={() => {

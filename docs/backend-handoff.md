@@ -2,6 +2,15 @@
 
 同步码和[账号登录](#最简登录客户端交接)均已上线，入口在「设置 → 账号和同步」。现有生产库已建 `accounts`，无需重复执行迁移。未完成的实测见[长期规划](ROADMAP.md#32-做了但没有实测)。
 
+## 2026-12-27 跨厂商后端安全整改、登录/同步卡死根治、更新提醒与宣纸印记 UI 重构（本地待发布）
+
+- **跨厂商独立审查与后端/同步整改（Kimi K3.1 Pro + MiniMax M4 独立双审 → DeepSeek V4.1 Flash 隔离工作树实施）**：
+  - **P0-1 防跨站登录锁号 DoS（`worker/account.ts`）**：所有 `POST /api/account/*` 强制 `Content-Type: application/json`（否则 415 `unsupported_media_type`），带 `Origin` 时仅放行同源与原生白名单 `nativeOrigin()`（否则 403 `forbidden`），彻底阻断跨站 `no-cors` `text/plain` POST 锁死用户名。
+  - **P1-1 根治「登录中 / 同步中」永久卡死（`cloudSync.ts` / `account.ts` / `worker/http.ts`）**：`fetchLedger()` 超时覆及响应头 + 全正文流读取并在超时时取消 reader；`account.ts` `response.text()` 增加独立 `Promise.race` 截止保护且取消 `POST /login` 502/503/504 自动重试（免重复累计 `failed_count`）；`whenReady()` 不再被启动期网络同步阻塞；`runInit()`/`doSync()`/`connectAccount()` 全分支收敛退出 `'syncing'` 且保留有效 `enabled: true`；`worker/http.ts` `readBoundedBody` 增加 30s 硬超时返回 `408 request_timeout`。
+  - **P1-2 / P1-4 / P2 整改**：`deleteCloudAndDisconnect()` 发送 `If-Match: "<revision>"` 防静默覆盖他机更新；`worker/index.ts` 对失败 `X-Setup-Code` 增加按 `CF-Connecting-IP` 10 分钟 10 次内存滑动窗口限流（429 `rate_limited` + `Retry-After`）；`doSync()` PUT 强制要求合法响应 `ETag` 不再伪报已同步；`runWithRerun()` 增加连跑合并微退避；`repository.ts:updateCloudConnection()` 保护 `lastSyncedAt` 单调递增；`sync-panel.tsx` 修正退出清本机文案与同步码合并说明。
+- **更新提醒与可读更新说明（`appUpdate.ts` / `releaseNotes.ts` / `ReleaseNotes.tsx` / `UpdateDrawer.tsx` / `App.tsx`）**：新增 `lastSeenVersion` 升级检测与首页 `PostUpdateDrawer`（「已更新至 vX.Y.Z」What's New，全新安装与无更新均不误弹）、12h 冷却期内缓存结果水合恢复，以及无 XSS 纯 React Markdown 解析渲染器 `<ReleaseNotes>`（彻底消除 `<pre>` 裸露 `##`/`**`/`` ` ``/`Full Changelog`）。
+- **「宣纸印记 · Modern Editorial Folio」交互与 UI 重构（`looks.css` / `base.css` / `today.css` / `entry.css` / `pages.css` / `settings.css` / `composer.tsx` / `TodayPage.tsx` / `InsightsPage.tsx`）**：参考 Piggo / Actual Budget / vaul / sonner / cmdk 等 MIT 开源交互范式，建立宣纸三层阶差、把主写区第一眼还给输入（接口选择收束为底部紧贴文案微胶囊）、重塑手账报头与无重影轻盈边栏、去月历双层套娃并加朱印今日圆章、补齐今日快捷示例芯片与七天/洞察温暖空态。
+
 ## 2026-12-27 登录同步加固与三主题工艺升级（PR #45，v0.2.7–v0.2.8）
 
 - **已合入 `master`（PR #45 合并 `45a694e` → `v0.2.7` `bf93752` → 历史 P0/P1 逐项复核补丁 `e9d497c` → `v0.2.8`）并发布正式签名 Android APK 与 Cloudflare Workers 生产部署**：
