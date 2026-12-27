@@ -119,7 +119,7 @@
 .annual-tbl { width: 100%; border-collapse: collapse; font-size: var(--t-sm); font-variant-numeric: tabular-nums; }
 .annual-tbl th, .annual-tbl td { padding: 9px 10px; text-align: right; border-top: 1px solid var(--ln); white-space: nowrap; }
 .annual-tbl thead th { border-top: 0; background: var(--sf2); color: var(--mu); font-weight: 500; }
-.annual-tbl th:first-child, .annual-tbl td:first-child { position: sticky; left: 0; z-index: 1; text-align: left; background: var(--sf); }
+.annual-tbl th:first-child, .annual-tbl td:first-child { position: sticky; left: 0; z-index: 1; text-align: left; background: var(--sf); border-right: 1px solid var(--ln); box-shadow: inset -1px 0 0 var(--ln); }
 .annual-tbl thead th:first-child { background: var(--sf2); z-index: 2; }
 .annual-tbl tr.peak td { background: var(--wash); font-weight: 500; }
 .annual-tbl tr.peak td:first-child { background: var(--wash); }
