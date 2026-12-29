@@ -34,5 +34,10 @@ android/.gradle/
 android/build/
 android/app/build/
 android/local.properties
+android-native/.gradle/
+android-native/build/
+android-native/**/build/
+android-native/local.properties
+release-dist/
 *.apk
 *.aab

@@ -10,14 +10,51 @@ on:
 permissions:
   contents: read
 
-# 同一分支又推了新提交，就停掉旧的那次
 concurrency:
   group: ci-${{ github.event_name }}-${{ github.head_ref || github.ref }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/master' }}
 
 jobs:
-  check:
-    name: 类型检查、单元测试、构建
+  changes:
+    name: 检测双轨变更范围
+    runs-on: ubuntu-24.04
+    outputs:
+      web: ${{ steps.filter.outputs.web }}
+      android_native: ${{ steps.filter.outputs.android_native }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+      - id: filter
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            echo "web=true" >> "$GITHUB_OUTPUT"
+            echo "android_native=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          BASE="${{ github.event.pull_request.base.sha || github.event.before }}"
+          if [ -z "$BASE" ] || [ "$BASE" = "0000000000000000000000000000000000000000" ] || ! git cat-file -e "$BASE^{commit}" 2>/dev/null; then
+            echo "web=true" >> "$GITHUB_OUTPUT"
+            echo "android_native=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          CHANGED="$(git diff --name-only "$BASE" HEAD)"
+          echo "$CHANGED"
+          if echo "$CHANGED" | grep -Eq '^(src/|worker/|migrations/|tests/|e2e/|contracts/|package\.json|package-lock\.json|vite\.|tsconfig|playwright\.config)'; then
+            echo "web=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "web=false" >> "$GITHUB_OUTPUT"
+          fi
+          if echo "$CHANGED" | grep -Eq '^(android-native/|contracts/|scripts/native-release-meta\.mjs|\.github/workflows/(ci|release)\.yml)'; then
+            echo "android_native=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "android_native=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  web-check:
+    name: 轨道1 · Web 伴侣与 Worker（类型/单测/契约/构建）
+    needs: changes
+    if: needs.changes.outputs.web == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -31,8 +68,10 @@ jobs:
       - run: npm test
       - run: npm run build
 
-  e2e:
-    name: 浏览器回归
+  web-e2e:
+    name: 轨道1 · Web 伴侣浏览器回归
+    needs: changes
+    if: needs.changes.outputs.web == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -43,7 +82,6 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run build
-      # 用镜像自带的 Chrome，不下载浏览器；大模型由用例里的模拟接口代替
       - run: npm run test:e2e
       - uses: actions/upload-artifact@v7
         if: failure()
@@ -51,3 +89,24 @@ jobs:
           name: playwright-report
           path: playwright-report/
           retention-days: 7
+
+  android-native-check:
+    name: 轨道2 · Android 原生（黄金契约/单测/Lint/Next 构建）
+    needs: changes
+    if: needs.changes.outputs.android_native == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-home-cache-cleanup: true
+      - name: 校验黄金契约、Kotlin 单测、Lint 与 Next Debug 构建
+        working-directory: android-native
+        run: |
+          chmod +x gradlew
+          ./gradlew :core:model:test :core:crypto-sync:test :core:parser:test :core:native-sys:testDebugUnitTest :feature:quickadd:testDebugUnitTest testNextDebugUnitTest :app:lintNextDebug :app:assembleNextDebug --console=plain

@@ -1,0 +1,196 @@
+{
+  "version": 1,
+  "wechat": {
+    "csv": "﻿微信支付账单\n交易时间,交易类型,交易对方,商品,收/支,金额(元),当前状态,交易单号\n2026-12-20 08:20:00,商户消费,早餐店,豆浆包子,支出,6.50,支付成功,wx-order-001\n2026-12-20 09:20:00,商户消费,已关闭商户,测试,支出,9.00,交易关闭,wx-order-002\n2026-12-20 10:00:00,提现,,零钱提现,收入,100.00,成功,wx-order-003\n2026-12-20 11:00:00,退款,早餐店,退款,收入,6.50,退款成功,wx-order-001",
+    "rows": [
+      {
+        "id": "import-a01b8de9b475f43e",
+        "platform": "wechat",
+        "date": "2026-12-20",
+        "time": "08:20",
+        "type": "expense",
+        "amountCents": 650,
+        "category": "餐饮",
+        "account": "微信",
+        "note": "豆浆包子 · 早餐店",
+        "counterparty": "早餐店",
+        "status": "支付成功",
+        "fingerprint": "a01b8de9b475f43e7ce640727ff4dc94f282dd15db9c484b0743438e9e0af5f5",
+        "legacyFingerprint": "a01b8de9b475f43e7ce640727ff4dc94f282dd15db9c484b0743438e9e0af5f5",
+        "legacyType": "expense",
+        "legacyMatchesTime": false,
+        "source": "csv_wechat"
+      },
+      {
+        "id": "import-16c7956351d2e011",
+        "platform": "wechat",
+        "date": "2026-12-20",
+        "time": "10:00",
+        "type": "transfer",
+        "amountCents": 10000,
+        "category": "内部转账",
+        "account": "微信",
+        "targetAccount": "银行卡",
+        "note": "零钱提现",
+        "counterparty": "",
+        "status": "成功",
+        "fingerprint": "16c7956351d2e011996ba7c93dc0ecda3391ac5505fd1dfd3a451fd912115fbf",
+        "legacyFingerprint": "16c7956351d2e011996ba7c93dc0ecda3391ac5505fd1dfd3a451fd912115fbf",
+        "legacyType": "transfer",
+        "legacyMatchesTime": false,
+        "source": "csv_wechat"
+      },
+      {
+        "id": "import-4a5c72b6792693b7",
+        "platform": "wechat",
+        "date": "2026-12-20",
+        "time": "11:00",
+        "type": "income",
+        "amountCents": 650,
+        "category": "其他收入",
+        "account": "微信",
+        "note": "退款 · 早餐店",
+        "counterparty": "早餐店",
+        "status": "退款成功",
+        "fingerprint": "4a5c72b6792693b76f8d8bc33ce361724e26f9f2726b844b49b475acd49c4e6f",
+        "legacyFingerprint": "a01b8de9b475f43e7ce640727ff4dc94f282dd15db9c484b0743438e9e0af5f5",
+        "legacyType": "income",
+        "legacyMatchesTime": true,
+        "source": "csv_wechat"
+      }
+    ]
+  },
+  "alipay": {
+    "csv": "支付宝交易明细\n交易时间,交易分类,交易对方,对方账号,商品说明,收/支,金额,交易状态,交易订单号,商户订单号\n2026-12-20 10:00:00,余额宝转出,余额宝,,,支出,100.00,交易成功,ali-tx-001,m-001\n2026-12-20 12:30:05,餐饮美食,咖啡店,,,支出,24.50,交易成功,ali-tx-002,m-002\n2026-12-20 18:00:00,退款,咖啡店,,,收入,10.00,退款成功,ali-tx-003,m-002",
+    "rows": [
+      {
+        "id": "import-775c3bf61f311073",
+        "platform": "alipay",
+        "date": "2026-12-20",
+        "time": "10:00",
+        "type": "transfer",
+        "amountCents": 10000,
+        "category": "内部转账",
+        "account": "支付宝",
+        "note": "余额宝",
+        "counterparty": "余额宝",
+        "status": "交易成功",
+        "fingerprint": "775c3bf61f311073aaac35cd92efa77d7590e16d875d3b144238058f72879a37",
+        "legacyFingerprint": "775c3bf61f311073aaac35cd92efa77d7590e16d875d3b144238058f72879a37",
+        "legacyType": "transfer",
+        "legacyMatchesTime": false,
+        "source": "csv_alipay"
+      },
+      {
+        "id": "import-03dd3588044f1925",
+        "platform": "alipay",
+        "date": "2026-12-20",
+        "time": "12:30",
+        "type": "expense",
+        "amountCents": 2450,
+        "category": "餐饮",
+        "account": "支付宝",
+        "note": "咖啡店",
+        "counterparty": "咖啡店",
+        "status": "交易成功",
+        "fingerprint": "03dd3588044f19251a35846d6f193805e7184e0e3922ecf4946557cf101acdb0",
+        "legacyFingerprint": "03dd3588044f19251a35846d6f193805e7184e0e3922ecf4946557cf101acdb0",
+        "legacyType": "expense",
+        "legacyMatchesTime": false,
+        "source": "csv_alipay"
+      },
+      {
+        "id": "import-c921522dd271f4c1",
+        "platform": "alipay",
+        "date": "2026-12-20",
+        "time": "18:00",
+        "type": "income",
+        "amountCents": 1000,
+        "category": "其他收入",
+        "account": "支付宝",
+        "note": "咖啡店",
+        "counterparty": "咖啡店",
+        "status": "退款成功",
+        "fingerprint": "c921522dd271f4c13f381778fa05db0adcf1e20a86f5799071032725781db6ae",
+        "legacyFingerprint": "ff2e275ec04f9a0fc976999f59c51a819a081b29526155e957ddc69e373cc166",
+        "legacyType": "income",
+        "legacyMatchesTime": true,
+        "source": "csv_alipay"
+      }
+    ]
+  },
+  "recurring": {
+    "rules": [
+      {
+        "id": "rec-monthly-clamp",
+        "title": "房租",
+        "type": "expense",
+        "amountCents": 120000,
+        "categoryId": "cat-housing",
+        "accountId": "account-bank",
+        "cadence": "monthly",
+        "dayOfPeriod": 31,
+        "autoPost": true,
+        "enabled": true,
+        "startDate": "2026-01-31",
+        "lastTriggeredDate": "2026-01-31",
+        "updatedAt": 1735000000000,
+        "deletedAt": null
+      },
+      {
+        "id": "rec-weekly",
+        "title": "每周会员",
+        "type": "expense",
+        "amountCents": 1500,
+        "categoryId": "cat-fun",
+        "accountId": "account-wechat",
+        "cadence": "weekly",
+        "dayOfPeriod": 7,
+        "autoPost": false,
+        "enabled": true,
+        "startDate": "2026-12-01",
+        "lastTriggeredDate": "2026-12-13",
+        "updatedAt": 1735000000000,
+        "deletedAt": null
+      }
+    ],
+    "feb28Plan": {
+      "post": [
+        {
+          "ruleId": "rec-monthly-clamp",
+          "dates": [
+            "2026-02-28"
+          ]
+        }
+      ],
+      "ask": []
+    },
+    "dec20Plan": {
+      "post": [
+        {
+          "ruleId": "rec-monthly-clamp",
+          "dates": [
+            "2026-02-28",
+            "2026-03-31",
+            "2026-04-30",
+            "2026-05-31",
+            "2026-06-30",
+            "2026-07-31",
+            "2026-08-31",
+            "2026-09-30",
+            "2026-10-31",
+            "2026-11-30"
+          ]
+        }
+      ],
+      "ask": [
+        {
+          "ruleId": "rec-weekly",
+          "dates": [
+            "2026-12-20"
+          ]
+        }
+      ]
+    }
+  }
+}

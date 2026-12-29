@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <!-- 最小权限原则：严禁暴露 external-path path="." -->
+    <cache-path name="apk_updates" path="updates/" />
+    <files-path name="share_exports" path="exports/" />
+</paths>

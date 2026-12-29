@@ -1,4 +1,4 @@
-name: Release Android APK
+name: Release Android Native APK
 
 on:
   push:
@@ -7,11 +7,11 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: '发布标签（留空则使用 v + package.json 版本号，例如 v0.2.0）'
+        description: '发布标签（留空则读取 android-native/version.properties，如 v1.0.0-next.1 或 v1.0.0）'
         required: false
         type: string
       prerelease:
-        description: '标记为预发布版本（Pre-release）'
+        description: '强制标记为预发布（Pre-release）'
         required: false
         default: false
         type: boolean
@@ -24,15 +24,15 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  release-android:
-    name: 构建签名 APK 并发布 GitHub Release
+  release-android-native:
+    name: 构建签名 Android 原生 APK 并发布 GitHub Release
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 30
     steps:
       - name: 检出代码
         uses: actions/checkout@v7
 
-      - name: 配置 Node
+      - name: 配置 Node（仅用于解析发布元数据与契约核验）
         uses: actions/setup-node@v7
         with:
           node-version-file: .nvmrc
@@ -49,15 +49,15 @@ jobs:
         with:
           gradle-home-cache-cleanup: true
 
-      - name: 校验版本号与发布标签
+      - name: 校验独立版本号与发布标签
         id: meta
         env:
           INPUT_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || (startsWith(github.ref, 'refs/tags/') && github.ref_name || '') }}
         run: |
           if [ -n "$INPUT_TAG" ]; then
-            node scripts/release-meta.mjs --tag "$INPUT_TAG" --github-output "$GITHUB_OUTPUT"
+            node scripts/native-release-meta.mjs --tag "$INPUT_TAG" --github-output "$GITHUB_OUTPUT"
           else
-            node scripts/release-meta.mjs --github-output "$GITHUB_OUTPUT"
+            node scripts/native-release-meta.mjs --github-output "$GITHUB_OUTPUT"
           fi
 
       - name: 校验签名 Secrets 已配置
@@ -72,21 +72,6 @@ jobs:
             exit 1
           fi
 
-      - name: 安装依赖并运行门禁检查
-        run: |
-          npm ci
-          npm run typecheck
-          npm test
-
-      - name: 构建前端并同步 Android 工程
-        env:
-          VITE_API_ORIGIN: ${{ vars.VITE_API_ORIGIN || 'https://rishi-ledger.hjbc59897.workers.dev' }}
-          VITE_GITHUB_REPO: ${{ github.repository }}
-          VITE_APP_VERSION: ${{ steps.meta.outputs.version }}
-        run: |
-          npm run build
-          npx cap sync android
-
       - name: 还原 Release 签名密钥
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
@@ -94,11 +79,12 @@ jobs:
           printf '%s' "$ANDROID_KEYSTORE_BASE64" | tr -d '\r\n' | base64 -d > "${RUNNER_TEMP}/rishi-release.jks"
           chmod 600 "${RUNNER_TEMP}/rishi-release.jks"
 
-      - name: 构建已签名 Release APK
-        working-directory: android
+      - name: 运行黄金契约单测、Lint 并构建已签名 Release APK
+        working-directory: android-native
         env:
           RISHI_VERSION_NAME: ${{ steps.meta.outputs.version }}
           RISHI_VERSION_CODE: ${{ steps.meta.outputs.version_code }}
+          RISHI_API_ORIGIN: ${{ vars.RISHI_API_ORIGIN || vars.VITE_API_ORIGIN || 'https://rishi-ledger.hjbc59897.workers.dev' }}
           RISHI_REQUIRE_RELEASE_SIGNING: 'true'
           ANDROID_KEYSTORE_PATH: ${{ runner.temp }}/rishi-release.jks
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
@@ -106,19 +92,19 @@ jobs:
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           chmod +x gradlew
-          ./gradlew assembleRelease
+          ./gradlew :core:model:test :core:crypto-sync:test :core:parser:test :core:native-sys:testDebugUnitTest :feature:quickadd:testDebugUnitTest ${{ steps.meta.outputs.gradle_test_task }} ${{ steps.meta.outputs.gradle_lint_task }} ${{ steps.meta.outputs.gradle_task }} --console=plain
 
       - name: 清理临时签名文件
         if: always()
         run: rm -f "${RUNNER_TEMP}/rishi-release.jks"
 
-      - name: 校验 APK 签名并生成校验和
+      - name: 校验 APK 签名并生成 SHA256SUMS.txt
         id: package
         env:
+          SRC_APK: ${{ steps.meta.outputs.apk_rel_path }}
           APK_FILENAME: ${{ steps.meta.outputs.apk_filename }}
         run: |
           mkdir -p release-dist
-          SRC_APK="android/app/build/outputs/apk/release/app-release.apk"
           if [ ! -f "$SRC_APK" ]; then
             echo "::error::未找到 Release APK 产物：$SRC_APK"
             exit 1
@@ -135,7 +121,7 @@ jobs:
       - name: 上传构建产物备份
         uses: actions/upload-artifact@v7
         with:
-          name: rishi-android-${{ steps.meta.outputs.tag }}
+          name: rishi-android-native-${{ steps.meta.outputs.tag }}
           path: release-dist/
           retention-days: 14
 
@@ -143,22 +129,24 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ steps.meta.outputs.tag }}
-          RELEASE_VERSION: ${{ steps.meta.outputs.version }}
+          APP_ID: ${{ steps.meta.outputs.application_id }}
+          VERSION_CODE: ${{ steps.meta.outputs.version_code }}
           APK_FILENAME: ${{ steps.meta.outputs.apk_filename }}
           IS_PRERELEASE: ${{ (github.event_name == 'workflow_dispatch' && inputs.prerelease) || steps.meta.outputs.prerelease == 'true' }}
         run: |
           CHECKSUM="$(cat release-dist/SHA256SUMS.txt)"
           NOTES_FILE="${RUNNER_TEMP}/release-notes.md"
           cat > "$NOTES_FILE" <<EOF
-          ## 日拾 ${RELEASE_TAG}
+          ## 日拾 Android 原生版 ${RELEASE_TAG}
 
           ### Android 安装包
           - 文件：\`${APK_FILENAME}\`
+          - 包名：\`${APP_ID}\` · \`versionCode=${VERSION_CODE}\`
           - SHA-256：
             \`\`\`text
             ${CHECKSUM}
             \`\`\`
-          - 升级说明：已使用正式发布密钥签名，旧版覆盖安装可保留本机账本与设置。
+          - 升级说明：已使用正式发布密钥签名；\`dev.rishi.ledger\` 支持覆盖旧版保留数据，\`dev.rishi.ledger.next\` 可与旧版同机共存验收。
           EOF
 
           EXTRA_FLAGS=""

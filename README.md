@@ -1,136 +1,80 @@
-# 日拾
+# 日拾（Rishi Ledger）
 
 [![CI](https://github.com/arrry-07/rishi-ledger/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/arrry-07/rishi-ledger/actions/workflows/ci.yml)
 
 把日子记下来，也把花费想明白。
 
-日拾是一个本地优先的记账和日记网站。随手写一段话，比如「午餐 26 元，用微信付，和同学聊到很开心」，它会拆成一笔账和一条记事，你确认后才入账。数据默认存在你的浏览器里，不用账号也能用；想让几台设备保持一致，可以在「设置 → 账号和同步」注册账号，开启端到端加密云同步（Cloudflare Workers + D1，账本只存密文）。
+日拾是一个**本地优先、端到端加密**的个人记账与日记应用。当前项目已确立以 **Android 原生旗舰应用（Kotlin + Jetpack Compose + Room SQLite）** 为核心主线，同时保留既有 **电脑端 Web 伴侣版（React + Vite + Dexie）** 与 **Cloudflare Workers + D1 零知识加密同步后端**，双端共用同一套 `RSH1`/`RSV1`/`RSA1` 加密同步协议与云端密文账本。
 
-> 早期版本，主要为一个人在电脑和手机浏览器上使用而做。重要数据请定期导出备份。
+> **2026-12-28 架构升级说明**：原 Capacitor WebView 打包路线（`v0.2.x`）已停止功能迭代并冻结；移动端全面转向 `android-native/` 原生重写（详见 [路线图](docs/ROADMAP.md)、[工程蓝图](docs/ARCHITECTURE.md) 与 [项目现状](docs/PROJECT_STATE.md)）。
 
-## 功能
+## 产品形态与三端分工
 
-**一段话记账**
-- 只用本地规则时边写边列，看着没错点一次「记下」就入账；用大模型时点了才发出去，列出来再确认一次。
-- 识别过程中可以取消，或先用本地规则的结果继续核对。
-- 一句多笔、口语金额（八块五、一百二、1.5 万）、昨天 / 上周五 / 12 月 18 日、收入支出和账户间转账
-- 拿不准的金额标「请核对」，不会悄悄入账
-- 直接用话查账：「本月餐饮花了多少」「平均每天花多少」
-- 也可以逐项填（支出、收入、账户间转账）、语音输入、附照片
-- 附上订单、小票或支付截图，点「读取图片」让大模型读出账目，对照原图核对后才入账（智谱的免费图片模型就能读，要先填 Key）
+| 端 / 模块 | 定位与状态 | 技术栈 | 分发与托管 |
+| --- | --- | --- | --- |
+| **Android 原生 App**（`android-native/`，**v1.0.0 全量落地就绪**） | **核心主力端**（追求 120Hz 原生旗舰手感、3 秒极速记账、桌面小组件、通知自动记账与系统分享读图；暂不管 iOS） | Kotlin 2.2、Jetpack Compose、Room (SQLite) + FTS5/FTS4、Coil 3、OkHttp、Jetpack Glance、Biometric | GitHub Release 签名 APK（零费用），支持应用内强制 SHA-256 校验更新；双包变体 `dev.rishi.ledger.next` / `dev.rishi.ledger` 已就绪 |
+| **电脑端 Web 伴侣版**（`src/`，当前 `v0.2.10`） | **电脑浏览器伴侣（冻结大改）**，仅做协议兼容与必要安全维护，不与移动端重复造轮子 | React 19、TypeScript、Vite、Dexie (IndexedDB)、Tailwind CSS v4 | Cloudflare Workers Static Assets 免费托管（与后端同域） |
+| **零知识加密云后端**（`worker/`、`migrations/`） | **双端共用唯一后端（100% 复用）**，服务器仅存不透明密文，零冷启动 | Cloudflare Workers + D1 (SQLite) | Cloudflare 免费版（`¥0`）；未来可选绑自有域名实现手机免代理国内直连 |
 
-**回看**
-- 今日：当天收支、记事、心情、七天支出和预算
-- 月历：花得越多蓝色越深，收入有绿点，可以补记过去的日子
-- 洞察：月度总额含整月，日均和分类统计截至今天，与上月同期比较，分类和渠道占比、收支趋势、周报、月报与年度报告（可导出 Markdown 和 PNG 海报）
-- 攒钱：写下想买的东西和价钱，算出还差多少、每天存多少、照最近的速度哪天能买；今日页提醒今天该存的钱
-- 回顾：按时间线串起记事、值得的花费和照片，支持搜索、标签与高级筛选（日期、金额、分类、账户、排序）
+## 核心设计理念与能力边界
 
-**管理**
-- 账户：改名、改类型、按实际余额校准（不生成流水），停用后可恢复
-- 分类和预算：支出、收入分类可新增（自选图标和颜色）、删除和恢复，支出分类可设预算
-- 固定收支：可新增和修改，到期提醒或自动入账，漏掉的日子会补问或补记
-- 账目和记事互相关联：账目里选当天的记事，记事里勾选当天的账目
-- 导入常见账单与文档（`.xlsx` / `.xls` / `.csv` / `.tsv` / 未加密 `.zip`、`.pdf` / `.docx` / `.txt` / `.md` / `.json` 及图片；离线/无 Key 也支持 8 家银行与 3 个平台模板及多日文本降级），写入前可在审核台改分类、去重，整批可撤销
-- 多 API 配置下拉切换（记账栏、导入抽屉与设置页共用），并支持 Android 消费通知自动记账（默认关闭，仅监听白名单包并进待确认队列）
-- 命令面板可撤销上一步记录操作。载入演示、清空或合并整本账后，只能通过当次提示条撤销。设置里的「最近删除」能找回 30 天内删除的账目和记事，包括本机保留的图片。超过 30 天只隐藏，保留同步需要的删除标记。
-- ZIP / JSON 备份、CSV 导出，通过同步文件夹或二维码搬到另一台设备
-- 可选端到端加密云同步（Cloudflare Workers + D1）：用户名和密码登录，忘了密码用恢复码重设；也可以只用同步码。密钥在本地派生，照片只留本机；API Key 默认只留本机，可在设置中单独开启独立加密的云端保险箱同步（仍不进备份和二维码）
-- PIN 隐私锁（更换和关闭要先输现在的 PIN），三套外观（纸本、瑞士、夜读），可安装到桌面或手机主屏
+- **视觉美学（克制东方纸韵 · 彻底升级版）**：仅保留**宣纸浅色 + 暖炭深色（跟随系统自动切换）**，砍掉「瑞士」第 3 主题与「拾宝」像素桌宠；采用精炼圆头线性/双色图标、柔和淡底分类圆标、等宽对齐数字（`tnum, lnum`）与整数重/小数轻双权金额排版。详见 [界面规范](docs/DESIGN_SPEC.md)。
+- **3 秒记账闭环与智能输入**：
+  - 底部 `4+1` 极简架构（`今日 · 账本 · [+记一笔] · 洞察 · 我的`）；
+  - 短按 `+` 直达自带四则运算的数字键盘 + 高频分类速记 Sheet，2.5 秒完成一笔；
+  - 支持一段话自然语言记账/查账（本地规则兜底 + 智谱免费模型 / 自定义 OpenAI 兼容 API）、拍照/系统分享截图 AI 读图、Android 11 应用消费通知自动记账与桌面小组件一键速记。
+- **隐私与零知识同步**：
+  - 数据默认全留本机，不登录也能完整使用；
+  - 开启账号同步后，密码慢速派生（PBKDF2 600k）与账本加密（HKDF-SHA-256 + AES-256-GCM + raw deflate）100% 在端侧完成，云端 D1 只保存密文与加密后的同步码信封（`RSA1`/`RSH1`）；
+  - 照片、草稿与本机解锁锁只留本机；API Key 默认仅留本机，可选开启独立加密保险箱（`RSV1`）同步；
+  - 导出的 ZIP/JSON 备份不加密，请自行妥善保管。
 
-## 本地运行
+## 仓库目录导览
 
-需要 [Node.js](https://nodejs.org/) 22 或更新版本。
+| 路径 | 职责与当前状态 |
+| --- | --- |
+| `android-native/` | **（已落地 v1.0.0 · Stage 2 设计融合重构完成）** Android 原生独立 Gradle 14 模块工程（含原创 [`DESIGN.md`](android-native/DESIGN.md)、`app`、`core/*`、`feature/*`、`widget`，独立版本真源 `version.properties`） |
+| `contracts/golden/` | **（已建立并验通）** 跨端 JSON 黄金测试集（加密向量、合并冲突、NLP 语料、账单与固定收支），保障 TS 与 Kotlin 字节级互操作 |
+| `scripts/native-release-meta.mjs` | Android 原生发版标签与 `version.properties` 校验脚本（附 Vitest 回归） |
+| `worker/`、`migrations/` | Cloudflare Workers 后端与 D1 迁移（`/api/account/*`、`/api/ledger`、`/api/ai/chat`） |
+| `src/`、`tests/`、`e2e/` | 冻结态电脑端 Web 伴侣源码与测试（54 文件 / 1,339+ 单测，339+ E2E） |
+| `android/` | 冻结态旧 Capacitor 8 Android 壳（保留至 Phase 3 正式版切换 `dev.rishi.ledger` 后统一移除） |
+| `docs/` | 权威设计、架构、路线图、协议、部署与活体项目状态文档 |
+| `AGENTS.md`、`GEMINI.md` | 项目协作红线与「重大更新收尾必同步全部相关文档」强门禁 |
+
+## 权威文档索引
+
+- **当前状态**：[项目活体状态（PROJECT_STATE）](docs/PROJECT_STATE.md)
+- **路线与验收**：[Android 原生重写路线图与成本清单（ROADMAP）](docs/ROADMAP.md)
+- **视觉与交互**：[日拾界面与体验规范（DESIGN_SPEC）](docs/DESIGN_SPEC.md)
+- **技术架构**：[Android 原生工程蓝图与模块架构（ARCHITECTURE）](docs/ARCHITECTURE.md)
+- **云端与协议**：[云同步后端与协议真源（backend-handoff）](docs/backend-handoff.md) · [账号与 RSA1 登录设计（login-design）](docs/login-design.md)
+- **部署与发版**：[部署、国内直连与 Android Release 发版指南（deploy）](docs/deploy.md)
+- **AI 与解析**：[AI 识别与读图说明（llm-local-api）](docs/llm-local-api.md) · [中文解析器边界与黄金语料（parser-issues）](docs/parser-issues.md)
+
+## 本地运行与开发命令
+
+### 电脑 Web 伴侣版与后端测试（Node.js 22+）
 
 ```bash
 npm install
-npm run dev
+npm run dev         # 启动本地 Web 伴侣（默认 http://127.0.0.1:4173）
+npm run typecheck   # TypeScript 类型检查
+npm test            # 运行 Vitest 单元测试（$env:PARSER_REPORT=1 可看解析通过率）
+npm run build       # 构建静态前端产物至 dist/
+npm run test:e2e    # 运行 Playwright 浏览器回归
 ```
 
-打开终端里显示的地址，默认是 <http://127.0.0.1:4173>。第一次打开是干净的空账本，默认账户和分类已就绪，可以直接开始记账；如果想先体验，可以到「设置 → 重新开始」手动载入演示数据。如果载入过演示数据，开启或接入云同步时，成功后才清理本机演示数据；新增记录和改过金额、备注、图片等内容的演示记录会保留，只改日期的演示记录仍按示例处理。
-
-想用构建后的版本：
+### Android 原生端（需 JDK 21 + Android SDK 36）
 
 ```bash
-npm run build
-npm run preview
+cd android-native
+./gradlew :core:model:test :core:crypto-sync:test :core:parser:test :core:native-sys:testDebugUnitTest :app:testNextDebugUnitTest :app:lintProdRelease
+./gradlew :app:assembleNextDebug     # 构建双包共存调试版（dev.rishi.ledger.next）
+./gradlew :app:assembleNextRelease   # 构建 Next 预发 Release 包（R8 压缩 ~4.25 MB；配置签名环境变量后自动签名）
+./gradlew :app:assembleProdRelease   # 构建正式 Prod Release 包（dev.rishi.ledger）
 ```
-
-数据按网址分开存。换端口或换浏览器打开会是另一份账本，用备份搬过去。
-
-想放到网上用手机打开，见 [免费部署教程](docs/deploy.md)。已支持账号登录和多设备端到端加密云同步，架构与现状见 [云同步文档](docs/backend-handoff.md)。
-
-接下来打算做什么，见 [长期规划](docs/ROADMAP.md)。
-
-## 识别方式
-
-默认用**智谱**的免费模型：文字用 `glm-4.7-flash`，读图用 `glm-4.6v-flash`，能处理「AA 了 120 我出一半」这类要理解意思的话。没填 Key 就一直用本地规则，不联网、不发任何请求；接口出问题时也总会退回本地规则。以前保存过设置的设备维持原来的选择，要手动切一次。
-
-### 默认：智谱
-
-1. 到 [智谱开放平台](https://bigmodel.cn/usercenter/proj-mgmt/apikeys) 申请一个 API Key。
-2. 设置 → 识别方式，选「智谱」，粘贴 Key，点「测试连接」，通了再保存。
-3. 想换模型就改「文字模型」「图片模型」；点「恢复默认模型」只还原模型名，Key 保留。
-
-API Key 默认只存在本机，不进备份和二维码；开启独立的加密 Key 同步开关后才会以独立密文随账号云同步。请求先发到本站自己的转发（`/api/ai/chat`）再转给智谱，转发不保存也不记录内容。原因、限制和出错处理见 [docs/llm-local-api.md](docs/llm-local-api.md)。想不用智谱，在同一处选「本地规则」或下面两种接法。
-
-### 接法一：Magpie 里的 DeepSeek
-
-适合已经在本机运行 Magpie 网关的人。
-
-1. 打开 Magpie，确认网关在运行。
-2. 选「本机接口」→「Magpie DeepSeek」。地址 `http://127.0.0.1:3425/v1` 和模型名已经填好，不用 Key。
-3. 点「测试连接」，通了再保存。
-
-DeepSeek 在云端运行，识别时那段话会经 Magpie 发出去。
-
-### 接法二：本地模型
-
-内容不出这台电脑。日拾不会替你安装工具或下载模型，需要自己先装好。
-
-1. 用 Ollama、LM Studio、llama.cpp 等工具启动一个兼容 OpenAI 接口的服务。
-2. 选「本机接口」→「本地模型」，填地址和模型名。例如 Ollama 默认是 `http://127.0.0.1:11434/v1`，模型名用 `ollama list` 查看。
-3. 点「测试连接」，第一次要等模型载入。
-
-这个预设目前只用模拟接口测过，还没有在真实的本地模型上比较过准确率。
-
-两种接法都要用 `npm run dev` 或 `npm run preview` 打开页面，由它们把请求转给本机接口。线上网站和把 `dist/` 放到静态网站上时用不了「本机接口」。原理、思考强度和实测数据见 [docs/llm-local-api.md](docs/llm-local-api.md)。
-
-## 隐私
-
-- 账本存在浏览器的 IndexedDB 里。清除网站数据会一起删掉，请先备份。
-- 只有用智谱并填了 Key，或者改选了其他接口，文字才会发出去：点「记下」时发那段话；在洞察页润色周报结语时，发这段时间的收支合计和高光标题。没填 Key 就一直用本地规则，什么都不发。
-- 图片只有点「读取图片」时才会发出去，连同输入框里的文字一起发给你选的接口（智谱经本站转发）。只附图、不点按钮就不会发。
-- 今日、补记和编辑时的草稿（包括待挂图片）只保存在本机，今日页会提示其他日期的未入账草稿。逐项填和一段话分别保留未提交内容，编辑时按「取消」丢弃修改，关闭抽屉保留草稿。
-- 草稿和 PIN 不进备份、同步和二维码；API Key 默认只留本机，不进备份和二维码，仅在开启独立的加密 Key 同步开关后以独立密文随账号云同步。清空整本账前，请先保存想保留的草稿。撤销整本清空也不会恢复草稿。
-- **忘记 PIN 时**，锁屏页可选择清空这台设备的本机账本，确认后无法撤销。此操作不会删除云端账本。只存在本机的照片、草稿及未同步内容会丢失，请先确认你有可用的备份或其他副本。
-- 导出的备份文件没有加密，请自己保管好。恢复时 JSON 最大 32 MiB，带照片的 ZIP 最大 256 MiB。
-
-## 开发
-
-```bash
-npm test            # 单元测试
-npm run typecheck
-npm run build
-npm run test:e2e    # 浏览器回归，先 build，用电脑上已装的 Chrome
-```
-
-每次推送和 PR，GitHub Actions 会把这四项都跑一遍（[ci.yml](.github/workflows/ci.yml)），Node 版本取自 `.nvmrc`。不需要密钥，大模型由测试里的模拟接口代替（智谱的转发地址也在测试里被拦截），测试不会访问外网。
-
-`PARSER_REPORT=1 npm test` 会另外打印解析器的通过率。PowerShell 里先执行 `$env:PARSER_REPORT=1`。
-
-| 位置 | 内容 |
-| --- | --- |
-| `src/domain/nlp/` | 一段话解析、查账、大模型适配 |
-| `src/domain/`、`src/db/` | 导入、同步、报告和数据层 |
-| `src/features/` | 今日、月历、洞察、回顾、攒钱、设置六个页面 |
-| `src/components/`、`src/styles/` | 共用组件和三套主题 |
-| `vite.local-api.ts` | 本机接口转发 |
-| `e2e/` | 浏览器回归 |
-| `tests/parserCorpus.ts` | 解析器的测试句和期望结果 |
-
-技术栈：React 19、TypeScript、Vite、Dexie、Tailwind CSS。更多背景见 [解析器问题与修复记录](docs/parser-issues.md) 和 [界面规范](docs/DESIGN_SPEC.md)。
 
 ## 许可证
 
-[MIT](LICENSE)。界面用到的字体通过 npm 安装，各自遵循自己的许可证。
+[MIT](LICENSE)。

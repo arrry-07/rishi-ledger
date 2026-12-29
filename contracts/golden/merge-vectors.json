@@ -1,0 +1,479 @@
+{
+  "version": 1,
+  "cases": [
+    {
+      "name": "transactions-lww-tombstone-tie",
+      "local": {
+        "accounts": [],
+        "categories": [],
+        "transactions": [
+          {
+            "id": "tx-lww",
+            "date": "2026-12-20",
+            "time": "09:00",
+            "type": "expense",
+            "amountCents": 1000,
+            "categoryId": "cat-food",
+            "accountId": "account-wechat",
+            "note": "旧备注",
+            "tags": [],
+            "worthy": false,
+            "source": "manual",
+            "updatedAt": 1000,
+            "deletedAt": null
+          },
+          {
+            "id": "tx-tombstone-tie",
+            "date": "2026-12-20",
+            "time": "10:00",
+            "type": "expense",
+            "amountCents": 2000,
+            "categoryId": "cat-food",
+            "accountId": "account-wechat",
+            "note": "存活版",
+            "tags": [],
+            "worthy": false,
+            "source": "manual",
+            "updatedAt": 2000,
+            "deletedAt": null
+          },
+          {
+            "id": "tx-zero-deleted",
+            "date": "2026-12-20",
+            "time": "11:00",
+            "type": "expense",
+            "amountCents": 3000,
+            "categoryId": "cat-food",
+            "accountId": "account-wechat",
+            "note": "deletedAt零视为存活",
+            "tags": [],
+            "worthy": false,
+            "source": "manual",
+            "updatedAt": 3000,
+            "deletedAt": 0
+          },
+          {
+            "id": "tx-content-tie",
+            "date": "2026-12-20",
+            "time": "12:00",
+            "type": "expense",
+            "amountCents": 4000,
+            "categoryId": "cat-food",
+            "accountId": "account-wechat",
+            "note": "A备注",
+            "tags": [],
+            "worthy": false,
+            "source": "manual",
+            "updatedAt": 4000,
+            "deletedAt": null
+          }
+        ],
+        "journalEntries": [],
+        "assets": [],
+        "recurringRules": [],
+        "savingsGoals": [],
+        "meta": []
+      },
+      "remote": {
+        "accounts": [],
+        "categories": [],
+        "transactions": [
+          {
+            "id": "tx-lww",
+            "date": "2026-12-20",
+            "time": "09:00",
+            "type": "expense",
+            "amountCents": 1000,
+            "categoryId": "cat-food",
+            "accountId": "account-wechat",
+            "note": "新备注",
+            "tags": [],
+            "worthy": false,
+            "source": "manual",
+            "updatedAt": 1500,
+            "deletedAt": null
+          },
+          {
+            "id": "tx-tombstone-tie",
+            "date": "2026-12-20",
+            "time": "10:00",
+            "type": "expense",
+            "amountCents": 2000,
+            "categoryId": "cat-food",
+            "accountId": "account-wechat",
+            "note": "存活版",
+            "tags": [],
+            "worthy": false,
+            "source": "manual",
+            "updatedAt": 2000,
+            "deletedAt": 2000
+          },
+          {
+            "id": "tx-zero-deleted",
+            "date": "2026-12-20",
+            "time": "11:00",
+            "type": "expense",
+            "amountCents": 3000,
+            "categoryId": "cat-food",
+            "accountId": "account-wechat",
+            "note": "deletedAt零视为存活",
+            "tags": [],
+            "worthy": false,
+            "source": "manual",
+            "updatedAt": 3000,
+            "deletedAt": 3000
+          },
+          {
+            "id": "tx-content-tie",
+            "date": "2026-12-20",
+            "time": "12:00",
+            "type": "expense",
+            "amountCents": 4000,
+            "categoryId": "cat-food",
+            "accountId": "account-wechat",
+            "note": "Z备注",
+            "tags": [],
+            "worthy": false,
+            "source": "manual",
+            "updatedAt": 4000,
+            "deletedAt": null
+          }
+        ],
+        "journalEntries": [],
+        "assets": [],
+        "recurringRules": [],
+        "savingsGoals": [],
+        "meta": []
+      },
+      "expected": {
+        "accounts": [],
+        "categories": [],
+        "transactions": [
+          {
+            "id": "tx-lww",
+            "date": "2026-12-20",
+            "time": "09:00",
+            "type": "expense",
+            "amountCents": 1000,
+            "categoryId": "cat-food",
+            "accountId": "account-wechat",
+            "note": "新备注",
+            "tags": [],
+            "worthy": false,
+            "source": "manual",
+            "updatedAt": 1500,
+            "deletedAt": null
+          },
+          {
+            "id": "tx-tombstone-tie",
+            "date": "2026-12-20",
+            "time": "10:00",
+            "type": "expense",
+            "amountCents": 2000,
+            "categoryId": "cat-food",
+            "accountId": "account-wechat",
+            "note": "存活版",
+            "tags": [],
+            "worthy": false,
+            "source": "manual",
+            "updatedAt": 2000,
+            "deletedAt": 2000
+          },
+          {
+            "id": "tx-zero-deleted",
+            "date": "2026-12-20",
+            "time": "11:00",
+            "type": "expense",
+            "amountCents": 3000,
+            "categoryId": "cat-food",
+            "accountId": "account-wechat",
+            "note": "deletedAt零视为存活",
+            "tags": [],
+            "worthy": false,
+            "source": "manual",
+            "updatedAt": 3000,
+            "deletedAt": 3000
+          },
+          {
+            "id": "tx-content-tie",
+            "date": "2026-12-20",
+            "time": "12:00",
+            "type": "expense",
+            "amountCents": 4000,
+            "categoryId": "cat-food",
+            "accountId": "account-wechat",
+            "note": "Z备注",
+            "tags": [],
+            "worthy": false,
+            "source": "manual",
+            "updatedAt": 4000,
+            "deletedAt": null
+          }
+        ],
+        "journalEntries": [],
+        "assets": [],
+        "recurringRules": [],
+        "savingsGoals": [],
+        "meta": []
+      }
+    },
+    {
+      "name": "savings-goal-base-cents-and-deposits",
+      "local": {
+        "accounts": [],
+        "categories": [],
+        "transactions": [],
+        "journalEntries": [],
+        "assets": [],
+        "recurringRules": [],
+        "savingsGoals": [
+          {
+            "id": "goal-base",
+            "name": "旅行基金",
+            "targetCents": 500000,
+            "currentCents": 170000,
+            "deadline": "2027-05-01",
+            "deposits": [
+              {
+                "id": "d1",
+                "date": "2026-12-01",
+                "amountCents": 50000,
+                "note": "第一笔",
+                "updatedAt": 1000,
+                "deletedAt": null
+              },
+              {
+                "id": "d2",
+                "date": "2026-12-05",
+                "amountCents": 20000,
+                "note": "本地新增",
+                "updatedAt": 2000,
+                "deletedAt": null
+              }
+            ],
+            "updatedAt": 1000,
+            "deletedAt": null
+          }
+        ],
+        "meta": []
+      },
+      "remote": {
+        "accounts": [],
+        "categories": [],
+        "transactions": [],
+        "journalEntries": [],
+        "assets": [],
+        "recurringRules": [],
+        "savingsGoals": [
+          {
+            "id": "goal-base",
+            "name": "旅行基金",
+            "targetCents": 500000,
+            "currentCents": 180000,
+            "deadline": "2027-05-01",
+            "deposits": [
+              {
+                "id": "d1",
+                "date": "2026-12-01",
+                "amountCents": 50000,
+                "note": "第一笔",
+                "updatedAt": 1000,
+                "deletedAt": null
+              },
+              {
+                "id": "d3",
+                "date": "2026-12-06",
+                "amountCents": 30000,
+                "note": "远端新增",
+                "updatedAt": 2500,
+                "deletedAt": null
+              }
+            ],
+            "updatedAt": 1500,
+            "deletedAt": null
+          }
+        ],
+        "meta": []
+      },
+      "expected": {
+        "accounts": [],
+        "categories": [],
+        "transactions": [],
+        "journalEntries": [],
+        "assets": [],
+        "recurringRules": [],
+        "savingsGoals": [
+          {
+            "id": "goal-base",
+            "name": "旅行基金",
+            "targetCents": 500000,
+            "currentCents": 200000,
+            "deadline": "2027-05-01",
+            "deposits": [
+              {
+                "id": "d1",
+                "date": "2026-12-01",
+                "amountCents": 50000,
+                "note": "第一笔",
+                "updatedAt": 1000,
+                "deletedAt": null
+              },
+              {
+                "id": "d2",
+                "date": "2026-12-05",
+                "amountCents": 20000,
+                "note": "本地新增",
+                "updatedAt": 2000,
+                "deletedAt": null
+              },
+              {
+                "id": "d3",
+                "date": "2026-12-06",
+                "amountCents": 30000,
+                "note": "远端新增",
+                "updatedAt": 2500,
+                "deletedAt": null
+              }
+            ],
+            "updatedAt": 1500,
+            "deletedAt": null
+          }
+        ],
+        "meta": []
+      }
+    },
+    {
+      "name": "meta-tie-and-transparent-prefs",
+      "local": {
+        "accounts": [],
+        "categories": [],
+        "transactions": [],
+        "journalEntries": [],
+        "assets": [],
+        "recurringRules": [],
+        "savingsGoals": [],
+        "meta": [
+          {
+            "key": "pref:syncOptions",
+            "value": {
+              "syncApiKeys": true
+            },
+            "updatedAt": 5000
+          },
+          {
+            "key": "secret:aiKeys",
+            "value": {
+              "v": 1,
+              "cipher": "RSV1_FAKE_CIPHER"
+            },
+            "updatedAt": 6000
+          },
+          {
+            "key": "pref:look",
+            "value": {
+              "skin": "paper",
+              "accent": 0,
+              "rs": 1,
+              "fs": 1,
+              "gap": 1,
+              "slim": false
+            },
+            "updatedAt": 1000
+          }
+        ]
+      },
+      "remote": {
+        "accounts": [],
+        "categories": [],
+        "transactions": [],
+        "journalEntries": [],
+        "assets": [],
+        "recurringRules": [],
+        "savingsGoals": [],
+        "meta": [
+          {
+            "key": "pref:syncOptions",
+            "value": {
+              "syncApiKeys": false
+            },
+            "updatedAt": 5000
+          },
+          {
+            "key": "secret:aiKeys",
+            "value": {
+              "v": 1,
+              "cleared": true
+            },
+            "updatedAt": 6000
+          },
+          {
+            "key": "pref:look",
+            "value": {
+              "skin": "swiss",
+              "accent": 2,
+              "rs": 0.9,
+              "fs": 1.05,
+              "gap": 1.1,
+              "slim": true
+            },
+            "updatedAt": 2000
+          },
+          {
+            "key": "pref:shibao",
+            "value": {
+              "visible": true,
+              "quiet": true
+            },
+            "updatedAt": 2500
+          }
+        ]
+      },
+      "expected": {
+        "accounts": [],
+        "categories": [],
+        "transactions": [],
+        "journalEntries": [],
+        "assets": [],
+        "recurringRules": [],
+        "savingsGoals": [],
+        "meta": [
+          {
+            "key": "pref:syncOptions",
+            "updatedAt": 5000,
+            "value": {
+              "syncApiKeys": false
+            }
+          },
+          {
+            "key": "secret:aiKeys",
+            "updatedAt": 6000,
+            "value": {
+              "v": 1,
+              "cleared": true
+            }
+          },
+          {
+            "key": "pref:look",
+            "updatedAt": 2000,
+            "value": {
+              "skin": "swiss",
+              "accent": 2,
+              "rs": 0.9,
+              "fs": 1.05,
+              "gap": 1.1,
+              "slim": true
+            }
+          },
+          {
+            "key": "pref:shibao",
+            "updatedAt": 2500,
+            "value": {
+              "visible": true,
+              "quiet": true
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

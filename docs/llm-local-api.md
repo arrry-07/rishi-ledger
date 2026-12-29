@@ -1,14 +1,19 @@
-# 识别方式：智谱（默认）、本机接口、自己的 Key
+# AI 识别与读图方式说明（双端通用与 Web 专属边界）
+
+> **更新日期**：2026-12-28  
+> **双端边界说明**：
+> - **Android 原生端（`android-native/`）**：无浏览器 CORS 限制，支持 **智谱（默认，OkHttp 直接 HTTPS 请求 `https://open.bigmodel.cn/api/paas/v4/chat/completions`；注意不得请求本站 `/api/ai/chat`，该转发器强校验浏览器同源 `Origin`，原生无 `Origin` 请求会返 `403`）**、**本地规则（零联网兜底）** 与 **自定义 OpenAI 兼容多 API 配置（HTTPS 直连）**（API Key 使用 AndroidKeyStore 加密存储，支持可选 `RSV1` 云保险箱同步）；**不做**「本机接口（Vite 代理 Magpie/Ollama）」。
+> - **电脑 Web 伴侣端（`src/`，冻结）**：保留以下全部 5 种配置（含经同源 `/api/ai/chat` 规避 CORS 与本地 `npm run dev` / `preview` 的 Vite 本机代理）。
 
 设置 → 识别方式有这些选项，本地规则始终兜底：
 
-| 选项 | 走哪里 | Key |
-| --- | --- | --- |
-| 智谱（默认） | 页面 → 本站同源 `/api/ai/chat` → 智谱免费模型；没填 Key 就用本地规则 | 必填，存在这台设备的浏览器里 |
-| 本地规则 | 不联网 | 不用 |
-| 本机接口 · Magpie DeepSeek | 页面 → Vite 转发 → Magpie → 云端 DeepSeek | 可以不填 |
-| 本机接口 · 本地模型 | 页面 → Vite 转发 → 这台电脑上的模型，内容不出电脑 | 可以不填 |
-| 自己的 Key | 测试和文字识别经同源 `/api/ai/chat` 转发（仅 HTTPS、防内网 SSRF）；读图仍由浏览器直连 | 必填 |
+| 选项 | 适用端 | 走哪里 | Key |
+| --- | --- | --- | --- |
+| 智谱（默认） | Android 原生 + Web 伴侣 | Android OkHttp HTTPS 直连智谱；Web 经同源 `/api/ai/chat` 规避 CORS；没填 Key 自动用本地规则 | 必填，仅存本机（可按需开 `RSV1` 加密云同步） |
+| 本地规则 | Android 原生 + Web 伴侣 | 不联网 | 不用 |
+| 自己的 Key（OpenAI 兼容） | Android 原生 + Web 伴侣 | Android OkHttp 仅 HTTPS 直连；Web 文字经 `/api/ai/chat` 转发（防 SSRF）、读图直连 | 必填 |
+| 本机接口 · Magpie DeepSeek | 仅电脑 Web 伴侣（本机 dev/preview） | 页面 → Vite 转发 → Magpie → 云端 DeepSeek | 可不填 |
+| 本机接口 · 本地模型（Ollama 等） | 仅电脑 Web 伴侣（本机 dev/preview） | 页面 → Vite 转发 → 电脑本机模型 | 可不填 |
 
 ## 智谱（默认）
 
@@ -17,7 +22,7 @@
 **为什么要转发**：2026-12-21 用 Chrome 和 Edge 实测，智谱的跨域预检不带放行头，浏览器直连会被拦。
 
 - 模型：文字和周报结语用 `glm-4.7-flash`，读图用 `glm-4.6v-flash`，官方文档标为免费（[glm-4.7-flash](https://docs.bigmodel.cn/cn/guide/models/free/glm-4.7-flash)、[glm-4.6v-flash](https://docs.bigmodel.cn/cn/guide/models/free/glm-4.6v-flash)）。设置里可以改模型名，「恢复默认模型」只还原这两个名字。
-- Key：到 [智谱开放平台](https://bigmodel.cn/usercenter/proj-mgmt/apikeys) 申请。只存在这个浏览器的 IndexedDB（`aiConfig.zhipu.apiKey`），不进备份和同步，每台设备各填一次。请求时经自己的转发服务，转发不保存、不记录。Cloudflare 不用配任何新密钥。
+- Key：到 [智谱开放平台](https://bigmodel.cn/usercenter/proj-mgmt/apikeys) 申请。默认只存在本机（Android 原生端受 AndroidKeyStore 保护，Web 伴侣端存于 IndexedDB），不进明文备份与二维码；用户可在设置中按需开启独立加密的 `RSV1` 云端保险箱同步。请求若经本站转发，转发服务不保存、不记录，Cloudflare 无需配任何新密钥。
 - 默认值：没保存过设置的浏览器默认选智谱；没填 Key 时自动用本地规则、不发任何请求。以前保存过设置的设备维持原选择，要手动切一次。
 - 请求参数：关掉思考（`thinking: {type: 'disabled'}`，4.7 默认开思考会很慢）；不带 `response_format`，官方只写了 GLM-5.3 及以上支持，答案靠提示词和后面的逐项校验。
 - 浏览器等文字 30 秒、读图 90 秒。转发到智谱的请求最多等 90 秒，浏览器中止时同时取消上游。收到响应头前超时返回 504，流已开始时中断连接。

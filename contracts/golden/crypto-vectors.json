@@ -1,0 +1,225 @@
+{
+  "version": 1,
+  "syncCode": "DRQbIikwNz5FTFNaYWhvdn2Ei5KZoKeutbzDytHY3-Y",
+  "syncCodeHex": "0d141b222930373e454c535a61686f767d848b9299a0a7aeb5bcc3cad1d8dfe6",
+  "accessToken": "FlSnVX3VPT4y5DdbzlX9WQmmVNC8WX65rfDRnjiZMng",
+  "ledgerIdSha256Hex": "a79b24749e263bc55f71553bc334cfd6b2f3b0f44ec785125ddd9951712bc9ee",
+  "rsv1": {
+    "plaintext": {
+      "keys": {
+        "zhipu": "zp-demo-key-001",
+        "custom_ds": "sk-demo-key-002"
+      },
+      "zhipuApiKey": "zp-demo-key-001"
+    },
+    "cipherBase64Url": "UlNWMbn1wz0frTM_tSggCssqAIEne_SJfFAgfy6t6s7L3qrOQY251C7XLb45-cB4S8uLE9DIqL2DwHcQZbGKnZCdABTSafppHpr3lOQZ_aWz3XLp_3Lu_xoNn1qSCK6DyAjEmlA-YwGVYoTegSNATGyOAUUDQktyRtyMB-9lVPSkmQ"
+  },
+  "rsh1": {
+    "snapshot": {
+      "accounts": [
+        {
+          "id": "account-wechat",
+          "name": "微信",
+          "kind": "wechat",
+          "initialBalanceCents": 42000,
+          "includeInNetWorth": true,
+          "sortOrder": 1,
+          "updatedAt": 1735000000000,
+          "deletedAt": null
+        },
+        {
+          "id": "account-alipay",
+          "name": "支付宝",
+          "kind": "alipay",
+          "initialBalanceCents": 168000,
+          "includeInNetWorth": true,
+          "sortOrder": 2,
+          "updatedAt": 1735000000000,
+          "deletedAt": null
+        }
+      ],
+      "categories": [
+        {
+          "id": "cat-food",
+          "name": "餐饮",
+          "flow": "expense",
+          "icon": "food",
+          "colorToken": "food",
+          "monthlyBudgetCents": 90000,
+          "sortOrder": 1,
+          "updatedAt": 1735000000000,
+          "deletedAt": null
+        },
+        {
+          "id": "cat-income",
+          "name": "工资",
+          "flow": "income",
+          "icon": "income",
+          "colorToken": "learn",
+          "monthlyBudgetCents": null,
+          "sortOrder": 2,
+          "updatedAt": 1735000000000,
+          "deletedAt": null
+        }
+      ],
+      "transactions": [
+        {
+          "id": "tx-1",
+          "date": "2026-12-20",
+          "time": "12:15",
+          "type": "expense",
+          "amountCents": 2650,
+          "categoryId": "cat-food",
+          "accountId": "account-wechat",
+          "note": "午餐盖饭",
+          "tags": [
+            "工作餐"
+          ],
+          "worthy": true,
+          "assetIds": [
+            "asset-1"
+          ],
+          "source": "manual",
+          "updatedAt": 1735000001000,
+          "deletedAt": null
+        },
+        {
+          "id": "tx-legacy-leap",
+          "date": "2025-02-29",
+          "time": "00:00",
+          "type": "expense",
+          "amountCents": 0,
+          "categoryId": "cat-food",
+          "accountId": "account-wechat",
+          "note": "历史边界零元与非法闰日放行",
+          "tags": [],
+          "worthy": false,
+          "assetIds": [],
+          "source": "manual",
+          "updatedAt": 1735000002000,
+          "deletedAt": null
+        }
+      ],
+      "journalEntries": [
+        {
+          "id": "journal-1",
+          "date": "2026-12-20",
+          "title": "冬日晴天",
+          "body": "下午在图书馆读完一章，很安静。",
+          "mood": "充实",
+          "tags": [
+            "成长"
+          ],
+          "assetIds": [],
+          "linkedTxIds": [
+            "tx-1"
+          ],
+          "highlight": true,
+          "updatedAt": 1735000003000,
+          "deletedAt": null
+        }
+      ],
+      "recurringRules": [
+        {
+          "id": "rule-1",
+          "title": "校园网",
+          "type": "expense",
+          "amountCents": 3000,
+          "categoryId": "cat-food",
+          "accountId": "account-wechat",
+          "cadence": "monthly",
+          "dayOfPeriod": 8,
+          "autoPost": false,
+          "enabled": true,
+          "startDate": "2026-12-01",
+          "lastTriggeredDate": null,
+          "updatedAt": 1735000004000,
+          "deletedAt": null
+        }
+      ],
+      "savingsGoals": [
+        {
+          "id": "goal-1",
+          "name": "海边旅行",
+          "targetCents": 300000,
+          "currentCents": 128000,
+          "deadline": "2027-06-01",
+          "linkedAccountId": "account-alipay",
+          "deposits": [
+            {
+              "id": "dep-1",
+              "date": "2026-12-01",
+              "amountCents": 50000,
+              "note": "首笔存入",
+              "updatedAt": 1735000005000,
+              "deletedAt": null
+            }
+          ],
+          "updatedAt": 1735000005000,
+          "deletedAt": null
+        }
+      ],
+      "assets": [],
+      "meta": [
+        {
+          "key": "monthlyBudgetCents",
+          "value": 250000,
+          "updatedAt": 1735000006000
+        },
+        {
+          "key": "pref:look",
+          "updatedAt": 1735000006100,
+          "value": {
+            "skin": "swiss",
+            "accent": 0,
+            "rs": 1,
+            "fs": 1,
+            "gap": 1,
+            "slim": true
+          }
+        },
+        {
+          "key": "pref:shibao",
+          "updatedAt": 1735000006200,
+          "value": {
+            "visible": true,
+            "quiet": false
+          }
+        },
+        {
+          "key": "pref:feedback",
+          "updatedAt": 1735000006300,
+          "value": {
+            "soundEnabled": false,
+            "hapticsEnabled": true
+          }
+        },
+        {
+          "key": "pref:syncOptions",
+          "updatedAt": 1735000006400,
+          "value": {
+            "syncApiKeys": true
+          }
+        },
+        {
+          "key": "secret:aiKeys",
+          "updatedAt": 1735000006500,
+          "value": {
+            "v": 1,
+            "cipher": "UlNWMbn1wz0frTM_tSggCssqAIEne_SJfFAgfy6t6s7L3qrOQY251C7XLb45-cB4S8uLE9DIqL2DwHcQZbGKnZCdABTSafppHpr3lOQZ_aWz3XLp_3Lu_xoNn1qSCK6DyAjEmlA-YwGVYoTegSNATGyOAUUDQktyRtyMB-9lVPSkmQ"
+          }
+        }
+      ]
+    },
+    "cipherBase64": "UlNIMUm2Y/IYptuQ87u234MSml1GiD8IutKT0YEgolXdOFJ9EoGp5PzyT6JQYUDjIUukI+8gmVZtJTPURf9qeuemFOdiGEkRmviuxF8vHnyvVY7inafOLctLxr7eVauNVxUIWfrPa9so5kV58XBTAdD7ONTfIRvbQgh4NszffQzwZzmPfWKJyFaq0855DFdtCVaXD45Mkm0pJr+Qcpr7Esz2eurSdXgffmsLJpT8CzwNEQMAiCpLYPaZe6Ra39d3zmI3c4GgTLvBVHl765fXNI6CpGyz74fGwGHeCKMEXBnh4Y5YxdlJ/3+hr6SrUXyRmdLJSojxhj9HayuPhs0BvcJQRGDIFxPdGLbxXCHABzjfbFDS8gKueDDKKCRHi0YX0OsP4/u7rcn1T2ocrRAZIg+nF6R8BbLCDmqfG/XTWzsq99nRT5eXRc9VYzKDaNaSF3W/nonDJmGrFY408r4qnP9ScueAXCGAeRkgIi4hSF2pJyCFDgSU8g/iDBLdbnbRMLunWHF7AwarSenbpAHPeyvM49tLqvsnFk8Equ7zF8fayStsilBAIlTXNNUCMAokzmEoMwBW9mWeP5BFEK4oH/YCcjVvYPFmBMyD40OAKge2nzHXpUQ/Ov0an4TB+lyIwO/fXnXJ9xoUG3jL3pY+acAZLqa3QkI9WBZfemBiEl7XydfwaHwNmhyrWnUth+7cWYamGyn71oFQSNepoadRy4wRNP+EtvnkCT8aqfV/cn5IDBC42yXy45kyw7J/fJHUxTjMVPM2BCixksuzXikcdbdGms7xamPq5bB7uRzaEuem5QYZNUTb/7+w/EDPzvVqTbmCCv+qZqmyum/xCtNK+SGAIHOqSkNbJAOtmfL/4Thk3gye+A7yhy23hfUjUQE+mgedEja+qas9w9R3ez6NeteXbheMNEfFlS0IC8yGTxtW6BdRh9X/akDn+GpykVG/QM4SPCGHgGbxDVO9t4Y8TziWSD9YySV+1Ag5LYyiscQqEoT9mn2ndwSutSVMyOC0QtiXvX+zRvjs5hLtKH1CFNl3efu/jzghqC5HhxV3N8/2azB2biT9IFkRC0xbSJQ8KIWFMm4KtfzZUz4EGdPHBvxqnc0uma3evmUE3mWzcy49I7toGG7CrlY84u+vNOx6f8BvbSgAfmsL1LiQe+ciCQ3LlaS1hVenc/YcmiHAIzHdQxdlSItzfzCg1qn1Vj9l/Mk3u5e3itLNn9c+0veK9XR2znlJ9LAgJ2F4KyfWI8io/F5JbQvyQBiD1z+TO9cUDzwtnW1a3S18IYB4hE48HL697KQfjM4RTdXTkNxW8Jt5chfePLgOR/hQnAkJChnb5URAQkcXdd332OsuSIBQGMn5/mNPT0p0uBTDlMLnmvXtxa73BGfx3oDXTzhGeYHDVsNLbTOitGtdVrmGCkE5yb1JkTTFycu6KAL3bWMmsnHqORZs33ijvenWGOAgwsfsHH16GRDkTT3sLUcDXgADfBsTIwe93TaXkKfl4+FfHK1ugdndBo33ymiBJEQR56FJ4Pdc+n2HPWsBuu7AJnnzURpmbc8bCSVgQqxluha7nHnPUUCUicDsu8h4NjjRp5Q6CvefXeW/QLq56HxdPiRSMaAFadLWeSKHDV42itrsM7yaBnlY6PGNNXqsC4fjGClldp7L"
+  },
+  "rsa1": {
+    "rawUsername": "  Ｒｉｓｈｉ_User-01  ",
+    "normalizedUsername": "rishi_user-01",
+    "rawPassword": "  Ｒｉｓｈｉ#Pass2026  ",
+    "saltHex": "53f8d54b6bc812ef97b0a9b804297efeaf5f8061292bcf1371f4624d745dc927",
+    "authKey": "4XzJbgalOO0MkEmBg99RcN5V4sk8b_yDG9SIVGWbKqA",
+    "authKeySha256Hex": "100c107d4aed50c2ddc6b31a2703772bc5bde5636c54ca5e722d620a379914ae",
+    "wrappedCode": "UlNBMXBciVmtv_aJe3i1BCZ1X1pQCCtt8Qw5uvTYCQ_rk9SJAjrBigh-o8tWn2_QaNmfidgt6Q3OZ7gjTGcdnA"
+  }
+}

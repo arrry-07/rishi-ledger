@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">日拾</string>
+    <string name="auto_bookkeeping_service_label">日拾支付通知自动记账</string>
+</resources>
