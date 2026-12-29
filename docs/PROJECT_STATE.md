@@ -5,7 +5,7 @@
 
 ## 1. 当前所处阶段与核心结论
 
-- **当前阶段**：**Android 原生 `v1.0.0-next.1`（`versionCode=1000001`，`dev.rishi.ledger.next` 双包共存预发验收版）已完成 Stage 2 深度设计融合重构、原创 `android-native/DESIGN.md`、`MainActivity` 生物识别锁 fail-closed 加固、真 App UI ↔ 本地 Cloudflare Worker 4 步云同步还原闭环、隔离 AVD API 35 17 屏终审、华为 Android 10 真机 3 轮视觉审计与 5,000 条硬件帧率实测、跨语言黄金契约及双轨 CI/Release，正式提交推送并发布 GitHub Pre-release 签名验收包**；正式版 `v1.0.0`（`versionCode=1000099`，`dev.rishi.ledger`）待真机日常使用与体验打磨完成后切换。
+- **当前阶段**：**Android 原生 `v1.0.0-next.2`（`versionCode=1000002`，`dev.rishi.ledger.next` 双包共存预发验收版；`next.1` 标签因 Ubuntu UTC 时区测试差异未建 Release，已顺延由 `next.2` 替代）已完成 Stage 2 深度设计融合重构、原创 `android-native/DESIGN.md`、`MainActivity` 生物识别锁 fail-closed 加固、真 App UI ↔ 本地 Cloudflare Worker 4 步云同步还原闭环、隔离 AVD API 35 17 屏终审、华为 Android 10 真机 3 轮视觉审计与 5,000 条硬件帧率实测、跨语言黄金契约及双轨 CI/Release，正式提交推送并发布 GitHub Pre-release 签名验收包**；正式版 `v1.0.0`（`versionCode=1000099`，`dev.rishi.ledger`）待真机日常使用与体验打磨完成后切换。
 - **已拍板战略决策（2026-12-28）**：
   1. **移动端技术栈**：采用 **路线 B（Android 原生：Kotlin 2.2 + Jetpack Compose + Room SQLite + FTS5/FTS4 自适应全文检索）**，物理隔离建在 `android-native/`（14 模块）；现阶段**彻底不管 iOS**。
   2. **视觉美学**：采用 **方案 A（克制东方纸韵 · 彻底升级版）**——仅保留**宣纸浅色（`#F6F3EC`）+ 暖炭深色（`#121110`）**，**彻底砍掉「瑞士」第 3 主题**与**「拾宝」像素小兽**，全量落地 24dp 1.75dp 圆头线性 `ImageVector` 图标、淡底分类圆标、等宽双权数字与 4+1 信息架构。
@@ -18,7 +18,7 @@
 
 | 端 / 模块 | 当前版本 | 当前状态 | 备注 |
 | --- | --- | --- | --- |
-| **Android 原生 App（`android-native/`）** | `1.0.0-next.1`（`versionCode=1000001`） | **已发布 GitHub Pre-release · 真机日常验收中** | `dev.rishi.ledger.next` 与旧版共存；正式版 `v1.0.0`（`versionCode=1000099`）待真机体验打磨后切换 |
+| **Android 原生 App（`android-native/`）** | `1.0.0-next.2`（`versionCode=1000002`） | **已发布 GitHub Pre-release · 真机日常验收中** | `dev.rishi.ledger.next` 与旧版共存；正式版 `v1.0.0`（`versionCode=1000099`）待真机体验打磨后切换 |
 | **跨语言黄金契约（`contracts/golden/`）** | 4 套 JSON 向量 | **TS ↔ Kotlin 双向 100% 验通** | 覆盖 `RSH1`/`RSV1`/`RSA1`、LWW 合并、200+ NLP 语料 + 33 条通知指纹、CSV/固定收支 |
 | **电脑 Web 伴侣（`src/`）** | `v0.2.10`（`master` `8a9552b`） | **线上稳定 · 冻结大改** | `npm run typecheck && npm test` 54/54 文件 1,339 通过，零回归 |
 | **旧 Capacitor Android 壳（`android/`）** | `v0.2.10` | **冻结保留（过渡期）** | 供同机双包对比；待真机主力切换 `dev.rishi.ledger` 稳定后移除 |

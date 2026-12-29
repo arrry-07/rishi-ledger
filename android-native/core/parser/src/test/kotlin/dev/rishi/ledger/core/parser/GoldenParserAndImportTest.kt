@@ -69,7 +69,7 @@ class GoldenParserAndImportTest {
                     postedAt = postedAt,
                 ),
                 categories,
-                zoneId = ZoneId.systemDefault(),
+                zoneId = ZoneId.of("Asia/Shanghai"),
             )
             assertNotNull(parsed, "Expected notification #$idx to parse: ${item["text"]}")
             assertEquals(exp["type"]!!.jsonPrimitive.content, parsed!!.type.wireName(), "type mismatch #$idx")
@@ -91,6 +91,7 @@ class GoldenParserAndImportTest {
                     postedAt = postedAt,
                 ),
                 categories,
+                zoneId = ZoneId.of("Asia/Shanghai"),
             )
             assertNull(parsed, "Expected notification negative #$idx to be rejected: ${item["text"]}")
         }

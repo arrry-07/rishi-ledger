@@ -19,6 +19,9 @@ on:
 permissions:
   contents: write
 
+env:
+  TZ: Asia/Shanghai
+
 concurrency:
   group: release-${{ github.ref }}
   cancel-in-progress: false
