@@ -126,6 +126,7 @@
 - `Expressive`（`stiffness = 380f, dampingRatio = 0.78f`）：Sheet 展开回弹、容器共享元素变形；
 - `Gentle`（`stiffness = 240f, dampingRatio = 0.92f`）：月历折叠、金额滚动、提示条进退场；
 - 系统开启减弱动效（`ANIMATOR_DURATION_SCALE == 0f`）时自动静默；高频记账确认与列表新增**严禁叠加逐条 stagger 拖沓动画**。
+- **后续动效精修规划（未落地，不作为当前已实现能力）**：基于 8 大开源动效库筛选后的 Compose 原生升级清单（`CubicBezierEasing` 常量、逐位滚动金额、`animateItem` / `SharedTransitionLayout`、开关与三态锁宽按钮、复制态、管理页长按排序）统一登记在 [`docs/ROADMAP.md`](ROADMAP.md#21-后续体验打磨规划v10x-动效与微交互精修待真机主力稳定后排期)，参考档案见 `D:/codex/参考仓库/UI/motion-libraries-reference.md`。
 
 ### 7.4 四档原生触觉反馈（`VibrationEffect.Composition`）
 | 语义档位 | Android 11+ 原语（低版本优雅回退） | 触发场景 |

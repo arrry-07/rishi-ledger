@@ -74,6 +74,24 @@
 
 ---
 
+## 2.1 后续体验打磨规划：v1.0.x 动效与微交互精修（待真机主力稳定后排期）
+
+> **来源归档**：整理自 `D:/codex/参考仓库/UI/motion-libraries-reference.md`（8 个开源 UI 动效库筛选结论，仅提取交互机制，**100% 用 Jetpack Compose 原生 API 实现，零引入 JS/React 依赖**）。\
+> **红线约束**：所有新增动效必须接入 `LocalReducedMotion`（减弱动效下直接 `snap()`），严禁拖慢 120Hz 滚动帧率或阻塞 3 秒速记输入；日常页面零 `stagger`、零动态底图。
+
+| 优先级 | 能力项（参考来源） | Compose 原生实现要点 | 落点页面与验收标准 |
+| --- | --- | --- | --- |
+| **P1** | **贝塞尔缓动令牌补齐**（`Bézier Easing`） | 在 `RishiMotion` 的 3 档 `spring` 之外补充 `CubicBezierEasing` 命名常量（如对齐 Web 基线 `cubic-bezier(.2, .7, .2, 1)` 的 `StandardPaper` 与 `EmphasizedDecel` / `ExitAccel`） | 透明度渐隐、颜色切换、进度条色变、弹窗淡入淡出统一引用令牌，消除散落魔数 |
+| **P1** | **逐位滚动金额与百分比**（`NumberFlow`） | 基于 `DualWeightAmount` + `Newsreader`（`tnum, lnum`）新增轻量 `RollingDigitAmount`（`AnimatedContent` 垂直滚动切换，符号/小数点/百分号锁宽不抖动） | 今日结余、预算剩余、攒钱百分比、洞察月报总额；**3 秒速记键盘实时输入禁滚** |
+| **P1** | **平滑让位与共享元素转场**（`Motion`） | 列表增删与筛选切换补 `Modifier.animateItem()` 与 `animateContentSize(RishiMotion.gentle())`；看图灯箱补 `SharedTransitionLayout` 缩略图→全屏无缝缩放与下拉缩回 | 账本页增删/筛选胶囊切换相邻项平滑让位不跳变；照片灯箱缩放自然无闪烁 |
+| **P2** | **异步按钮三态锁宽与开关回弹**（`Animate UI`） | 升级 `RishiSwitch` 增加滑块轻弹阻尼；新增 `RishiActionButton` 统一「空闲 → 等待转圈 → 对勾完成」状态动画，**锁死最小宽度防文字变化跳动** | 设置页云同步、备份导出、检查更新、速记 AI 解析提交按钮；连点防重、宽度零抖动 |
+| **P2** | **复制态与进度条微交互**（`Magic UI`） | 新增 `RishiCopyIconButton`（复制图标→对勾平滑切换 + `KEY_TAP` 轻震）；预算条与攒钱条跨 75% / 100% 阈值时平滑色阶过渡 | 同步码/恢复码/诊断复制、今日与洞察预算条、攒钱罐进度条 |
+| **P2（按需）** | **管理页长按拖拽排序**（`dnd kit`） | 纯 Compose `pointerInput` 实现长按拖起、相邻项提前让位、松手落位与 `THRESHOLD` 轻震（无重型第三方库） | 仅用于**设置 → 分类与账户管理**（联动速记 4×2 网格与账户行）及**攒钱目标排序**；**严禁用于按时间排序的日常流水行** |
+| **暂缓 / 实验** | **悬浮栏实时玻璃折射**（`Liquid Glass React`） | 维持当前 API 31+ 原生 `RenderEffect` 思路与 API 26–30 半透降级；若主力真机仍有余量再评估 API 33+ AGSL `RuntimeShader` 微折射 | 仅限小面积悬浮底栏 / 吸顶顶栏，严禁上正文卡片 |
+| **明确不做** | **动态底图 / 逐字入场 / 营销流光**（`React Bits` / `Magic UI` 部分特效） | 违背「克制东方纸韵」与「高频工具零延迟」铁律（仅月报海报预览或攒钱 100% 达成弹窗可选极轻淡入） | 零入场 stagger、零粒子/流星雨/跑马灯 |
+
+---
+
 ## 3. 完整价格与成本清单（已核实免费边界 / 潜在自选付费）
 
 | 项目 | 费用状态 | 已核实额度与边界 | 说明 |
