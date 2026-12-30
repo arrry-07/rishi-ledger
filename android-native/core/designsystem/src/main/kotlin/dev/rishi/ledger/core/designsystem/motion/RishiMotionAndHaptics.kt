@@ -1,7 +1,10 @@
 package dev.rishi.ledger.core.designsystem.motion
 
 import android.content.Context
+import android.database.ContentObserver
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
@@ -14,9 +17,12 @@ import androidx.compose.foundation.interaction.InteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
@@ -139,16 +145,36 @@ class RishiHapticsController(
 val LocalRishiHaptics = staticCompositionLocalOf { RishiHapticsController(null, false) }
 
 @Composable
+fun rememberReducedMotionState(): Boolean {
+    val context = LocalContext.current
+    var reduced by remember(context) { mutableStateOf(RishiMotion.isReducedMotion(context)) }
+    DisposableEffect(context) {
+        val resolver = context.contentResolver
+        val uri = Settings.Global.getUriFor(Settings.Global.ANIMATOR_DURATION_SCALE)
+        val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
+            override fun onChange(selfChange: Boolean) {
+                reduced = RishiMotion.isReducedMotion(context)
+            }
+        }
+        if (uri != null) {
+            runCatching { resolver.registerContentObserver(uri, false, observer) }
+        }
+        onDispose {
+            runCatching { resolver.unregisterContentObserver(observer) }
+        }
+    }
+    return reduced
+}
+
+@Composable
 fun ProvideRishiHaptics(
     enabled: Boolean,
     content: @Composable () -> Unit,
 ) {
     val context = LocalContext.current
     val controller = remember(context, enabled) { RishiHapticsController(context.applicationContext, enabled) }
-    val reducedMotion = remember(context) { RishiMotion.isReducedMotion(context) }
     CompositionLocalProvider(
         LocalRishiHaptics provides controller,
-        LocalReducedMotion provides reducedMotion,
         content = content,
     )
 }

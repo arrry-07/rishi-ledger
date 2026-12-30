@@ -152,4 +152,28 @@ class GoldenCryptoAndMergeTest {
         assertEquals(1, imported.skippedImages)
         assertEquals(0, imported.snapshot.assets.size)
     }
+
+    @Test
+    fun `mergeGoalDeposits matches web parity without premature clamping`() {
+        val m = dev.rishi.ledger.core.model.ProtocolConstants.JS_MAX_SAFE_INTEGER
+        val d1 = dev.rishi.ledger.core.model.SavingsDeposit(id = "d-1", date = "2026-12-28", amountCents = m, updatedAt = 10L)
+        val d2Local = dev.rishi.ledger.core.model.SavingsDeposit(id = "d-2", date = "2026-12-29", amountCents = 1L, updatedAt = 10L)
+        val d2RemoteDeleted = d2Local.copy(updatedAt = 20L, deletedAt = 20L)
+        val goalLocal = dev.rishi.ledger.core.model.SavingsGoal(
+            id = "g-parity",
+            name = "Parity",
+            targetCents = m,
+            currentCents = m,
+            deposits = listOf(d1, d2Local),
+            updatedAt = 20L,
+        )
+        val goalRemote = goalLocal.copy(deposits = listOf(d1, d2RemoteDeleted), updatedAt = 10L)
+        val root = json.parseToJsonElement(goldenFile("crypto-vectors.json").readText()).jsonObject
+        val base = LedgerCanonicalJson.decodeSnapshotObject(root["rsh1"]!!.jsonObject["snapshot"]!!.jsonObject)
+        val merged = MergeEngine.mergeLedgers(
+            base.copy(savingsGoals = listOf(goalLocal)),
+            base.copy(savingsGoals = listOf(goalRemote)),
+        ).snapshot.savingsGoals.single { it.id == "g-parity" }
+        assertEquals(m - 1L, merged.currentCents)
+    }
 }

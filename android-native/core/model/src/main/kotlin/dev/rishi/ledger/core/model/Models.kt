@@ -4,6 +4,7 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.Transient
 import kotlinx.serialization.json.JsonElement
+import java.math.BigInteger
 
 object ProtocolConstants {
     const val JS_MAX_SAFE_INTEGER: Long = 9_007_199_254_740_991L
@@ -262,8 +263,10 @@ data class SavingsGoal(
     override val updatedAt: Long,
     override val deletedAt: Long? = null,
 ) : SyncEntity {
-    fun liveDepositSum(): Long = deposits.filter { !it.isDeleted }.sumOf { it.amountCents }
-    fun baseCents(): Long = currentCents - liveDepositSum()
+    fun exactLiveDepositSum(): BigInteger = Money.exactSumCents(deposits.filter { !it.isDeleted }.map { it.amountCents })
+    fun exactBaseCents(): BigInteger = BigInteger.valueOf(currentCents).subtract(exactLiveDepositSum())
+    fun liveDepositSum(): Long = Money.clampSafeBigInt(exactLiveDepositSum())
+    fun baseCents(): Long = Money.clampSafeBigInt(exactBaseCents())
 }
 
 @Serializable

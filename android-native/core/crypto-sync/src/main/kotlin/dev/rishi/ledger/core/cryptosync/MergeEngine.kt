@@ -2,6 +2,7 @@ package dev.rishi.ledger.core.cryptosync
 
 import dev.rishi.ledger.core.model.AppMetaRecord
 import dev.rishi.ledger.core.model.LedgerSnapshot
+import dev.rishi.ledger.core.model.Money
 import dev.rishi.ledger.core.model.SavingsDeposit
 import dev.rishi.ledger.core.model.SavingsGoal
 import dev.rishi.ledger.core.model.SyncEntity
@@ -75,9 +76,9 @@ object MergeEngine {
         val sortedDeposits = byId.values.sortedWith(
             compareBy<SavingsDeposit> { it.effectiveUpdatedAt() }.thenBy { it.id }
         )
-        val baseCents = winner.baseCents()
-        val liveSum = sortedDeposits.filter { !it.isDeleted }.sumOf { it.amountCents }
-        return winner.copy(deposits = sortedDeposits, currentCents = baseCents + liveSum)
+        val baseBi = winner.exactBaseCents()
+        val liveBi = Money.exactSumCents(sortedDeposits.filter { !it.isDeleted }.map { it.amountCents })
+        return winner.copy(deposits = sortedDeposits, currentCents = Money.clampSafeBigInt(baseBi.add(liveBi)))
     }
 
     private fun winsMetaTie(local: AppMetaRecord, remote: AppMetaRecord): Boolean {

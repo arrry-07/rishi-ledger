@@ -27,8 +27,8 @@
 ### Phase 0：视觉与手感垂直原型（**AI 工程与 API 35 AVD 视觉验收已完成** · 待真机手感复核）
 - **AI 交付物（已全部落盘并验通）**：
   - 搭建 `android-native/` 14 模块独立 Gradle 工程（含 `app/src/main/baseline-prof.txt`）；
-  - 落地 `core/designsystem/`（宣纸浅 `#F6F3EC` / 暖炭深 `#121110` 双主题、24dp 1.75dp 圆头 `ImageVector` 图标、双权等宽数字、弹簧物理与 4 档触觉）；
-  - 交付完整「今日」「3 秒速记 Sheet」「账本（可折叠月历 + 5,000 条流畅度压测与空账本一键切换）」并通过 Stage 2 深度设计融合重构（原创 `android-native/DESIGN.md`）与隔离 AVD API 35 浅/深/`1.35x` **17 屏**终审（**0 P0 / 0 P1 PASS**）及真 App UI ↔ 本地 Cloudflare Worker 4 步云同步还原闭环（`AVD_UI_LOCAL_WORKER_E2E_ALL_PASSED=1`）；
+  - 落地 `core/designsystem/`（宣纸浅 `#F6F1E8` / 暖炭深 `#141311` 双主题、内嵌 `Newsreader` 可变数字字体、农历与东方五相月色、24dp 1.75dp 圆头 `ImageVector` 图标、双权等宽数字、弹簧物理与 4 档触觉）；
+  - 交付完整「今日」「3 秒速记 Sheet」「账本（无缝 `0.5dp` 纸格月历 + 5,000 条流畅度压测与空账本一键切换）」，并通过 v2 → v2.3 全面东方纸韵重构与华为 Android 10 真机（API 29）+ 隔离 AVD API 35 浅/深/`1.35x` 全套实测对照与盲审（全面超越旧版 Capacitor 壳）、真 App UI ↔ 本地 Cloudflare Worker 4 步云同步还原闭环（`AVD_UI_LOCAL_WORKER_E2E_ALL_PASSED=1`）及多轮跨厂商 `l2-review` 安全/精度闭环；
   - 输出双包变体 `dev.rishi.ledger.next` / `dev.rishi.ledger` 与双轨 `.github/workflows/ci.yml`。
 - **项目主人真机验收标准（全部直接体感可判）**：
   - [ ] **第一眼彻底去网页感**：浅/深双主题下，图标锐利度、留白呼吸感、主次层级与数字对齐明显优于旧版 `v0.2.10`；

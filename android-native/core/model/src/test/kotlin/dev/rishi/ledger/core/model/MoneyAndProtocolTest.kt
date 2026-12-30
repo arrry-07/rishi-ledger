@@ -33,4 +33,67 @@ class MoneyAndProtocolTest {
         assertEquals(5_000, list.size)
         assertTrue(list.all { it.amountCents > 0L && ProtocolConstants.isSafeJsInt(it.amountCents) && !it.isDeleted })
     }
+
+    @Test
+    fun `formatEditableYuan preserves exact cents without truncation`() {
+        assertEquals("123.45", Money.formatEditableYuan(12345L))
+        assertEquals("0.99", Money.formatEditableYuan(99L))
+        assertEquals("2500", Money.formatEditableYuan(250000L))
+        assertEquals("24.5", Money.formatEditableYuan(2450L))
+        assertEquals("0", Money.formatEditableYuan(0L))
+    }
+
+    @Test
+    fun `safeSumCents and safeSubCents saturate cleanly without Long overflow`() {
+        val hugeList = List(1025) { ProtocolConstants.JS_MAX_SAFE_INTEGER }
+        assertEquals(ProtocolConstants.JS_MAX_SAFE_INTEGER, Money.safeSumCents(hugeList))
+        assertEquals(-ProtocolConstants.JS_MAX_SAFE_INTEGER, Money.safeSubCents(-ProtocolConstants.JS_MAX_SAFE_INTEGER, ProtocolConstants.JS_MAX_SAFE_INTEGER))
+        assertEquals(ProtocolConstants.JS_MAX_SAFE_INTEGER, Money.safeAddCents(ProtocolConstants.JS_MAX_SAFE_INTEGER, 100L))
+        // Single-pass signed net must preserve 100 when income=[M, 100], expense=[M]
+        val m = ProtocolConstants.JS_MAX_SAFE_INTEGER
+        assertEquals(100L, Money.safeSumCents(listOf(m, 100L, -m)))
+    }
+
+    @Test
+    fun `mergeDayMeta preserves web mood minus one when editing only line`() {
+        assertEquals(-1 to "新的一句", SolarTermsAndQuotes.mergeDayMeta(-1, "旧的", null, "新的一句"))
+        assertEquals(4 to "旧的", SolarTermsAndQuotes.mergeDayMeta(-1, "旧的", 4, null))
+        assertEquals(-1 to "边界", SolarTermsAndQuotes.mergeDayMeta(0, "边界", -9, null))
+        assertEquals(5 to "边界", SolarTermsAndQuotes.mergeDayMeta(0, "边界", 9, null))
+    }
+
+    @Test
+    fun `parseBudgetInputToCents rejects malformed decimals commas and negatives`() {
+        assertEquals(250050L, Money.parseBudgetInputToCents("2,500.50"))
+        assertEquals(12345L, Money.parseBudgetInputToCents("¥123.45"))
+        assertEquals(0L, Money.parseBudgetInputToCents("0"))
+        assertEquals(null, Money.parseBudgetInputToCents("-0.001"))
+        assertEquals(null, Money.parseBudgetInputToCents("1,2"))
+        assertEquals(null, Money.parseBudgetInputToCents("1¥2"))
+        assertEquals(null, Money.parseBudgetInputToCents("10.123"))
+    }
+
+    @Test
+    fun `savings goal liveDepositSum saturates without Long wrap`() {
+        val deps = List(1025) { idx ->
+            SavingsDeposit(
+                id = "d-$idx",
+                date = "2026-12-29",
+                amountCents = ProtocolConstants.JS_MAX_SAFE_INTEGER,
+                updatedAt = 1L,
+            )
+        }
+        val goal = SavingsGoal(
+            id = "g-1",
+            name = "溢出边界",
+            targetCents = 100L,
+            currentCents = ProtocolConstants.JS_MAX_SAFE_INTEGER,
+            deposits = deps,
+            updatedAt = 1L,
+        )
+        val m = ProtocolConstants.JS_MAX_SAFE_INTEGER
+        assertEquals(m, goal.liveDepositSum())
+        assertEquals(java.math.BigInteger.valueOf(m).multiply(java.math.BigInteger.valueOf(-1024L)), goal.exactBaseCents())
+        assertEquals(-m, goal.baseCents())
+    }
 }

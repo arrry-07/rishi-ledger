@@ -22,72 +22,78 @@
 
 | Token | Paper 宣纸浅色 | Charcoal 暖炭深色 | 用途 |
 | --- | --- | --- | --- |
-| `canvas` | `#F6F3EC` | `#121110` | 底层画布与 Edge-to-Edge 透明系统栏底色 |
-| `surface` | `#FFFFFF` | `#1C1A18` | 前景主卡片、列表行、输入容器 |
-| `surfaceElevated` | `#FCFBF8` | `#25221F` | 底部速记 Sheet、悬浮导航栏、弹窗 |
-| `surfaceTinted` | `#EFECE4` | `#2A2622` | 未选中胶囊、进度底槽、分段轨道 |
-| `outlineSubtle` | `#E6E0D4` | `#2E2A25` | 0.5dp 极细轮廓线与列表分隔线 |
-| `outlineStrong` | `#CFC6B8` | `#464039` | 强控件边界、图表准星 |
-| `surfaceTopEdge` | `Transparent` | `#14F3EFE8` | 深色模式卡片与导航栏 0.5dp 顶部微光细边 |
-| `scrim` | `#521F1C18` | `#88000000` | 弹层背景遮罩 |
-| `inkPrimary` | `#1F1C18` | `#F3EFE8` | 标题、核心金额、主文案 |
-| `inkSecondary` | `#635D54` | `#A69E92` | 副标、账户与日期、次级文字 |
-| `inkTertiary` | `#8C8478` | `#7E756A` | 占位符、辅助说明、弱刻度 |
+| `canvas` | `#F6F1E8` | `#141311` | 底层画布与 Edge-to-Edge 透明系统栏底色 |
+| `surface` | `#FDFBF7` | `#1E1C19` | 前景主卡片、列表行、输入容器（4 级宣纸阶梯） |
+| `surfaceElevated` | `#FFFFFF` | `#272420` | 底部速记 Sheet、悬浮导航栏、弹窗、浮焦随手记卡 |
+| `surfaceTinted` | `#EDE6DA` | `#302C27` | 未选中胶囊、进度底槽、浅色分段轨道 |
+| `outlineSubtle` | `#E4DBCD` | `#36312B` | 0.5dp 极细轮廓线与列表分隔线 |
+| `outlineStrong` | `#CFC3B1` | `#524B42` | 强控件边界、图表准星 |
+| `surfaceTopEdge` | `Transparent` | `#20F5EFE6` | 深色模式卡片与导航栏 0.5dp 顶部微光细边 |
+| `scrim` | `#521F1C18` | `#99000000` | 全屏透明弹层自定义暖色遮罩 |
+| `inkPrimary` | `#231F1B` | `#F3EEE6` | 标题、核心金额、主文案 |
+| `inkSecondary` | `#575046` | `#B0A79A` | 副标、账户与日期、次级文字 |
+| `inkTertiary` | `#6F675C` | `#968D80` | 占位符、辅助说明、弱刻度（实测浅 `4.95:1` / 深 `4.72:1` 达 AA） |
 
 ### 2.2 品牌与语义色对（主色与语义色严格解耦）
 
 | Token | Paper 浅色 | Charcoal 深色 | 配对淡底 Wash（浅 / 深） | 用途 |
 | --- | --- | --- | --- | --- |
-| `brandPrimary` | `#B83B28` | `#C84632` | `#F9EBE8` / `#34201C` | 唯一主 CTA（`+`、记一笔、确认）、当前 Tab（实测白字对比度浅 `5.68:1` / 深 `4.80:1`，均达 WCAG AA） |
-| `semanticIncome` | `#1C7C54` | `#62C393` | `#E8F5EE` / `#1B3126` | 收入、攒钱进度、已同步徽标 |
-| `semanticDanger` | `#C62828` | `#F06A64` | `#FCEAEA` / `#381F1E` | 超支、删除底、错误条（必配文字） |
-| `semanticWarning` | `#B86E14` | `#E5A94C` | `#FDF3E3` / `#352A18` | 离线、AI 降级/限流、待处理提示 |
+| `brandPrimary` | `#B83B28` | `#C84632` | `#F7E8E4` / `#38221E` | 唯一主 CTA（`+`、记一笔、确认，白字浅 `5.68:1` / 深 `4.80:1`） |
+| `brandInk` | `#B83B28` | `#F28B79` | — | 激活态文字、图标、细边框（深色提亮防暗红糊字） |
+| `progressCalm` | `#5D6B5E` | `#8AA08C` | — | 预算低于 75% 时的平静墨绿进度色 |
+| `semanticIncome` | `#266F4D` | `#6BC798` | `#E7F2EC` / `#1C3328` | 收入、攒钱进度（深色实心「存入」钮用 `#1F6E4A` 配白字 `6.20:1`） |
+| `semanticDanger` | `#BD342B` | `#F27871` | `#FAEAE8` / `#3B2120` | 超支、删除底、错误条（深色实心删除钮用 `#BA3830` 配白字 `5.68:1`） |
+| `semanticWarning` | `#8A4E0B` | `#E8B058` | `#FBF1E1` / `#382C19` | 离线、AI 降级/限流、待处理（浅色对淡底实测 `5.91:1`） |
+| `toneGold / toneTeal / tonePlum` | `#A67838 / #357380 / #7E5580` | `#D9AE66 / #6FB3BE / #C194C4` | — | 设置页三色系温润引导图标与趋势均线标尺 |
 
 ### 2.3 八大分类低饱和东方色
 
 仅用于分类淡底圆标（`38dp` 11% alpha + `20dp` 线性图标）与洞察图表，**严禁染上主按钮**：
-`food` 暖陶 `#C46835` / `#DE8857` · `move` 青黛 `#2B7A9B` / `#56A7C8` · `digital` 群青 `#5663A8` / `#8390D4` · `home` 茶金 `#9C7A2F` / `#C7A658` · `fun` 紫藤 `#8C4E8A` / `#B87BB6` · `social` 海棠 `#B54B6B` / `#DC7896` · `learn` 竹青 `#3D7A5A` / `#69AC88` · `other` 素石 `#787166` / `#A29B90`。
+`food` 暖陶 `#B86336` / `#E59564` · `move` 青黛 `#33738E` / `#6BB7D4` · `digital` 群青 `#546296` / `#96A3E0` · `home` 茶金 `#947435` / `#D4B56A` · `fun` 紫藤 `#835280` / `#C88EC6` · `social` 海棠 `#A64D68` / `#E589A6` · `learn` 竹青 `#3C7357` / `#74BC96` · `other` 素石 `#736B60` / `#B0A89C`。
 
 ## 3. Typography Rules
 
-- **字体策略**：100% 系统原生无衬线（zero webfont / zero CJK bundle bloat），所有金融数字强制启用 `fontFeatureSettings = "tnum, lnum"` 与 `DualWeightAmount` 双权排版。
+- **字体策略**：数字与日期采用随包内嵌 SIL OFL 1.1 授权 **`Newsreader` 可变衬线字体**（`core/designsystem/src/main/res/font/newsreader_var.ttf`，许可 [`LICENSE-Newsreader-OFL.txt`](core/designsystem/LICENSE-Newsreader-OFL.txt)，API 26+ 支持 400/500/600/700 字重与 `opsz=24`）；中文编辑标题与每日一句复用系统 **`FontFamily.Serif`**（设备 `NotoSerifCJK`，**`editorialTitle`/`pageTitle` 固定 `FontWeight.Medium` 防 Android 10 Skia 伪粗体发糊**）；列表与 UI 正文使用系统原生无衬线（零中文字体包体负担）。所有金融数字强制启用 `fontFeatureSettings = "tnum, lnum"` 与 `DualWeightAmount` 双权排版。
 - **字阶与负字距**：
-  - `displayAmount`：`32sp Bold`，`lineHeight = 38sp`，`letterSpacing = -0.6sp`，`tnum, lnum`
-  - `pageTitle`：`22sp SemiBold`，`lineHeight = 28sp`，`letterSpacing = -0.3sp`
-  - `sectionEyebrow`：`12sp SemiBold`，`lineHeight = 16sp`，`letterSpacing = 0.4sp`（安静分组标题）
-  - `itemTitle`：`15.5sp Medium`，`lineHeight = 21sp`
-  - `bodyMeta`：`13sp Regular`，`lineHeight = 18sp`
-  - `numericItem`：`15.5sp SemiBold`，`tnum, lnum`
-  - `numericMeta`：`12sp Medium`，`tnum, lnum`
-  - `caption`：`11.5sp Medium`，`tnum, lnum`
-- **字体缩放**：`fontScale.coerceIn(0.85f, 1.35f)`。`DualWeightAmount` 强制 `maxLines = 1, softWrap = false, overflow = Ellipsis`；今日概览 3 指标在 `fontScale >= 1.2f` 自动切为 2+1 布局。
+  - `heroDateNumber`：`44sp Medium`，`Newsreader`，`tnum, lnum`
+  - `displayAmount`：`30sp SemiBold`（QuickAdd 主角 `32sp`，`1.35x` 适度突破非线缩放封顶至 `~1.20x`），`Newsreader`，`tnum, lnum`
+  - `editorialTitle`：`20sp Medium`，`FontFamily.Serif`，`lineHeight = 27sp`
+  - `pageTitle`：`19sp Medium`，`FontFamily.Serif`，`lineHeight = 25sp`
+  - `editorialQuote`：`14sp Regular`，`FontFamily.Serif`，`lineHeight = 22sp`
+  - `sectionEyebrow`：`12sp Medium`，`lineHeight = 16sp`，`letterSpacing = 0.2sp`
+  - `itemTitle`：`14.5sp Medium`，`lineHeight = 20sp`
+  - `bodyMeta`：`12.5sp Regular`，`lineHeight = 18sp`
+  - `numericItem`：`15sp SemiBold`，`Newsreader`，`tnum, lnum`
+  - `numericMeta`：`12sp Medium`，`Newsreader`，`tnum, lnum`
+  - `caption`：`11sp Regular`，`tnum, lnum`
+- **字体缩放**：`fontScale.coerceIn(0.85f, 1.35f)`。`ModalBottomSheet` 与 `RishiDialogShell` 显式透传 `hostDensity`；`DualWeightAmount` 强制 `maxLines = 1, softWrap = false, overflow = Ellipsis`。
 
 ## 4. Layout & Spacing Tokens
 
 真源对象：`RishiSpacing`、`RishiRadius`、`RishiStroke`（位于 `RishiTheme.kt`）。
 
 - **间距网格**：`xxs = 4dp`、`xs = 8dp`、`sm = 12dp`、`md = 16dp`、`lg = 20dp`、`xl = 24dp`、`touchMin = 48dp`。
-- **圆角层级**：`xs = 8dp`（热力格）< `control = 12dp`（按键/提示条）< `input = 14dp`（输入框/分段）< `card = 16dp`（卡片/流水行）< `nav = 22dp`（悬浮底栏）< `sheet = 24dp`（Bottom Sheet/弹窗）< `pill = 999dp`（胶囊）。
+- **圆角层级**：`xs = 6dp`（热力格）< `control = 10dp`（按键/提示条）< `input = 12dp`（输入框/分段）< `card = 14dp`（卡片/流水行）< `sheet = 24dp`（Bottom Sheet/弹窗）< `nav/pill = 999dp`（真胶囊悬浮底栏与胶囊按钮）。
 - **描边粗细**：`hairline = 0.5dp`、`standard = 1dp`、`focus = 1.5dp`。
 
 ## 5. Elevation & Depth
 
 - **双主题卡片零投影（`shadowElevation = 0.dp`）**：
-  - 浅色通过「微暖宣纸底 `#F6F3EC` + 纯净白卡 `#FFFFFF` + `0.5dp` 细线 `#E6E0D4`」区分前景舞台；
-  - 深色严格执行「影消层升」：4 级暖炭明度阶梯（`#121110 → #1C1A18 → #25221F → #2A2622`）+ `0.5dp` 垂直渐变顶部微光细边（`surfaceTopEdge → outlineSubtle`）。
-- **悬浮导航栏**：仅浅色允许极轻 `4dp` 投影，深色 `0dp` + 顶部微光细边，底端辅以垂直渐变遮罩避免列表内容硬切露底。
+  - 浅色通过「四级宣纸阶梯（`#F6F1E8 → #FDFBF7 → #FFFFFF → #EDE6DA`）+ `0.5dp` 细线 `#E4DBCD`」区分前景舞台，纯 `#FFFFFF` 仅留给悬浮底栏、速记浮卡与弹层；
+  - 深色严格执行「影消层升」：4 级暖炭明度阶梯（`#141311 → #1E1C19 → #272420 → #302C27`）+ `0.5dp` 垂直渐变顶部微光细边（`surfaceTopEdge → outlineSubtle`）。
+- **真胶囊悬浮导航栏**：仅浅色允许极轻投影，深色 `0dp` + 顶部微光细边；底部叠加 **104dp 两段式封底渐变遮罩 + `navigationBarsPadding()` 实底**，彻底杜绝底角与圆角缝隙透字。
 
-## 6. Core Primitives（`core/designsystem/components/RishiComponents.kt`）
+## 6. Core Primitives（`core/designsystem/components/`）
 
-- `RishiCard`：统一零投影卡片壳（深色自动带微光顶边）。
-- `DualWeightAmount`：双权等宽金额（符号与小数 0.62x 缩档降权）。
-- `RishiSectionHeader`：安静 `sectionEyebrow` 分区头 + 可选次级数字/文字动作。
-- `RishiMetricTile`：紧致双权指标块（今日/本月收支）。
-- `RishiStateBanner`：统一非阻断状态条（`INFO` / `INCOME` / `WARNING` / `DANGER`）。
-- `RishiEmptyState`：温和行动空态卡（带清晰下一步引导）。
-- `RishiDialogShell`：统一 24dp 圆角弹窗壳（内置 `SyncDialogSystemBars()`、严格 1 主按钮 + 1 中性按钮配对）。
-- `RishiHairlineDivider`：统一 `0.5dp` 分割线。
-- `SwipeableTransactionRow`：右滑标「值得」回弹 / 左滑软删带撤销 / 点击编辑。
+- `RishiCard` / `RishiGroupedCard`：统一零投影卡片与纸页分组容器（深色自动带微光顶边）。
+- `DualWeightAmount`：双权等宽金额（符号与小数 `0.78f` 缩档降权）。
+- `RishiSegmentedControl`：定高弹簧滑块分段控件（按 `fontScale` 适度增高，深色轨道 `#1E1C19` / 浮起滑块 `#38332D`）。
+- `RishiSwitch`：自绘高对比开关（内置 `Role.Switch` `toggleable` 语义）。
+- `RishiTextField`：紧凑纸面输入框。
+- `MoonMoodSelector` / `MoonPhaseIcon`：纯矢量东方五相月色心情选择器（含「很糟 / 很好」端标与 `selected` 语义，取消传 `-1` 兼容 Web 端）。
+- `RishiSectionHeader` / `RishiStateBanner` / `RishiEmptyState` / `RishiDialogShell` / `RishiHairlineDivider` / `RishiPill` / `CategoryBadge`。
+- `SwipeableTransactionRow`：右滑标「值得」回弹 / 左滑软删带撤销 / 点击编辑（限幅 ±96dp，单 `Text` `buildAnnotatedString`）。
+- `Modifier.horizontalFadingEdge` / `Modifier.rishiHorizontalPageSwipe`：横向滚动渐隐提示与页内切日手势。
 
 ## 7. Motion & Haptics
 
@@ -105,4 +111,4 @@
 
 - 正文与主按钮对比度 ≥ 4.5:1，核心数字 > 14:1；
 - 状态提示（超支、同步异常、删除）永远配明确文字 + 图标，不靠单一红绿区分；
-- 交付前必须在隔离 AVD API 35 实测 **宣纸浅色 / 暖炭深色 / `1.35x` 极端大字号** 全套截图、真 App UI ↔ 本地 Cloudflare Worker 闭环、5,000 条压测与零崩溃 logcat 扫描。
+- 交付前必须在真机 / 隔离 AVD 实测 **宣纸浅色 / 暖炭深色 / `1.35x` 极端大字号** 全套截图、真 App UI ↔ 本地 Cloudflare Worker 闭环、5,000 条压测、零崩溃 logcat 扫描与跨厂商 L2 独审（含锁屏卸载防弹窗泄露）。

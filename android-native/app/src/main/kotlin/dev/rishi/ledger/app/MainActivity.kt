@@ -6,7 +6,9 @@ import android.graphics.Color as AndroidColor
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.SystemClock
 import android.provider.Settings
+import android.view.WindowManager
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
@@ -52,7 +54,9 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -61,12 +65,20 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.animation.core.tween
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -90,9 +102,11 @@ import dev.rishi.ledger.core.model.Transaction
 import dev.rishi.ledger.core.nativesys.BiometricLockManager
 import dev.rishi.ledger.feature.insights.InsightsScreen
 import dev.rishi.ledger.feature.ledger.LedgerScreen
+import dev.rishi.ledger.feature.quickadd.QuickAddDraft
 import dev.rishi.ledger.feature.quickadd.QuickAddSheetContent
 import dev.rishi.ledger.feature.quickadd.QuickAddTab
 import dev.rishi.ledger.feature.review.ReviewAndSavingsScreen
+import dev.rishi.ledger.feature.review.ReviewTab
 import dev.rishi.ledger.feature.settings.SettingsScreen
 import dev.rishi.ledger.feature.today.TodayScreen
 import kotlinx.coroutines.Dispatchers
@@ -113,6 +127,12 @@ class MainActivity : FragmentActivity() {
     private val launchSharedImage = mutableStateOf<ByteArray?>(null)
     private val isLocked = mutableStateOf(false)
     private val lockErrorHint = mutableStateOf<String?>(null)
+    private var skipNextLockUntilMs: Long = 0L
+
+    fun markSkipNextBackgroundLock() {
+        // 限定 8 秒内触发的系统选择器/分享跳转才免锁一次，防止失败残留造成 fail-open
+        skipNextLockUntilMs = SystemClock.elapsedRealtime() + 8_000L
+    }
 
     private fun isBiometricPrefEnabled(): Boolean =
         getSharedPreferences(RishiViewModel.LOCK_PREFS_NAME, Context.MODE_PRIVATE)
@@ -120,12 +140,24 @@ class MainActivity : FragmentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         installSplashScreen()
-        enableEdgeToEdge()
+        val initialTheme = viewModel.readPersistedThemeMode()
+        val initialNight = when (initialTheme) {
+            ThemeMode.SYSTEM -> (resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) == android.content.res.Configuration.UI_MODE_NIGHT_YES
+            ThemeMode.PAPER -> false
+            ThemeMode.CHARCOAL -> true
+        }
+        val initialBarStyle = if (initialNight) {
+            SystemBarStyle.dark(AndroidColor.TRANSPARENT)
+        } else {
+            SystemBarStyle.light(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT)
+        }
+        enableEdgeToEdge(statusBarStyle = initialBarStyle, navigationBarStyle = initialBarStyle)
         super.onCreate(savedInstanceState)
 
-        // 冷启动 fail-closed：只要持久化锁屏开关为 true，立即锁定（杜绝系统锁屏被临时移除或首帧竞态绕过）
+        // 冷启动 fail-closed：只要持久化锁屏开关为 true，立即同步锁定并挂 FLAG_SECURE
         if (isBiometricPrefEnabled()) {
             isLocked.value = true
+            window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         }
 
         handleIncomingIntent(intent)
@@ -139,6 +171,7 @@ class MainActivity : FragmentActivity() {
                 ThemeMode.PAPER -> false
                 ThemeMode.CHARCOAL -> true
             }
+            val focusManager = LocalFocusManager.current
 
             // 随宣纸浅色 / 暖炭深色动态同步状态栏与导航栏图标对比度
             LaunchedEffect(useDark) {
@@ -150,36 +183,56 @@ class MainActivity : FragmentActivity() {
                 enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
             }
 
+            // 锁定态立刻清除底层焦点，解锁后再解除 FLAG_SECURE
+            LaunchedEffect(isLocked.value) {
+                if (isLocked.value) {
+                    focusManager.clearFocus(force = true)
+                    window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                } else {
+                    window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                }
+            }
+
             RishiAppTheme(themeMode = themeMode) {
                 ProvideRishiHaptics(enabled = hapticsEnabled) {
-                    if (isLocked.value) {
-                        val canAuth = BiometricLockManager.canAuthenticate(this@MainActivity)
-                        BiometricLockGate(
-                            errorHint = lockErrorHint.value,
-                            canAuthenticate = canAuth,
-                            onUnlockClick = { triggerBiometric() },
-                            onOpenSecuritySettings = {
-                                runCatching {
-                                    startActivity(Intent(Settings.ACTION_SECURITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                                }
-                            },
-                            onDisableLockFallback = {
-                                viewModel.setBiometricEnabled(false)
-                                isLocked.value = false
-                                lockErrorHint.value = null
-                            },
-                        )
-                    } else {
-                        RishiMainShell(
-                            viewModel = viewModel,
-                            externalOpenQuickAdd = launchQuickAdd.value,
-                            externalQuickAddTab = launchQuickAddTab.value,
-                            externalSharedImage = launchSharedImage.value,
-                            onConsumedExternal = {
-                                launchQuickAdd.value = false
-                                launchSharedImage.value = null
-                            },
-                        )
+                    val activeTabNameState = rememberSaveable { mutableStateOf(TopTab.TODAY.name) }
+                    Box(modifier = Modifier.fillMaxSize()) {
+                        // 锁定时彻底卸载主界面，销毁全部独立 Dialog/BottomSheet 窗口（防止恢复码等敏感弹窗在锁屏后继续展示或可复制）
+                        if (!isLocked.value) {
+                            RishiMainShell(
+                                viewModel = viewModel,
+                                activeTabName = activeTabNameState.value,
+                                onActiveTabChange = { activeTabNameState.value = it },
+                                externalOpenQuickAdd = launchQuickAdd.value,
+                                externalQuickAddTab = launchQuickAddTab.value,
+                                externalSharedImage = launchSharedImage.value,
+                                onBeforeSystemPickerLaunch = ::markSkipNextBackgroundLock,
+                                onConsumedExternal = {
+                                    launchQuickAdd.value = false
+                                    launchSharedImage.value = null
+                                },
+                            )
+                        }
+
+                        if (isLocked.value) {
+                            val canAuth = BiometricLockManager.canAuthenticate(this@MainActivity)
+                            BiometricLockGate(
+                                errorHint = lockErrorHint.value,
+                                canAuthenticate = canAuth,
+                                onUnlockClick = { triggerBiometric() },
+                                onOpenSecuritySettings = {
+                                    markSkipNextBackgroundLock()
+                                    runCatching {
+                                        startActivity(Intent(Settings.ACTION_SECURITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                                    }
+                                },
+                                onDisableLockFallback = {
+                                    viewModel.setBiometricEnabled(false)
+                                    isLocked.value = false
+                                    lockErrorHint.value = null
+                                },
+                            )
+                        }
                     }
                 }
             }
@@ -188,27 +241,39 @@ class MainActivity : FragmentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        setIntent(intent)
         handleIncomingIntent(intent)
     }
 
     override fun onResume() {
         super.onResume()
+        skipNextLockUntilMs = 0L
         viewModel.drainNotificationQueue()
         viewModel.syncOnForegroundResume()
-        if ((isBiometricPrefEnabled() || viewModel.biometricEnabled.value) && isLocked.value) {
+        val bioOn = isBiometricPrefEnabled() || viewModel.biometricEnabled.value
+        if (bioOn && isLocked.value) {
             if (BiometricLockManager.canAuthenticate(this)) {
                 triggerBiometric()
             } else {
                 lockErrorHint.value = "检测到系统锁屏或生物识别不可用，请先前往系统设置恢复保护"
             }
+        } else if (!isLocked.value) {
+            window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
         }
     }
 
     override fun onStop() {
         super.onStop()
-        // 切后台 fail-closed：只要开关处于开启态，一律重新加锁
-        if (isBiometricPrefEnabled() || viewModel.biometricEnabled.value) {
-            isLocked.value = true
+        val bioOn = isBiometricPrefEnabled() || viewModel.biometricEnabled.value
+        if (bioOn) {
+            // 同步挂 FLAG_SECURE 抢在系统截取多任务缩略图前隐藏明文
+            window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+            val nowElapsed = SystemClock.elapsedRealtime()
+            val exempt = nowElapsed <= skipNextLockUntilMs
+            skipNextLockUntilMs = 0L
+            if (!exempt) {
+                isLocked.value = true
+            }
         }
     }
 
@@ -288,10 +353,23 @@ private fun BiometricLockGate(
     val colors = RishiTheme.colors
     var confirmDisable by remember { mutableStateOf(false) }
 
+    // 拦截系统返回键，防止穿透触发底部挂载的 RishiMainShell BackHandler
+    BackHandler(enabled = true) {
+        if (confirmDisable) confirmDisable = false
+    }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(colors.canvas),
+            .background(colors.canvas)
+            .pointerInput(Unit) {
+                awaitPointerEventScope {
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        event.changes.forEach { it.consume() }
+                    }
+                }
+            },
         contentAlignment = Alignment.Center,
     ) {
         Column(
@@ -361,7 +439,10 @@ private fun BiometricLockGate(
                         confirmDisable = false
                         onDisableLockFallback()
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = colors.semanticDanger, contentColor = Color.White),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = if (colors.isDark) Color(0xFFBA3830) else colors.semanticDanger,
+                        contentColor = Color.White,
+                    ),
                     shape = RoundedCornerShape(RishiRadius.control),
                 ) {
                     Text("确认关闭")
@@ -386,26 +467,35 @@ private fun BiometricLockGate(
 @Composable
 private fun RishiMainShell(
     viewModel: RishiViewModel,
+    activeTabName: String,
+    onActiveTabChange: (String) -> Unit,
     externalOpenQuickAdd: Boolean,
     externalQuickAddTab: QuickAddTab,
     externalSharedImage: ByteArray?,
+    onBeforeSystemPickerLaunch: () -> Unit,
     onConsumedExternal: () -> Unit,
 ) {
     val colors = RishiTheme.colors
     val haptics = LocalRishiHaptics.current
+    val hostDensity = LocalDensity.current
     val snackbarHostState = remember { SnackbarHostState() }
 
-    var activeTabName by rememberSaveable { mutableStateOf(TopTab.TODAY.name) }
     val activeTab = remember(activeTabName) { TopTab.entries.firstOrNull { it.name == activeTabName } ?: TopTab.TODAY }
     var showReviewSubpage by rememberSaveable { mutableStateOf(false) }
+    var reviewInitialTabName by rememberSaveable { mutableStateOf(ReviewTab.REVIEW.name) }
+    val reviewInitialTab = remember(reviewInitialTabName) { ReviewTab.entries.firstOrNull { it.name == reviewInitialTabName } ?: ReviewTab.REVIEW }
     var showQuickAddSheet by remember { mutableStateOf(false) }
     var quickAddTab by remember { mutableStateOf(QuickAddTab.QUICK) }
     var quickAddSample by remember { mutableStateOf("") }
+    var quickAddAutoFocus by remember { mutableStateOf(false) }
     var quickAddSharedImage by remember { mutableStateOf<ByteArray?>(null) }
     var editingTx by remember { mutableStateOf<Transaction?>(null) }
     var editingJournal by remember { mutableStateOf<JournalEntry?>(null) }
+    val quickAddDraft by viewModel.quickAddDraft.collectAsStateWithLifecycle()
+    val draftReceiptBytes by viewModel.draftReceiptBytes.collectAsStateWithLifecycle()
+    val draftJournalImageBytes by viewModel.draftJournalImageBytes.collectAsStateWithLifecycle()
 
-    // 4 个顶层 Tab 滚动位置严格保活（Multi-BackStack 状态）
+    // 4 个顶层 Tab 滚动位置保活（Multi-BackStack 状态）
     val todayListState = rememberLazyListState()
     val ledgerListState = rememberLazyListState()
     val insightsListState = rememberLazyListState()
@@ -416,7 +506,7 @@ private fun RishiMainShell(
         if (showReviewSubpage) {
             showReviewSubpage = false
         } else {
-            activeTabName = TopTab.TODAY.name
+            onActiveTabChange(TopTab.TODAY.name)
         }
     }
 
@@ -463,8 +553,9 @@ private fun RishiMainShell(
     val pendingAutoBook by viewModel.pendingAutoBook.collectAsStateWithLifecycle()
     val dueRecurring by viewModel.dueRecurringRules.collectAsStateWithLifecycle()
     val monthlyBudgetCents by viewModel.monthlyBudgetCents.collectAsStateWithLifecycle()
-    val monthExpenseCents by viewModel.currentMonthExpenseCents.collectAsStateWithLifecycle()
-    val monthIncomeCents by viewModel.currentMonthIncomeCents.collectAsStateWithLifecycle()
+    val currentMonthExpenseCents by viewModel.currentMonthExpenseCents.collectAsStateWithLifecycle()
+    val currentMonthIncomeCents by viewModel.currentMonthIncomeCents.collectAsStateWithLifecycle()
+    val todayDayMeta by viewModel.todayDayMeta.collectAsStateWithLifecycle()
     val syncStatus by viewModel.syncStatus.collectAsStateWithLifecycle()
     val themeMode by viewModel.themeMode.collectAsStateWithLifecycle()
     val hapticsEnabled by viewModel.hapticsEnabled.collectAsStateWithLifecycle()
@@ -499,8 +590,37 @@ private fun RishiMainShell(
         snackbarHost = {
             SnackbarHost(
                 snackbarHostState,
-                modifier = Modifier.navigationBarsPadding().padding(bottom = 86.dp),
-            )
+                modifier = Modifier.navigationBarsPadding().padding(bottom = 86.dp, start = 20.dp, end = 20.dp),
+            ) { data ->
+                Surface(
+                    shape = RoundedCornerShape(RishiRadius.pill),
+                    color = if (colors.isDark) Color(0xFF332E29) else Color(0xFF231F1B),
+                    modifier = Modifier.shadow(6.dp, RoundedCornerShape(RishiRadius.pill), ambientColor = Color(0x28000000), spotColor = Color(0x32000000)),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Text(
+                            text = data.visuals.message,
+                            style = RishiTheme.typography.bodyMeta,
+                            color = Color(0xFFF6F1E8),
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false),
+                        )
+                        data.visuals.actionLabel?.let { act ->
+                            Text(
+                                text = act,
+                                style = RishiTheme.typography.bodyMeta.copy(fontWeight = FontWeight.SemiBold),
+                                color = Color(0xFFF28B79),
+                                modifier = Modifier.clickable { data.performAction() },
+                            )
+                        }
+                    }
+                }
+            }
         },
     ) { innerPadding ->
         Box(
@@ -512,29 +632,40 @@ private fun RishiMainShell(
         ) {
             if (showReviewSubpage) {
                 ReviewAndSavingsScreen(
+                    initialTab = reviewInitialTab,
                     journals = allJournals,
                     worthyTransactions = remember(allTransactions) { allTransactions.filter { it.worthy } },
                     assets = allAssets,
                     savingsGoals = savingsGoals,
+                    accounts = accounts,
                     onCreateGoal = viewModel::createSavingsGoal,
                     onAddDeposit = viewModel::addSavingsDeposit,
+                    onMarkGoalBought = viewModel::markSavingsGoalBought,
                     onDeleteGoal = viewModel::deleteSavingsGoal,
                     onEditJournal = ::openEditJournal,
                     onDeleteJournal = viewModel::deleteJournalWithUndo,
                     onBack = { showReviewSubpage = false },
                 )
             } else {
-                Crossfade(targetState = activeTab, label = "TopTabCrossfade") { tab ->
+                Crossfade(
+                    targetState = activeTab,
+                    animationSpec = tween(durationMillis = 180),
+                    label = "TopTabCrossfade",
+                ) { tab ->
                     when (tab) {
                         TopTab.TODAY -> TodayScreen(
                             selectedDate = selectedDate,
+                            dayMood = todayDayMeta.first,
+                            dayLine = todayDayMeta.second,
                             monthlyBudgetCents = monthlyBudgetCents,
-                            monthExpenseCents = monthExpenseCents,
-                            monthIncomeCents = monthIncomeCents,
+                            monthExpenseCents = currentMonthExpenseCents,
+                            monthIncomeCents = currentMonthIncomeCents,
                             todayTransactions = todayTransactions,
                             todayJournals = todayJournals,
+                            allTransactions = allTransactions,
                             categoriesById = categoriesById,
                             accountsById = accountsById,
+                            savingsGoals = savingsGoals,
                             pendingAutoBook = pendingAutoBook,
                             dueRecurring = dueRecurring,
                             syncStatus = syncStatus,
@@ -542,18 +673,46 @@ private fun RishiMainShell(
                             onPrevDay = { viewModel.shiftSelectedDay(-1) },
                             onNextDay = { viewModel.shiftSelectedDay(1) },
                             onResetToday = viewModel::resetToToday,
-                            onOpenSearch = { activeTabName = TopTab.LEDGER.name },
+                            onSelectDate = viewModel::selectDate,
+                            onSetDayMood = { viewModel.setDayMood(selectedDate, it) },
+                            onSetDayLine = { viewModel.setDayLine(selectedDate, it) },
+                            onToggleTheme = { viewModel.cycleThemeMode(colors.isDark) },
+                            onOpenSearch = { onActiveTabChange(TopTab.LEDGER.name) },
+                            onOpenSavings = {
+                                reviewInitialTabName = ReviewTab.SAVINGS.name
+                                showReviewSubpage = true
+                            },
+                            onOpenQuickAdd = {
+                                editingTx = null
+                                editingJournal = null
+                                quickAddSample = ""
+                                quickAddAutoFocus = false
+                                quickAddSharedImage = null
+                                quickAddTab = QuickAddTab.QUICK
+                                showQuickAddSheet = true
+                            },
                             onOpenQuickAddWithSample = { sample ->
                                 editingTx = null
                                 editingJournal = null
                                 quickAddSample = sample
+                                quickAddAutoFocus = true
                                 quickAddTab = QuickAddTab.NLP
+                                showQuickAddSheet = true
+                            },
+                            onOpenQuickAddReceipt = {
+                                editingTx = null
+                                editingJournal = null
+                                quickAddSample = ""
+                                quickAddAutoFocus = false
+                                quickAddSharedImage = null
+                                quickAddTab = QuickAddTab.RECEIPT
                                 showQuickAddSheet = true
                             },
                             onOpenQuickAddJournal = {
                                 editingTx = null
                                 editingJournal = null
                                 quickAddSample = ""
+                                quickAddAutoFocus = true
                                 quickAddTab = QuickAddTab.JOURNAL
                                 showQuickAddSheet = true
                             },
@@ -571,6 +730,7 @@ private fun RishiMainShell(
                         TopTab.LEDGER -> LedgerScreen(
                             yearMonth = selectedMonth,
                             monthTransactions = monthTransactions,
+                            allJournals = allJournals,
                             searchQuery = searchQuery,
                             searchResults = searchResults,
                             categoriesById = categoriesById,
@@ -589,6 +749,10 @@ private fun RishiMainShell(
                             savingsGoals = savingsGoals,
                             monthlyBudgetCents = monthlyBudgetCents,
                             listState = insightsListState,
+                            onOpenSavings = {
+                                reviewInitialTabName = ReviewTab.SAVINGS.name
+                                showReviewSubpage = true
+                            },
                             onPosterMessage = { msg -> viewModel.showMessage(msg) },
                         )
 
@@ -607,12 +771,22 @@ private fun RishiMainShell(
                             categories = categories,
                             recurringRules = recurringRules,
                             aiConfig = aiConfig,
+                            journalCount = allJournals.size,
+                            savingsGoalCount = savingsGoals.count { it.boughtAt == null },
                             listState = settingsListState,
-                            onOpenReview = { showReviewSubpage = true },
+                            onOpenReview = {
+                                reviewInitialTabName = ReviewTab.REVIEW.name
+                                showReviewSubpage = true
+                            },
+                            onOpenSavings = {
+                                reviewInitialTabName = ReviewTab.SAVINGS.name
+                                showReviewSubpage = true
+                            },
                             onSetThemeMode = viewModel::setThemeMode,
                             onSetHaptics = viewModel::setHapticsEnabled,
                             onSetBiometric = viewModel::setBiometricEnabled,
                             onSetBudgetCents = viewModel::setMonthlyBudgetCents,
+                            onSetCategoryBudget = viewModel::updateCategoryBudget,
                             onSaveAiConfig = viewModel::saveAiConfig,
                             onSetApiOrigin = viewModel::setCustomApiOrigin,
                             onGetCurrentSyncCode = viewModel::getCurrentSyncCode,
@@ -638,41 +812,55 @@ private fun RishiMainShell(
                             onDeleteAccount = viewModel::deleteAccount,
                             onLoadBenchmark5000 = viewModel::loadBenchmark5000,
                             onClearEmpty = viewModel::clearToEmptyLedger,
+                            showLabTools = viewModel.isLabToolsAllowed,
+                            onBeforeSystemPickerLaunch = onBeforeSystemPickerLaunch,
                             onMessage = { msg -> viewModel.showMessage(msg) },
                         )
                     }
                 }
 
-                // 底部垂直渐变遮罩：防止列表滚动至悬浮底栏下方或系统手势条后方被切半露底
-                Box(
+                // 贴合悬浮胶囊底栏的精确两段封底蒙层（杜绝四角与底缝透出碎字残影，不向上溢散白雾）
+                Column(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
-                        .fillMaxWidth()
-                        .height(128.dp)
-                        .background(
-                            Brush.verticalGradient(
-                                0.0f to Color.Transparent,
-                                0.35f to colors.canvas.copy(alpha = 0.90f),
-                                0.65f to colors.canvas,
-                                1.0f to colors.canvas,
-                            )
-                        ),
-                )
+                        .fillMaxWidth(),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(104.dp)
+                            .background(
+                                Brush.verticalGradient(
+                                    0.0f to Color.Transparent,
+                                    0.28f to colors.canvas.copy(alpha = 0.65f),
+                                    0.56f to colors.canvas,
+                                    1.0f to colors.canvas,
+                                )
+                            ),
+                    )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(colors.canvas)
+                            .navigationBarsPadding(),
+                    )
+                }
 
-                // 悬浮 4+1 底部导航栏（适配 1.35x 字号 + 中心朱印赤弹性按压按钮）
+                // 真胶囊悬浮 4+1 底部导航栏
                 FloatingNavBar(
                     activeTab = activeTab,
                     onSelectTab = { tab ->
                         haptics.perform(RishiHapticTier.KEY_TAP)
-                        activeTabName = tab.name
+                        onActiveTabChange(tab.name)
                     },
                     onQuickAddClick = {
                         haptics.perform(RishiHapticTier.KEY_TAP)
                         editingTx = null
                         editingJournal = null
                         quickAddSample = ""
+                        quickAddAutoFocus = false
                         quickAddSharedImage = null
-                        quickAddTab = QuickAddTab.QUICK
+                        quickAddTab = quickAddDraft.activeTab ?: QuickAddTab.QUICK
                         showQuickAddSheet = true
                     },
                     onQuickAddLongClick = {
@@ -680,6 +868,7 @@ private fun RishiMainShell(
                         editingTx = null
                         editingJournal = null
                         quickAddSample = ""
+                        quickAddAutoFocus = true
                         quickAddSharedImage = null
                         quickAddTab = QuickAddTab.NLP
                         showQuickAddSheet = true
@@ -687,7 +876,7 @@ private fun RishiMainShell(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .navigationBarsPadding()
-                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                        .padding(start = 16.dp, end = 16.dp, bottom = 12.dp),
                 )
             }
         }
@@ -705,11 +894,21 @@ private fun RishiMainShell(
             shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
             containerColor = colors.surfaceElevated,
         ) {
+            CompositionLocalProvider(LocalDensity provides hostDensity) {
             SyncDialogSystemBars(forceLightStatusIcons = true)
             QuickAddSheetContent(
                 initialTab = quickAddTab,
                 initialNlpText = quickAddSample,
                 initialSharedImageBytes = quickAddSharedImage,
+                autoFocusInput = quickAddAutoFocus,
+                draft = quickAddDraft,
+                draftReceiptBytes = draftReceiptBytes,
+                draftJournalImageBytes = draftJournalImageBytes,
+                onDraftChange = viewModel::updateQuickAddDraft,
+                onDraftReceiptBytesChange = viewModel::updateDraftReceiptBytes,
+                onDraftJournalImageBytesChange = viewModel::updateDraftJournalImageBytes,
+                onClearDraft = viewModel::clearQuickAddDraft,
+                onBeforeSystemPickerLaunch = onBeforeSystemPickerLaunch,
                 editingTransaction = editingTx,
                 editingJournal = editingJournal,
                 selectedDate = selectedDate,
@@ -729,6 +928,7 @@ private fun RishiMainShell(
                     editingJournal = null
                 },
             )
+            }
         }
     }
 }
@@ -744,48 +944,62 @@ private fun FloatingNavBar(
 ) {
     val colors = RishiTheme.colors
     val plusInteraction = remember { MutableInteractionSource() }
+    val navShape = RoundedCornerShape(RishiRadius.nav)
     val navBorder = if (colors.isDark) {
         BorderStroke(
             RishiStroke.hairline,
             Brush.verticalGradient(listOf(colors.surfaceTopEdge, colors.outlineSubtle)),
         )
-    } else {
-        BorderStroke(RishiStroke.hairline, colors.outlineSubtle)
-    }
+    } else null
 
     Surface(
-        modifier = modifier.fillMaxWidth().heightIn(min = 66.dp),
-        shape = RoundedCornerShape(RishiRadius.nav),
+        modifier = modifier
+            .fillMaxWidth()
+            .heightIn(min = 62.dp)
+            .shadow(
+                elevation = if (colors.isDark) 6.dp else 10.dp,
+                shape = navShape,
+                ambientColor = if (colors.isDark) Color(0x66000000) else Color(0x282A2118),
+                spotColor = if (colors.isDark) Color(0x66000000) else Color(0x322A2118),
+            ),
+        shape = navShape,
         color = colors.surfaceElevated,
         border = navBorder,
-        shadowElevation = if (colors.isDark) 0.dp else 4.dp,
+        shadowElevation = 0.dp,
         tonalElevation = 0.dp,
     ) {
         Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceAround,
         ) {
             NavTabItem(
                 label = TopTab.TODAY.label,
                 selected = activeTab == TopTab.TODAY,
-                icon = RishiIcons.navToday(if (activeTab == TopTab.TODAY) colors.brandPrimary else null),
+                icon = RishiIcons.navToday(if (activeTab == TopTab.TODAY) colors.brandInk else null),
                 onClick = { onSelectTab(TopTab.TODAY) },
                 modifier = Modifier.weight(1f),
             )
             NavTabItem(
                 label = TopTab.LEDGER.label,
                 selected = activeTab == TopTab.LEDGER,
-                icon = RishiIcons.navLedger(if (activeTab == TopTab.LEDGER) colors.brandPrimary else null),
+                icon = RishiIcons.navLedger(if (activeTab == TopTab.LEDGER) colors.brandInk else null),
                 onClick = { onSelectTab(TopTab.LEDGER) },
                 modifier = Modifier.weight(1f),
             )
 
-            // 中心朱印赤 + 按钮（按压微缩并遵守系统减弱动效；短按 3 秒速记，长按一段话）
+            // 中心朱印赤印章 + 按钮（带柔和暖红投影，轻盈浮出栏面）
             Box(
                 modifier = Modifier
-                    .size(48.dp)
+                    .padding(horizontal = 4.dp)
+                    .size(46.dp)
                     .rishiPressScale(plusInteraction, pressedScale = 0.94f)
+                    .shadow(
+                        elevation = 7.dp,
+                        shape = CircleShape,
+                        ambientColor = Color(0x66B83B28),
+                        spotColor = Color(0x88B83B28),
+                    )
                     .clip(CircleShape)
                     .background(colors.brandPrimary)
                     .combinedClickable(
@@ -796,20 +1010,20 @@ private fun FloatingNavBar(
                     ),
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(RishiIcons.Plus, contentDescription = "速记", tint = colors.brandOnPrimary, modifier = Modifier.size(24.dp))
+                Icon(RishiIcons.Plus, contentDescription = "速记", tint = colors.brandOnPrimary, modifier = Modifier.size(22.dp))
             }
 
             NavTabItem(
                 label = TopTab.INSIGHTS.label,
                 selected = activeTab == TopTab.INSIGHTS,
-                icon = RishiIcons.navInsights(if (activeTab == TopTab.INSIGHTS) colors.brandPrimary else null),
+                icon = RishiIcons.navInsights(if (activeTab == TopTab.INSIGHTS) colors.brandInk else null),
                 onClick = { onSelectTab(TopTab.INSIGHTS) },
                 modifier = Modifier.weight(1f),
             )
             NavTabItem(
                 label = TopTab.SETTINGS.label,
                 selected = activeTab == TopTab.SETTINGS,
-                icon = RishiIcons.navSettings(if (activeTab == TopTab.SETTINGS) colors.brandPrimary else null),
+                icon = RishiIcons.navSettings(if (activeTab == TopTab.SETTINGS) colors.brandInk else null),
                 onClick = { onSelectTab(TopTab.SETTINGS) },
                 modifier = Modifier.weight(1f),
             )
@@ -826,26 +1040,42 @@ private fun NavTabItem(
     modifier: Modifier = Modifier,
 ) {
     val colors = RishiTheme.colors
+    val pillBg = when {
+        selected && colors.isDark -> Color(0x30F28B79)
+        selected -> colors.brandWash
+        else -> Color.Transparent
+    }
     Column(
         modifier = modifier
             .heightIn(min = 48.dp)
-            .clip(RoundedCornerShape(RishiRadius.input))
+            .clip(RoundedCornerShape(RishiRadius.pill))
             .clickable(onClick = onClick)
-            .padding(vertical = 4.dp, horizontal = 2.dp),
+            .padding(vertical = 2.dp, horizontal = 2.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = label,
-            tint = if (selected) colors.brandPrimary else colors.inkSecondary,
-            modifier = Modifier.size(22.dp),
-        )
+        Box(
+            modifier = Modifier
+                .size(width = 44.dp, height = 26.dp)
+                .clip(RoundedCornerShape(RishiRadius.pill))
+                .background(pillBg),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = label,
+                tint = if (selected) colors.brandInk else colors.inkSecondary,
+                modifier = Modifier.size(20.dp),
+            )
+        }
         Spacer(Modifier.height(2.dp))
         Text(
             text = label,
-            style = RishiTheme.typography.caption.copy(fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium),
-            color = if (selected) colors.brandPrimary else colors.inkSecondary,
+            style = RishiTheme.typography.caption.copy(
+                fontSize = 10.5.sp,
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+            ),
+            color = if (selected) colors.brandInk else colors.inkSecondary,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )

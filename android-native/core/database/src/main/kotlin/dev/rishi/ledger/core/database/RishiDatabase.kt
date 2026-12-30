@@ -64,11 +64,11 @@ interface LedgerDao {
     @Query("SELECT COUNT(*) FROM transactions WHERE deleted_at IS NULL OR deleted_at <= 0")
     suspend fun countLiveTransactions(): Int
 
-    @Query("SELECT COALESCE(SUM(amount_cents), 0) FROM transactions WHERE (deleted_at IS NULL OR deleted_at <= 0) AND type = 'expense' AND date >= :fromDate AND date <= :toDate")
-    fun observeExpenseSumInRange(fromDate: String, toDate: String): Flow<Long>
+    @Query("SELECT amount_cents FROM transactions WHERE (deleted_at IS NULL OR deleted_at <= 0) AND type = 'expense' AND date >= :fromDate AND date <= :toDate")
+    fun observeExpenseAmountsInRange(fromDate: String, toDate: String): Flow<List<Long>>
 
-    @Query("SELECT COALESCE(SUM(amount_cents), 0) FROM transactions WHERE (deleted_at IS NULL OR deleted_at <= 0) AND type = 'income' AND date >= :fromDate AND date <= :toDate")
-    fun observeIncomeSumInRange(fromDate: String, toDate: String): Flow<Long>
+    @Query("SELECT amount_cents FROM transactions WHERE (deleted_at IS NULL OR deleted_at <= 0) AND type = 'income' AND date >= :fromDate AND date <= :toDate")
+    fun observeIncomeAmountsInRange(fromDate: String, toDate: String): Flow<List<Long>>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertTransaction(item: TransactionEntity)
@@ -211,7 +211,7 @@ interface LedgerDao {
         LocalStateEntity::class,
     ],
     version = 1,
-    exportSchema = false,
+    exportSchema = true,
 )
 abstract class RishiDatabase : RoomDatabase() {
     abstract fun ledgerDao(): LedgerDao
@@ -403,6 +403,11 @@ abstract class RishiDatabase : RoomDatabase() {
 
         fun buildFtsTransactionQuery(keyword: String): SupportSQLiteQuery {
             val cleaned = keyword.trim()
+            if (cleaned.isEmpty()) {
+                return SimpleSQLiteQuery(
+                    "SELECT * FROM transactions WHERE (deleted_at IS NULL OR deleted_at <= 0) ORDER BY date DESC, time DESC LIMIT 200"
+                )
+            }
             val escapedLike = cleaned.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
             val likeArg = "%$escapedLike%"
             val ftsToken = cleaned
@@ -426,8 +431,19 @@ abstract class RishiDatabase : RoomDatabase() {
                     arrayOf(ftsToken, likeArg, likeArg),
                 )
             } else {
+                // 纯标点关键词（如 ¥ / ?）仅按 LIKE 精确匹配，绝不回退返回无关最新 200 笔
                 SimpleSQLiteQuery(
-                    "SELECT * FROM transactions WHERE (deleted_at IS NULL OR deleted_at <= 0) ORDER BY date DESC, time DESC LIMIT 200"
+                    """
+                    SELECT t.* FROM transactions t
+                    WHERE (t.deleted_at IS NULL OR t.deleted_at <= 0)
+                      AND (
+                        t.note LIKE ? ESCAPE '\'
+                        OR t.tags_json LIKE ? ESCAPE '\'
+                      )
+                    ORDER BY t.date DESC, t.time DESC
+                    LIMIT 200
+                    """.trimIndent(),
+                    arrayOf(likeArg, likeArg),
                 )
             }
         }

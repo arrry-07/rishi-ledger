@@ -2,9 +2,12 @@ package dev.rishi.ledger.core.nativesys
 
 import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyPermanentlyInvalidatedException
 import android.security.keystore.KeyProperties
 import android.util.Base64
 import java.security.KeyStore
+import java.security.UnrecoverableKeyException
+import javax.crypto.AEADBadTagException
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
@@ -46,27 +49,32 @@ class KeystoreVault(
         val packed = ByteArray(iv.size + enc.size)
         System.arraycopy(iv, 0, packed, 0, iv.size)
         System.arraycopy(enc, 0, packed, iv.size, enc.size)
-        prefs.edit().putString(key, Base64.encodeToString(packed, Base64.NO_WRAP)).apply()
+        prefs.edit().putString(key, Base64.encodeToString(packed, Base64.NO_WRAP)).commit()
     }
 
     fun getSecret(key: String): String? {
         val encoded = prefs.getString(key, null) ?: return null
         return runCatching {
             val packed = Base64.decode(encoded, Base64.NO_WRAP)
-            if (packed.size < 12 + 16) return null
+            if (packed.size < 12 + 16) {
+                prefs.edit().remove(key).commit()
+                return null
+            }
             val iv = packed.copyOfRange(0, 12)
             val body = packed.copyOfRange(12, packed.size)
             val cipher = Cipher.getInstance("AES/GCM/NoPadding")
             cipher.init(Cipher.DECRYPT_MODE, getOrCreateKey(), GCMParameterSpec(128, iv))
             cipher.doFinal(body).toString(Charsets.UTF_8)
-        }.getOrElse {
-            // Destroy corrupted or restored-without-key entry safely without logging secrets
-            prefs.edit().remove(key).apply()
+        }.getOrElse { err ->
+            // 仅对确定不可恢复的损坏/密钥永久失效条目清理，避免开机早期或 OEM Keystore 临时抖动误删同步码与 API Key
+            if (err is AEADBadTagException || err is KeyPermanentlyInvalidatedException || err is UnrecoverableKeyException || err is IllegalArgumentException) {
+                prefs.edit().remove(key).commit()
+            }
             null
         }
     }
 
     fun removeSecret(key: String) {
-        prefs.edit().remove(key).apply()
+        prefs.edit().remove(key).commit()
     }
 }

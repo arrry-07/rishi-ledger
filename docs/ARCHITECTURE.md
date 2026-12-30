@@ -42,19 +42,19 @@ my-account-app/
 │   ├── gradle/libs.versions.toml   # 全工程唯一依赖版本真源
 │   ├── app/                        # 壳工程：轻量化显式 DI（RishiViewModel）、Multi-BackStack 导航、Edge-to-Edge、next/prod 变体、baseline-prof.txt
 │   ├── core/
-│   │   ├── model/                  # 纯 Kotlin 不可变领域模型（与 LedgerSnapshot 字段语义 100% 对齐）
-│   │   ├── designsystem/           # 双主题 Tokens、RishiSpacing/Radius/Stroke、6大原语、LocalReducedMotion/rishiPressScale、精炼图标与 4 档 Haptics
-│   │   ├── database/               # Room SQLite、DAO、FTS5 优先 / AOSP FTS4 自动回退全文检索、Mutex 串行原子云同步
-│   │   ├── crypto-sync/            # RSA1/RSH1/RSV1 加密、mergeLedgers、normalizeLedger、ArchiveZip、OkHttp 同步引擎
+│   │   ├── model/                  # 纯 Kotlin 不可变领域模型（Money 安全整数运算/严格预算校验 + LunarAndQuote 离线节气与每日一句/mergeDayMeta）
+│   │   ├── designsystem/           # 双主题 Tokens、Newsreader 可变字体(SIL OFL 1.1)、LunarCalendarHelper/MoonMoodPicker、RishiSegmentedControl/Switch/GroupedCard 等原语、图标与 4 档 Haptics
+│   │   ├── database/               # Room SQLite（含导出 schema 1.json）、DAO（无 SQLite SUM 溢出，改 Flow<List<Long>> 安全汇总）、FTS5/FTS4、day:<date> meta、Mutex 串行原子云同步
+│   │   ├── crypto-sync/            # RSA1/RSH1/RSV1 加密、mergeLedgers（BigInteger 安全汇总）、normalizeLedger、ArchiveZip、OkHttp 同步引擎
 │   │   ├── parser/                 # 中文 NLP 记账/查账、OkHttp 直连智谱/OpenAI 文本+读图、11 应用通知解析、CSV/固定收支
 │   │   └── native-sys/             # NotificationListenerService、KeystoreVault、BiometricLock、AppUpdateManager（强制 SHA-256 校验安装）
 │   ├── feature/
-│   │   ├── today/                  # 极简首页 + 收件箱条
-│   │   ├── quickadd/               # 3 秒速记 Sheet + 原生计算器键盘 + 一段话/拍小票/记事入口
-│   │   ├── ledger/                 # 可折叠月历热力 + 日期吸顶流水流 + 全文/高级筛选
-│   │   ├── insights/               # Canvas 交互图表 + 周/月/年报 + Bitmap 高清 PNG 海报导出
-│   │   ├── review/                 # 回顾时间线 + 照片墙 + 共享元素缩放灯箱 + 攒钱罐
-│   │   └── settings/               # 5 大精简分组设置（含 5,000 条压测与空账本一键切换）
+│   │   ├── today/                  # 无框东方纸韵首页 + 农历/五相月色/一句话 + 浮焦随手记 + 7 日柱
+│   │   ├── quickadd/               # 3 秒速记 Sheet + 46dp 对齐计算器键盘 + 行内可编辑预览（防空/负金额 & 防回调竞态）
+│   │   ├── ledger/                 # 3 栏看板 + 0.5dp 无缝纸格月历 + 分组纸页流水流 + 全文/高级筛选
+│   │   ├── insights/               # 统一坐标单一 Canvas 日粒度趋势图 + 环形图/6月对比 + 印章 PNG 海报导出
+│   │   ├── review/                 # 3-Tab（生活回顾 / 攒钱罐 / 照片墙）+ 缩放灯箱 + 幂等「买到了」流
+│   │   └── settings/               # 精简设置索引 + 双主题预览卡 + 5 个充裕全屏子页（预算/分类账户/固定收支/AI/回收站）
 │   └── widget/                     # Jetpack Glance 桌面小组件（今日剩余预算 + 一键速记）
 ├── contracts/
 │   └── golden/                     # 已建立并验通：跨语言 JSON 黄金测试集（加密向量/合并冲突/NLP语料/账单与固定收支样本）
@@ -87,7 +87,7 @@ my-account-app/
 | --- | --- | --- |
 | UI 与导航 | `compose-bom`、`material3`（仅借交互原语，视觉全覆写）、`navigation-compose`、`core-splashscreen` | 120Hz 原生渲染 + 预测性返回 |
 | 状态与集合 | `kotlinx-coroutines-android`、`kotlinx-collections-immutable`、`lifecycle-runtime-compose` | 不可变状态杜绝 Compose 冗余重组 |
-| 依赖注入 | 轻量化显式组合（`AndroidViewModel` + `RishiDatabase`/`LedgerRepository`/`KeystoreVault`） | 零反射与零额外 Hilt KSP 体积开销，配合 R8 将 Release APK 压至 ~4.25 MB |
+| 依赖注入 | 轻量化显式组合（`AndroidViewModel` + `RishiDatabase`/`LedgerRepository`/`KeystoreVault`） | 零反射与零额外 Hilt KSP 体积开销，配合 R8 将 Release APK 压至 ~4.73 MB（含内嵌 `Newsreader` 字体 451 KB） |
 | 本地存储 | Room `2.7.0` + KSP + SQLite 全文索引（**纯只读 `PRAGMA compile_options` 探测 `ENABLE_FTS5`，无 FTS5 时自动建 FTS4**） | 彻底消灭全库扫表；规避部分 OEM（如华为 Android 10 API 29）SQLite 事务内盲探 `fts5` 残留僵尸表崩溃，无 FTS5 时无缝使用 FTS4（`tokenize=unicode61`） |
 | 安全与加密 | `javax.crypto`（AES-256-GCM / PBKDF2）+ RFC 5869 HKDF + `Deflater/Inflater(nowrap=true)` + AndroidKeyStore + `androidx.biometric` | 零第三方重型加密库，与 WebCrypto/`fflate` 字节级互通 |
 | 网络与序列化 | OkHttp 4/5 + `kotlinx-serialization-json` | 严格超时与流取消控制，彻底杜绝同步卡死 |
@@ -110,8 +110,9 @@ my-account-app/
   3. **AndroidKeyStore 隔离**：AndroidKeyStore 按应用 UID 隔离，`dev.rishi.ledger.next` 与 `dev.rishi.ledger` 天然互不冲突，无需额外前缀。
 - **同步源注入（国内直连零改码切换）**：
   - `BuildConfig.DEFAULT_API_ORIGIN` 读取 Gradle/环境变量 `RISHI_API_ORIGIN`（默认 `https://rishi-ledger.hjbc59897.workers.dev`）；未来绑定自有域名后改 1 个环境变量即可切换。
-- **Release 产物优化**：开启 R8 混淆与资源压缩（`isMinifyEnabled = true`, `isShrinkResources = true`），实测 R8 Release APK 体积 **~4.25 MB**（`nextRelease` 4,458,083 B、`prodRelease` 4,457,891 B，远优于原 10–15 MB 目标）。
-- **生物识别锁安全模型（fail-closed）**：`MainActivity.kt` 冷启动与 `onStop` 只要持久化开关 `KEY_BIOMETRIC_ENABLED` 为 `true` 一律置 `isLocked = true`（零首帧竞态闪烁）；当设备系统锁屏/生物识别临时不可用时，`BiometricLockGate` 保持锁定并引导前往系统安全设置恢复或经 `RishiDialogShell` 二次确认后才允许临时关闭保护。
+- **Release 产物优化**：开启 R8 混淆与资源压缩（`isMinifyEnabled = true`, `isShrinkResources = true`），内嵌 `newsreader_var.ttf`（451 KB, SIL OFL 1.1）后 R8 Release APK 体积约 **4.73 MB**（详见 `PROJECT_STATE.md` 实时产物校验值）。
+- **生物识别锁安全模型（fail-closed）**：`MainActivity.kt` 冷启动与 `onStop` 只要持久化开关 `KEY_BIOMETRIC_ENABLED` 为 `true` 一律置 `isLocked = true`，并**彻底卸载 `RishiMainShell` 子树**，销毁恢复码等全部独立 `Dialog` / `ModalBottomSheet` 窗口，杜绝后台切回后敏感弹窗继续展示或可复制；当设备系统锁屏临时不可用时，保持锁定并经 `RishiDialogShell` 二次确认后才允许临时关闭保护。
+- **金额溢出与跨端契约防护（及极值边界声明）**：全链（`RishiDatabase` `Flow<List<Long>>`、`LedgerRepository`、`MergeEngine`、`Models.kt` `exactLiveDepositSum`/`exactBaseCents`、各页净结余与海报 `netCents`、占比 `BigDecimal`）在中间态采用精确 `BigInteger` 计算，输出前仅钳制一次于 JS 安全整数域（`±9_007_199_254_740_991L` 分），杜绝 SQLite `integer overflow` 与 `Long` 回绕。**已知极值契约边界**：在 `±9_007_199_254_740_991L` 分（约 ¥90 万亿）及 Room 64 位 `INTEGER` `base_cents`（`±Long.MAX_VALUE`）范围内与 Web 伴侣版语义一致；超过安全整数域的合成极值段，Web JS `number` 自身存在 `±1` 浮点舍入且 Room v1 64 位整型列存在物理上下限，不宣称无限域逐分一致（待未来确有需求再评估文本列迁移与协议升级）。`day:<date>` meta（`observeDayMeta`/`patchDayMeta`）严格保留 Web 端 `mood = -1` 主动取消语义并再钳制单调时间戳。
 
 ---
 

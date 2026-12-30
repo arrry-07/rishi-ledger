@@ -27,6 +27,7 @@ import dev.rishi.ledger.core.model.RecurringCadence
 import dev.rishi.ledger.core.model.RecurringRule
 import dev.rishi.ledger.core.model.ThemeMode
 import dev.rishi.ledger.core.model.Transaction
+import dev.rishi.ledger.feature.quickadd.QuickAddDraft
 import dev.rishi.ledger.core.nativesys.AutoBookkeepingNotificationService
 import dev.rishi.ledger.core.nativesys.KeystoreVault
 import dev.rishi.ledger.core.parser.AiEndpointConfig
@@ -35,6 +36,7 @@ import dev.rishi.ledger.core.parser.DirectAiClient
 import dev.rishi.ledger.core.parser.DueRecurringRule
 import dev.rishi.ledger.core.parser.RecurringScheduler
 import dev.rishi.ledger.widget.refreshRishiWidgets
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
@@ -75,7 +77,58 @@ class RishiViewModel(application: Application) : AndroidViewModel(application) {
 
     val aiClient = DirectAiClient()
 
+    val isLabToolsAllowed: Boolean = BuildConfig.DEBUG || BuildConfig.FLAVOR == "next"
+
     private val lockPrefs = application.getSharedPreferences(LOCK_PREFS_NAME, Context.MODE_PRIVATE)
+
+    private val _quickAddDraft = MutableStateFlow(QuickAddDraft())
+    val quickAddDraft: StateFlow<QuickAddDraft> = _quickAddDraft.asStateFlow()
+
+    private val _draftReceiptBytes = MutableStateFlow<ByteArray?>(null)
+    val draftReceiptBytes: StateFlow<ByteArray?> = _draftReceiptBytes.asStateFlow()
+
+    private val _draftJournalImageBytes = MutableStateFlow<ByteArray?>(null)
+    val draftJournalImageBytes: StateFlow<ByteArray?> = _draftJournalImageBytes.asStateFlow()
+
+    fun updateQuickAddDraft(draft: QuickAddDraft) {
+        _quickAddDraft.value = draft
+    }
+
+    fun updateDraftReceiptBytes(bytes: ByteArray?) {
+        _draftReceiptBytes.value = bytes
+    }
+
+    fun updateDraftJournalImageBytes(bytes: ByteArray?) {
+        _draftJournalImageBytes.value = bytes
+    }
+
+    fun clearQuickAddDraft() {
+        _quickAddDraft.value = QuickAddDraft()
+        _draftReceiptBytes.value = null
+        _draftJournalImageBytes.value = null
+    }
+
+    fun readPersistedThemeMode(): ThemeMode {
+        val raw = lockPrefs.getString(KEY_THEME_MODE, null) ?: return ThemeMode.SYSTEM
+        return runCatching { ThemeMode.valueOf(raw) }.getOrDefault(ThemeMode.SYSTEM)
+    }
+
+    private fun runDbMutation(
+        errorPrefix: String = "保存失败",
+        onResult: ((Boolean) -> Unit)? = null,
+        block: suspend () -> Unit,
+    ) {
+        viewModelScope.launch {
+            runCatching { block() }
+                .onSuccess { onResult?.invoke(true) }
+                .onFailure { err ->
+                    if (err is CancellationException) throw err
+                    val detail = err.message?.takeIf { it.isNotBlank() }?.let { "：$it" }.orEmpty()
+                    showMessage("$errorPrefix$detail")
+                    onResult?.invoke(false)
+                }
+        }
+    }
 
     private val _selectedDate = MutableStateFlow(DateUtils.todayIso())
     val selectedDate: StateFlow<String> = _selectedDate.asStateFlow()
@@ -111,7 +164,7 @@ class RishiViewModel(application: Application) : AndroidViewModel(application) {
     val recurringRules = repo.liveRecurringRulesFlow.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
     val pendingAutoBook = repo.pendingAutoBookFlow.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
     val monthlyBudgetCents = repo.monthlyBudgetCentsFlow.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 250_000L)
-    val themeMode = repo.themeModeFlow.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), ThemeMode.SYSTEM)
+    val themeMode = repo.themeModeFlow.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), readPersistedThemeMode())
     val hapticsEnabled = repo.hapticsEnabledFlow.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), true)
     val biometricEnabled = repo.biometricLockEnabledFlow.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
 
@@ -126,6 +179,9 @@ class RishiViewModel(application: Application) : AndroidViewModel(application) {
 
     val currentMonthIncomeCents = _selectedDate.flatMapLatest { d -> repo.observeMonthIncomeCents(DateUtils.yearMonthOf(d)) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0L)
+
+    val todayDayMeta: StateFlow<Pair<Int, String>> = _selectedDate.flatMapLatest { d -> repo.observeDayMeta(d) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0 to "")
 
     val dueRecurringRules: StateFlow<List<DueRecurringRule>> = recurringRules.map { rules ->
         val plan = RecurringScheduler.planRecurring(rules, DateUtils.todayIso(), "ready")
@@ -251,16 +307,16 @@ class RishiViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun saveTransactions(list: List<Transaction>, isEdit: Boolean = false) {
-        viewModelScope.launch {
+    fun saveTransactions(list: List<Transaction>, isEdit: Boolean = false, onResult: (Boolean) -> Unit = {}) {
+        runDbMutation(errorPrefix = if (isEdit) "更新账目失败" else "记账保存失败", onResult = onResult) {
             repo.addTransactions(list)
             onLedgerMutated()
             showMessage(if (isEdit) "已更新账目" else "已记下 ${list.size} 笔账目")
         }
     }
 
-    fun saveJournals(list: List<JournalEntry>, isEdit: Boolean = false) {
-        viewModelScope.launch {
+    fun saveJournals(list: List<JournalEntry>, isEdit: Boolean = false, onResult: (Boolean) -> Unit = {}) {
+        runDbMutation(errorPrefix = if (isEdit) "更新记事失败" else "保存记事失败", onResult = onResult) {
             list.forEach { repo.addJournal(it) }
             onLedgerMutated()
             showMessage(if (isEdit) "已更新记事" else "已保存记事")
@@ -273,18 +329,18 @@ class RishiViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun toggleWorthy(txId: String) {
-        viewModelScope.launch {
+        runDbMutation(errorPrefix = "更新标记失败") {
             repo.toggleWorthy(txId)
             onLedgerMutated()
         }
     }
 
     fun deleteTransactionWithUndo(txId: String) {
-        viewModelScope.launch {
-            val deleted = repo.softDeleteTransaction(txId) ?: return@launch
+        runDbMutation(errorPrefix = "删除账目失败") {
+            val deleted = repo.softDeleteTransaction(txId) ?: return@runDbMutation
             onLedgerMutated()
             showMessage("已移入最近删除", actionLabel = "撤销") {
-                viewModelScope.launch {
+                runDbMutation(errorPrefix = "撤销删除失败") {
                     repo.restoreTransaction(deleted.id)
                     onLedgerMutated()
                 }
@@ -293,11 +349,11 @@ class RishiViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun deleteJournalWithUndo(journalId: String) {
-        viewModelScope.launch {
-            val deleted = repo.softDeleteJournal(journalId) ?: return@launch
+        runDbMutation(errorPrefix = "删除记事失败") {
+            val deleted = repo.softDeleteJournal(journalId) ?: return@runDbMutation
             onLedgerMutated()
             showMessage("已删除记事", actionLabel = "撤销") {
-                viewModelScope.launch {
+                runDbMutation(errorPrefix = "撤销删除失败") {
                     repo.restoreJournal(deleted.id)
                     onLedgerMutated()
                 }
@@ -306,7 +362,7 @@ class RishiViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun restoreDeleted(txId: String) {
-        viewModelScope.launch {
+        runDbMutation(errorPrefix = "恢复账目失败") {
             repo.restoreTransaction(txId)
             onLedgerMutated()
             showMessage("已恢复账目")
@@ -314,21 +370,21 @@ class RishiViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun permanentlyDeleteTransaction(txId: String) {
-        viewModelScope.launch {
+        runDbMutation(errorPrefix = "彻底清除失败") {
             repo.permanentlyDeleteTransaction(txId)
             showMessage("已彻底清除该账目")
         }
     }
 
     fun emptyTrash() {
-        viewModelScope.launch {
+        runDbMutation(errorPrefix = "清空回收站失败") {
             repo.emptyTrash()
             showMessage("已清空回收站")
         }
     }
 
     fun acceptAutoBookItem(item: AutoBookPendingItem) {
-        viewModelScope.launch {
+        runDbMutation(errorPrefix = "自动记账入账失败") {
             val now = ProtocolConstants.clampTimestamp(System.currentTimeMillis())
             val cats = categories.value
             val accs = accounts.value
@@ -362,11 +418,11 @@ class RishiViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun dismissAutoBookItem(item: AutoBookPendingItem) {
-        viewModelScope.launch { repo.removeAutoBookItem(item.id) }
+        runDbMutation(errorPrefix = "忽略待办失败") { repo.removeAutoBookItem(item.id) }
     }
 
     fun postDueRecurring(due: DueRecurringRule) {
-        viewModelScope.launch {
+        runDbMutation(errorPrefix = "固定收支入账失败") {
             val today = DateUtils.todayIso()
             val now = ProtocolConstants.clampTimestamp(System.currentTimeMillis())
             val txs = due.dates.map { d -> RecurringScheduler.toTransaction(due.rule, d, today, now) }
@@ -378,7 +434,7 @@ class RishiViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun skipDueRecurring(due: DueRecurringRule) {
-        viewModelScope.launch {
+        runDbMutation(errorPrefix = "跳过固定收支失败") {
             val now = ProtocolConstants.clampTimestamp(System.currentTimeMillis())
             repo.upsertRecurringRule(due.rule.copy(lastTriggeredDate = due.dates.last(), updatedAt = now))
             onLedgerMutated()
@@ -396,7 +452,7 @@ class RishiViewModel(application: Application) : AndroidViewModel(application) {
         dayOfMonth: Int,
         autoPost: Boolean,
     ) {
-        viewModelScope.launch {
+        runDbMutation(errorPrefix = "添加固定收支失败") {
             val now = ProtocolConstants.clampTimestamp(System.currentTimeMillis())
             val rule = RecurringRule(
                 id = "rec-${UUID.randomUUID()}",
@@ -420,7 +476,7 @@ class RishiViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun toggleRecurringEnabled(rule: RecurringRule) {
-        viewModelScope.launch {
+        runDbMutation(errorPrefix = "更新规则状态失败") {
             val now = ProtocolConstants.clampTimestamp(System.currentTimeMillis())
             repo.upsertRecurringRule(rule.copy(enabled = !rule.enabled, updatedAt = now))
             onLedgerMutated()
@@ -428,7 +484,7 @@ class RishiViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun deleteRecurringRule(ruleId: String) {
-        viewModelScope.launch {
+        runDbMutation(errorPrefix = "删除固定收支失败") {
             repo.softDeleteRecurringRule(ruleId)
             onLedgerMutated()
             showMessage("已删除固定收支规则")
@@ -436,7 +492,7 @@ class RishiViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun addCustomCategory(name: String, flow: CategoryFlow, icon: String = "other", colorToken: String = "other") {
-        viewModelScope.launch {
+        runDbMutation(errorPrefix = "添加分类失败") {
             val now = ProtocolConstants.clampTimestamp(System.currentTimeMillis())
             val cat = Category(
                 id = "cat-custom-${UUID.randomUUID().toString().take(8)}",
@@ -455,7 +511,7 @@ class RishiViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun deleteCategory(catId: String) {
-        viewModelScope.launch {
+        runDbMutation(errorPrefix = "删除分类失败") {
             repo.softDeleteCategory(catId)
             onLedgerMutated()
             showMessage("已删除分类")
@@ -463,7 +519,7 @@ class RishiViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun addCustomAccount(name: String, kind: AccountKind, initialBalanceCents: Long = 0L) {
-        viewModelScope.launch {
+        runDbMutation(errorPrefix = "添加账户失败") {
             val now = ProtocolConstants.clampTimestamp(System.currentTimeMillis())
             val acc = Account(
                 id = "acc-${UUID.randomUUID().toString().take(8)}",
@@ -482,7 +538,7 @@ class RishiViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun deleteAccount(accId: String) {
-        viewModelScope.launch {
+        runDbMutation(errorPrefix = "删除账户失败") {
             repo.softDeleteAccount(accId)
             onLedgerMutated()
             showMessage("已删除账户")
@@ -490,7 +546,7 @@ class RishiViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun createSavingsGoal(name: String, targetCents: Long, initialCents: Long, deadline: String) {
-        viewModelScope.launch {
+        runDbMutation(errorPrefix = "创建攒钱目标失败") {
             repo.addSavingsGoal(name, targetCents, initialCents, deadline)
             onLedgerMutated()
             showMessage("已创建攒钱目标「$name」")
@@ -498,7 +554,7 @@ class RishiViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun addSavingsDeposit(goalId: String, amountCents: Long, date: String, note: String) {
-        viewModelScope.launch {
+        runDbMutation(errorPrefix = "存入目标失败") {
             repo.addSavingsDeposit(goalId, amountCents, date, note)
             onLedgerMutated()
             showMessage("已存入目标进度")
@@ -506,23 +562,65 @@ class RishiViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun deleteSavingsGoal(goalId: String) {
-        viewModelScope.launch {
+        runDbMutation(errorPrefix = "删除攒钱目标失败") {
             repo.softDeleteSavingsGoal(goalId)
             onLedgerMutated()
             showMessage("已删除攒钱目标")
         }
     }
 
-    fun setThemeMode(mode: ThemeMode) { viewModelScope.launch { repo.setThemeMode(mode) } }
-    fun setHapticsEnabled(enabled: Boolean) { viewModelScope.launch { repo.setHapticsEnabled(enabled) } }
+    fun setThemeMode(mode: ThemeMode) {
+        lockPrefs.edit().putString(KEY_THEME_MODE, mode.name).commit()
+        runDbMutation(errorPrefix = "切换主题失败") { repo.setThemeMode(mode) }
+    }
+
+    fun cycleThemeMode(currentlyDark: Boolean) {
+        setThemeMode(if (currentlyDark) ThemeMode.PAPER else ThemeMode.CHARCOAL)
+    }
+
+    fun setDayMood(date: String, mood: Int) {
+        runDbMutation(errorPrefix = "保存心情失败") {
+            repo.patchDayMeta(date = date, mood = mood.coerceIn(-1, 5))
+            onLedgerMutated()
+        }
+    }
+
+    fun setDayLine(date: String, line: String) {
+        runDbMutation(errorPrefix = "保存一句话失败") {
+            repo.patchDayMeta(date = date, line = line.trim())
+            onLedgerMutated()
+        }
+    }
+
+    fun updateCategoryBudget(categoryId: String, budgetCents: Long?) {
+        runDbMutation(errorPrefix = "更新分类预算失败") {
+            repo.updateCategoryBudget(categoryId, budgetCents)
+            onLedgerMutated()
+            showMessage("已更新分类预算")
+        }
+    }
+
+    fun markSavingsGoalBought(goalId: String, recordExpense: Boolean, accountId: String) {
+        runDbMutation(errorPrefix = "更新攒钱目标失败") {
+            val changed = repo.markSavingsGoalBought(goalId, DateUtils.todayIso(), recordExpense, accountId)
+            if (changed) {
+                onLedgerMutated()
+                showMessage(if (recordExpense) "已标记达成并记入支出" else "已标记为「买到了」")
+            }
+        }
+    }
+
+    fun setHapticsEnabled(enabled: Boolean) {
+        runDbMutation(errorPrefix = "更新触觉开关失败") { repo.setHapticsEnabled(enabled) }
+    }
 
     fun setBiometricEnabled(enabled: Boolean) {
-        lockPrefs.edit().putBoolean(KEY_BIOMETRIC_ENABLED, enabled).apply()
-        viewModelScope.launch { repo.setBiometricLockEnabled(enabled) }
+        lockPrefs.edit().putBoolean(KEY_BIOMETRIC_ENABLED, enabled).commit()
+        runDbMutation(errorPrefix = "更新锁屏开关失败") { repo.setBiometricLockEnabled(enabled) }
     }
 
     fun setMonthlyBudgetCents(cents: Long) {
-        viewModelScope.launch {
+        runDbMutation(errorPrefix = "更新本月预算失败") {
             repo.setMonthlyBudgetCents(cents)
             onLedgerMutated()
             showMessage("已更新本月预算")
@@ -530,18 +628,24 @@ class RishiViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun loadBenchmark5000() {
+        if (!isLabToolsAllowed) return
         viewModelScope.launch(Dispatchers.IO) {
-            repo.loadBenchmark5000()
-            triggerWidgetRefresh()
-            showMessage("已装入 5,000 条流畅度压测流水")
+            runCatching {
+                repo.loadBenchmark5000()
+                triggerWidgetRefresh()
+                showMessage("已装入 5,000 条流畅度压测流水")
+            }.onFailure { err -> showMessage("装入压测数据失败：${err.message}") }
         }
     }
 
     fun clearToEmptyLedger() {
+        if (!isLabToolsAllowed) return
         viewModelScope.launch(Dispatchers.IO) {
-            repo.clearToEmptyLedger()
-            triggerWidgetRefresh()
-            showMessage("已切换为空账本")
+            runCatching {
+                repo.clearToEmptyLedger()
+                triggerWidgetRefresh()
+                showMessage("已切换为空账本")
+            }.onFailure { err -> showMessage("切换空账本失败：${err.message}") }
         }
     }
 
@@ -937,5 +1041,6 @@ class RishiViewModel(application: Application) : AndroidViewModel(application) {
     companion object {
         const val LOCK_PREFS_NAME = "rishi_lock_pref"
         const val KEY_BIOMETRIC_ENABLED = "biometric_enabled"
+        const val KEY_THEME_MODE = "theme_mode"
     }
 }

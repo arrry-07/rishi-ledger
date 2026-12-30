@@ -18,7 +18,7 @@
 
 ## 核心设计理念与能力边界
 
-- **视觉美学（克制东方纸韵 · 彻底升级版）**：仅保留**宣纸浅色 + 暖炭深色（跟随系统自动切换）**，砍掉「瑞士」第 3 主题与「拾宝」像素桌宠；采用精炼圆头线性/双色图标、柔和淡底分类圆标、等宽对齐数字（`tnum, lnum`）与整数重/小数轻双权金额排版。详见 [界面规范](docs/DESIGN_SPEC.md)。
+- **视觉美学（克制东方纸韵 · 彻底升级版）**：仅保留**宣纸浅色（`#F6F1E8`）+ 暖炭深色（`#141311`，跟随系统自动切换）**，砍掉「瑞士」第 3 主题与「拾宝」像素桌宠；采用内嵌 `Newsreader` 可变数字字体（SIL OFL 1.1）、系统 `FontFamily.Serif` 编辑标题、东方五相月色、精炼圆头线性/双色图标、柔和淡底分类圆标与 `tnum, lnum` 双权金额排版。详见 [界面规范](docs/DESIGN_SPEC.md)。
 - **3 秒记账闭环与智能输入**：
   - 底部 `4+1` 极简架构（`今日 · 账本 · [+记一笔] · 洞察 · 我的`）；
   - 短按 `+` 直达自带四则运算的数字键盘 + 高频分类速记 Sheet，2.5 秒完成一笔；
@@ -71,7 +71,7 @@ npm run test:e2e    # 运行 Playwright 浏览器回归
 cd android-native
 ./gradlew :core:model:test :core:crypto-sync:test :core:parser:test :core:native-sys:testDebugUnitTest :app:testNextDebugUnitTest :app:lintProdRelease
 ./gradlew :app:assembleNextDebug     # 构建双包共存调试版（dev.rishi.ledger.next）
-./gradlew :app:assembleNextRelease   # 构建 Next 预发 Release 包（R8 压缩 ~4.25 MB；配置签名环境变量后自动签名）
+./gradlew :app:assembleNextRelease   # 构建 Next 预发 Release 包（R8 压缩 ~4.73 MB，含 Newsreader 字体；配置签名环境变量后自动签名）
 ./gradlew :app:assembleProdRelease   # 构建正式 Prod Release 包（dev.rishi.ledger）
 ```
 

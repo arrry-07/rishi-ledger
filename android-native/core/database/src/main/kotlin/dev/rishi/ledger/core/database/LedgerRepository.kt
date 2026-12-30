@@ -19,6 +19,7 @@ import dev.rishi.ledger.core.model.FlowType
 import dev.rishi.ledger.core.model.JournalEntry
 import dev.rishi.ledger.core.model.LedgerSnapshot
 import dev.rishi.ledger.core.model.MediaAsset
+import dev.rishi.ledger.core.model.Money
 import dev.rishi.ledger.core.model.ProtocolConstants
 import dev.rishi.ledger.core.model.RecordSource
 import dev.rishi.ledger.core.model.RecurringCadence
@@ -35,9 +36,15 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.longOrNull
+import kotlinx.serialization.json.put
 import java.io.File
+import java.math.BigInteger
 import java.util.UUID
 
 enum class SyncPhase { IDLE, SYNCING, OFFLINE, ERROR }
@@ -82,6 +89,16 @@ class LedgerRepository(
         row?.let { runCatching { json.parseToJsonElement(it.valueJson) as? JsonPrimitive }.getOrNull()?.longOrNull } ?: 250_000L
     }
 
+    /** 读取指定日期的五相心情（0..5）与「今日一句话」，与 Web 端 meta["day:<date>"] 完全兼容。 */
+    fun observeDayMeta(date: String): Flow<Pair<Int, String>> = dao.observeAllMeta().map { list ->
+        val row = list.firstOrNull { it.key == "day:$date" } ?: return@map (0 to "")
+        val obj = runCatching { json.parseToJsonElement(row.valueJson) as? JsonObject }.getOrNull()
+            ?: return@map (0 to "")
+        val mood = (obj["mood"] as? JsonPrimitive)?.intOrNull?.coerceIn(-1, 5) ?: 0
+        val line = (obj["line"] as? JsonPrimitive)?.contentOrNull.orEmpty()
+        mood to line
+    }
+
     val themeModeFlow: Flow<ThemeMode> = dao.observeLocalState().map { list ->
         when (list.firstOrNull { it.key == "themeMode" }?.valueJson) {
             "PAPER" -> ThemeMode.PAPER
@@ -110,10 +127,10 @@ class LedgerRepository(
         dao.observeTransactionsInRange("$yearMonth-01", "$yearMonth-31").map { it.map(::toTransaction) }
 
     fun observeMonthExpenseCents(yearMonth: String): Flow<Long> =
-        dao.observeExpenseSumInRange("$yearMonth-01", "$yearMonth-31")
+        dao.observeExpenseAmountsInRange("$yearMonth-01", "$yearMonth-31").map { Money.safeSumCents(it) }
 
     fun observeMonthIncomeCents(yearMonth: String): Flow<Long> =
-        dao.observeIncomeSumInRange("$yearMonth-01", "$yearMonth-31")
+        dao.observeIncomeAmountsInRange("$yearMonth-01", "$yearMonth-31").map { Money.safeSumCents(it) }
 
     suspend fun searchTransactionsFts(keyword: String): List<Transaction> =
         dao.searchTransactionsRaw(RishiDatabase.buildFtsTransactionQuery(keyword)).map(::toTransaction)
@@ -320,8 +337,10 @@ class LedgerRepository(
                 deletedAt = null,
             )
             dao.upsertDeposits(listOf(newDep))
-            val liveSum = (existingDeposits + newDep).filter { it.deletedAt == null || it.deletedAt <= 0L }.sumOf { it.amountCents }
-            val newCurrent = ProtocolConstants.clampSafeCents(goalEntity.baseCents + liveSum)
+            val liveBi = Money.exactSumCents(
+                (existingDeposits + newDep).filter { it.deletedAt == null || it.deletedAt <= 0L }.map { it.amountCents }
+            )
+            val newCurrent = Money.clampSafeBigInt(BigInteger.valueOf(goalEntity.baseCents).add(liveBi))
             dao.upsertGoals(listOf(goalEntity.copy(currentCents = newCurrent, updatedAt = now)))
         }
     }
@@ -342,6 +361,76 @@ class LedgerRepository(
         val safe = ProtocolConstants.clampSafeCents(cents.coerceAtLeast(0L))
         val now = ProtocolConstants.clampTimestamp(System.currentTimeMillis())
         dao.upsertMeta(LedgerMetaEntity("monthlyBudgetCents", safe.toString(), now))
+    }
+
+    /** 局部更新某日的心情或一句话，互不覆盖，与 Web 端 day:<date>（含 -1 特意取消心情）契约完全一致。 */
+    suspend fun patchDayMeta(date: String, mood: Int? = null, line: String? = null) {
+        val key = "day:$date"
+        db.withTransaction {
+            val existing = dao.getMeta(key)
+            val prevObj = existing?.let { runCatching { json.parseToJsonElement(it.valueJson) as? JsonObject }.getOrNull() }
+            val prevMood = (prevObj?.get("mood") as? JsonPrimitive)?.intOrNull?.coerceIn(-1, 5) ?: 0
+            val prevLine = (prevObj?.get("line") as? JsonPrimitive)?.contentOrNull.orEmpty()
+            val (nextMood, nextLine) = dev.rishi.ledger.core.model.SolarTermsAndQuotes.mergeDayMeta(
+                prevMood = prevMood,
+                prevLine = prevLine,
+                patchMood = mood,
+                patchLine = line,
+            )
+            val payload = buildJsonObject {
+                put("mood", nextMood)
+                put("line", nextLine)
+            }
+            val now = ProtocolConstants.clampTimestamp(System.currentTimeMillis())
+            val nextUpdated = ProtocolConstants.clampTimestamp(maxOf(now, (existing?.updatedAt ?: 0L) + 1L))
+            dao.upsertMeta(LedgerMetaEntity(key, payload.toString(), nextUpdated))
+        }
+    }
+
+    suspend fun updateCategoryBudget(categoryId: String, budgetCents: Long?) {
+        db.withTransaction {
+            val cur = dao.getAllCategories().firstOrNull { it.id == categoryId } ?: return@withTransaction
+            if (cur.deletedAt != null && cur.deletedAt > 0L) return@withTransaction
+            val safe = budgetCents?.takeIf { it > 0L }?.let { ProtocolConstants.clampSafeCents(it) }
+            val now = ProtocolConstants.clampTimestamp(System.currentTimeMillis())
+            val nextUpdated = ProtocolConstants.clampTimestamp(maxOf(now, cur.updatedAt + 1L))
+            dao.upsertCategories(listOf(cur.copy(monthlyBudgetCents = safe, updatedAt = nextUpdated)))
+        }
+    }
+
+    suspend fun markSavingsGoalBought(
+        goalId: String,
+        boughtDate: String,
+        recordExpense: Boolean,
+        accountId: String,
+    ): Boolean = db.withTransaction {
+        val goal = dao.getAllGoals().firstOrNull { it.id == goalId } ?: return@withTransaction false
+        if ((goal.deletedAt != null && goal.deletedAt > 0L) || !goal.boughtAt.isNullOrBlank()) {
+            return@withTransaction false
+        }
+        val now = ProtocolConstants.clampTimestamp(System.currentTimeMillis())
+        val nextUpdated = ProtocolConstants.clampTimestamp(maxOf(now, goal.updatedAt + 1L))
+        dao.upsertGoals(listOf(goal.copy(boughtAt = boughtDate, updatedAt = nextUpdated)))
+        if (recordExpense && goal.currentCents > 0L) {
+            val tx = Transaction(
+                id = "tx-goal-${UUID.randomUUID()}",
+                date = boughtDate,
+                time = dev.rishi.ledger.core.model.DateUtils.nowTimeHm(),
+                type = FlowType.EXPENSE,
+                amountCents = ProtocolConstants.clampSafeCents(goal.currentCents),
+                categoryId = "cat-other",
+                accountId = accountId,
+                note = "攒钱达成：${goal.name}",
+                tags = listOf("攒钱达成"),
+                worthy = true,
+                assetIds = emptyList(),
+                source = RecordSource.MANUAL,
+                updatedAt = nextUpdated,
+                deletedAt = null,
+            )
+            dao.upsertTransaction(toEntity(tx))
+        }
+        true
     }
 
     // --- Local Preferences & Pending Auto-Bookkeeping ---
@@ -600,12 +689,12 @@ class LedgerRepository(
 
     private fun toSavingsGoal(e: SavingsGoalEntity, deposits: List<SavingsDepositEntity>): SavingsGoal {
         val depModels = deposits.map { SavingsDeposit(it.id, it.date, it.amountCents, it.note, it.updatedAt, it.deletedAt) }
-        val liveSum = depModels.filter { !it.isDeleted }.sumOf { it.amountCents }
+        val liveBi = Money.exactSumCents(depModels.filter { !it.isDeleted }.map { it.amountCents })
         return SavingsGoal(
             id = e.id,
             name = e.name,
             targetCents = e.targetCents,
-            currentCents = e.baseCents + liveSum,
+            currentCents = Money.clampSafeBigInt(BigInteger.valueOf(e.baseCents).add(liveBi)),
             deadline = e.deadline,
             linkedAccountId = e.linkedAccountId,
             deposits = depModels,
@@ -619,7 +708,9 @@ class LedgerRepository(
         name = m.name,
         targetCents = m.targetCents,
         currentCents = m.currentCents,
-        baseCents = m.baseCents(),
+        baseCents = m.exactBaseCents()
+            .coerceIn(BigInteger.valueOf(Long.MIN_VALUE), BigInteger.valueOf(Long.MAX_VALUE))
+            .toLong(),
         deadline = m.deadline,
         linkedAccountId = m.linkedAccountId,
         boughtAt = m.boughtAt,
