@@ -60,8 +60,9 @@
 npm install
 npm run dev         # 启动本地 Web 伴侣（默认 http://127.0.0.1:4173）
 npm run typecheck   # TypeScript 类型检查
+npm run test:sync   # 串行快检黄金契约、合并、云同步和设置同步
 npm test            # 运行 Vitest 单元测试（$env:PARSER_REPORT=1 可看解析通过率）
-npm run build       # 构建静态前端产物至 dist/
+npm run build       # 先跑 tsc -b，再构建静态前端产物至 dist/
 npm run test:e2e    # 运行 Playwright 浏览器回归
 ```
 

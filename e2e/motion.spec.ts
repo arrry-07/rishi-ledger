@@ -155,8 +155,13 @@ test('入账撑开新行并盖章，删除收起，撤销原位撑开，影子�
   const played = await watch(app)
   await record(app, '测试午饭 26 元')
   await expect(lunch(app)).toHaveCount(1)
-  await frames(app, 12)
-  expect(await played()).toEqual(expect.arrayContaining(['grow', 'stagger', 'stamp']))
+  // 入账确认已取消逐条延迟。轮询时保留此前帧的事件，避免分批触发时漏掉盖章。
+  const recorded: string[] = []
+  await expect.poll(async () => {
+    recorded.push(...await played())
+    return recorded
+  }).toEqual(expect.arrayContaining(['grow', 'stamp']))
+  expect(recorded).not.toContain('stagger')
   const order = () => app.locator('.day .tx .nt').allInnerTexts()
   const before = await order()
   await removeLunch(app)

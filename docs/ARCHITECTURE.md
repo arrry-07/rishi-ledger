@@ -154,8 +154,9 @@ my-account-app/
 ## 6. 双轨 CI 与发版流水线设计（已落地）
 
 - **CI（[`.github/workflows/ci.yml`](../.github/workflows/ci.yml)）**：
-  - **轨道 1（Web 伴侣与 Worker）**：通过 `dorny/paths-filter` 仅在改动触及 `src/`、`worker/`、`migrations/`、`tests/`、`e2e/`、`contracts/`、`scripts/`、`package.json` 时触发原有 `typecheck + test + build + e2e`；
-  - **轨道 2（Android 原生）**：当改动触及 `android-native/`、`contracts/` 或 `scripts/native-release-meta.mjs` 时触发 JDK 21 + Gradle 单测（含跨语言黄金契约测试）+ `:app:lintProdRelease` + `:app:assembleNextDebug`。
+  - **范围判断**由 `changes` 作业对比 Git 路径，按删除和新增两侧检查重命名。手动触发或找不到基准时跑双轨。具体路径以工作流为准，跨端契约和 CI 自身变更覆盖双轨。
+  - **Web 伴侣与 Worker** 分成构建和单测、浏览器回归两项并行检查。每项在独立环境里构建，构建已包含 TypeScript 检查。
+  - **Android 原生** 通过 JDK 21 和 Gradle 构建缓存运行单测、黄金契约、`:app:lintNextDebug` 与 `:app:assembleNextDebug`。正式版 Lint 仍按发布流程单独验证。
 - **Release（[`.github/workflows/release.yml`](../.github/workflows/release.yml) + [`scripts/native-release-meta.mjs`](../scripts/native-release-meta.mjs)）**：
   - `v1.0.0-next.*` 标签 → 校验标签与 `android-native/version.properties` 一致 → 强制签名构建 `nextRelease`（`dev.rishi.ledger.next`）→ `apksigner verify` 验签 → 发布 GitHub Pre-release + `SHA256SUMS.txt`；
   - `v1.0.0` 及以上标签 → 强制签名构建 `prodRelease`（`dev.rishi.ledger`）→ `apksigner verify` 验签 → 发布正式 GitHub Release + `SHA256SUMS.txt`，驱动应用内自动更新。

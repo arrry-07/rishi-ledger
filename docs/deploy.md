@@ -86,6 +86,10 @@ Android 原生 `core/native-sys/BiometricAndUpdateManager.kt` 实现了纯 Kotli
 
 ---
 
+## 开发验证与 CI 排查
+
+本地修改同步逻辑时先运行 `npm run test:sync`。快检覆盖 Web 的四组回归，跨端协议变更仍须校验 Kotlin、完整单测和浏览器。CI 设置上海时区。核对[双轨工作流](../.github/workflows/ci.yml)时分别看排队、首次执行与重跑，跳过的轨道不算通过。原生任务可通过 `--no-build-cache` 在本地对比缓存是否影响结果。浏览器失败保留报告和现场，按用例复现，不自动重试。发布签名、标签与托管流程不变。
+
 ## 5. 故障与回滚速查
 
 | 现象 | 处理方式 |

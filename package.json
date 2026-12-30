@@ -17,6 +17,7 @@
     "prepreview": "npm run vendor:pdf",
     "preview": "vite preview",
     "test": "vitest run",
+    "test:sync": "vitest run tests/goldenContract.test.ts tests/mergeEngine.test.ts tests/cloudSync.test.ts tests/settingsSync.test.ts --maxWorkers=1",
     "typecheck": "tsc -b",
     "test:e2e": "playwright test",
     "icons": "node scripts/icons.mjs",

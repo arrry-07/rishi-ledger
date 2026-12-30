@@ -41,14 +41,18 @@ jobs:
             echo "android_native=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          CHANGED="$(git diff --name-only "$BASE" HEAD)"
-          echo "$CHANGED"
-          if echo "$CHANGED" | grep -Eq '^(src/|worker/|migrations/|tests/|e2e/|contracts/|package\.json|package-lock\.json|vite\.|tsconfig|playwright\.config)'; then
+          CHANGED="$(git -c core.quotePath=false diff --no-renames --name-only "$BASE" HEAD)"
+          if grep -q '^"' <<< "$CHANGED"; then
+            echo "web=true" >> "$GITHUB_OUTPUT"
+            echo "android_native=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if grep -Eq '^(src/|worker/|migrations/|tests/|e2e/|contracts/|public/|scripts/|index\.html$|\.nvmrc$|\.github/workflows/ci\.yml$|package\.json|package-lock\.json|vite\.|vitest\.|tsconfig|playwright\.config)' <<< "$CHANGED"; then
             echo "web=true" >> "$GITHUB_OUTPUT"
           else
             echo "web=false" >> "$GITHUB_OUTPUT"
           fi
-          if echo "$CHANGED" | grep -Eq '^(android-native/|contracts/|scripts/native-release-meta\.mjs|\.github/workflows/(ci|release)\.yml)'; then
+          if grep -Eq '^(android-native/|contracts/|scripts/native-release-meta\.mjs|\.github/workflows/(ci|release)\.yml)' <<< "$CHANGED"; then
             echo "android_native=true" >> "$GITHUB_OUTPUT"
           else
             echo "android_native=false" >> "$GITHUB_OUTPUT"
@@ -67,9 +71,9 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
       - run: npm ci
-      - run: npm run typecheck
-      - run: npm test
+      # The build script runs tsc -b before Vite.
       - run: npm run build
+      - run: npm test
 
   web-e2e:
     name: 轨道1 · Web 伴侣浏览器回归
@@ -112,4 +116,4 @@ jobs:
         working-directory: android-native
         run: |
           chmod +x gradlew
-          ./gradlew :core:model:test :core:crypto-sync:test :core:parser:test :core:native-sys:testDebugUnitTest :feature:quickadd:testDebugUnitTest testNextDebugUnitTest :app:lintNextDebug :app:assembleNextDebug --console=plain
+          ./gradlew :core:model:test :core:crypto-sync:test :core:parser:test :core:native-sys:testDebugUnitTest :feature:quickadd:testDebugUnitTest testNextDebugUnitTest :app:lintNextDebug :app:assembleNextDebug --build-cache --console=plain
