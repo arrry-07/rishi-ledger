@@ -1,6 +1,6 @@
 # 日拾长期路线图、验收标准与成本清单
 
-> **更新日期**：2026-12-30（彻底取代旧 Web M0–M4 与 Capacitor 阶段 1–4 路线图）
+> **更新日期**：2027-01-02（同步 v4「霜瓷松曜」全量重构与 `v1.0.0-next.3` Pre-release 发版；彻底取代旧 Web M0–M4 与 Capacitor 阶段 1–4 路线图）
 > 开发验证已加入同步快检与原生 CI 构建缓存。下次同轨道运行对照排队时间、构建耗时及缓存命中，验证记录见[项目状态](PROJECT_STATE.md)。不改变原生端阶段和发布门禁。
 > **协作分工**：**AI 主导**架构拆解、编码、自动化测试与全量文档同步；**项目主人（arrry-07）负责**主力 Android 真机安装手感验收、阶段拍板与价格/预算确认。
 
@@ -11,7 +11,7 @@
 | 事项 | 已拍板结论 |
 | --- | --- |
 | **移动端技术栈（路线 B）** | 放弃 Capacitor WebView 路线，采用 **Android 原生（Kotlin 2.x + Jetpack Compose + Room SQLite + FTS5）**。现阶段**完全不管 iOS**，不为未来跨端妥协 Android 旗舰体验。 |
-| **视觉美学（方案 A）** | **克制东方纸韵 · 彻底升级版**——仅保留**宣纸浅色 + 暖炭深色（跟随系统自动切换）**，彻底砍掉「瑞士」第 3 主题与「拾宝」像素小兽，全面重做圆头精炼图标、淡底分类圆标、等宽双权数字与 `4+1` 极简信息架构。 |
+| **视觉美学（2027-01-01 v4 定稿）** | **「霜瓷松曜 · Alabaster & Carbon Spruce」**——对标 Apple（iOS 26 开放式数字主角与纯正中性色阶）/ Google M3 Expressive（分离式双件悬浮底栏、Bento 布局、无边框触感键盘）/ Telegram（纯净线性图标内嵌分组）/ Claude（微暖中性底与低疲劳暖墨），彻底告别泛黄米色调（`#F6F1E8`）与 v3 冷蓝灰 B2B 模板感；仅保留**霜瓷浅色（`#F5F5F2`）+ 炭曜暗色（`#0C0C0E` 纯 OLED 炭黑，默认跟随系统自动切换）**，依然零「瑞士」第 3 主题与「拾宝」像素小兽，随包内嵌合规 `HarmonyOS Sans SC` 三静态字重 + SIL OFL 1.1 `Inter[opsz,wght]` 可变光学字号数字字体，全站统一深岭松青/荧玉松绿主 CTA 与 `4+1` 分离导航架构。 |
 | **新工程位置** | 当前仓库 `my-account-app` 根目录新建物理隔离的 `android-native/` 独立 Gradle 工程（Monorepo 共仓），共享文档、`contracts/golden/` 黄金契约与 GitHub Release 签名发布通道。 |
 | **电脑端 Web 伴侣** | 保留现有 `src/`（`v0.2.10`）作为电脑端浏览器伴侣与协议基线，**冻结大改**，仅做协议兼容与必要安全维护。 |
 | **云端后端与托管** | **100% 复用**现有 Cloudflare Workers + D1 免费版与 `RSH1`/`RSV1`/`RSA1` 零知识协议；经实查评估，**不将日拾后端或 Web 主线迁往 Google Antigravity Apps（Cloud Run Starter Tier）**。 |
@@ -28,8 +28,8 @@
 ### Phase 0：视觉与手感垂直原型（**AI 工程与 API 35 AVD 视觉验收已完成** · 待真机手感复核）
 - **AI 交付物（已全部落盘并验通）**：
   - 搭建 `android-native/` 14 模块独立 Gradle 工程（含 `app/src/main/baseline-prof.txt`）；
-  - 落地 `core/designsystem/`（宣纸浅 `#F6F1E8` / 暖炭深 `#141311` 双主题、内嵌 `Newsreader` 可变数字字体、农历与东方五相月色、24dp 1.75dp 圆头 `ImageVector` 图标、双权等宽数字、弹簧物理与 4 档触觉）；
-  - 交付完整「今日」「3 秒速记 Sheet」「账本（无缝 `0.5dp` 纸格月历 + 5,000 条流畅度压测与空账本一键切换）」，并通过 v2 → v2.3 全面东方纸韵重构与华为 Android 10 真机（API 29）+ 隔离 AVD API 35 浅/深/`1.35x` 全套实测对照与盲审（全面超越旧版 Capacitor 壳）、真 App UI ↔ 本地 Cloudflare Worker 4 步云同步还原闭环（`AVD_UI_LOCAL_WORKER_E2E_ALL_PASSED=1`）及多轮跨厂商 `l2-review` 安全/精度闭环；
+  - 落地 `core/designsystem/`（霜瓷浅 `#F5F5F2` / 炭曜暗 `#0C0C0E` 双主题与顶部矿雾光幕、内嵌 `HarmonyOS Sans SC` 三字重中文体 + `Inter` 可变光学字号数字字体、柔和松雾 `RishiHeroCard`、农历与东方五相月色、24dp 1.75dp 圆头 `ImageVector` 图标、双权等宽数字、弹簧物理与 4 档触觉）；
+  - 交付完整「今日（开放式财务脉冲 + 双栏 Bento）」「3 秒速记 Sheet（无边框 16dp 触感键盘）」「账本（无格线浮块四阶矿青热力月历 + 5,000 条流畅度压测与空账本一键切换）」，并通过 2027-01-01 v4「霜瓷松曜」两轮隔离 AVD API 35 36 屏浅/深/`1.35x` 实屏视觉验收、`visual-diff` v3 vs v4 与 R1 vs R2 对照拼盘、真 App UI ↔ 本地 Cloudflare Worker 4 步云同步还原闭环（`AVD_UI_LOCAL_WORKER_E2E_ALL_PASSED=1`）及多轮跨厂商 `l2-review` 闭环；
   - 输出双包变体 `dev.rishi.ledger.next` / `dev.rishi.ledger` 与双轨 `.github/workflows/ci.yml`。
 - **项目主人真机验收标准（全部直接体感可判）**：
   - [ ] **第一眼彻底去网页感**：浅/深双主题下，图标锐利度、留白呼吸感、主次层级与数字对齐明显优于旧版 `v0.2.10`；
@@ -67,7 +67,7 @@
 ### Phase 3：低频功能补齐 + 正式包切换退场（**AI 工程与发版流水线已就绪** · 待主力稳定后正式发版并移除旧 `android/`）
 - **AI 交付物（已全部落盘并验通）**：
   - 导出 `contracts/golden/import-samples.json`，补齐固定收支调度、自定义分类与账户、微信/支付宝 CSV 导入与 UTF-8 BOM 导出、30 天最近删除回收站；
-  - 落地 `android-native/version.properties`（`v1.0.0` / `versionCode=1000099`）、`scripts/native-release-meta.mjs` 与 `.github/workflows/release.yml`（支持 `v1.0.0-next.*` Pre-release 与 `v1.0.0` 正式 Release）；
+  - 落地 `android-native/version.properties`（当前预发 `1.0.0-next.3` / `versionCode=1000003`，正式版 `v1.0.0` / `versionCode=1000099`）、`scripts/native-release-meta.mjs` 与 `.github/workflows/release.yml`（支持 `v1.0.0-next.*` Pre-release 与 `v1.0.0` 正式 Release）；
   - 冻结保留旧 Capacitor `android/` 壳，待项目主人真机主力验收稳定并确认发版后再归档移除。
 - **项目主人真机验收标准**：
   - [ ] 导入真实微信/支付宝账单，核对去重、改分类与整批撤销准确；
@@ -80,16 +80,16 @@
 > **来源归档**：整理自 `D:/codex/参考仓库/UI/motion-libraries-reference.md`（8 个开源 UI 动效库筛选结论，仅提取交互机制，**100% 用 Jetpack Compose 原生 API 实现，零引入 JS/React 依赖**）。\
 > **红线约束**：所有新增动效必须接入 `LocalReducedMotion`（减弱动效下直接 `snap()`），严禁拖慢 120Hz 滚动帧率或阻塞 3 秒速记输入；日常页面零 `stagger`、零动态底图。
 
-| 优先级 | 能力项（参考来源） | Compose 原生实现要点 | 落点页面与验收标准 |
+| 优先级 | 能力项（参考来源） | Compose 原生实现要点 | 状态与落点 |
 | --- | --- | --- | --- |
-| **P1** | **贝塞尔缓动令牌补齐**（`Bézier Easing`） | 在 `RishiMotion` 的 3 档 `spring` 之外补充 `CubicBezierEasing` 命名常量（如对齐 Web 基线 `cubic-bezier(.2, .7, .2, 1)` 的 `StandardPaper` 与 `EmphasizedDecel` / `ExitAccel`） | 透明度渐隐、颜色切换、进度条色变、弹窗淡入淡出统一引用令牌，消除散落魔数 |
-| **P1** | **逐位滚动金额与百分比**（`NumberFlow`） | 基于 `DualWeightAmount` + `Newsreader`（`tnum, lnum`）新增轻量 `RollingDigitAmount`（`AnimatedContent` 垂直滚动切换，符号/小数点/百分号锁宽不抖动） | 今日结余、预算剩余、攒钱百分比、洞察月报总额；**3 秒速记键盘实时输入禁滚** |
-| **P1** | **平滑让位与共享元素转场**（`Motion`） | 列表增删与筛选切换补 `Modifier.animateItem()` 与 `animateContentSize(RishiMotion.gentle())`；看图灯箱补 `SharedTransitionLayout` 缩略图→全屏无缝缩放与下拉缩回 | 账本页增删/筛选胶囊切换相邻项平滑让位不跳变；照片灯箱缩放自然无闪烁 |
-| **P2** | **异步按钮三态锁宽与开关回弹**（`Animate UI`） | 升级 `RishiSwitch` 增加滑块轻弹阻尼；新增 `RishiActionButton` 统一「空闲 → 等待转圈 → 对勾完成」状态动画，**锁死最小宽度防文字变化跳动** | 设置页云同步、备份导出、检查更新、速记 AI 解析提交按钮；连点防重、宽度零抖动 |
-| **P2** | **复制态与进度条微交互**（`Magic UI`） | 新增 `RishiCopyIconButton`（复制图标→对勾平滑切换 + `KEY_TAP` 轻震）；预算条与攒钱条跨 75% / 100% 阈值时平滑色阶过渡 | 同步码/恢复码/诊断复制、今日与洞察预算条、攒钱罐进度条 |
-| **P2（按需）** | **管理页长按拖拽排序**（`dnd kit`） | 纯 Compose `pointerInput` 实现长按拖起、相邻项提前让位、松手落位与 `THRESHOLD` 轻震（无重型第三方库） | 仅用于**设置 → 分类与账户管理**（联动速记 4×2 网格与账户行）及**攒钱目标排序**；**严禁用于按时间排序的日常流水行** |
-| **暂缓 / 实验** | **悬浮栏实时玻璃折射**（`Liquid Glass React`） | 维持当前 API 31+ 原生 `RenderEffect` 思路与 API 26–30 半透降级；若主力真机仍有余量再评估 API 33+ AGSL `RuntimeShader` 微折射 | 仅限小面积悬浮底栏 / 吸顶顶栏，严禁上正文卡片 |
-| **明确不做** | **动态底图 / 逐字入场 / 营销流光**（`React Bits` / `Magic UI` 部分特效） | 违背「克制东方纸韵」与「高频工具零延迟」铁律（仅月报海报预览或攒钱 100% 达成弹窗可选极轻淡入） | 零入场 stagger、零粒子/流星雨/跑马灯 |
+| **P1** | **贝塞尔缓动令牌补齐**（`Bézier Easing`） | 在 `RishiMotion` 补充 `StandardPaper` / `EmphasizedDecel` / `ExitAccel` / `DrawerEase` 与 `FAST/STANDARD/EXIT/EMPHASIZED` 时长及 `expandEnter/Exit`、`dialogEnter/Exit` | **已落地**（`RishiMotionAndHaptics.kt` 及全页面统一接入 `LocalReducedMotion`） |
+| **P1** | **逐位滚动金额**（`NumberFlow`） | 基于 `DualWeightAmount` + `Inter`（`tnum, lnum, cv05, ss01`）新增 `RollingDigitAmount`（符号/逗号/小数点锁宽静止，仅变动数字位纵滚，超长与减弱动效自动退回） | **已落地**（今日开放式财务脉冲、账本非对称概览、洞察主卡/Bento、攒钱总计卡；速记键盘实时输入禁滚） |
+| **P1** | **列表平滑让位与灯箱手势退场**（`Motion`） | 账本/回顾/攒钱罐/回收站补 `Modifier.animateItem()` 与 `animateContentSize`；看图灯箱补垂直下滑缩放+背景渐隐关闭（缩略图→全屏 `SharedTransitionLayout` 留作可选进阶） | **已落地主体**（列表让位与灯箱下滑退场已完成；缩略图共享元素待按需排期） |
+| **P2** | **异步按钮三态锁宽与开关回弹**（`Animate UI`） | `RishiSwitch` 增加 `48dp` 热区与按压滑块拉伸；新增 `RishiActionButton` 统一 `IDLE / LOADING / SUCCESS` 锁宽防重入 | **已落地**（云同步、账号登录、AI 测连、拍小票读图、记事保存、洞察海报导出） |
+| **P2** | **复制态与进度条微交互**（`Magic UI`） | 新增 `RishiCopyButton`（复制图标→对勾平滑切换 + 1.8s 复原 + `KEY_TAP`）；预算与攒钱条跨 75% / 100% 阈值平滑色阶过渡 | **已落地**（云同步恢复码复制、今日与洞察预算条、攒钱进度条） |
+| **P2（按需）** | **管理页长按拖拽排序**（`dnd kit`） | 纯 Compose `pointerInput` 实现长按拖起、相邻项提前让位、松手落位与 `THRESHOLD` 轻震（无重型第三方库） | **待按需排期**（仅限分类/账户与攒钱目标排序；严禁用于日常流水行） |
+| **暂缓 / 实验** | **悬浮栏实时玻璃折射**（`Liquid Glass React`） | 现行采用 98% 高不透度分离式悬浮双件底栏 + `108dp` 丝滑底部羽化遮罩（彻底杜绝透字重影与狭缝残字）；若主力真机仍有余量再评估 API 33+ AGSL 微折射 | **暂缓**（仅限小面积悬浮底栏，严禁上正文卡片） |
+| **明确不做** | **动态底图 / 逐字入场 / 营销流光**（`React Bits` / `Magic UI` 部分特效） | 违背「霜瓷松曜」克制秩序与「高频工具零延迟」铁律 | **明确不做**（零入场 stagger、零粒子/流星雨/跑马灯） |
 
 ---
 

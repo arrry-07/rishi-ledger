@@ -24,4 +24,5 @@ dependencies {
     api(project(":core:parser"))
     api(project(":core:native-sys"))
     api(libs.androidx.activity.compose)
+    testImplementation(libs.junit4)
 }

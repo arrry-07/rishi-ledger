@@ -1,132 +1,125 @@
 # 日拾界面与交互设计规范（Android 原生权威版）
 
-> **生效日期**：2026-12-29（彻底取代旧 Web/Capacitor 三主题与 CSS 规范；配套 AI 友好设计令牌真源见 [`../android-native/DESIGN.md`](../android-native/DESIGN.md)）  
-> **落地状态**：已在 `android-native/core/designsystem/` 与 `feature/*` 完成 v2 → v2.3 全面东方纸韵重构与精修（含内嵌 `Newsreader` 可变数字字体、农历节气、东方五相月色、无框宣纸/暖炭四级阶梯、统一坐标 Canvas 趋势图与全屏设置子页），并在隔离 AVD `cx-journal-iso35`（API 35, 1080×2340）与华为 Android 10 真机（API 29, 1080×2400）完成浅色、深色与 `1.35x` 极端大字号全套对照实测与盲审复核（`0 P0 / 0 P1`）。
-> **适用范围**：`android-native/` 全量界面与组件（对应代码单一真源 `core/designsystem/`）。  
-> **设计定调**：**方案 A · 克制东方纸韵（彻底升级版）**——保留日拾微暖宣纸气韵与朱印赤品牌锚点，彻底淘汰旧版的桌面报刊折行、笨重实心剪影图标、泥浊色盘、多字体杂烩、「瑞士」第 3 主题与「拾宝」像素桌宠，打造真正原生旗舰级手感。
+> **生效日期**：2027-01-01（v4 旗舰级布局/色彩/字体超级重构定稿「霜瓷松曜」，全面取代旧版宣纸米色、v3 晴瓷冷蓝灰、`Manrope`/`Newsreader` 及 Web/Capacitor 三主题规范；配套 AI 友好设计令牌真源见 [`../android-native/DESIGN.md`](../android-native/DESIGN.md)）  
+> **落地状态**：已在 `android-native/core/designsystem/`、`app/`、`widget/` 与全部 6 大 `feature/*` 模块全量落地，并通过隔离 AVD `cx-journal-iso35`（API 35, 1080×2340）两轮 36 屏浅色、炭曜暗色（系统自动切换）与 `1.35x` 极端大字号实屏视觉验收、`visual-diff` v3 vs v4 / R1 vs R2 多屏对照拼盘（`alignment.warning=false`）及正式跨厂商 L2 独审 `PASS`（0 P0 / 0 P1 / 0 崩溃）。  
+> **适用范围**：`android-native/` 全量界面、弹层、小组件与启动资源（对应代码单一真源 `core/designsystem/`）。  
+> **设计定调**：**「霜瓷松曜 · Alabaster & Carbon Spruce」**——对标 Apple（iOS 26 开放式数字主角与纯正中性色阶）、Google Material 3 Expressive（分离式悬浮底栏+独立圆形 `+` FAB、Bento 布局、强字阶反差）、Telegram（内嵌分组列表与纯净线性图标）与 Claude（极微暖中性底与低疲劳暖墨）；仅保留 **「霜瓷浅色」+「炭曜暗色」（默认跟随系统自动切换）**，零「瑞士」第 3 主题、零「拾宝」像素桌宠。
 
 ---
 
-## 1. 四条反「廉价网页感」设计铁律
+## 1. 四条反「平庸模板与换皮感」设计铁律
 
-1. **绝不把桌面网页压扁进手机**：废除占屏 1/3 的大号左侧日期（`bigday`）、废除虚线输入框、废除顶栏塞满 6 个按钮、废除首页垂直堆叠 12 个功能块。
-2. **明确前景舞台与静默画布**：浅色用微暖纸白画布托起纯净白内容卡片与 0.5dp 极细轮廓线；深色严格执行「影消层升」（暖炭明度阶梯 + 0.5dp 微光顶边，拒绝黑泥重影）。全屏品牌彩色占比控制在 **5% 以内**。
-3. **双主题做到极致，零主题膨胀**：全站仅维护 **「宣纸浅色（Paper）」+「暖炭深色（Charcoal）」**，默认跟随系统自动切换，支持手动锁定浅色/深色。彻底砍掉「瑞士」主题与多档强调色下标包袱。
+1. **彻底重构移动信息架构，绝不换皮不换骨**：废除首屏上半页被空输入框占满的旧骨架、废除所有页面雷同的全宽矩形白框堆砌、废除密集网格考勤表式月历、废除带灰框的扁平网格键盘与硬分割线后台顶栏。
+2. **开放式主角脉冲 + 极净画布 + 柔和焦点**：霜瓷浅色以微暖霜瓷 `#F5F5F2` + 顶部轻柔矿雾 `#E4EEEA` 托起纯白 `24dp` 大圆角卡片；炭曜暗色采用纯正中性 OLED 炭黑四阶梯 `#0C0C0E → #161618 → #1F1F23 → #27272C` + `0.5dp` 顶边微光细边；今日首页直接将 `42sp Inter` 雕塑级月度财务脉冲立于氛围光幕之上，洞察与攒钱罐则使用柔和松雾 `RishiHeroCard` 替代突兀黑砖。
+3. **单一高级点睛色与唯一主 CTA 契约**：彻底告别 B2B 电工蓝 `#3451E8` 与彩虹糖果噪音；全站核心主 CTA 统一收敛为**深岭松青 `#0E6B5C`（浅）/ 荧玉松绿 `#4CD1B4`（暗）**，双主题默认跟随系统自动切换，零第 3 主题包袱。
 4. **彻底零视觉异物**：新 Android 原生端**彻底砍掉「拾宝」像素小兽**（零代码、零资源、零悬浮层、零设置开关），不遮挡数字、不与系统边缘手势抢区。
 
 ---
 
 ## 2. 双主题精确 Design Token（`core/designsystem/theme/`）
 
-组件层禁止硬编码色值，一律从 `RishiTheme.colors` 读取。正文与主按钮对比度强制 **≥ 4.5:1**（WCAG AA），核心文字 **> 14:1**。
+组件层与全部业务页禁止硬编码 `Color(0x`，一律从 `RishiTheme.colors` 读取，全部对比度矩阵纳入 `RishiThemeContrastAndAliasTest` 纯 JVM 机测门禁（正文与主按钮 ≥ 4.5:1，非文本图标/圆点 ≥ 3.0:1）。
 
 ### 2.1 基础表面、文字与语义色
 
-| Token 名 | 宣纸浅色（Paper） | 暖炭深色（Charcoal） | 唯一用途 |
+| Token 名 | 霜瓷浅色（Alabaster） | 炭曜暗色（Carbon） | 唯一用途 |
 | --- | --- | --- | --- |
-| `canvas` | `#F6F1E8` | `#141311` | 底层画布、Edge-to-Edge 透明系统栏底层融色 |
-| `surface` | `#FDFBF7` | `#1E1C19` | 主内容卡片、列表分组表面（4 级宣纸/暖炭阶梯） |
-| `surfaceElevated` | `#FFFFFF` | `#272420` | 底部速记 Sheet、悬浮胶囊、浮焦随手记卡、二级浮层 |
-| `surfaceTinted` | `#EDE6DA` | `#302C27` | 输入框填充底、未选中胶囊、进度条底槽 |
-| `outlineSubtle` | `#E4DBCD`（0.5dp） | `#36312B`（0.5dp） | 卡片极细轮廓线、列表分割线 |
-| `outlineStrong` | `#CFC3B1` | `#524B42` | 控件边界、计算器键盘细分隔 |
-| `inkPrimary` | `#231F1B` | `#F3EEE6` | 标题、支出金额、核心正文 |
-| `inkSecondary` | `#575046` | `#B0A79A` | 分类副标、账户、时间戳、辅助说明 |
-| `inkTertiary` | `#6F675C` | `#968D80` | 输入占位词、金额小数弱化、次弱提示（实测浅 `4.95:1` / 深 `4.72:1` 达 AA） |
-| `surfaceTopEdge` | `Transparent` | `#20F5EFE6` | 深色模式卡片与悬浮底栏 0.5dp 顶部微光细边 |
-| `scrim` | `#521F1C18` | `#99000000` | 全屏透明弹窗自定义暖色遮罩（规避 Android 15 浮动 `FLAG_DIM_BEHIND` 状态栏反白） |
-| `brandPrimary` | `#B83B28`（朱印赤） | `#C84632`（暖朱砂） | 唯一主操作按钮（`+`、确认记账）、激活 Tab（实测配 `#FFFFFF` 浅 `5.68:1` / 深 `4.80:1` ≥ 4.5:1） |
-| `brandOnPrimary` | `#FFFFFF` | `#FFFFFF` | 主操作按钮纯白前景（≥ 4.5:1） |
-| `brandInk` | `#B83B28` | `#F28B79` | 激活文字、图标、细边框（深色提亮防暗红糊字） |
-| `brandWash` | `#F7E8E4` | `#38221E` | 选中分类底、轻提醒底 |
-| `progressCalm` | `#5D6B5E` | `#8AA08C` | 预算低于 75% 的平静墨绿进度色 |
-| `semanticIncome` | `#266F4D`（松石黛绿） | `#6BC798` | 收入金额、攒钱进度（深色实心「存入」钮 `#1F6E4A` 配白字 `6.20:1`） |
-| `semanticIncomeWash` | `#E7F2EC` | `#1C3328` | 柔绿语义淡底（存入胶囊、成功条、已同步徽标） |
-| `semanticDanger` | `#BD342B` | `#F27871` | 超支、左滑删除底、校验报错（深色实心删除钮 `#BA3830` 配白字 `5.68:1`） |
-| `semanticDangerWash` | `#FAEAE8` | `#3B2120` | 柔红语义淡底（左滑删除、报错提示条） |
-| `semanticWarning` | `#8A4E0B` | `#E8B058` | 待核对金额提示、离线/同步异常提醒（浅色对淡底 `5.91:1`） |
-| `semanticWarningWash` | `#FBF1E1` | `#382C19` | 柔琥珀语义淡底（离线、AI 降级/限流提示条） |
-| `toneGold / toneTeal / tonePlum` | `#A67838 / #357380 / #7E5580` | `#D9AE66 / #6FB3BE / #C194C4` | 设置页三色系图标与趋势均线标尺 |
+| `canvas` | `#F5F5F2` | `#0C0C0E` | 底层画布、Edge-to-Edge 透明系统栏底层融色 |
+| `atmosphereTop / Glow` | `#E4EEEA / #F6EEDC` | `#102420 / #1B2320` | 主屏顶部氛围光幕（仅作用于背景层） |
+| `surface` | `#FFFFFF` | `#161618` | 主内容卡片、Bento 卡片、内嵌分组容器 |
+| `surfaceElevated` | `#FFFFFF` | `#1F1F23` | 底部速记 Sheet、弹窗与浮层表面 |
+| `navSurface` | `#FAFCFCFA` | `#FA18181C` | 分离式悬浮底栏高不透度表层（98% 防透字） |
+| `surfaceTinted` | `#EEEDE8` | `#27272C` | 未选中胶囊、进度条底槽、分段轨道 |
+| `surfaceControl / Muted / Key` | `#F3F2EE / #E7E5DE / #F4F3EF` | `#212126 / #2D2D33 / #232328` | 输入框/分类圆标柔底、运算键、无边框数字触感键面 |
+| `outlineSubtle / Strong` | `#E8E6E0 / #CFCBC2` | `#26262B / #3B3B42` | `0.5dp` 卡片极细线与 `66dp` 缩进分割线、输入框默认描边与图表准星 |
+| `surfaceTopEdge` | `#E6FFFFFF` | `#22FFFFFF` | 卡片与悬浮底栏 `0.5dp` 顶部微光细边 |
+| `scrim` | `#52141412` | `#A8050507` | 全屏透明弹窗与 Sheet 统一暖炭遮罩（保浅色状态栏高对比） |
+| `inkPrimary` | `#161614` | `#F3F3EF` | 标题、支出金额、核心正文（浅 `18.1:1` / 深 `16.2:1`） |
+| `inkSecondary` | `#5C5A54` | `#A2A09A` | 分类副标、账户、时间戳、辅助说明（双主题 `6.9:1`） |
+| `inkTertiary` | `#6C6962` | `#8F8D86` | 占位词、小数弱化、弱刻度与环图「其余项」（全过 AA） |
+| `brandAccent / OnAccent` | `#0E6B5C / #FFFFFF` | `#4CD1B4 / #0A1C18` | 全站唯一核心主 CTA（独立 `+` FAB、记一笔、确认、存入、+新目标、保存、选图、登录）与趋势峰柱 |
+| `brandInk / brandWash` | `#0D6658 / #E7F4F0` | `#56D8BC / #142D28` | 激活文字/图标、输入框聚焦描边、选中态与空态柔底 |
+| `brandPrimary / OnPrimary` | `#181816 / #FFFFFF` | `#F3F3EF / #141412` | 高对比筛选激活胶囊与今日日期圆标 |
+| `onSolidLight` | `#FFFFFF` | `#FFFFFF` | 恒定纯白前景（实心语义删除钮、暗色开关滑块、暗黑灯箱控件） |
+| `heroSurface → End / Border` | `#E9F4F0 → #F5FAF8 / #C9E2DA` | `#132622 → #0F1D1A / #274B42` | 柔和松雾焦点主卡（洞察总支出主角卡、攒钱总览卡） |
+| `semanticIncome / Solid` | `#16754A / #137248` | `#4AD696 / #167D50` | 收入金额、近六月收入柱、攒钱进度与暗色开关开启轨 |
+| `semanticDanger / Solid` | `#C42E2E / #BF2626` | `#F57A7A / #C93030` | 超支、左滑删除与报错；实心删除钮配 `onSolidLight` 白字 |
+| `semanticWarning` | `#9A5708` | `#F2BE58` | 离线、AI 降级/限流、待处理（配柔琥珀淡底） |
+| `toneGold / toneTeal / tonePlum` | `#8F5B12 / #0E6B5C / #6C4B8E` | `#E6B55C / #56D8BC / #B992E6` | 记事状态点与均线参考色（不用于设置列表彩虹方块） |
+| `heatTier1..4` | `#EAF4F1 / #CDE7DF / #A6D7CA / #156E5D` | `#12231F / #193730 / #1F4E43 / #1E6B59` | 无格线月历四阶矿青热力色盘（全 1–4 阶文字与收入/记事双点经单测校验达标） |
 
-### 2.2 八大默认分类色盘（克制低饱和东方色）
+### 2.2 八大默认分类色盘（莫兰迪矿物八色）
 
-分类徽标统一采用 **「38dp 正圆 11% Alpha 淡底盘 + 20dp 精炼实色图标」**；深色模式下实色自动提亮明度约 18% 并适当降饱和防刺眼，同时兼容既有 `colorToken` 字段映射以保证云同步无损往返：
+列表与速记分类徽标采用 **「36dp 圆形矿物柔底（浅 10% / 深 16% Alpha）+ 18dp 线性图标」**；设置页改用无彩底 `20dp` 纯净线性图标；完整兼容既有 6 枚旧 `colorToken` 别名（`coral/clay/slate/sand/ochre/pine`）：
 
 | `colorToken` / 分类 | 浅色实色 | 深色实色 | 气质参考 |
 | --- | --- | --- | --- |
-| `food`（餐饮） | `#B86336` | `#E59564` | 暖陶 |
-| `move`（交通） | `#33738E` | `#6BB7D4` | 青黛 |
-| `digital`（购物/数码） | `#546296` | `#96A3E0` | 群青 |
-| `home`（居家） | `#947435` | `#D4B56A` | 茶金 |
-| `fun`（娱乐） | `#835280` | `#C88EC6` | 紫藤 |
-| `social`（社交） | `#A64D68` | `#E589A6` | 海棠 |
-| `learn`（学习） | `#3C7357` | `#74BC96` | 竹青 |
-| `other` / `stone`（其他） | `#736B60` | `#B0A89C` | 素石 |
+| `food`（餐饮） | `#B35836` | `#E59473` | 暖陶土（兼作近六月支出柱色） |
+| `move`（交通） | `#2D6F96` | `#6CB4DB` | 雾青蓝 |
+| `digital`（购物/数码） | `#5658A8` | `#979AE8` | 暮靛紫 |
+| `home`（居家） | `#237A67` | `#5CC7AE` | 苍松青 |
+| `fun`（娱乐） | `#854D8E` | `#C48FD0` | 藕荷紫 |
+| `social`（社交） | `#B84A62` | `#E8879C` | 茜草玫 |
+| `learn`（学习） | `#467836` | `#86C473` | 苔原绿 |
+| `other` / `stone`（其他） | `#64635E` | `#A2A09A` | 暖岩灰 |
 
 ---
 
-## 3. 图标体系规范
+## 3. 图标体系与品牌启动资源规范
 
-- **彻底废弃旧版笨重剪影**：不再沿用 `src/components/icons.tsx` 的大块实心 `evenodd` 剪影路径。
-- **导航与系统操作图标**：全部使用 **24dp 光学网格、1.75dp 等宽圆头描边（Round Cap / Round Join）** 矢量图标，编译为原生 Compose `ImageVector`（零外链图标字体）：
-  - 未选中态：纯线性描边（`inkSecondary`）；
-  - 选中态：描边叠加 20% `brandPrimary` 内部微填充（轻 Duotone 双色质感）。
-- **分类图标**：20dp 精炼生活符号置于 38dp 11% 淡色圆底中，视觉重量轻盈统一。
-- **应用图标**：延续「十记」朱印红 Adaptive Icon 原稿；双包并行验收期（`dev.rishi.ledger.next`）右下角叠一枚清晰简洁的 `NEXT` 角标以便同机区分。
+- **彻底废弃旧版笨重剪影与彩虹方块**：导航与操作图标全部为 **24dp 光学网格、`1.75dp` 圆头描边**原生 Compose `ImageVector`（零外链图标字体、零 Unicode 符号兜底）；设置分组统一无彩底线性图标。
+- **应用图标与 Android 12+ 启动印章**：Adaptive Icon 背景对齐丝绒炭 `#161614`，`dev.rishi.ledger.next` 双包验收变体的 `NEXT` 徽章采用深岭松青 `#0E6B5C` 收纳于 `66/108` 安全圆内（零裁切）；独立 `ic_splash_seal`（`180dp`）采用丝绒炭方圆章 + 荧玉松绿 `#4CD1B4` 点睛圆点，匹配霜瓷浅（`#F5F5F2`）与炭曜暗（`#0C0C0E`）启动底色。
 
 ---
 
 ## 4. 排版与金额数字规范
 
-- **精简字体与等宽数字体系**（v2 彻底升级，兼顾东方纸韵与轻量包体）：
-  1. **正文与列表 UI**：100% 使用 Android 系统原生无衬线，零中文字体包体负担；
-  2. **中文编辑标题与每日一句**：复用系统 `FontFamily.Serif`（设备 `NotoSerifCJK`，`FontWeight.Medium` 防 Android 10 Skia 伪粗体发糊）；
-  3. **日期与金额数字**：随包内嵌 SIL OFL 1.1 授权 **`Newsreader` 可变衬线字体**（`newsreader_var.ttf`，400/500/600/700 字重、`opsz=24`），强制启用 `fontFeatureSettings = "tnum, lnum"` 与 `DualWeightAmount` 双权排版（符号与小数 `0.78f` 缩放）。
-- **字阶与弹性无障碍缩放**：支持 `fontScale.coerceIn(0.85f, 1.35f)`，`ModalBottomSheet` 与 `RishiDialogShell` 显式透传 `hostDensity`，QuickAdd 主金额 `32sp` 在 `1.35x` 下适度缩放至 `~1.20x` 且不挤压 46dp 键盘高度。
+- **合规真多字重双字体体系**：
+  1. **中文正文与大标题（`RishiUiFont`）**：随包内嵌华为官方原版未修改 **`HarmonyOS Sans SC`** 三静态字重（`Regular 400` / `Medium 500` / `Bold 700`，许可 [`LICENSE-HarmonyOS-Sans.txt`](../android-native/core/designsystem/LICENSE-HarmonyOS-Sans.txt) 自动随 APK 打包至 `assets/licenses/`，设置页页脚显式鸣谢并支持点击查看完整条款），全机零伪粗体发糊；
+  2. **日期、金额与图表数字（`RishiHeroNumFont` / `RishiDisplayNumFont`）**：随包内嵌官方 SIL OFL 1.1 **`Inter[opsz,wght].ttf`** 可变光学字号无衬线字体（`inter_var.ttf`，876 KB，API 26+ 支持 `opsz=18..32` 与 `400/500/600/700` 字重，强制 `tnum, lnum, cv05, ss01`，许可 [`LICENSE-Inter-OFL.txt`](../android-native/core/designsystem/LICENSE-Inter-OFL.txt) 自动随 APK 打包至 `assets/licenses/`）。
+- **大字号与大额防裁切纪律**：支持 `fontScale.coerceIn(0.85f, 1.35f)`，`ModalBottomSheet` 与 `RishiDialogShell` 透传 `hostDensity`；月历格在 `fontScale > 1.15f` 时自动切紧凑字阶并放宽日期圆标确保 10–31 两位日期永不裁切；账本与洞察汇总指标统一经 `Money.boardMetricFontSizeSp` 严格单调自适应。
 
 ---
 
-## 5. 间距、形状、原生材质与 Edge-to-Edge
+## 5. 间距、形状、悬浮场域与 Edge-to-Edge
 
-- **Stage 2 深度原语与令牌真源**：`RishiSpacing`、`RishiRadius`、`RishiStroke` 一等令牌、`LocalReducedMotion`（自动尊重 `ANIMATOR_DURATION_SCALE == 0f`）、`Modifier.rishiPressScale` 按压缩放及 6 大核心原语（`RishiSectionHeader`、`RishiMetricTile`、`RishiStateBanner`、`RishiEmptyState`、`RishiDialogShell`、`RishiHairlineDivider`）详见 [`../android-native/DESIGN.md`](../android-native/DESIGN.md)。
-- **4dp 严格网格**：页面左右安全留白 `16dp`；卡片间距 `12dp`；卡片内边距 `16dp`；圆角层级 `8dp < 12dp < 14dp < 16dp < 22dp < 24dp`；双主题卡片零投影（深色以 4 级暖炭明度阶梯 + `0.5dp` 顶边微光细边升层）；悬浮底栏采用实底不透字设计并辅以底部垂直渐变遮罩；所有弹窗统一经 `RishiDialogShell`（全屏透明窗口 + 自定义 `colors.scrim` + 严格 1 主按钮 + 1 中性按钮配对）。
-- **原生实时毛玻璃**：Android 12+（API 31+）仅在 **悬浮底部导航栏** 与 **滚动吸顶顶栏** 启用原生 `RenderEffect` 实时背景模糊（模糊半径 `20dp` + 82% `surfaceElevated` 半透底 + 0.5dp 高光细边）；API 26–30 自动平滑降级为 95% 不透明表面 + 0.5dp 细边。
-- **彻底 Edge-to-Edge**：通过 `enableEdgeToEdge()` 让画布与滚动列表无缝穿透透明状态栏与手势导航栏，彻底淘汰旧版分色 Drawable 与跨桥状态栏压暗补丁。
+- **一等令牌真源**：`RishiSpacing`、`RishiRadius`（`10/14/16/22/24/28/30/999dp`）、`RishiStroke`、`LocalReducedMotion`、`Modifier.rishiPressScale` 详见 [`../android-native/DESIGN.md`](../android-native/DESIGN.md)。
+- **分离式双件悬浮底栏与顶部柔雾过渡**：
+  - 底部升级为 **左 `60dp` 高不透度（98%）4-Tab 胶囊（弹簧柔底滑块）+ 右 `12dp` 分离 `58dp` 独立圆形松青 `+` FAB**；底层叠加 **`108dp` 丝滑底部羽化遮罩 + `navigationBarsPadding()` 实底**，顶缘叠加 `14dp` 状态栏轻羽化层，各主 Tab 底部留足 `148dp`（今日页 `contentBottomPadding + 36dp`）滚动安全区，彻底消除底栏透字、狭缝残字与末卡遮挡；
+  - 所有二级独立子页（「拾光集」与设置 5 子页）统一隐藏悬浮底栏并采用无分割线通透顶栏，底部叠加渐隐护城河。
+- **彻底 Edge-to-Edge**：通过 `enableEdgeToEdge()` 无缝穿透透明状态栏与手势导航栏；弹窗统一经 `RishiDialogShell`（全屏透明窗口 + 自定义暖炭 `scrim` 保浅色状态栏高对比）。
 
 ---
 
-## 6. 信息架构与 4+1 导航拓扑
+## 6. 信息架构与 4+1 分离导航拓扑
 
-彻底重整旧版割裂的 6 页 + 顶栏 6 按钮 + 13 个设置碎片页，收口为极简 **4 Tab + 1 中心朱印快记按钮**，全部顶层 Tab 状态与滚动位置**严格保活（Multi-BackStack）**：
+保留简洁 **4 Tab + 1 独立圆形松青 `+` FAB**，全部顶层 Tab 状态与滚动位置经 `SaveableStateHolder` **严格保活（Multi-BackStack）**：
 
-| 导航位 | 页面 | 核心职责与视觉重心 |
+| 导航位 | 页面 | 核心职责与 v4 布局跃迁 |
 | --- | --- | --- |
-| Tab 1 | **今日**（默认首页） | **无框东方纸韵**：① `Newsreader` 大号日期 + 衬线星期 + 独立整行农历/24 节气 + 极简箭头/搜索/切主题；② 纸面虚线下划线「给这一天写一句话」+ 纯矢量东方五相月色心情（含「很糟 / 很好」端标）；③ 2dp 朱印赤眉浮焦「随手记」卡；④ 动态待办收件箱条 + 今日分组流水 + 平静预算条（含前 2 分类预算）+ 可点 7 日柱（整数四舍五入）+ 攒钱条与每日一句。 |
-| Tab 2 | **账本** | 无框 3 栏收支结余看板 + 紧凑搜索与渐隐筛选胶囊 + 无缝 `0.5dp` 纸格月历热力图（深色三阶暖珊瑚图例）+ 按日合并 `RishiGroupedCard` 流水组（3 位金额与转账账户零截断）。 |
-| 中心钮 | **`+`（3 秒速记 Sheet）** | `36dp` 定高弹簧分段（「速记 / 一段话 / 拍小票 / 记事」）+ 无框 `32sp` 金额主角 + 高对比 4×2 分类网格 + 日期/备注/值得 + 独立渐隐账户行 + 像素对齐 4 列 46dp 计算器键盘（提交态锁定输入防丢草稿；解析预览支持行内编辑并拦截 0/负数金额）。 |
-| Tab 3 | **洞察** | 单行顶栏（`周/月/年` 胶囊 + 年份月份 + 海报导出）+ 3 栏环比看板 + **统一坐标系单一 Canvas 日粒度趋势图**（28–31 细柱、Y 轴 `max/mid/0` 与网格线严格同源、活跃日均虚线）+ 环形图总计 `¥` 取整与排行 + 6 月收支对比 + 印章 PNG 海报。 |
-| Tab 4 | **我的** | 顶栏云同步卡（含恢复码独立弹窗，锁屏态彻底卸载防泄露）+ 双快捷卡（生活回顾 / 攒钱罐）+ 三色图标单行设置索引 + 视觉双主题预览卡 + 5 个充裕全屏子页（预算管理含分类预算/分类与账户/固定收支/AI 配置/30 天回收站）；攒钱罐移除卡片外露垃圾桶，收口至「存入明细 / 管理目标」展开区并带二次确认。 |
+| Tab 1 | **今日**（默认首页） | ① 透明顶栏集成 `< 12月27日 · 周日 >` 日期胶囊（下附农历/节气）+ 2 枚圆形工具盘按钮（搜索/切主题）；② **首屏开放式主角财务脉冲**直接立于矿雾画布（`42sp Inter Medium` 剩余/超支大数 + 建筑感 `7dp` 进度带与节奏刻度）；③ **双栏 Bento 脉搏行**（左：今日支出与笔数；右：今日一念 + 东方五相月色，一触开启合并弹窗）；④ 3 枚轻盈快捷记录胶囊（一句话 / 拍小票 / 写记事）+ 本周活页周刊卡片；⑤ `66dp` 缩进细线内嵌分组今日账单 + 折下分类预算、非线性可见最近七天松青柱图、攒钱速览与无框每日一句。 |
+| Tab 2 | **账本** | `27sp` 大标题月份头 → **两层非对称月度概览卡**（突出本月支出大数 + 右侧结余胶囊，下栏展示收入与活跃天数）→ 胶囊搜索框 + 丝绒炭高对比筛选条 → **无格线 `10dp` 浮块四阶矿青热力月历**（1.35x 两位日期零裁切，收入/记事双语义点居中不撞日期圆）→ `animateItem()` 内嵌分组流水流。 |
+| 右侧独立 FAB | **`+`（3 秒速记 Sheet）** | `30dp` 顶圆角抽屉 + 胶囊模式分段（「速记 / 一段话 / 拍小票 / 记事」）+ 胶囊流向切换 + `36sp Inter` 零延迟双权金额 + 无边框圆形 4×2 分类网格 + 账户横滑（1.35x 紧凑芯片四账户完整）与「连记」解耦 + **无边框 `16dp` 圆角触感键盘**与松青确认键；拍小票补充说明置主 CTA 上方；记事日期/高光/照片与 6 枚心情分双行零裁切。 |
+| Tab 3 | **洞察** | `28sp` 大标题 + 导出海报 + 周期胶囊分段 → **柔和松雾 `RishiHeroCard` 本期总支出主角卡 + 2 列 Bento 副卡（总收入 / 净结余）** → 胶囊日粒度趋势图（`6dp` 非零保底圆帽 + 均线标签按 `focusedBarIndex ?: peakIdx` 动态左右避让）→ 矿物色精雕环图与排行 → **收入森绿 vs 支出暖陶土解耦的近六月双柱对照** → `01–05` 序号 Top 5 分组卡 + v4 同源 `Inter`+`HarmonyOS Sans SC` PNG 报告海报。 |
+| Tab 4 | **我的** | `28sp` 大标题 + 圆形云端图标同步卡 + 双栏 `96dp` 纵向 Bento 入口直达 **「拾光集」**（生活回顾时间轴末项收口 / 攒钱罐柔和松雾 `RishiHeroCard` + 统一松青 `+ 新目标`/`存入`/`确认存入` + 自动聚焦小数键盘弹窗 / 光学居中照片墙与灯箱）+ **零彩虹方块纯净线性图标内嵌分组设置** + 「跟随系统 / 霜瓷浅色 / 炭曜暗色」预览卡 + 页脚「字体鸣谢：HarmonyOS Sans SC · Inter」+ 5 个无分割线通透顶栏全屏子页（预算管理按 `cat-transfer` 精确过滤且区分脏态「保存」/「已存」）。 |
 
 ---
 
 ## 7. 交互、手势、物理动效与 4 档原生触觉规范
 
 ### 7.1 导航返回与键盘联动
-- **原生预测性返回（Predictive Back）**：支持 Android 14/15 边缘侧滑实时露底页，松手前可反悔滑回。
-- **键盘逐帧跟手**：基于 `WindowInsetsAnimation` + `imePadding()`，软键盘升起/收起过程中底部提交条像素级贴着键盘上沿滑动；按返回键天然先收键盘、再关弹层、再退页面；打开一段话/编辑页可安全自动聚焦输入框。
+- **原生预测性返回（Predictive Back）**：支持 Android 14/15 边缘侧滑实时露底页。
+- **键盘逐帧跟手**：基于 `WindowInsetsAnimation` + `imePadding()`，软键盘升起/收起过程中弹窗与底部提交条贴合键盘上沿无遮挡；存入弹窗自动聚焦金额框并调起 `KeyboardType.Decimal` 数字键盘。
 
 ### 7.2 核心手势仲裁
-- **列表行跟手滑动（`AnchoredDraggable`）**：右滑标「值得」/ 左滑软删除，带橡皮筋阻尼与防误触阈值，触发后弹出带「撤销」的底部 Snackbar；所有手势避让屏幕左右 28dp 系统返回边缘，纵向滚动零劫持，且点击编辑仍保留完整等价入口（WCAG 2.5.7）。
-- **抽屉下拉关闭（`ModalBottomSheet`）**：采用 Material 3 原生 `ModalBottomSheet(skipPartiallyExpanded = true)` 支持手势下拉关闭；自定义 `NestedScrollConnection` 越阈值触觉震动留作真机打磨可选增强。
-- **页内真实翻页（`HorizontalPager`）**：今日切日、月历切月手指拖着下一天/下一个月的真实内容实时滑入。
-- **看图灯箱（`SharedTransitionLayout`）**：点击缩略图无缝容器放大至全屏，支持双指捏合缩放、双击定点放大、下拉随背景透明度渐隐缩回原缩略图位置。
+- **列表行跟手滑动（`AnchoredDraggable`）**：右滑标「值得」/ 左滑软删除带撤销，避让屏幕左右 28dp 系统返回边缘，点击编辑保留完整等价入口（WCAG 2.5.7）。
+- **抽屉下拉关闭（`ModalBottomSheet`）**：采用 Material 3 原生 `ModalBottomSheet(skipPartiallyExpanded = true)` 支持手势下拉关闭。
+- **页内真实翻页与看图灯箱**：支持今日切日/月历切月滑动，缩略图灯箱支持双指缩放、双击定点放大与未放大态垂直下滑缩放退场。
 
 ### 7.3 物理弹簧与无障碍静默
-- `Snappy`（`stiffness = 550f, dampingRatio = 0.85f`）：Tab 指示器、胶囊切换、数字键盘回弹；
-- `Expressive`（`stiffness = 380f, dampingRatio = 0.78f`）：Sheet 展开回弹、容器共享元素变形；
-- `Gentle`（`stiffness = 240f, dampingRatio = 0.92f`）：月历折叠、金额滚动、提示条进退场；
-- 系统开启减弱动效（`ANIMATOR_DURATION_SCALE == 0f`）时自动静默；高频记账确认与列表新增**严禁叠加逐条 stagger 拖沓动画**。
-- **后续动效精修规划（未落地，不作为当前已实现能力）**：基于 8 大开源动效库筛选后的 Compose 原生升级清单（`CubicBezierEasing` 常量、逐位滚动金额、`animateItem` / `SharedTransitionLayout`、开关与三态锁宽按钮、复制态、管理页长按排序）统一登记在 [`docs/ROADMAP.md`](ROADMAP.md#21-后续体验打磨规划v10x-动效与微交互精修待真机主力稳定后排期)，参考档案见 `D:/codex/参考仓库/UI/motion-libraries-reference.md`。
+- 三档弹簧：`Snappy`（550/0.85）、`Expressive`（380/0.78）、`Gentle`（240/0.92）；
+- 命名贝塞尔曲线：`StandardPaper` `(.20,.70,.20,1)`、`EmphasizedDecel` `(.23,1,.32,1)`、`ExitAccel` `(.40,0,1,1)`、`DrawerEase` `(.32,.72,0,1)`，全站高频过渡 `≤ 260ms` 且退场快于进场；
+- 系统开启减弱动效（`ANIMATOR_DURATION_SCALE == 0f`）时全部动画自动静默；高频记账与列表新增严禁叠加逐条 stagger 拖沓动画。
 
 ### 7.4 四档原生触觉反馈（`VibrationEffect.Composition`）
 | 语义档位 | Android 11+ 原语（低版本优雅回退） | 触发场景 |
@@ -136,10 +129,7 @@
 | `Commit` | `PRIMITIVE_THUD` | 记账落笔、右滑确认自动记账、攒钱存入 |
 | `Warning` | 双短震波形 | 软删除、校验失败、超支警示 |
 
-设置页提供「触觉震动 / 轻音效」独立开关（默认开震动、关音效）。
-
 ### 7.5 加载、空态与错误态
-- **冷启动零遮罩**：依靠 Baseline Profiles + Room 局部查询压进 `<300ms`，直接落入今日内容。
-- **全面乐观更新（Optimistic UI）**：记账、标星、删除在 16ms 内瞬时更新 UI，写库与云端防抖同步在后台协程队列静默执行，失败才回滚并提示。
-- **温暖行动空态**：空账本首页给出 3 个单行可点示例芯片（如「午饭 24 微信」），点一下即可体验记账闭环。
-- **非阻断错误态**：断网、云同步冲突、智谱 429 限流只显示可恢复轻胶囊，绝不锁死本地记账与浏览。
+- **冷启动零遮罩**：依靠 Baseline Profiles + Room 局部查询直接落入今日内容；
+- **全面乐观更新（Optimistic UI）**：记账、标星、删除瞬时更新 UI，后台协程静默写库与防抖同步；
+- **光学居中空态与非阻断错误态**：全站空态采用居中 `52dp` 松雾圆徽卡；断网、云同步冲突、AI 429 限流仅展示可恢复轻提示条，绝不锁死本地记账。

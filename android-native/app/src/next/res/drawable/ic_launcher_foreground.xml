@@ -8,49 +8,49 @@
         android:pivotX="0"
         android:pivotY="0"
         android:rotation="-18"
-        android:scaleX="0.68"
-        android:scaleY="0.68"
-        android:translateX="248"
-        android:translateY="240">
+        android:scaleX="0.62"
+        android:scaleY="0.62"
+        android:translateX="256"
+        android:translateY="232">
         <path
             android:pathData="M-84,-104 H-49 M9,-104 H84"
             android:strokeWidth="35"
-            android:strokeColor="#FAF8F5"
+            android:strokeColor="#FAF6F0"
             android:strokeLineCap="round"
             android:strokeLineJoin="round" />
         <path
             android:pathData="M-119,-52 H-68 M-10,-52 H119"
             android:strokeWidth="35"
-            android:strokeColor="#FAF8F5"
+            android:strokeColor="#FAF6F0"
             android:strokeLineCap="round"
             android:strokeLineJoin="round" />
         <path
             android:pathData="M-136,0 H-29 M29,0 H136"
             android:strokeWidth="35"
-            android:strokeColor="#FAF8F5"
+            android:strokeColor="#FAF6F0"
             android:strokeLineCap="round"
             android:strokeLineJoin="round" />
         <path
             android:pathData="M-119,52 H10 M68,52 H119"
             android:strokeWidth="35"
-            android:strokeColor="#FAF8F5"
+            android:strokeColor="#FAF6F0"
             android:strokeLineCap="round"
             android:strokeLineJoin="round" />
         <path
             android:pathData="M-84,104 H-9 M49,104 H84"
             android:strokeWidth="35"
-            android:strokeColor="#FAF8F5"
+            android:strokeColor="#FAF6F0"
             android:strokeLineCap="round"
             android:strokeLineJoin="round" />
     </group>
-    <!-- 右下角 NEXT 角标（方便同机与正式版区分） -->
+    <!-- 居于 Adaptive Icon 66/108 安全圆内的底部 NEXT 角标（任何圆形/方圆桌面遮罩均零裁切） -->
     <path
-        android:fillColor="#1F1C18"
-        android:pathData="M248,316 h140 a24,24 0 0 1 24,24 v36 a24,24 0 0 1 -24,24 h-140 a24,24 0 0 1 -24,-24 v-36 a24,24 0 0 1 24,-24 z" />
+        android:fillColor="#0E6B5C"
+        android:pathData="M204,322 h104 a20,20 0 0 1 20,20 v12 a20,20 0 0 1 -20,20 h-104 a20,20 0 0 1 -20,-20 v-12 a20,20 0 0 1 20,-20 z" />
     <path
-        android:pathData="M254,376 V340 L278,376 V340 M296,340 V376 M296,340 H318 M296,358 H314 M296,376 H318 M332,340 L356,376 M356,340 L332,376 M370,340 H394 M382,340 V376"
-        android:strokeWidth="7"
-        android:strokeColor="#FAF8F5"
+        android:pathData="M210,360 V336 L226,360 V336 M240,336 V360 M240,336 H254 M240,348 H252 M240,360 H254 M266,336 L280,360 M280,336 L266,360 M292,336 H308 M300,336 V360"
+        android:strokeWidth="5.2"
+        android:strokeColor="#FAF6F0"
         android:strokeLineCap="round"
         android:strokeLineJoin="round" />
 </vector>

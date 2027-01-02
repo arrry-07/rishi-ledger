@@ -3,6 +3,7 @@ package dev.rishi.ledger.core.parser
 import dev.rishi.ledger.core.model.CategoryFlow
 import dev.rishi.ledger.core.model.DateUtils
 import dev.rishi.ledger.core.model.FlowType
+import dev.rishi.ledger.core.model.ProtocolConstants
 import dev.rishi.ledger.core.model.Transaction
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
@@ -13,15 +14,17 @@ sealed class SplitPart {
     data class MoneyPart(
         var text: String,
         var note: String,
-        val cents: Long,
+        var cents: Long,
         var account: String? = null,
         var worthy: Boolean = false,
         var check: String? = null,
+        var amountOptions: List<AmountOption> = emptyList(),
     ) : SplitPart()
 
     data class NotePart(
         val text: String,
         val after: MoneyPart? = null,
+        val pendingNotice: String? = null,
     ) : SplitPart()
 }
 
@@ -49,6 +52,103 @@ object LocalNlpParser {
     private const val CHECK_UNSURE = "这个数字不确定是不是金额"
     private const val CHECK_TRICKY = "这句话要自己算一下实付多少"
     private const val CHECK_DISCOUNT = "只看到优惠，没看到实付金额"
+    private const val CHECK_ROUGH = "口吻偏估算，入账前请核对金额"
+    private val PENDING_REFUND = Regex("(?:申请(?:了)?退款|退款(?:申请|处理中|审核中|未到账|还没到账)|退(?:款|货|费|钱|押金|了|回|掉).{0,12}(?:还没到账|未到账|处理中|审核中|待入账|待到账))")
+    private val REFUND_WORD = Regex("退款|退货|退费|退钱|退押金|退回|退掉|退我|退给我")
+    private val UNSETTLED_FUTURE = Regex("还没|尚未|未到账|没到账|待到账|待入账|处理中|审核中|预计|明天|后天|稍后|等待|即将|将会|几天内|\\d+天内")
+    private val SETTLED_REFUND = Regex("(?<!没|未|待|不)(?:(?:已|已经|刚|刚刚|实际|终于)(?:到账|退款成功|退回|入账|退到)|到账了|退款成功了?)")
+    private val SETTLED_ONLY = Regex("^(?:都|也|现在|刚刚|刚)?(?:已经|已)?(?:到账|退款成功|退回|入账)(?:了)?$")
+    private val TOTAL_WORD = Regex("一共|总共|合计|总计|共付|实付")
+    private val ROUGH_WORD = Regex("大概|大约|好像|估算|差不多")
+    private val UNIT_QTY_BEFORE = Regex("(\\d+|[一二两三四五六七八九十])\\s*(杯|斤|件|份|张|瓶|盒|本|个|袋|碗|盘|支|双|套|箱).{0,10}?(?:每(?:杯|斤|件|份|张|瓶|盒|本|个|袋|碗|盘|支|双|套|箱)|单价)\\s*(?:¥|￥)?\\d")
+    private val UNIT_QTY_AFTER = Regex("(?:¥|￥)?\\d+(?:\\.\\d{1,2})?\\s*(?:元|块钱?)\\s*(?:买了?|点了?|拿了?|要了?|各|×|\\*)\\s*(\\d+|[一二两三四五六七八九十])\\s*(杯|斤|件|份|张|瓶|盒|本|个|袋|碗|盘|支|双|套|箱)")
+    private val ROUND_TRIP = Regex("(?:来回|往返)\\s*各")
+    private val AA_MULTI = Regex("(?:每人|人均)\\s*(?:¥|￥)?\\d+(?:\\.\\d{1,2})?\\s*(?:元|块钱?)?.{0,4}?(?:共|一共)?\\s*(\\d+|[一二两三四五六七八九十])\\s*(?:个?人|位)")
+    private val EACH_QTY = Regex("(\\d+|[一二两三四五六七八九十])\\s*(杯|斤|件|份|张|瓶|盒|本|个|袋|碗|盘|支|双|套|箱)[^，,。]{0,6}?各\\s*(?:¥|￥)?\\d")
+
+    private fun parseQty(raw: String): Int? {
+        val n = raw.toIntOrNull() ?: AmountParser.parseChineseNumber(raw)?.let { d ->
+            if (d % 1.0 == 0.0) d.toInt() else null
+        }
+        return if (n != null && n in 2..99) n else null
+    }
+
+    private fun applyUnitAndAmbiguity(bill: SplitPart.MoneyPart) {
+        if (bill.cents <= 0L) return
+        val text = bill.text
+        val single = bill.cents
+        val maxSafe = ProtocolConstants.JS_MAX_SAFE_INTEGER
+        val hasTotal = TOTAL_WORD.containsMatchIn(text)
+        val aa = AA_MULTI.find(text)
+        if (aa != null) {
+            val qty = parseQty(aa.groupValues[1])
+            if (qty != null && single <= maxSafe / qty) {
+                bill.check = "每人/人均存在 AA 与整单代付歧义，请确认入账金额"
+                bill.amountOptions = listOf(
+                    AmountOption("AA仅记自己", single),
+                    AmountOption("整单代付(${qty}人)", single * qty),
+                )
+                return
+            }
+        }
+        if (!hasTotal) {
+            val mBefore = UNIT_QTY_BEFORE.find(text)
+            if (mBefore != null) {
+                val qty = parseQty(mBefore.groupValues[1])
+                if (qty != null && single <= maxSafe / qty) {
+                    val total = single * qty
+                    val unit = mBefore.groupValues[2]
+                    bill.cents = total
+                    bill.check = "已按单价×${qty}${unit}计算合计，入账前请核对"
+                    bill.amountOptions = listOf(
+                        AmountOption("按总价(${qty}${unit})", total),
+                        AmountOption("仅记单价", single),
+                    )
+                    return
+                }
+            }
+            val mAfter = UNIT_QTY_AFTER.find(text)
+            if (mAfter != null) {
+                val qty = parseQty(mAfter.groupValues[1])
+                if (qty != null && single <= maxSafe / qty) {
+                    val total = single * qty
+                    val unit = mAfter.groupValues[2]
+                    bill.cents = total
+                    bill.check = "已按单价×${qty}${unit}计算合计，入账前请核对"
+                    bill.amountOptions = listOf(
+                        AmountOption("按总价(${qty}${unit})", total),
+                        AmountOption("仅记单价", single),
+                    )
+                    return
+                }
+            }
+            if (ROUND_TRIP.containsMatchIn(text) && single <= maxSafe / 2) {
+                val total = single * 2
+                bill.cents = total
+                bill.check = "检测到「来回/往返各」，已按两程合计，入账前请核对"
+                bill.amountOptions = listOf(
+                    AmountOption("两程合计", total),
+                    AmountOption("仅记单程", single),
+                )
+                return
+            }
+            val mEach = EACH_QTY.find(text)
+            if (mEach != null) {
+                val qty = parseQty(mEach.groupValues[1])
+                if (qty != null && single <= maxSafe / qty) {
+                    val unit = mEach.groupValues[2]
+                    if (bill.check == null) bill.check = CHECK_TRICKY
+                    bill.amountOptions = listOf(
+                        AmountOption("按总价(${qty}${unit})", single * qty),
+                        AmountOption("仅记单件", single),
+                    )
+                }
+            }
+        }
+        if (bill.check == null && ROUGH_WORD.containsMatchIn(text)) {
+            bill.check = CHECK_ROUGH
+        }
+    }
 
     private const val PERIOD = "(?:今天|今日|昨天|昨日|前天|本周|这周|这个?星期|这个?礼拜|上周|上个?星期|上个?礼拜|本月|这个?月|当月|上个?月|今年|去年|全年|\\d{1,2}月(?:\\d{1,2}[日号])?|[一二三四五六七八九十]{1,2}月|(?:最近|近|过去)\\s*(?:\\d+|[一二两三四五六七八九十]+)?\\s*个?(?:天|日|周|星期|礼拜|月))"
     private const val FLOW = "(?:支出|收入|花费|开销|开支|消费|结余|花销|进账|账单)"
@@ -193,6 +293,19 @@ object LocalNlpParser {
                     val words = tidy(piece, pay)
                     if (words.isEmpty()) return@forEachIndexed
                     val last = bills.lastOrNull()
+                    if (last != null && SETTLED_ONLY.matches(piece.trim()) && !UNSETTLED_FUTURE.containsMatchIn(piece)) {
+                        last.text += "，$piece"
+                        return@forEachIndexed
+                    }
+                    val prevPart = parts.lastOrNull()
+                    if (prevPart is SplitPart.NotePart && prevPart.pendingNotice != null && notes.isEmpty() && UNSETTLED_FUTURE.containsMatchIn(piece) && !FEELING.containsMatchIn(piece)) {
+                        val merged = "${prevPart.text}，$piece"
+                        parts[parts.lastIndex] = prevPart.copy(
+                            text = merged,
+                            pendingNotice = "「$merged」尚未到账，已拦截不计入收支，到账后再入账",
+                        )
+                        return@forEachIndexed
+                    }
                     if (last != null && last.note.isEmpty() && notes.isEmpty() && parts.lastOrNull() === last && !FEELING.containsMatchIn(piece)) {
                         last.note = words
                         last.text += "，$piece"
@@ -225,6 +338,20 @@ object LocalNlpParser {
                         body = "$reason，$body"
                     }
                     flush()
+                    val bodySettled = SETTLED_REFUND.containsMatchIn(body) && !UNSETTLED_FUTURE.containsMatchIn(body)
+                    val nextSettled = next != null && pick(next).isEmpty() && SETTLED_REFUND.containsMatchIn(next) && !UNSETTLED_FUTURE.containsMatchIn(next)
+                    val isSettledRefund = bodySettled || nextSettled
+                    val isPendingRefund = PENDING_REFUND.containsMatchIn(body) || (REFUND_WORD.containsMatchIn(body) && next != null && pick(next).isEmpty() && UNSETTLED_FUTURE.containsMatchIn(next))
+                    if (isPendingRefund && !isSettledRefund) {
+                        parts.add(
+                            SplitPart.NotePart(
+                                text = body,
+                                pendingNotice = "「$body」尚未到账，已拦截不计入收支，到账后再入账",
+                            )
+                        )
+                        if (apart != null) notes.add(apart)
+                        return@forEachIndexed
+                    }
                     val bill = SplitPart.MoneyPart(
                         text = body,
                         note = note,
@@ -241,6 +368,7 @@ object LocalNlpParser {
                         notes.add(body)
                         return@forEachIndexed
                     }
+                    applyUnitAndAmbiguity(bill)
                     pending = null
                     bills.add(bill)
                     pieceBills[index].add(bill)
@@ -429,6 +557,8 @@ object LocalNlpParser {
         val ctx = options.copy(date = dateReading.date)
         val txs = mutableListOf<TransactionDraft>()
         val journals = mutableListOf<JournalDraft>()
+        val notices = mutableListOf<String>()
+        dateReading.notice?.let(notices::add)
         val partIndexes = IdentityHashMap<SplitPart.MoneyPart, Int>()
         val time = ctx.time ?: DateUtils.nowTimeHm()
 
@@ -453,6 +583,7 @@ object LocalNlpParser {
                         tags = extractTags(part.text),
                         worthy = part.worthy,
                         check = if (inferred == null && catFlow == CategoryFlow.INCOME) CategoryParser.CHECK_INCOME else part.check,
+                        amountOptions = part.amountOptions,
                     )
                     val transfer = FlowParser.readTransfer(part.text, ctx.accounts)
                     if (transfer != null) {
@@ -470,6 +601,7 @@ object LocalNlpParser {
                     txs.add(draft)
                 }
                 is SplitPart.NotePart -> {
+                    part.pendingNotice?.let(notices::add)
                     val linked = part.after?.let { partIndexes[it] }
                     if (linked != null && txs[linked].linkedJournalIndex == null) {
                         txs[linked] = txs[linked].copy(linkedJournalIndex = journals.size)
@@ -494,7 +626,7 @@ object LocalNlpParser {
             transactions = txs,
             journals = journals,
             hint = hint,
-            notices = dateReading.notice?.let(::listOf),
+            notices = notices.takeIf { it.isNotEmpty() },
         )
     }
 

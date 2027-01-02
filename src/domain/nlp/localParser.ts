@@ -60,7 +60,8 @@ function draftOf(part: MoneyPart, context: NLPContext): TransactionDraft {
     tags: extractTags(part.text),
     worthy: part.worthy,
     source: 'local',
-    check: !inferred && type === 'income' ? CHECK_INCOME : part.check
+    check: !inferred && type === 'income' ? CHECK_INCOME : part.check,
+    ...(part.amountOptions?.length ? { amountOptions: part.amountOptions } : {})
   }
 }
 
@@ -98,6 +99,7 @@ export function parseNaturalLanguage(input: string, options: NLPContext = {}): P
   const context = { ...options, date }
   const transactions: TransactionDraft[] = []
   const journals: JournalDraft[] = []
+  const notices: string[] = notice ? [notice] : []
   const indexes = new Map<MoneyPart, number>()
   for (const part of splitParts(text, context.accounts)) {
     if (part.kind === 'money') {
@@ -105,10 +107,11 @@ export function parseNaturalLanguage(input: string, options: NLPContext = {}): P
       transactions.push(asTransfer(draftOf(part, context), part, context))
       continue
     }
+    if (part.pendingNotice) notices.push(part.pendingNotice)
     const linked = part.after && indexes.get(part.after)
     if (linked !== undefined && transactions[linked].linkedJournalIndex === undefined) transactions[linked].linkedJournalIndex = journals.length
     journals.push(narrativeDraft(part.text, context, linked === undefined ? [] : [linked]))
   }
   if (!transactions.length && !journals.length) journals.push(narrativeDraft(text, context, []))
-  return { kind: 'entry', source: 'local', rawText, transactions, journals, hint: hintFor(transactions, journals), notices: notice ? [notice] : undefined }
+  return { kind: 'entry', source: 'local', rawText, transactions, journals, hint: hintFor(transactions, journals), notices: notices.length ? notices : undefined }
 }

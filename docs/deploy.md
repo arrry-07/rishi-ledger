@@ -1,6 +1,6 @@
 # 部署、国内直连与 Android 原生发版指南
 
-> **更新日期**：2026-12-29  
+> **更新日期**：2027-01-02  
 > **生产托管组合**：**Android 原生 APK（GitHub Release 免费分发 + 应用内校验更新）** + **Cloudflare Workers & D1（免费零知识云同步后端 + 冻结态电脑 Web 伴侣）**。
 
 ---
@@ -67,7 +67,7 @@ npx wrangler dev --local --ip 127.0.0.1 --port 49174 --inspector-port 49175 --pe
 
 ### 4.2 双包变体发版规则与独立版本号（Phase 0 → Phase 3）
 
-> **版本号真源解耦**：`android-native/` 由 `android-native/version.properties` 独立管理版本号（不再强绑定冻结在 `0.2.10` 的 Web 根目录 `package.json`）。`versionCode` 采用 `major * 1_000_000 + minor * 10_000 + patch * 100 + prereleaseSeq`（`next.1` → `1000001`，`next.2` → `1000002`，正式版 `prereleaseSeq = 99` → `1000099`），确保 `next` 预发迭代与正式版均严格递增可覆盖安装。
+> **版本号真源解耦**：`android-native/` 由 `android-native/version.properties` 独立管理版本号（不再强绑定冻结在 `0.2.10` 的 Web 根目录 `package.json`）。`versionCode` 采用 `major * 1_000_000 + minor * 10_000 + patch * 100 + prereleaseSeq`（`next.1` → `1000001`，`next.2` → `1000002`，`next.3` → `1000003`，正式版 `prereleaseSeq = 99` → `1000099`），确保 `next` 预发迭代与正式版均严格递增可覆盖安装。
 
 | 阶段 | Git 标签示例 | 构建变体 | 包名（`applicationId`） | 分发形式与用途 |
 | --- | --- | --- | --- | --- |

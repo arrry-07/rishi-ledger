@@ -127,9 +127,15 @@ class GoldenParserAndImportTest {
                         if (expCat != null && atx.category != expCat) ok = false
                         val expAcc = etx["account"]?.takeUnless { it is JsonNull }?.jsonPrimitive?.content
                         if (expAcc != null && atx.account != expAcc) ok = false
+                        val expHasCheck = etx["hasCheck"]?.takeUnless { it is JsonNull }?.jsonPrimitive?.boolean
+                        if (expHasCheck != null && (atx.check != null) != expHasCheck) ok = false
+                        val expOpts = etx["amountOptionCents"]?.takeUnless { it is JsonNull }?.jsonArray?.map { it.jsonPrimitive.long }
+                        if (expOpts != null && atx.amountOptions.map { it.amountCents } != expOpts) ok = false
                         if (atx.date != expectedDate) ok = false
                     }
                 }
+                val expNoticeCount = c["expectedNoticeCount"]?.takeUnless { it is JsonNull }?.jsonPrimitive?.int
+                if (ok && expNoticeCount != null && (actual.notices?.size ?: 0) != expNoticeCount) ok = false
                 if (ok && expectedJournalCount != null && actual.journals.size != expectedJournalCount) ok = false
             }
             if (ok) {

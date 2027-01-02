@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="180dp"
+    android:height="180dp"
+    android:viewportWidth="512"
+    android:viewportHeight="512">
+    <!-- Android 12+ SplashScreen 安全圆内（直径 320px / 512px）的霜瓷松曜方圆徽章，浅/深主题底均清晰锐利 -->
+    <path
+        android:fillColor="#161614"
+        android:pathData="M204,156 H308 A48,48 0 0,1 356,204 V308 A48,48 0 0,1 308,356 H204 A48,48 0 0,1 156,308 V204 A48,48 0 0,1 204,156 Z" />
+    <path
+        android:fillColor="#4CD1B4"
+        android:pathData="M318,186 m-10,0 a10,10 0 1,0 20,0 a10,10 0 1,0 -20,0" />
+    <group
+        android:pivotX="0"
+        android:pivotY="0"
+        android:rotation="-18"
+        android:scaleX="0.46"
+        android:scaleY="0.46"
+        android:translateX="256"
+        android:translateY="256">
+        <path
+            android:pathData="M-84,-104 H-49 M9,-104 H84"
+            android:strokeWidth="36"
+            android:strokeColor="#FAF6F0"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round" />
+        <path
+            android:pathData="M-119,-52 H-68 M-10,-52 H119"
+            android:strokeWidth="36"
+            android:strokeColor="#FAF6F0"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round" />
+        <path
+            android:pathData="M-136,0 H-29 M29,0 H136"
+            android:strokeWidth="36"
+            android:strokeColor="#FAF6F0"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round" />
+        <path
+            android:pathData="M-119,52 H10 M68,52 H119"
+            android:strokeWidth="36"
+            android:strokeColor="#FAF6F0"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round" />
+        <path
+            android:pathData="M-84,104 H-9 M49,104 H84"
+            android:strokeWidth="36"
+            android:strokeColor="#FAF6F0"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round" />
+    </group>
+</vector>

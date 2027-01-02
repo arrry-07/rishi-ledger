@@ -20,4 +20,5 @@ dependencies {
     api(project(":core:model"))
     api(project(":core:designsystem"))
     api(libs.androidx.core.ktx)
+    testImplementation(libs.junit4)
 }

@@ -11,6 +11,7 @@ import androidx.glance.GlanceModifier
 import androidx.glance.action.clickable
 import androidx.glance.appwidget.GlanceAppWidget
 import androidx.glance.appwidget.GlanceAppWidgetReceiver
+import androidx.glance.appwidget.LinearProgressIndicator
 import androidx.glance.appwidget.action.actionStartActivity
 import androidx.glance.appwidget.cornerRadius
 import androidx.glance.appwidget.provideContent
@@ -32,10 +33,12 @@ import dev.rishi.ledger.core.database.LedgerRepository
 import dev.rishi.ledger.core.database.RishiDatabase
 import dev.rishi.ledger.core.model.DateUtils
 import dev.rishi.ledger.core.model.Money
+import dev.rishi.ledger.core.model.ThemeMode
 import kotlinx.coroutines.flow.first
 
 /**
- * Jetpack Glance 桌面小组件：直读 Room SQLite 展示本月剩余预算 + 一键直达 3 秒速记。
+ * Jetpack Glance 桌面小组件：直读 Room SQLite 展示本月剩余预算（或未设预算时展示本月支出）+ 一键直达 3 秒速记。
+ * 严格对齐「霜瓷浅色 / 炭曜暗色」v4 设计令牌并尊重用户主题偏好。
  */
 class RishiBudgetWidget : GlanceAppWidget() {
     override suspend fun provideGlance(context: Context, id: GlanceId) {
@@ -44,18 +47,21 @@ class RishiBudgetWidget : GlanceAppWidget() {
         val ym = DateUtils.yearMonthOf(DateUtils.todayIso())
         val budget = runCatching { repo.monthlyBudgetCentsFlow.first() }.getOrDefault(250_000L)
         val spent = runCatching { repo.observeMonthExpenseCents(ym).first() }.getOrDefault(0L)
-        val remaining = budget - spent
-        val overBudget = budget > 0L && spent > budget
+        val themeMode = runCatching { repo.themeModeFlow.first() }.getOrDefault(ThemeMode.SYSTEM)
         val uiNight = (context.resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
             android.content.res.Configuration.UI_MODE_NIGHT_YES
+        val isDark = when (themeMode) {
+            ThemeMode.PAPER -> false
+            ThemeMode.CHARCOAL -> true
+            ThemeMode.SYSTEM -> uiNight
+        }
 
         provideContent {
             BudgetWidgetContent(
                 context = context,
-                remainingCents = remaining,
+                budgetCents = budget,
                 spentCents = spent,
-                overBudget = overBudget,
-                isDark = uiNight,
+                isDark = isDark,
             )
         }
     }
@@ -64,18 +70,37 @@ class RishiBudgetWidget : GlanceAppWidget() {
 @Composable
 private fun BudgetWidgetContent(
     context: Context,
-    remainingCents: Long,
+    budgetCents: Long,
     spentCents: Long,
-    overBudget: Boolean,
     isDark: Boolean,
 ) {
-    val bg = if (isDark) Color(0xFF1C1A18) else Color(0xFFF6F3EC)
-    val inkPrimary = if (isDark) Color(0xFFF3EFE8) else Color(0xFF1F1C18)
-    val inkSecondary = if (isDark) Color(0xFFA69E92) else Color(0xFF635D54)
-    val inkTertiary = if (isDark) Color(0xFF7E756A) else Color(0xFF8C8478)
-    val brand = if (isDark) Color(0xFFC84632) else Color(0xFFB83B28)
-    val danger = if (isDark) Color(0xFFF06A64) else Color(0xFFC62828)
+    // 与 AlabasterColors / CarbonColors 100% 对齐
+    val bg = if (isDark) Color(0xFF161618) else Color(0xFFFFFFFF)
+    val trackBg = if (isDark) Color(0xFF27272C) else Color(0xFFEEEDE8)
+    val inkPrimary = if (isDark) Color(0xFFF3F3EF) else Color(0xFF161614)
+    val inkSecondary = if (isDark) Color(0xFFA2A09A) else Color(0xFF5C5A54)
+    val inkTertiary = if (isDark) Color(0xFF8F8D86) else Color(0xFF6C6962)
+    val ctaBg = if (isDark) Color(0xFF4CD1B4) else Color(0xFF0E6B5C)
+    val ctaFg = if (isDark) Color(0xFF0A1C18) else Color(0xFFFFFFFF)
+    val danger = if (isDark) Color(0xFFF57A7A) else Color(0xFFC42E2E)
+    val warning = if (isDark) Color(0xFFF2BE58) else Color(0xFF9A5708)
+    val calm = if (isDark) Color(0xFF4CD1B4) else Color(0xFF0E6B5C)
 
+    val hasBudget = budgetCents > 0L
+    val remaining = if (hasBudget) budgetCents - spentCents else 0L
+    val overBudget = hasBudget && spentCents > budgetCents
+    val warningBudget = hasBudget && !overBudget && Money.isAtLeastRatio(spentCents, budgetCents, 3L, 4L)
+    val ratio = if (hasBudget) (spentCents.toDouble() / budgetCents.toDouble()).coerceIn(0.0, 1.0).toFloat() else 0f
+    val barColor = when {
+        overBudget -> danger
+        warningBudget -> warning
+        else -> calm
+    }
+
+    val openAppIntent = Intent().apply {
+        setClassName(context.packageName, "dev.rishi.ledger.app.MainActivity")
+        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+    }
     val quickAddIntent = Intent().apply {
         setClassName(context.packageName, "dev.rishi.ledger.app.MainActivity")
         putExtra("open_quick_add", true)
@@ -86,6 +111,7 @@ private fun BudgetWidgetContent(
             .fillMaxSize()
             .cornerRadius(20.dp)
             .background(ColorProvider(bg))
+            .clickable(actionStartActivity(openAppIntent))
             .padding(14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -94,30 +120,53 @@ private fun BudgetWidgetContent(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                text = if (overBudget) "日拾 · 已超预算" else "日拾 · 本月剩余",
+                text = when {
+                    !hasBudget -> "日拾 · 本月支出"
+                    overBudget -> "日拾 · 已超预算"
+                    else -> "日拾 · 本月剩余"
+                },
                 style = TextStyle(color = ColorProvider(if (overBudget) danger else inkSecondary), fontSize = 12.sp),
                 modifier = GlanceModifier.defaultWeight(),
             )
             Text(
                 text = "+ 记一笔",
-                style = TextStyle(color = ColorProvider(Color(0xFFFFFFFF)), fontSize = 12.sp, fontWeight = FontWeight.Medium),
+                style = TextStyle(color = ColorProvider(ctaFg), fontSize = 12.sp, fontWeight = FontWeight.Medium),
                 modifier = GlanceModifier
                     .cornerRadius(999.dp)
-                    .background(ColorProvider(brand))
-                    .padding(horizontal = 10.dp, vertical = 5.dp)
+                    .background(ColorProvider(ctaBg))
+                    .padding(horizontal = 12.dp, vertical = 6.dp)
                     .clickable(actionStartActivity(quickAddIntent)),
             )
         }
         Spacer(GlanceModifier.height(6.dp))
         Text(
-            text = Money.formatPlain(if (overBudget) -remainingCents else remainingCents),
+            text = when {
+                !hasBudget -> Money.formatPlain(spentCents)
+                overBudget -> Money.formatPlain(-remaining)
+                else -> Money.formatPlain(remaining)
+            },
             style = TextStyle(color = ColorProvider(if (overBudget) danger else inkPrimary), fontSize = 24.sp, fontWeight = FontWeight.Bold),
         )
-        Spacer(GlanceModifier.height(2.dp))
-        Text(
-            text = "已支出 ${Money.formatPlain(spentCents)}",
-            style = TextStyle(color = ColorProvider(inkTertiary), fontSize = 11.sp),
-        )
+        if (hasBudget) {
+            Spacer(GlanceModifier.height(6.dp))
+            LinearProgressIndicator(
+                progress = ratio,
+                modifier = GlanceModifier.fillMaxWidth().height(5.dp).cornerRadius(999.dp),
+                color = ColorProvider(barColor),
+                backgroundColor = ColorProvider(trackBg),
+            )
+            Spacer(GlanceModifier.height(4.dp))
+            Text(
+                text = "已支出 ${Money.formatPlain(spentCents)} / 预算 ${Money.formatPlain(budgetCents)}",
+                style = TextStyle(color = ColorProvider(inkTertiary), fontSize = 11.sp),
+            )
+        } else {
+            Spacer(GlanceModifier.height(4.dp))
+            Text(
+                text = "未设月预算 · 点击进入账本",
+                style = TextStyle(color = ColorProvider(inkTertiary), fontSize = 11.sp),
+            )
+        }
     }
 }
 

@@ -1,20 +1,30 @@
 package dev.rishi.ledger.feature.review
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -22,33 +32,42 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -57,32 +76,43 @@ import androidx.compose.ui.window.DialogProperties
 import coil3.compose.AsyncImage
 import dev.rishi.ledger.core.designsystem.components.LunarCalendarHelper
 import dev.rishi.ledger.core.designsystem.components.MoonPhaseIcon
+import dev.rishi.ledger.core.designsystem.components.RishiBannerTone
 import dev.rishi.ledger.core.designsystem.components.RishiCard
 import dev.rishi.ledger.core.designsystem.components.RishiDialogShell
 import dev.rishi.ledger.core.designsystem.components.RishiEmptyState
 import dev.rishi.ledger.core.designsystem.components.RishiGroupedCard
 import dev.rishi.ledger.core.designsystem.components.RishiHairlineDivider
+import dev.rishi.ledger.core.designsystem.components.RishiHeroCard
+import dev.rishi.ledger.core.designsystem.components.RishiIconButton
 import dev.rishi.ledger.core.designsystem.components.RishiPill
 import dev.rishi.ledger.core.designsystem.components.RishiSectionHeader
 import dev.rishi.ledger.core.designsystem.components.RishiSegmentedControl
+import dev.rishi.ledger.core.designsystem.components.RishiStateBanner
 import dev.rishi.ledger.core.designsystem.components.RishiSwitch
 import dev.rishi.ledger.core.designsystem.components.RishiTextField
+import dev.rishi.ledger.core.designsystem.components.RollingDigitAmount
+import dev.rishi.ledger.core.designsystem.components.SyncDialogSystemBars
 import dev.rishi.ledger.core.designsystem.components.horizontalFadingEdge
 import dev.rishi.ledger.core.designsystem.icons.RishiIcons
+import dev.rishi.ledger.core.designsystem.motion.LocalReducedMotion
 import dev.rishi.ledger.core.designsystem.motion.LocalRishiHaptics
 import dev.rishi.ledger.core.designsystem.motion.RishiHapticTier
+import dev.rishi.ledger.core.designsystem.motion.RishiMotion
 import dev.rishi.ledger.core.designsystem.theme.RishiRadius
 import dev.rishi.ledger.core.designsystem.theme.RishiTheme
 import dev.rishi.ledger.core.model.Account
 import dev.rishi.ledger.core.model.DateUtils
+import dev.rishi.ledger.core.model.FlowType
 import dev.rishi.ledger.core.model.JournalEntry
 import dev.rishi.ledger.core.model.MediaAsset
 import dev.rishi.ledger.core.model.Money
 import dev.rishi.ledger.core.model.SavingsGoal
 import dev.rishi.ledger.core.model.Transaction
+import kotlinx.coroutines.delay
 import java.io.File
 import java.time.ZoneOffset
 import java.time.temporal.ChronoUnit
+import kotlin.math.abs
 
 enum class ReviewTab(val label: String) {
     REVIEW("生活回顾"),
@@ -109,15 +139,22 @@ fun ReviewAndSavingsScreen(
     onAddDeposit: (goalId: String, amountCents: Long, date: String, note: String) -> Unit,
     onMarkGoalBought: (goalId: String, recordExpense: Boolean, accountId: String) -> Unit = { _, _, _ -> },
     onDeleteGoal: (String) -> Unit,
+    onEditTx: (Transaction) -> Unit = {},
     onEditJournal: (JournalEntry) -> Unit,
     onDeleteJournal: (String) -> Unit,
     onBack: () -> Unit,
 ) {
     val colors = RishiTheme.colors
     val haptics = LocalRishiHaptics.current
-    var activeTab by remember(initialTab) { mutableStateOf(initialTab) }
-    var searchText by remember { mutableStateOf("") }
-    var moodFilter by remember { mutableStateOf<String?>(null) }
+    val reducedMotion = LocalReducedMotion.current
+    val hostDensity = LocalDensity.current
+    var activeTabName by rememberSaveable(initialTab) { mutableStateOf(initialTab.name) }
+    val activeTab = remember(activeTabName) {
+        ReviewTab.entries.firstOrNull { it.name == activeTabName } ?: initialTab
+    }
+    var searchText by rememberSaveable { mutableStateOf("") }
+    var moodFilter by rememberSaveable { mutableStateOf<String?>(null) }
+    var worthyExpanded by rememberSaveable { mutableStateOf(false) }
     var showNewGoalDialog by remember { mutableStateOf(false) }
     var depositGoal by remember { mutableStateOf<SavingsGoal?>(null) }
     var boughtGoal by remember { mutableStateOf<SavingsGoal?>(null) }
@@ -133,48 +170,56 @@ fun ReviewAndSavingsScreen(
             matchText && matchMood
         }
     }
+    val totalSavedCents = remember(savingsGoals) { Money.safeSumCents(savingsGoals.map { it.currentCents }) }
+    val activeGoalCount = remember(savingsGoals) { savingsGoals.count { it.boughtAt.isNullOrBlank() } }
+    val boughtGoalCount = remember(savingsGoals) { savingsGoals.count { !it.boughtAt.isNullOrBlank() } }
 
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(colors.canvas),
+            .background(Color.Transparent),
     ) {
-        // 顶栏 + 分段
+        // 统一总题「拾光集」，圆形返回钮 + 22sp 清晰标题 + 胶囊分段
         Row(
-            modifier = Modifier.fillMaxWidth().padding(start = 6.dp, end = 16.dp, top = 6.dp, bottom = 6.dp),
+            modifier = Modifier.fillMaxWidth().padding(start = 8.dp, end = 18.dp, top = 6.dp, bottom = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            IconButton(onClick = onBack) {
-                Icon(RishiIcons.Back, contentDescription = "返回", tint = colors.inkPrimary)
-            }
+            RishiIconButton(
+                icon = RishiIcons.Back,
+                contentDescription = "返回",
+                tint = colors.inkPrimary,
+                containerColor = if (colors.isDark) colors.surfaceElevated else colors.surface.copy(alpha = 0.92f),
+                iconSize = 18.dp,
+                visualSize = 38.dp,
+                minTouchSize = 48.dp,
+                onClick = onBack,
+            )
+            Spacer(Modifier.width(6.dp))
             Text(
-                text = when (activeTab) {
-                    ReviewTab.REVIEW -> "生活回顾"
-                    ReviewTab.SAVINGS -> "攒钱罐"
-                    ReviewTab.PHOTOS -> "照片墙"
-                },
-                style = RishiTheme.typography.editorialTitle,
+                text = "拾光集",
+                style = RishiTheme.typography.dialogTitle.copy(fontSize = 22.sp),
                 color = colors.inkPrimary,
                 modifier = Modifier.weight(1f),
             )
             if (activeTab == ReviewTab.SAVINGS) {
-                RishiPill(text = "+ 新目标", selected = true) { showNewGoalDialog = true }
+                RishiPill(text = "+ 新目标", selected = true, accentSelected = true) { showNewGoalDialog = true }
             }
         }
-        Box(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
+        Box(modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 4.dp)) {
             RishiSegmentedControl(
                 options = ReviewTab.entries.map { it to it.label },
                 selected = activeTab,
-                onSelect = { activeTab = it },
+                onSelect = { activeTabName = it.name },
                 modifier = Modifier.fillMaxWidth(),
-                height = 36.dp,
+                height = 38.dp,
             )
         }
 
+        val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 40.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 12.dp, bottom = 36.dp + navBottom),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             when (activeTab) {
                 ReviewTab.REVIEW -> {
@@ -185,24 +230,38 @@ fun ReviewAndSavingsScreen(
                                 onValueChange = { searchText = it },
                                 placeholder = "搜索记事标题、正文或标签…",
                                 singleLine = true,
-                                minHeight = 38.dp,
+                                minHeight = 40.dp,
                                 containerColor = colors.surface,
                                 leadingIcon = { Icon(RishiIcons.Search, contentDescription = null, tint = colors.inkTertiary, modifier = Modifier.size(16.dp)) },
                                 trailingIcon = {
                                     if (searchText.isNotEmpty()) {
-                                        Icon(RishiIcons.Close, contentDescription = "清除", tint = colors.inkSecondary, modifier = Modifier.size(16.dp).clickable { searchText = "" })
+                                        RishiIconButton(
+                                            icon = RishiIcons.Close,
+                                            contentDescription = "清除搜索",
+                                            tint = colors.inkSecondary,
+                                            iconSize = 14.dp,
+                                            visualSize = 26.dp,
+                                            minTouchSize = 40.dp,
+                                            onClick = { searchText = "" },
+                                        )
                                     }
                                 },
                             )
+                            val moodOptions = remember(journals) {
+                                buildList {
+                                    addAll(listOf("开心", "充实", "平静", "累", "低落"))
+                                    if (journals.any { it.mood == "焦虑" }) add("焦虑")
+                                }
+                            }
                             LazyRow(
                                 modifier = Modifier.horizontalFadingEdge(endFade = 18.dp),
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                contentPadding = PaddingValues(end = 36.dp),
+                                contentPadding = PaddingValues(end = 24.dp),
                             ) {
                                 item {
                                     RishiPill("全部心情", selected = moodFilter == null) { moodFilter = null }
                                 }
-                                items(listOf("充实", "开心", "平静", "累", "低落", "焦虑")) { m ->
+                                items(moodOptions) { m ->
                                     RishiPill(m, selected = moodFilter == m) {
                                         moodFilter = if (moodFilter == m) null else m
                                     }
@@ -211,16 +270,30 @@ fun ReviewAndSavingsScreen(
                         }
                     }
 
-                    // 值得的花费回响
+                    // 值得的花费回响（默认收束前 3 笔，可展开全部，点击直达编辑）
                     if (worthyTransactions.isNotEmpty() && searchText.isBlank() && moodFilter == null) {
                         item(key = "review-worthy") {
+                            val visibleWorthy = if (worthyExpanded) worthyTransactions else worthyTransactions.take(3)
                             RishiGroupedCard(
+                                modifier = Modifier.animateContentSize(RishiMotion.tweenPaper(reducedMotion)),
                                 header = { RishiSectionHeader(title = "值得的花费", trailingText = "${worthyTransactions.size} 笔") },
                             ) {
-                                worthyTransactions.take(6).forEachIndexed { idx, tx ->
+                                visibleWorthy.forEachIndexed { idx, tx ->
                                     if (idx > 0) RishiHairlineDivider(insetStart = 14.dp)
+                                    val amountPrefix = when (tx.type) {
+                                        FlowType.EXPENSE -> "-"
+                                        FlowType.INCOME -> "+"
+                                        FlowType.TRANSFER -> ""
+                                    }
                                     Row(
-                                        modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 9.dp),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .heightIn(min = 46.dp)
+                                            .clickable {
+                                                haptics.perform(RishiHapticTier.KEY_TAP)
+                                                onEditTx(tx)
+                                            }
+                                            .padding(horizontal = 14.dp, vertical = 9.dp),
                                         horizontalArrangement = Arrangement.SpaceBetween,
                                         verticalAlignment = Alignment.CenterVertically,
                                     ) {
@@ -231,10 +304,52 @@ fun ReviewAndSavingsScreen(
                                                 color = colors.inkTertiary,
                                                 modifier = Modifier.width(42.dp),
                                             )
-                                            Icon(RishiIcons.StarFilled, contentDescription = null, tint = colors.brandInk, modifier = Modifier.size(12.dp))
-                                            Text(tx.note, style = RishiTheme.typography.bodyMeta, color = colors.inkPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                                            Icon(RishiIcons.StarFilled, contentDescription = null, tint = colors.toneGold, modifier = Modifier.size(12.dp))
+                                            Text(
+                                                text = tx.note.ifBlank { "值得的记录" },
+                                                style = RishiTheme.typography.bodyMeta,
+                                                color = colors.inkPrimary,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.weight(1f, fill = false),
+                                            )
                                         }
-                                        Text(Money.formatPlain(tx.amountCents), style = RishiTheme.typography.numericMeta.copy(fontWeight = FontWeight.SemiBold), color = colors.inkPrimary)
+                                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                            Text(
+                                                text = "$amountPrefix${Money.formatPlain(tx.amountCents)}",
+                                                style = RishiTheme.typography.numericMeta.copy(fontWeight = FontWeight.SemiBold),
+                                                color = colors.inkPrimary,
+                                            )
+                                            Icon(RishiIcons.ChevronRight, contentDescription = "编辑", tint = colors.inkTertiary.copy(alpha = 0.65f), modifier = Modifier.size(13.dp))
+                                        }
+                                    }
+                                }
+                                if (worthyTransactions.size > 3) {
+                                    RishiHairlineDivider(insetStart = 14.dp)
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .heightIn(min = 42.dp)
+                                            .clickable {
+                                                haptics.perform(RishiHapticTier.KEY_TAP)
+                                                worthyExpanded = !worthyExpanded
+                                            }
+                                            .padding(horizontal = 14.dp, vertical = 8.dp),
+                                        horizontalArrangement = Arrangement.Center,
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Text(
+                                            text = if (worthyExpanded) "收起列表" else "展开全部 ${worthyTransactions.size} 笔",
+                                            style = RishiTheme.typography.caption.copy(fontWeight = FontWeight.Medium),
+                                            color = colors.brandInk,
+                                        )
+                                        Spacer(Modifier.width(4.dp))
+                                        Icon(
+                                            imageVector = if (worthyExpanded) RishiIcons.ChevronUp else RishiIcons.ChevronDown,
+                                            contentDescription = null,
+                                            tint = colors.brandInk,
+                                            modifier = Modifier.size(13.dp),
+                                        )
                                     }
                                 }
                             }
@@ -250,11 +365,18 @@ fun ReviewAndSavingsScreen(
                             )
                         }
                     } else {
-                        items(filteredJournals, key = { it.id }) { j ->
-                            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
-                                // 左侧衬线日期锚点 + 细线轴
+                        itemsIndexed(filteredJournals, key = { _, j -> j.id }) { idx, j ->
+                            val isLastItem = idx == filteredJournals.lastIndex
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(IntrinsicSize.Min)
+                                    .animateItem(),
+                                verticalAlignment = Alignment.Top,
+                            ) {
+                                // 左侧衬线日期锚点 + 纵向墨线时间轴（末项自动收口无多余悬线）
                                 Column(
-                                    modifier = Modifier.width(46.dp).padding(top = 6.dp),
+                                    modifier = Modifier.width(46.dp).fillMaxHeight().padding(top = 6.dp),
                                     horizontalAlignment = Alignment.CenterHorizontally,
                                 ) {
                                     Text(
@@ -267,6 +389,22 @@ fun ReviewAndSavingsScreen(
                                         style = RishiTheme.typography.caption.copy(fontSize = 10.sp),
                                         color = colors.inkTertiary,
                                     )
+                                    Spacer(Modifier.height(6.dp))
+                                    Box(
+                                        modifier = Modifier
+                                            .size(6.dp)
+                                            .clip(CircleShape)
+                                            .background(if (j.highlight) colors.brandInk else colors.outlineStrong),
+                                    )
+                                    if (!isLastItem) {
+                                        Spacer(Modifier.height(4.dp))
+                                        Box(
+                                            modifier = Modifier
+                                                .width(1.dp)
+                                                .weight(1f)
+                                                .background(colors.outlineSubtle),
+                                        )
+                                    }
                                 }
                                 Spacer(Modifier.width(6.dp))
                                 RishiCard(
@@ -290,7 +428,13 @@ fun ReviewAndSavingsScreen(
                                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                                             val phase = LunarCalendarHelper.moodPhaseFromText(j.mood)
                                             if (phase > 0) MoonPhaseIcon(phase = phase, active = j.highlight, size = 13.dp)
-                                            j.mood?.let { Text(it, style = RishiTheme.typography.caption, color = if (j.highlight) colors.brandInk else colors.inkTertiary) }
+                                            j.mood?.let {
+                                                Text(
+                                                    text = it,
+                                                    style = RishiTheme.typography.caption,
+                                                    color = if (j.highlight) colors.brandInk else colors.inkTertiary,
+                                                )
+                                            }
                                             Icon(RishiIcons.ChevronRight, contentDescription = "编辑记事", tint = colors.inkTertiary.copy(alpha = 0.65f), modifier = Modifier.size(14.dp))
                                         }
                                     }
@@ -311,10 +455,52 @@ fun ReviewAndSavingsScreen(
                 ReviewTab.SAVINGS -> {
                     item(key = "savings-hint") {
                         Text(
-                            text = "攒钱进度不计入日常收支；目标达成点「买到了」时可选择同步记入一笔支出。",
+                            text = "攒钱目标独立记录，达成点「买到了」时可同步记入支出。",
                             style = RishiTheme.typography.caption,
                             color = colors.inkTertiary,
                         )
+                    }
+                    if (savingsGoals.isNotEmpty()) {
+                        item(key = "savings-summary") {
+                            RishiHeroCard(modifier = Modifier.fillMaxWidth()) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Column {
+                                        Text("已累计攒下", style = RishiTheme.typography.sectionEyebrow, color = colors.heroInkSecondary)
+                                        Spacer(Modifier.height(6.dp))
+                                        RollingDigitAmount(
+                                            cents = totalSavedCents,
+                                            color = colors.heroInkPrimary,
+                                            integerFontSize = 36.sp,
+                                            integerWeight = FontWeight.Medium,
+                                        )
+                                    }
+                                    Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        Surface(
+                                            shape = RoundedCornerShape(RishiRadius.pill),
+                                            color = colors.heroTrack,
+                                        ) {
+                                            Text(
+                                                text = "$activeGoalCount 个进行中",
+                                                style = RishiTheme.typography.caption.copy(fontWeight = FontWeight.Medium),
+                                                color = colors.heroInkPrimary,
+                                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+                                            )
+                                        }
+                                        if (boughtGoalCount > 0) {
+                                            Text(
+                                                text = "$boughtGoalCount 个已达成",
+                                                style = RishiTheme.typography.caption,
+                                                color = colors.heroIncome,
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     }
                     if (savingsGoals.isEmpty()) {
                         item(key = "savings-empty") {
@@ -329,6 +515,11 @@ fun ReviewAndSavingsScreen(
                     } else {
                         items(savingsGoals, key = { it.id }) { goal ->
                             val ratio = if (goal.targetCents > 0L) (goal.currentCents.toFloat() / goal.targetCents.toFloat()).coerceIn(0f, 1f) else 0f
+                            val animRatio by animateFloatAsState(
+                                targetValue = ratio,
+                                animationSpec = RishiMotion.gentle(reducedMotion),
+                                label = "GoalProgress_${goal.id}",
+                            )
                             val remaining = (goal.targetCents - goal.currentCents).coerceAtLeast(0L)
                             val daysLeft = remember(goal.deadline) {
                                 val today = DateUtils.toLocalDate(DateUtils.todayIso())
@@ -340,22 +531,37 @@ fun ReviewAndSavingsScreen(
                             val expanded = expandedGoalId == goal.id
                             val isBought = !goal.boughtAt.isNullOrBlank()
 
-                            RishiCard(modifier = Modifier.fillMaxWidth(), contentPadding = PaddingValues(14.dp)) {
-                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.Top) {
+                            RishiCard(
+                                modifier = Modifier.fillMaxWidth().animateItem(),
+                                contentPadding = PaddingValues(18.dp),
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.Top,
+                                ) {
                                     Column(modifier = Modifier.weight(1f)) {
                                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                            Text(goal.name, style = RishiTheme.typography.editorialTitle.copy(fontSize = 16.sp), color = colors.inkPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            Text(
+                                                text = goal.name,
+                                                style = RishiTheme.typography.sectionTitle.copy(fontSize = 17.sp),
+                                                color = colors.inkPrimary,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.weight(1f, fill = false),
+                                            )
                                             if (isBought) {
                                                 RishiPill("已达成", selected = true)
                                             }
                                         }
-                                        Spacer(Modifier.height(2.dp))
+                                        Spacer(Modifier.height(4.dp))
                                         Text(
-                                            text = "已攒 ${Money.formatPlain(goal.currentCents)} / ${Money.formatPlain(goal.targetCents)} · ${pctRounded}%",
+                                            text = "已攒 ${Money.formatPlain(goal.currentCents)} / ${Money.formatPlain(goal.targetCents)}",
                                             style = RishiTheme.typography.numericMeta,
                                             color = if (isBought) colors.semanticIncome else colors.inkSecondary,
                                         )
                                         if (!isBought && remaining > 0L) {
+                                            Spacer(Modifier.height(3.dp))
                                             Text(
                                                 text = buildString {
                                                     append("还差 ${Money.formatPlain(remaining)}")
@@ -367,41 +573,69 @@ fun ReviewAndSavingsScreen(
                                             )
                                         }
                                     }
+                                    Spacer(Modifier.width(10.dp))
+                                    Text(
+                                        text = "${pctRounded}%",
+                                        style = RishiTheme.typography.bentoMetric,
+                                        color = if (isBought || pctRounded >= 100) colors.semanticIncome else colors.brandInk,
+                                    )
                                 }
-                                Spacer(Modifier.height(10.dp))
-                                Box(modifier = Modifier.fillMaxWidth().height(5.dp).clip(RoundedCornerShape(999.dp)).background(colors.surfaceTinted)) {
-                                    Box(modifier = Modifier.fillMaxWidth(ratio).height(5.dp).clip(RoundedCornerShape(999.dp)).background(colors.semanticIncome))
+                                Spacer(Modifier.height(12.dp))
+                                Box(modifier = Modifier.fillMaxWidth().height(8.dp).clip(CircleShape).background(colors.surfaceTinted)) {
+                                    Box(modifier = Modifier.fillMaxWidth(animRatio).height(8.dp).clip(CircleShape).background(colors.brandAccent))
                                 }
-                                Spacer(Modifier.height(10.dp))
+                                Spacer(Modifier.height(14.dp))
                                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                                     val liveDeps = goal.deposits.filter { !it.isDeleted }
-                                    Text(
-                                        text = when {
-                                            expanded -> "收起管理"
-                                            liveDeps.isEmpty() -> "管理目标"
-                                            else -> "存入明细 (${liveDeps.size})"
-                                        },
-                                        style = RishiTheme.typography.caption,
-                                        color = colors.brandInk,
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
                                         modifier = Modifier
-                                            .clip(RoundedCornerShape(6.dp))
-                                            .clickable { expandedGoalId = if (expanded) null else goal.id }
-                                            .padding(vertical = 4.dp, horizontal = 2.dp),
-                                    )
+                                            .heightIn(min = 38.dp)
+                                            .clip(RoundedCornerShape(RishiRadius.xs))
+                                            .clickable {
+                                                haptics.perform(RishiHapticTier.KEY_TAP)
+                                                expandedGoalId = if (expanded) null else goal.id
+                                            }
+                                            .padding(horizontal = 4.dp, vertical = 6.dp),
+                                    ) {
+                                        Text(
+                                            text = when {
+                                                expanded -> "收起管理"
+                                                liveDeps.isEmpty() -> "管理目标"
+                                                else -> "存入明细 (${liveDeps.size})"
+                                            },
+                                            style = RishiTheme.typography.caption.copy(fontWeight = FontWeight.Medium),
+                                            color = colors.inkSecondary,
+                                        )
+                                        Icon(
+                                            imageVector = if (expanded) RishiIcons.ChevronUp else RishiIcons.ChevronDown,
+                                            contentDescription = null,
+                                            tint = colors.inkSecondary,
+                                            modifier = Modifier.size(13.dp),
+                                        )
+                                    }
                                     if (!isBought) {
-                                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                                             RishiPill("买到了") { boughtGoal = goal }
                                             Surface(
                                                 onClick = { depositGoal = goal },
-                                                shape = RoundedCornerShape(RishiRadius.pill),
-                                                color = if (colors.isDark) Color(0xFF1F6E4A) else colors.semanticIncome,
+                                                shape = CircleShape,
+                                                color = colors.brandAccent,
+                                                modifier = Modifier.heightIn(min = 38.dp),
                                             ) {
-                                                Text("存入", style = RishiTheme.typography.caption.copy(fontWeight = FontWeight.SemiBold), color = Color.White, modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
+                                                Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+                                                    Text("存入", style = RishiTheme.typography.caption.copy(fontWeight = FontWeight.SemiBold), color = colors.brandOnAccent)
+                                                }
                                             }
                                         }
                                     }
                                 }
-                                AnimatedVisibility(visible = expanded) {
+                                AnimatedVisibility(
+                                    visible = expanded,
+                                    enter = RishiMotion.expandEnter(reducedMotion),
+                                    exit = RishiMotion.expandExit(reducedMotion),
+                                ) {
                                     Column(modifier = Modifier.padding(top = 8.dp)) {
                                         RishiHairlineDivider()
                                         val liveDeps = goal.deposits.filter { !it.isDeleted }.sortedByDescending { it.date }
@@ -430,9 +664,9 @@ fun ReviewAndSavingsScreen(
                                                 style = RishiTheme.typography.caption.copy(fontWeight = FontWeight.Medium),
                                                 color = colors.semanticDanger,
                                                 modifier = Modifier
-                                                    .clip(RoundedCornerShape(6.dp))
+                                                    .clip(RoundedCornerShape(RishiRadius.xs))
                                                     .clickable { deleteGoalConfirm = goal }
-                                                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                                                    .padding(horizontal = 10.dp, vertical = 6.dp),
                                             )
                                         }
                                     }
@@ -453,19 +687,39 @@ fun ReviewAndSavingsScreen(
                         }
                     } else {
                         items(assets.chunked(3)) { rowAssets ->
-                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                                 rowAssets.forEach { asset ->
-                                    AsyncImage(
-                                        model = File(asset.thumbPath.ifEmpty { asset.localPath }),
-                                        contentDescription = "账本照片",
-                                        contentScale = ContentScale.Crop,
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .aspectRatio(1f)
-                                            .clip(RoundedCornerShape(RishiRadius.control))
-                                            .background(colors.surfaceTinted)
-                                            .clickable { lightboxAsset = asset },
-                                    )
+                                    val thumbFile = remember(asset.thumbPath, asset.localPath) {
+                                        File(asset.thumbPath.ifEmpty { asset.localPath })
+                                    }
+                                    val exists = remember(thumbFile) { thumbFile.exists() && thumbFile.length() > 0L }
+                                    if (exists) {
+                                        AsyncImage(
+                                            model = thumbFile,
+                                            contentDescription = "账本照片",
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .aspectRatio(1f)
+                                                .clip(RoundedCornerShape(RishiRadius.control))
+                                                .background(colors.surfaceTinted)
+                                                .clickable { lightboxAsset = asset },
+                                        )
+                                    } else {
+                                        Box(
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .aspectRatio(1f)
+                                                .clip(RoundedCornerShape(RishiRadius.control))
+                                                .background(colors.surfaceTinted),
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                                Icon(RishiIcons.Camera, contentDescription = null, tint = colors.inkTertiary.copy(alpha = 0.6f), modifier = Modifier.size(20.dp))
+                                                Text("待同步", style = RishiTheme.typography.caption.copy(fontSize = 10.sp), color = colors.inkTertiary)
+                                            }
+                                        }
+                                    }
                                 }
                                 repeat(3 - rowAssets.size) { Spacer(Modifier.weight(1f)) }
                             }
@@ -482,19 +736,25 @@ fun ReviewAndSavingsScreen(
         var initial by remember { mutableStateOf("0") }
         var deadline by remember { mutableStateOf(DateUtils.addDays(DateUtils.todayIso(), 90)) }
         var pickDeadline by remember { mutableStateOf(false) }
+        var formError by remember { mutableStateOf<String?>(null) }
 
         RishiDialogShell(
             title = "新建攒钱目标",
             onDismiss = { showNewGoalDialog = false },
+            scrollableContent = true,
             confirmButton = {
                 Button(
                     onClick = {
                         val tCents = Money.parseToCents(target) ?: 0L
                         val iCents = Money.parseToCents(initial) ?: 0L
-                        if (name.isNotBlank() && tCents > 0L) {
-                            haptics.perform(RishiHapticTier.COMMIT)
-                            onCreateGoal(name, tCents, iCents, deadline)
-                            showNewGoalDialog = false
+                        when {
+                            name.isBlank() -> formError = "请填写目标名称"
+                            tCents <= 0L -> formError = "目标金额需大于 0"
+                            else -> {
+                                haptics.perform(RishiHapticTier.COMMIT)
+                                onCreateGoal(name.trim(), tCents, iCents, deadline)
+                                showNewGoalDialog = false
+                            }
                         }
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = colors.brandPrimary, contentColor = colors.brandOnPrimary),
@@ -504,13 +764,18 @@ fun ReviewAndSavingsScreen(
             dismissButton = { TextButton(onClick = { showNewGoalDialog = false }) { Text("取消", color = colors.inkSecondary) } },
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                RishiTextField(value = name, onValueChange = { name = it }, placeholder = "目标名称（如：新耳机）")
-                RishiTextField(value = target, onValueChange = { target = it }, placeholder = "目标金额（元）")
-                RishiTextField(value = initial, onValueChange = { initial = it }, placeholder = "起始已有余额（元）")
+                RishiTextField(value = name, onValueChange = { name = it; formError = null }, placeholder = "目标名称（如：新耳机）")
+                RishiTextField(value = target, onValueChange = { target = it; formError = null }, placeholder = "目标金额（元）")
+                RishiTextField(value = initial, onValueChange = { initial = it; formError = null }, placeholder = "起始已有余额（元）")
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     Text("预计达成日", style = RishiTheme.typography.caption, color = colors.inkSecondary)
-                    RishiPill("$deadline ▾") { pickDeadline = true }
+                    RishiPill(
+                        text = deadline,
+                        leadingIcon = RishiIcons.Calendar,
+                        trailingIcon = RishiIcons.ChevronDown,
+                    ) { pickDeadline = true }
                 }
+                formError?.let { RishiStateBanner(tone = RishiBannerTone.DANGER, title = it) }
             }
         }
         if (pickDeadline) {
@@ -522,38 +787,68 @@ fun ReviewAndSavingsScreen(
                     TextButton(onClick = {
                         state.selectedDateMillis?.let { deadline = DateUtils.epochMsToLocalDate(it, ZoneOffset.UTC) }
                         pickDeadline = false
-                    }) { Text("确定", color = colors.brandInk) }
+                    }) { Text("确定", color = colors.brandInk, fontWeight = FontWeight.SemiBold) }
                 },
                 dismissButton = { TextButton(onClick = { pickDeadline = false }) { Text("取消", color = colors.inkSecondary) } },
-            ) { DatePicker(state = state) }
+            ) {
+                CompositionLocalProvider(LocalDensity provides hostDensity) {
+                    SyncDialogSystemBars()
+                    DatePicker(state = state)
+                }
+            }
         }
     }
 
     depositGoal?.let { goal ->
         var amount by remember { mutableStateOf("200") }
         var note by remember { mutableStateOf("") }
+        var formError by remember { mutableStateOf<String?>(null) }
         RishiDialogShell(
             title = "存入 · ${goal.name}",
             onDismiss = { depositGoal = null },
+            scrollableContent = true,
             confirmButton = {
                 Button(
                     onClick = {
                         val cents = Money.parseToCents(amount) ?: 0L
-                        if (cents > 0L) {
+                        if (cents <= 0L) {
+                            formError = "请输入大于 0 的存入金额"
+                        } else {
                             haptics.perform(RishiHapticTier.COMMIT)
-                            onAddDeposit(goal.id, cents, DateUtils.todayIso(), note)
+                            onAddDeposit(goal.id, cents, DateUtils.todayIso(), note.trim())
                             depositGoal = null
                         }
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = colors.semanticIncome, contentColor = Color.White),
+                    colors = ButtonDefaults.buttonColors(containerColor = colors.brandAccent, contentColor = colors.brandOnAccent),
                     shape = RoundedCornerShape(RishiRadius.pill),
                 ) { Text("确认存入") }
             },
             dismissButton = { TextButton(onClick = { depositGoal = null }) { Text("取消", color = colors.inkSecondary) } },
         ) {
+            val amountFocusRequester = remember(goal.id) { FocusRequester() }
+            val keyboardController = LocalSoftwareKeyboardController.current
+            LaunchedEffect(goal.id) {
+                delay(120)
+                runCatching { amountFocusRequester.requestFocus() }
+                keyboardController?.show()
+            }
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                RishiTextField(value = amount, onValueChange = { amount = it }, placeholder = "存入金额（元）")
+                RishiTextField(
+                    value = amount,
+                    onValueChange = { amount = it; formError = null },
+                    placeholder = "存入金额（元）",
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    modifier = Modifier.focusRequester(amountFocusRequester),
+                    leadingIcon = {
+                        Text(
+                            text = "¥",
+                            style = RishiTheme.typography.numericItem,
+                            color = colors.inkSecondary,
+                        )
+                    },
+                )
                 RishiTextField(value = note, onValueChange = { note = it }, placeholder = "备注（选填）")
+                formError?.let { RishiStateBanner(tone = RishiBannerTone.DANGER, title = it) }
             }
         }
     }
@@ -564,6 +859,7 @@ fun ReviewAndSavingsScreen(
         RishiDialogShell(
             title = "标记「${goal.name}」已买到",
             onDismiss = { boughtGoal = null },
+            scrollableContent = true,
             confirmButton = {
                 Button(
                     onClick = {
@@ -579,11 +875,20 @@ fun ReviewAndSavingsScreen(
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    Text("同时记一笔 ${Money.formatPlain(goal.currentCents)} 支出", style = RishiTheme.typography.bodyMeta, color = colors.inkPrimary)
+                    Text(
+                        text = "同时记一笔 ${Money.formatPlain(goal.currentCents)} 支出",
+                        style = RishiTheme.typography.bodyMeta,
+                        color = colors.inkPrimary,
+                        modifier = Modifier.weight(1f),
+                    )
                     RishiSwitch(checked = recordTx, onCheckedChange = { recordTx = it })
                 }
                 if (recordTx && accounts.isNotEmpty()) {
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    LazyRow(
+                        modifier = Modifier.horizontalFadingEdge(endFade = 16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        contentPadding = PaddingValues(end = 24.dp),
+                    ) {
                         items(accounts, key = { it.id }) { acc ->
                             RishiPill(acc.name, selected = accId == acc.id) { accId = acc.id }
                         }
@@ -605,8 +910,8 @@ fun ReviewAndSavingsScreen(
                         deleteGoalConfirm = null
                     },
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = if (colors.isDark) Color(0xFFBA3830) else colors.semanticDanger,
-                        contentColor = Color.White,
+                        containerColor = colors.semanticDangerSolid,
+                        contentColor = colors.onSolidLight,
                     ),
                     shape = RoundedCornerShape(RishiRadius.pill),
                 ) { Text("删除") }
@@ -621,24 +926,63 @@ fun ReviewAndSavingsScreen(
         var scale by remember { mutableFloatStateOf(1f) }
         var offsetX by remember { mutableFloatStateOf(0f) }
         var offsetY by remember { mutableFloatStateOf(0f) }
-        Dialog(onDismissRequest = { lightboxAsset = null }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        var dragDismissY by remember { mutableFloatStateOf(0f) }
+        val animatedDismissY by animateFloatAsState(
+            targetValue = dragDismissY,
+            animationSpec = RishiMotion.snappy(reducedMotion),
+            label = "LightboxDismissY",
+        )
+        val dismissScale = (1f - (abs(animatedDismissY) / 1400f).coerceAtMost(0.18f))
+        val scrimAlpha = (0.94f - abs(animatedDismissY) / 900f).coerceIn(0.35f, 0.94f)
+
+        Dialog(
+            onDismissRequest = { lightboxAsset = null },
+            properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
+        ) {
+            SyncDialogSystemBars(useCustomScrim = true, forceLightStatusIcons = true)
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(Color.Black.copy(alpha = 0.94f))
+                    .background(Color.Black.copy(alpha = scrimAlpha))
                     .pointerInput(Unit) {
                         detectTapGestures(onDoubleTap = {
-                            if (scale > 1.2f) { scale = 1f; offsetX = 0f; offsetY = 0f } else { scale = 2.5f }
+                            if (scale > 1.2f) {
+                                scale = 1f; offsetX = 0f; offsetY = 0f
+                            } else {
+                                scale = 2.5f
+                            }
                         })
                     }
                     .pointerInput(Unit) {
                         detectTransformGestures { _, pan, zoom, _ ->
-                            scale = (scale * zoom).coerceIn(1f, 4f)
-                            if (scale > 1f) {
-                                val maxO = (scale - 1f) * 600f
+                            val nextScale = (scale * zoom).coerceIn(1f, 4f)
+                            scale = nextScale
+                            if (nextScale > 1.02f) {
+                                dragDismissY = 0f
+                                val maxO = (nextScale - 1f) * 600f
                                 offsetX = (offsetX + pan.x).coerceIn(-maxO, maxO)
                                 offsetY = (offsetY + pan.y).coerceIn(-maxO, maxO)
-                            } else { offsetX = 0f; offsetY = 0f }
+                            } else {
+                                offsetX = 0f; offsetY = 0f
+                            }
+                        }
+                    }
+                    .pointerInput(scale <= 1.02f) {
+                        if (scale <= 1.02f) {
+                            detectVerticalDragGestures(
+                                onVerticalDrag = { _, dragAmount ->
+                                    dragDismissY = (dragDismissY + dragAmount).coerceIn(-360f, 360f)
+                                },
+                                onDragEnd = {
+                                    if (abs(dragDismissY) > 150f) {
+                                        haptics.perform(RishiHapticTier.KEY_TAP)
+                                        lightboxAsset = null
+                                    } else {
+                                        dragDismissY = 0f
+                                    }
+                                },
+                                onDragCancel = { dragDismissY = 0f },
+                            )
                         }
                     },
                 contentAlignment = Alignment.Center,
@@ -647,17 +991,37 @@ fun ReviewAndSavingsScreen(
                     model = File(asset.localPath),
                     contentDescription = "高清大图",
                     contentScale = ContentScale.Fit,
-                    modifier = Modifier.fillMaxWidth().graphicsLayer(scaleX = scale, scaleY = scale, translationX = offsetX, translationY = offsetY),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .graphicsLayer(
+                            scaleX = scale * dismissScale,
+                            scaleY = scale * dismissScale,
+                            translationX = offsetX,
+                            translationY = offsetY + animatedDismissY,
+                        ),
+                )
+                RishiIconButton(
+                    icon = RishiIcons.Close,
+                    contentDescription = "关闭大图",
+                    tint = Color.White,
+                    containerColor = Color.Black.copy(alpha = 0.55f),
+                    iconSize = 20.dp,
+                    visualSize = 40.dp,
+                    minTouchSize = 48.dp,
+                    onClick = { lightboxAsset = null },
+                    modifier = Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(12.dp),
                 )
                 Surface(
-                    onClick = { lightboxAsset = null },
-                    shape = CircleShape,
-                    color = Color.Black.copy(alpha = 0.55f),
-                    modifier = Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(16.dp).size(40.dp),
+                    shape = RoundedCornerShape(RishiRadius.pill),
+                    color = Color.Black.copy(alpha = 0.48f),
+                    modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 18.dp),
                 ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(RishiIcons.Close, contentDescription = "关闭大图", tint = Color.White, modifier = Modifier.size(20.dp))
-                    }
+                    Text(
+                        text = "双指或双击缩放 · 上下滑关闭",
+                        style = RishiTheme.typography.caption,
+                        color = Color.White.copy(alpha = 0.86f),
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+                    )
                 }
             }
         }

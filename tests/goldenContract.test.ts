@@ -537,13 +537,16 @@ describe('contracts/golden cross-language contract vectors', () => {
             date: TODAY,
             expectedKind: c.q ? 'query' : parsed.kind,
             expectedDate: c.d ?? TODAY,
-            expectedTx: (c.t ?? []).map(([type, yuan, category, account]) => ({
+            expectedTx: (c.t ?? []).map(([type, yuan, category, account], idx) => ({
               type,
               amountCents: Math.round(yuan * 100),
               category: category ?? null,
-              account: account ?? null
+              account: account ?? null,
+              hasCheck: parsed.transactions[idx] ? Boolean(parsed.transactions[idx].check) : false,
+              amountOptionCents: parsed.transactions[idx]?.amountOptions?.map((o) => o.amountCents) ?? []
             })),
             expectedJournalCount: c.j ?? null,
+            expectedNoticeCount: parsed.notices?.length ?? 0,
             tsActual: parsed
           }
         })

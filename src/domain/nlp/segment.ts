@@ -1,11 +1,12 @@
 import { accountPattern, findAccounts } from './accounts'
-import { findAmounts, type AmountHit } from './amount'
+import { findAmounts, parseChineseNumber, type AmountHit } from './amount'
 import { withoutNegated } from './mood'
+import type { AmountOption } from './types'
 
 /** 一笔账：text 是属于它的原话，note 是去掉金额和付款方式后的备注。 */
-export interface MoneyPart { kind: 'money'; text: string; note: string; cents: number; account?: string; worthy: boolean; check?: string }
+export interface MoneyPart { kind: 'money'; text: string; note: string; cents: number; account?: string; worthy: boolean; check?: string; amountOptions?: AmountOption[] }
 /** 一条记事：after 指向同一句里紧挨在前面的那笔账。 */
-export interface NotePart { kind: 'note'; text: string; after?: MoneyPart }
+export interface NotePart { kind: 'note'; text: string; after?: MoneyPart; pendingNotice?: string }
 export type Part = MoneyPart | NotePart
 
 const JOINER = /^(?:[\s，,、]|和(?!朋友|同学|室友|家人|他|她|我)|跟(?!朋友|同学|室友|家人|他|她|我)|然后|接着|还有|另外|以及|加上|再|又)+/
@@ -25,6 +26,98 @@ const BUYING = /买|吃|喝|点了|下单/
 export const CHECK_UNSURE = '这个数字不确定是不是金额'
 const CHECK_TRICKY = '这句话要自己算一下实付多少'
 const CHECK_DISCOUNT = '只看到优惠，没看到实付金额'
+const CHECK_ROUGH = '口吻偏估算，入账前请核对金额'
+const PENDING_REFUND = /(?:申请(?:了)?退款|退款(?:申请|处理中|审核中|未到账|还没到账)|退(?:款|货|费|钱|押金|了|回|掉).{0,12}(?:还没到账|未到账|处理中|审核中|待入账|待到账))/
+const REFUND_WORD = /退款|退货|退费|退钱|退押金|退回|退掉|退我|退给我/
+const UNSETTLED_FUTURE = /还没|尚未|未到账|没到账|待到账|待入账|处理中|审核中|预计|明天|后天|稍后|等待|即将|将会|几天内|\d+天内/
+const SETTLED_REFUND = /(?<!没|未|待|不)(?:(?:已|已经|刚|刚刚|实际|终于)(?:到账|退款成功|退回|入账|退到)|到账了|退款成功了?)/
+const SETTLED_ONLY = /^(?:都|也|现在|刚刚|刚)?(?:已经|已)?(?:到账|退款成功|退回|入账)(?:了)?$/
+const TOTAL_WORD = /一共|总共|合计|总计|共付|实付/
+const ROUGH_WORD = /大概|大约|好像|估算|差不多/
+const UNIT_QTY_BEFORE = /(\d+|[一二两三四五六七八九十])\s*(杯|斤|件|份|张|瓶|盒|本|个|袋|碗|盘|支|双|套|箱).{0,10}?(?:每(?:杯|斤|件|份|张|瓶|盒|本|个|袋|碗|盘|支|双|套|箱)|单价)\s*(?:¥|￥)?\d/
+const UNIT_QTY_AFTER = /(?:¥|￥)?\d+(?:\.\d{1,2})?\s*(?:元|块钱?)\s*(?:买了?|点了?|拿了?|要了?|各|×|\*)\s*(\d+|[一二两三四五六七八九十])\s*(杯|斤|件|份|张|瓶|盒|本|个|袋|碗|盘|支|双|套|箱)/
+const ROUND_TRIP = /(?:来回|往返)\s*各/
+const AA_MULTI = /(?:每人|人均)\s*(?:¥|￥)?\d+(?:\.\d{1,2})?\s*(?:元|块钱?)?.{0,4}?(?:共|一共)?\s*(\d+|[一二两三四五六七八九十])\s*(?:个?人|位)/
+const EACH_QTY = /(\d+|[一二两三四五六七八九十])\s*(杯|斤|件|份|张|瓶|盒|本|个|袋|碗|盘|支|双|套|箱)[^，,。]{0,6}?各\s*(?:¥|￥)?\d/
+
+function parseQty(raw: string): number | null {
+  const n = /^\d+$/.test(raw) ? Number(raw) : parseChineseNumber(raw)
+  if (n == null || !Number.isInteger(n) || n < 2 || n > 99) return null
+  return n
+}
+
+function applyUnitAndAmbiguity(bill: MoneyPart) {
+  if (bill.cents <= 0) return
+  const text = bill.text
+  const single = bill.cents
+  const hasTotal = TOTAL_WORD.test(text)
+  const aa = AA_MULTI.exec(text)
+  if (aa) {
+    const qty = parseQty(aa[1])
+    if (qty != null && single <= Math.floor(Number.MAX_SAFE_INTEGER / qty)) {
+      bill.check = '每人/人均存在 AA 与整单代付歧义，请确认入账金额'
+      bill.amountOptions = [
+        { label: 'AA仅记自己', amountCents: single },
+        { label: `整单代付(${qty}人)`, amountCents: single * qty }
+      ]
+      return
+    }
+  }
+  if (!hasTotal) {
+    const mBefore = UNIT_QTY_BEFORE.exec(text)
+    if (mBefore) {
+      const qty = parseQty(mBefore[1])
+      if (qty != null && single <= Math.floor(Number.MAX_SAFE_INTEGER / qty)) {
+        const total = single * qty
+        bill.cents = total
+        bill.check = `已按单价×${qty}${mBefore[2]}计算合计，入账前请核对`
+        bill.amountOptions = [
+          { label: `按总价(${qty}${mBefore[2]})`, amountCents: total },
+          { label: '仅记单价', amountCents: single }
+        ]
+        return
+      }
+    }
+    const mAfter = UNIT_QTY_AFTER.exec(text)
+    if (mAfter) {
+      const qty = parseQty(mAfter[1])
+      if (qty != null && single <= Math.floor(Number.MAX_SAFE_INTEGER / qty)) {
+        const total = single * qty
+        bill.cents = total
+        bill.check = `已按单价×${qty}${mAfter[2]}计算合计，入账前请核对`
+        bill.amountOptions = [
+          { label: `按总价(${qty}${mAfter[2]})`, amountCents: total },
+          { label: '仅记单价', amountCents: single }
+        ]
+        return
+      }
+    }
+    if (ROUND_TRIP.test(text) && single <= Math.floor(Number.MAX_SAFE_INTEGER / 2)) {
+      const total = single * 2
+      bill.cents = total
+      bill.check = '检测到「来回/往返各」，已按两程合计，入账前请核对'
+      bill.amountOptions = [
+        { label: '两程合计', amountCents: total },
+        { label: '仅记单程', amountCents: single }
+      ]
+      return
+    }
+    const mEach = EACH_QTY.exec(text)
+    if (mEach) {
+      const qty = parseQty(mEach[1])
+      if (qty != null && single <= Math.floor(Number.MAX_SAFE_INTEGER / qty)) {
+        bill.check ??= CHECK_TRICKY
+        bill.amountOptions = [
+          { label: `按总价(${qty}${mEach[2]})`, amountCents: single * qty },
+          { label: '仅记单件', amountCents: single }
+        ]
+      }
+    }
+  }
+  if (!bill.check && ROUGH_WORD.test(text)) {
+    bill.check = CHECK_ROUGH
+  }
+}
 
 const isWorthy = (text: string) => /值得|高光|难忘|开心|朋友(?!圈)|家人/.test(withoutNegated(text))
 
@@ -123,6 +216,13 @@ export function splitParts(text: string, accounts?: string[]): Part[] {
         const words = tidy(piece, pay)
         if (!words) return
         const last = bills.at(-1)
+        if (last && SETTLED_ONLY.test(piece.trim()) && !UNSETTLED_FUTURE.test(piece)) { last.text += `，${piece}`; return }
+        const prevPart = parts.at(-1)
+        if (prevPart?.kind === 'note' && prevPart.pendingNotice && !notes.length && UNSETTLED_FUTURE.test(piece) && !FEELING.test(piece)) {
+          prevPart.text += `，${piece}`
+          prevPart.pendingNotice = `「${prevPart.text}」尚未到账，已拦截不计入收支，到账后再入账`
+          return
+        }
         // 花了 26 元，午餐：先说钱后说事
         if (last && !last.note && !notes.length && parts.at(-1) === last && !FEELING.test(piece)) { last.note = words; last.text += `，${piece}` } else notes.push(piece)
         return
@@ -142,11 +242,25 @@ export function splitParts(text: string, accounts?: string[]): Part[] {
         const reason = (!note || note === '退款') && notes.length && !FEELING.test(notes.at(-1) ?? '') ? notes.pop() : undefined
         if (reason) { note = tidy(reason, pay); body = `${reason}，${body}` }
         flush()
+        const bodySettled = SETTLED_REFUND.test(body) && !UNSETTLED_FUTURE.test(body)
+        const nextSettled = Boolean(next && !pick(next).length && SETTLED_REFUND.test(next) && !UNSETTLED_FUTURE.test(next))
+        const isSettledRefund = bodySettled || nextSettled
+        const isPendingRefund = PENDING_REFUND.test(body) || (REFUND_WORD.test(body) && Boolean(next && !pick(next).length && UNSETTLED_FUTURE.test(next)))
+        if (isPendingRefund && !isSettledRefund) {
+          parts.push({
+            kind: 'note',
+            text: body,
+            pendingNotice: `「${body}」尚未到账，已拦截不计入收支，到账后再入账`
+          })
+          if (apart) notes.push(apart)
+          return
+        }
         const bill: MoneyPart = {
           kind: 'money', text: body, note, cents: hit.discount ? 0 : hit.cents, account: findAccounts(body, accounts)[0]?.name ?? pending, worthy: isWorthy(body),
           check: hit.discount ? CHECK_DISCOUNT : hit.kind === 'unsure' ? CHECK_UNSURE : undefined
         }
         if (hit.discount && !BUYING.test(sentence)) { notes.push(body); return }
+        applyUnitAndAmbiguity(bill)
         pending = undefined
         bills.push(bill)
         pieceBills[index].push(bill)

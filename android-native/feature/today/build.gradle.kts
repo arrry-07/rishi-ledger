@@ -21,4 +21,5 @@ dependencies {
     api(project(":core:designsystem"))
     api(project(":core:database"))
     api(project(":core:parser"))
+    testImplementation(libs.junit4)
 }

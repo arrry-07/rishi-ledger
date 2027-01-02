@@ -10,6 +10,11 @@ export interface NLPContext {
   categoryRows?: readonly Pick<Category, 'id' | 'name' | 'flow' | 'deletedAt'>[]
 }
 
+export interface AmountOption {
+  label: string
+  amountCents: number
+}
+
 export interface TransactionDraft {
   id: string
   date: string
@@ -26,6 +31,8 @@ export interface TransactionDraft {
   linkedJournalIndex?: number
   /** 需要用户核对的原因，只在确认卡上提示，不入库 */
   check?: string
+  /** 存在单价/AA 等歧义时的备选金额（仅预览切换，不入库） */
+  amountOptions?: AmountOption[]
 }
 
 export interface JournalDraft {

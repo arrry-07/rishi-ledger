@@ -37,25 +37,25 @@
 ```text
 my-account-app/
 ├── android-native/                 # 独立 Gradle Root Project（Kotlin DSL + Version Catalog，14 模块已落地）
-│   ├── DESIGN.md                   # Stage 2 原创 9 节结构化设计系统真源（宣纸浅/暖炭深双主题）
+│   ├── DESIGN.md                   # 原创 9 节结构化设计系统真源（v4「霜瓷松曜」双主题 + HarmonyOS Sans SC & Inter）
 │   ├── version.properties          # Android 独立版本真源（v1.0.0 / versionCode=1000099）
 │   ├── gradle/libs.versions.toml   # 全工程唯一依赖版本真源
-│   ├── app/                        # 壳工程：轻量化显式 DI（RishiViewModel）、Multi-BackStack 导航、Edge-to-Edge、next/prod 变体、baseline-prof.txt
+│   ├── app/                        # 壳工程：轻量化显式 DI（RishiViewModel）、RishiAtmosphereBackdrop、分离式双件悬浮底栏+108dp 羽化遮罩、SaveableStateHolder Multi-BackStack 保活、Edge-to-Edge、ic_splash_seal 安全圆启动章、next/prod 变体、baseline-prof.txt
 │   ├── core/
-│   │   ├── model/                  # 纯 Kotlin 不可变领域模型（Money 安全整数运算/严格预算校验 + LunarAndQuote 离线节气与每日一句/mergeDayMeta）
-│   │   ├── designsystem/           # 双主题 Tokens、Newsreader 可变字体(SIL OFL 1.1)、LunarCalendarHelper/MoonMoodPicker、RishiSegmentedControl/Switch/GroupedCard 等原语、图标与 4 档 Haptics
+│   │   ├── model/                  # 纯 Kotlin 不可变领域模型（Money 安全整数运算/严格预算校验/BigInteger 比例阈值/单调看板字号 + LunarAndQuote 离线节气与每日一句/mergeDayMeta）
+│   │   ├── designsystem/           # v4「霜瓷松曜」双主题语义与四阶热力色板 Tokens（含全矩阵 WCAG 机测单测）、HarmonyOS Sans SC 三字重中文字体 + Inter 可变光学字号数字字体(SIL OFL 1.1)、RishiAtmosphereBackdrop/RishiHeroCard/RollingDigitAmount/RishiActionButton/RishiEmptyState 等原语、1.75dp 矢量图标与命名贝塞尔动效 + 4 档 Haptics
 │   │   ├── database/               # Room SQLite（含导出 schema 1.json）、DAO（无 SQLite SUM 溢出，改 Flow<List<Long>> 安全汇总）、FTS5/FTS4、day:<date> meta、Mutex 串行原子云同步
 │   │   ├── crypto-sync/            # RSA1/RSH1/RSV1 加密、mergeLedgers（BigInteger 安全汇总）、normalizeLedger、ArchiveZip、OkHttp 同步引擎
 │   │   ├── parser/                 # 中文 NLP 记账/查账、OkHttp 直连智谱/OpenAI 文本+读图、11 应用通知解析、CSV/固定收支
 │   │   └── native-sys/             # NotificationListenerService、KeystoreVault、BiometricLock、AppUpdateManager（强制 SHA-256 校验安装）
 │   ├── feature/
-│   │   ├── today/                  # 无框东方纸韵首页 + 农历/五相月色/一句话 + 浮焦随手记 + 7 日柱
-│   │   ├── quickadd/               # 3 秒速记 Sheet + 46dp 对齐计算器键盘 + 行内可编辑预览（防空/负金额 & 防回调竞态）
-│   │   ├── ledger/                 # 3 栏看板 + 0.5dp 无缝纸格月历 + 分组纸页流水流 + 全文/高级筛选
-│   │   ├── insights/               # 统一坐标单一 Canvas 日粒度趋势图 + 环形图/6月对比 + 印章 PNG 海报导出
-│   │   ├── review/                 # 3-Tab（生活回顾 / 攒钱罐 / 照片墙）+ 缩放灯箱 + 幂等「买到了」流
-│   │   └── settings/               # 精简设置索引 + 双主题预览卡 + 5 个充裕全屏子页（预算/分类账户/固定收支/AI/回收站）
-│   └── widget/                     # Jetpack Glance 桌面小组件（今日剩余预算 + 一键速记）
+│   │   ├── today/                  # v4 开放式财务脉冲首屏（42sp Inter）+ 双栏 Bento（今日记账 / 今日一念与五相月色）+ 3 捷径胶囊 + 本周活页周刊抽屉 + 66dp 缩进内嵌分组流水 + 7 日松青动态柱
+│   │   ├── quickadd/               # 30dp 圆角 3 秒速记 Sheet（AnimatedContent 4 模式）+ 无边框 16dp 触感键盘与松青主 CTA + 圆形矿物分类网格 + 1.35x 紧凑账户行 + 行内可编辑预览（防空/负金额 & 防回调竞态）
+│   │   ├── ledger/                 # 两层非对称月度概览卡 + 胶囊搜索与高对比筛选 + 无格线浮块四阶矿青热力月历（1.35x 两位日期零裁切 & 居中语义双点）+ animateItem 内嵌分组流水流
+│   │   ├── insights/               # 28sp 大标题 + 柔和松雾 RishiHeroCard 与 2 列 Bento + 胶囊日粒度趋势图（动态左右避让均线标）+ 矿物环图 + 绿/陶土解耦 6 月双柱 + v4 同源 Inter PNG 海报导出
+│   │   ├── review/                 # 通透顶栏「拾光集」3-Tab（生活回顾时间轴末项收口 / 攒钱罐柔和松雾 RishiHeroCard + 统一松青存入弹窗 / 光学居中照片墙）+ 下滑关闭缩放灯箱 + 幂等「买到了」流
+│   │   └── settings/               # 28sp 大标题 + 零彩虹方块纯净线性图标内嵌分组 + 霜瓷/炭曜双主题预览卡 + 合规字体鸣谢页脚（Inter）+ 5 个无分割线通透顶栏全屏子页（预算按 cat-transfer 精确过滤与脏态保存）
+│   └── widget/                     # Jetpack Glance 桌面小组件（对齐 v4 霜瓷松曜双主题 + 松青一键速记 + 预算进度条）
 ├── contracts/
 │   └── golden/                     # 已建立并验通：跨语言 JSON 黄金测试集（加密向量/合并冲突/NLP语料/账单与固定收支样本）
 ├── scripts/native-release-meta.mjs # Android 原生发版标签与 version.properties 一致性校验脚本
@@ -87,7 +87,7 @@ my-account-app/
 | --- | --- | --- |
 | UI 与导航 | `compose-bom`、`material3`（仅借交互原语，视觉全覆写）、`navigation-compose`、`core-splashscreen` | 120Hz 原生渲染 + 预测性返回 |
 | 状态与集合 | `kotlinx-coroutines-android`、`kotlinx-collections-immutable`、`lifecycle-runtime-compose` | 不可变状态杜绝 Compose 冗余重组 |
-| 依赖注入 | 轻量化显式组合（`AndroidViewModel` + `RishiDatabase`/`LedgerRepository`/`KeystoreVault`） | 零反射与零额外 Hilt KSP 体积开销，配合 R8 将 Release APK 压至 ~4.73 MB（含内嵌 `Newsreader` 字体 451 KB） |
+| 依赖注入 | 轻量化显式组合（`AndroidViewModel` + `RishiDatabase`/`LedgerRepository`/`KeystoreVault`） | 零反射与零额外 Hilt KSP 体积开销；随包内嵌 `HarmonyOS Sans SC` 三静态字重（~23.5 MB）与 `Inter` 可变光学字号数字字体（876 KB），Debug 包约 36.68 MB |
 | 本地存储 | Room `2.7.0` + KSP + SQLite 全文索引（**纯只读 `PRAGMA compile_options` 探测 `ENABLE_FTS5`，无 FTS5 时自动建 FTS4**） | 彻底消灭全库扫表；规避部分 OEM（如华为 Android 10 API 29）SQLite 事务内盲探 `fts5` 残留僵尸表崩溃，无 FTS5 时无缝使用 FTS4（`tokenize=unicode61`） |
 | 安全与加密 | `javax.crypto`（AES-256-GCM / PBKDF2）+ RFC 5869 HKDF + `Deflater/Inflater(nowrap=true)` + AndroidKeyStore + `androidx.biometric` | 零第三方重型加密库，与 WebCrypto/`fflate` 字节级互通 |
 | 网络与序列化 | OkHttp 4/5 + `kotlinx-serialization-json` | 严格超时与流取消控制，彻底杜绝同步卡死 |
@@ -110,7 +110,7 @@ my-account-app/
   3. **AndroidKeyStore 隔离**：AndroidKeyStore 按应用 UID 隔离，`dev.rishi.ledger.next` 与 `dev.rishi.ledger` 天然互不冲突，无需额外前缀。
 - **同步源注入（国内直连零改码切换）**：
   - `BuildConfig.DEFAULT_API_ORIGIN` 读取 Gradle/环境变量 `RISHI_API_ORIGIN`（默认 `https://rishi-ledger.hjbc59897.workers.dev`）；未来绑定自有域名后改 1 个环境变量即可切换。
-- **Release 产物优化**：开启 R8 混淆与资源压缩（`isMinifyEnabled = true`, `isShrinkResources = true`），内嵌 `newsreader_var.ttf`（451 KB, SIL OFL 1.1）后 R8 Release APK 体积约 **4.73 MB**（详见 `PROJECT_STATE.md` 实时产物校验值）。
+- **Release 产物优化**：开启 R8 混淆与资源压缩（`isMinifyEnabled = true`, `isShrinkResources = true`）；自 2027-01-01 v4 起内嵌官方原版 `HarmonyOS Sans SC` 三字重（`Regular`/`Medium`/`Bold`）与 SIL OFL 1.1 `Inter[opsz,wght].ttf` 可变光学字号数字字体（替换旧 `Manrope`/`Newsreader`），并经 `CopyFontLicensesTask` 自动打包两份零 NUL 字体许可至 `assets/licenses/`，当前 `v1.0.0-next.3` 实测体积约 **36.01 MB（Debug）/ 20.96 MB（R8 Release）**（详见 `PROJECT_STATE.md` 实时产物校验值）。
 - **生物识别锁安全模型（fail-closed）**：`MainActivity.kt` 冷启动与 `onStop` 只要持久化开关 `KEY_BIOMETRIC_ENABLED` 为 `true` 一律置 `isLocked = true`，并**彻底卸载 `RishiMainShell` 子树**，销毁恢复码等全部独立 `Dialog` / `ModalBottomSheet` 窗口，杜绝后台切回后敏感弹窗继续展示或可复制；当设备系统锁屏临时不可用时，保持锁定并经 `RishiDialogShell` 二次确认后才允许临时关闭保护。
 - **金额溢出与跨端契约防护（及极值边界声明）**：全链（`RishiDatabase` `Flow<List<Long>>`、`LedgerRepository`、`MergeEngine`、`Models.kt` `exactLiveDepositSum`/`exactBaseCents`、各页净结余与海报 `netCents`、占比 `BigDecimal`）在中间态采用精确 `BigInteger` 计算，输出前仅钳制一次于 JS 安全整数域（`±9_007_199_254_740_991L` 分），杜绝 SQLite `integer overflow` 与 `Long` 回绕。**已知极值契约边界**：在 `±9_007_199_254_740_991L` 分（约 ¥90 万亿）及 Room 64 位 `INTEGER` `base_cents`（`±Long.MAX_VALUE`）范围内与 Web 伴侣版语义一致；超过安全整数域的合成极值段，Web JS `number` 自身存在 `±1` 浮点舍入且 Room v1 64 位整型列存在物理上下限，不宣称无限域逐分一致（待未来确有需求再评估文本列迁移与协议升级）。`day:<date>` meta（`observeDayMeta`/`patchDayMeta`）严格保留 Web 端 `mood = -1` 主动取消语义并再钳制单调时间戳。
 
@@ -131,7 +131,7 @@ my-account-app/
 | `savings_goals` / `savings_deposits` | 目标主表（含 `base_cents` / `current_cents` 起始余额字段）+ 独立存取明细子表（保留明细级 `updated_at` / `deleted_at`） | 精准支撑 `mergeGoalDeposits` 增量合并；**严禁仅由 `savings_deposits` 求和推导 `currentCents`**（旧数据允许含无明细的起始余额 `baseCents = currentCents - liveDepositSum(deposits)`） |
 | `ledger_meta` | `key (PK)`, `value_json`, `updated_at` | 精确同步键：`monthlyBudgetCents`、`day:YYYY-MM-DD`、`pref:look`、`pref:feedback`、`pref:shibao`、`pref:autoBook`、`pref:aiProfiles`、`pref:syncOptions`、`secret:aiKeys`（原生端对 `pref:look`/`pref:shibao` 须透明保留并原样透传，不破坏电脑 Web 伴侣） |
 | `tx_fts` / `journal_fts` | SQLite 全文虚拟表（触发器自动同步；优先建 `fts5`，AOSP 无 FTS5 时自动回退 `fts4(notindexed=..., tokenize=unicode61)`） | 毫秒级中文关键字全文搜索（查询词转义 + LIKE 安全兜底） |
-| `local_drafts` / `local_state` | 本机私有表（**严禁进云同步与 ZIP 备份**） | 存未提交草稿、`lastLedgerId`、`localEpoch`、`pendingCloudClearAt`、待确认自动记账队列 |
+| `local_drafts` / `local_state` | 本机私有表与 `rishi_draft_pref` + `cacheDir` 临时草稿图缓存（**严禁进云同步与 ZIP 备份**） | `local_state` 存 `lastLedgerId`、`localEpoch`、`pendingCloudClearAt`、待确认自动记账队列；速记未提交草稿（含 `nlpPreview` 手工微调、`amountOptions`、`keepOpenForContinuous` 及 `hasReceiptImage`/`hasJournalImage`）经 `QuickAddDraftCodec` 落盘至 `SharedPreferences("rishi_draft_pref")`，未提交小票/记事原图经 `DraftImageCacheStore`（10 MB 上限 + 串行锁/Epoch 定序）落盘至应用私有 `cacheDir`，提交/清空/登出/ZIP 导入/切换空账本时全量清除 |
 
 ---
 

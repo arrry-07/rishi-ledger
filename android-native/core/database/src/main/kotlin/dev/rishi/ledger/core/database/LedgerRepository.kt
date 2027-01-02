@@ -99,6 +99,21 @@ class LedgerRepository(
         mood to line
     }
 
+    /** 一次性观察所有已记录日期的五相心情与当日一句话，供今日页「本周活页周刊」直接聚合近 7 天节律。 */
+    fun observeAllDayMeta(): Flow<Map<String, Pair<Int, String>>> = dao.observeAllMeta().map { list ->
+        buildMap {
+            for (row in list) {
+                if (!row.key.startsWith("day:")) continue
+                val date = row.key.removePrefix("day:")
+                if (date.length != 10) continue
+                val obj = runCatching { json.parseToJsonElement(row.valueJson) as? JsonObject }.getOrNull() ?: continue
+                val mood = (obj["mood"] as? JsonPrimitive)?.intOrNull?.coerceIn(-1, 5) ?: 0
+                val line = (obj["line"] as? JsonPrimitive)?.contentOrNull.orEmpty()
+                put(date, mood to line)
+            }
+        }
+    }
+
     val themeModeFlow: Flow<ThemeMode> = dao.observeLocalState().map { list ->
         when (list.firstOrNull { it.key == "themeMode" }?.valueJson) {
             "PAPER" -> ThemeMode.PAPER
@@ -194,23 +209,36 @@ class LedgerRepository(
         })
     }
 
-    suspend fun toggleWorthy(txId: String) {
-        val cur = dao.getTransactionById(txId) ?: return
-        val now = System.currentTimeMillis()
-        dao.upsertTransaction(cur.copy(worthy = !cur.worthy, updatedAt = ProtocolConstants.clampTimestamp(now)))
+    suspend fun toggleWorthy(txId: String) = db.withTransaction {
+        val cur = dao.getTransactionById(txId) ?: return@withTransaction
+        if (cur.deletedAt != null && cur.deletedAt > 0L) return@withTransaction
+        val now = maxOf(ProtocolConstants.clampTimestamp(System.currentTimeMillis()), ProtocolConstants.clampTimestamp(cur.updatedAt + 1L))
+        dao.upsertTransaction(cur.copy(worthy = !cur.worthy, updatedAt = now))
     }
 
-    suspend fun softDeleteTransaction(txId: String): Transaction? {
-        val cur = dao.getTransactionById(txId) ?: return null
+    suspend fun updateTransactionNote(txId: String, newNote: String): Boolean {
+        val trimmed = newNote.trim()
+        if (trimmed.isEmpty()) return false
+        return db.withTransaction {
+            val cur = dao.getTransactionById(txId) ?: return@withTransaction false
+            if (cur.deletedAt != null && cur.deletedAt > 0L) return@withTransaction false
+            val now = maxOf(ProtocolConstants.clampTimestamp(System.currentTimeMillis()), ProtocolConstants.clampTimestamp(cur.updatedAt + 1L))
+            dao.upsertTransaction(cur.copy(note = trimmed, updatedAt = now))
+            true
+        }
+    }
+
+    suspend fun softDeleteTransaction(txId: String): Transaction? = db.withTransaction {
+        val cur = dao.getTransactionById(txId) ?: return@withTransaction null
         val prev = toTransaction(cur)
-        val now = ProtocolConstants.positiveDeletedAt(System.currentTimeMillis())
+        val now = maxOf(ProtocolConstants.positiveDeletedAt(System.currentTimeMillis()), ProtocolConstants.positiveDeletedAt(cur.updatedAt + 1L))
         dao.upsertTransaction(cur.copy(deletedAt = now, updatedAt = now))
-        return prev
+        prev
     }
 
-    suspend fun restoreTransaction(txId: String) {
-        val cur = dao.getTransactionById(txId) ?: return
-        val now = ProtocolConstants.clampTimestamp(System.currentTimeMillis())
+    suspend fun restoreTransaction(txId: String) = db.withTransaction {
+        val cur = dao.getTransactionById(txId) ?: return@withTransaction
+        val now = maxOf(ProtocolConstants.clampTimestamp(System.currentTimeMillis()), ProtocolConstants.clampTimestamp(cur.updatedAt + 1L))
         dao.upsertTransaction(cur.copy(deletedAt = null, updatedAt = now))
     }
 

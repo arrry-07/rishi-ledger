@@ -27,7 +27,9 @@ import dev.rishi.ledger.core.model.RecurringCadence
 import dev.rishi.ledger.core.model.RecurringRule
 import dev.rishi.ledger.core.model.ThemeMode
 import dev.rishi.ledger.core.model.Transaction
+import dev.rishi.ledger.feature.quickadd.DraftImageCacheStore
 import dev.rishi.ledger.feature.quickadd.QuickAddDraft
+import dev.rishi.ledger.feature.quickadd.QuickAddDraftCodec
 import dev.rishi.ledger.core.nativesys.AutoBookkeepingNotificationService
 import dev.rishi.ledger.core.nativesys.KeystoreVault
 import dev.rishi.ledger.core.parser.AiEndpointConfig
@@ -80,32 +82,65 @@ class RishiViewModel(application: Application) : AndroidViewModel(application) {
     val isLabToolsAllowed: Boolean = BuildConfig.DEBUG || BuildConfig.FLAVOR == "next"
 
     private val lockPrefs = application.getSharedPreferences(LOCK_PREFS_NAME, Context.MODE_PRIVATE)
+    private val draftPrefs = application.getSharedPreferences(DRAFT_PREFS_NAME, Context.MODE_PRIVATE)
+    private val draftImageStore = DraftImageCacheStore(application.cacheDir)
 
-    private val _quickAddDraft = MutableStateFlow(QuickAddDraft())
+    private val _quickAddDraft = MutableStateFlow(loadPersistedQuickAddDraft())
     val quickAddDraft: StateFlow<QuickAddDraft> = _quickAddDraft.asStateFlow()
 
-    private val _draftReceiptBytes = MutableStateFlow<ByteArray?>(null)
+    private val _draftReceiptBytes = MutableStateFlow(draftImageStore.readReceipt())
     val draftReceiptBytes: StateFlow<ByteArray?> = _draftReceiptBytes.asStateFlow()
 
-    private val _draftJournalImageBytes = MutableStateFlow<ByteArray?>(null)
+    private val _draftJournalImageBytes = MutableStateFlow(draftImageStore.readJournal())
     val draftJournalImageBytes: StateFlow<ByteArray?> = _draftJournalImageBytes.asStateFlow()
+
+    private fun loadPersistedQuickAddDraft(): QuickAddDraft {
+        val decoded = QuickAddDraftCodec.decode(draftPrefs.getString(KEY_QUICK_ADD_DRAFT, null))
+        return decoded.copy(
+            hasReceiptImage = draftImageStore.hasReceipt(),
+            hasJournalImage = draftImageStore.hasJournal(),
+        )
+    }
 
     fun updateQuickAddDraft(draft: QuickAddDraft) {
         _quickAddDraft.value = draft
+        draftPrefs.edit().putString(KEY_QUICK_ADD_DRAFT, QuickAddDraftCodec.encode(draft)).apply()
     }
 
     fun updateDraftReceiptBytes(bytes: ByteArray?) {
-        _draftReceiptBytes.value = bytes
+        val valid = draftImageStore.sanitize(bytes)
+        val epoch = draftImageStore.nextReceiptEpoch()
+        _draftReceiptBytes.value = valid
+        viewModelScope.launch(Dispatchers.IO) { draftImageStore.persistReceiptBlocking(epoch, valid) }
+        val cur = _quickAddDraft.value
+        val hasImg = valid != null
+        if (cur.hasReceiptImage != hasImg) {
+            updateQuickAddDraft(cur.copy(hasReceiptImage = hasImg))
+        }
     }
 
     fun updateDraftJournalImageBytes(bytes: ByteArray?) {
-        _draftJournalImageBytes.value = bytes
+        val valid = draftImageStore.sanitize(bytes)
+        val epoch = draftImageStore.nextJournalEpoch()
+        _draftJournalImageBytes.value = valid
+        viewModelScope.launch(Dispatchers.IO) { draftImageStore.persistJournalBlocking(epoch, valid) }
+        val cur = _quickAddDraft.value
+        val hasImg = valid != null
+        if (cur.hasJournalImage != hasImg) {
+            updateQuickAddDraft(cur.copy(hasJournalImage = hasImg))
+        }
     }
 
     fun clearQuickAddDraft() {
+        val (receiptEp, journalEp) = draftImageStore.bumpAllEpochs()
         _quickAddDraft.value = QuickAddDraft()
         _draftReceiptBytes.value = null
         _draftJournalImageBytes.value = null
+        draftPrefs.edit().remove(KEY_QUICK_ADD_DRAFT).apply()
+        viewModelScope.launch(Dispatchers.IO) {
+            draftImageStore.persistReceiptBlocking(receiptEp, null)
+            draftImageStore.persistJournalBlocking(journalEp, null)
+        }
     }
 
     fun readPersistedThemeMode(): ThemeMode {
@@ -182,6 +217,9 @@ class RishiViewModel(application: Application) : AndroidViewModel(application) {
 
     val todayDayMeta: StateFlow<Pair<Int, String>> = _selectedDate.flatMapLatest { d -> repo.observeDayMeta(d) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0 to "")
+
+    val allDayMeta: StateFlow<Map<String, Pair<Int, String>>> = repo.observeAllDayMeta()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyMap())
 
     val dueRecurringRules: StateFlow<List<DueRecurringRule>> = recurringRules.map { rules ->
         val plan = RecurringScheduler.planRecurring(rules, DateUtils.todayIso(), "ready")
@@ -332,6 +370,17 @@ class RishiViewModel(application: Application) : AndroidViewModel(application) {
         runDbMutation(errorPrefix = "更新标记失败") {
             repo.toggleWorthy(txId)
             onLedgerMutated()
+        }
+    }
+
+    fun updateTransactionNote(txId: String, newNote: String) {
+        val trimmed = newNote.trim()
+        if (trimmed.isEmpty()) return
+        runDbMutation(errorPrefix = "更新备注失败") {
+            if (repo.updateTransactionNote(txId, trimmed)) {
+                onLedgerMutated()
+                showMessage("已更新账目备注")
+            }
         }
     }
 
@@ -629,6 +678,7 @@ class RishiViewModel(application: Application) : AndroidViewModel(application) {
 
     fun loadBenchmark5000() {
         if (!isLabToolsAllowed) return
+        clearQuickAddDraft()
         viewModelScope.launch(Dispatchers.IO) {
             runCatching {
                 repo.loadBenchmark5000()
@@ -640,6 +690,7 @@ class RishiViewModel(application: Application) : AndroidViewModel(application) {
 
     fun clearToEmptyLedger() {
         if (!isLabToolsAllowed) return
+        clearQuickAddDraft()
         viewModelScope.launch(Dispatchers.IO) {
             runCatching {
                 repo.clearToEmptyLedger()
@@ -900,6 +951,7 @@ class RishiViewModel(application: Application) : AndroidViewModel(application) {
         authSyncEpoch.incrementAndGet()
         autoSyncJob?.cancel()
         localDirtyForSync.set(false)
+        clearQuickAddDraft()
         viewModelScope.launch(Dispatchers.IO) {
             secretVault.removeSecret("sync_code")
             repo.clearSyncMeta()
@@ -976,6 +1028,7 @@ class RishiViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
         repo.replaceAllFromSnapshot(imported.snapshot.copy(assets = assetsWithPaths), keepLocalState = true)
+        clearQuickAddDraft()
         onLedgerMutated()
         "ZIP 导入成功：${imported.snapshot.transactions.size} 笔账目、${imported.imageBytesBySha256.size} 张照片（跳过 ${imported.skippedImages}）"
     }
@@ -1040,7 +1093,9 @@ class RishiViewModel(application: Application) : AndroidViewModel(application) {
 
     companion object {
         const val LOCK_PREFS_NAME = "rishi_lock_pref"
+        const val DRAFT_PREFS_NAME = "rishi_draft_pref"
         const val KEY_BIOMETRIC_ENABLED = "biometric_enabled"
         const val KEY_THEME_MODE = "theme_mode"
+        const val KEY_QUICK_ADD_DRAFT = "quick_add_draft_v1"
     }
 }

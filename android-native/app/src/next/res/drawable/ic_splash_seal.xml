@@ -1,0 +1,63 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="180dp"
+    android:height="180dp"
+    android:viewportWidth="512"
+    android:viewportHeight="512">
+    <!-- Android 12+ SplashScreen 安全圆内（直径 320px / 512px）：丝绒炭主章 + 荧玉松绿点睛 + 居中无裁切 NEXT 徽章 -->
+    <path
+        android:fillColor="#161614"
+        android:pathData="M208,144 H304 A44,44 0 0,1 348,188 V284 A44,44 0 0,1 304,328 H208 A44,44 0 0,1 164,284 V188 A44,44 0 0,1 208,144 Z" />
+    <path
+        android:fillColor="#4CD1B4"
+        android:pathData="M314,174 m-9,0 a9,9 0 1,0 18,0 a9,9 0 1,0 -18,0" />
+    <group
+        android:pivotX="0"
+        android:pivotY="0"
+        android:rotation="-18"
+        android:scaleX="0.42"
+        android:scaleY="0.42"
+        android:translateX="256"
+        android:translateY="236">
+        <path
+            android:pathData="M-84,-104 H-49 M9,-104 H84"
+            android:strokeWidth="36"
+            android:strokeColor="#FAF6F0"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round" />
+        <path
+            android:pathData="M-119,-52 H-68 M-10,-52 H119"
+            android:strokeWidth="36"
+            android:strokeColor="#FAF6F0"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round" />
+        <path
+            android:pathData="M-136,0 H-29 M29,0 H136"
+            android:strokeWidth="36"
+            android:strokeColor="#FAF6F0"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round" />
+        <path
+            android:pathData="M-119,52 H10 M68,52 H119"
+            android:strokeWidth="36"
+            android:strokeColor="#FAF6F0"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round" />
+        <path
+            android:pathData="M-84,104 H-9 M49,104 H84"
+            android:strokeWidth="36"
+            android:strokeColor="#FAF6F0"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round" />
+    </group>
+    <!-- 居于印章正下方的安全圆内 NEXT 标识（绝不触碰圆形遮罩边缘） -->
+    <path
+        android:fillColor="#0E6B5C"
+        android:pathData="M210,336 h92 a18,18 0 0 1 18,18 v12 a18,18 0 0 1 -18,18 h-92 a18,18 0 0 1 -18,-18 v-12 a18,18 0 0 1 18,-18 z" />
+    <path
+        android:pathData="M214,370 V350 L228,370 V350 M240,350 V370 M240,350 H253 M240,360 H251 M240,370 H253 M263,350 L276,370 M276,350 L263,370 M286,350 H300 M293,350 V370"
+        android:strokeWidth="4.6"
+        android:strokeColor="#FAF6F0"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+</vector>

@@ -96,4 +96,29 @@ class MoneyAndProtocolTest {
         assertEquals(java.math.BigInteger.valueOf(m).multiply(java.math.BigInteger.valueOf(-1024L)), goal.exactBaseCents())
         assertEquals(-m, goal.baseCents())
     }
+
+    @Test
+    fun `isAtLeastRatio uses exact integer arithmetic without float rounding at billion cents`() {
+        // 750,000,000 / 1,000,000,001 = 0.74999999925 < 0.75 (Float would round up to 0.75f!)
+        assertFalse(Money.isAtLeastRatio(750_000_000L, 1_000_000_001L, 3L, 4L))
+        assertTrue(Money.isAtLeastRatio(750_000_000L, 1_000_000_000L, 3L, 4L))
+        assertFalse(Money.isAtLeastRatio(0L, 100L, 3L, 4L))
+        assertFalse(Money.isAtLeastRatio(100L, 0L, 3L, 4L))
+        assertTrue(Money.isAtLeastRatio(ProtocolConstants.JS_MAX_SAFE_INTEGER, ProtocolConstants.JS_MAX_SAFE_INTEGER, 3L, 4L))
+    }
+
+    @Test
+    fun `boardMetricFontSizeSp keeps effective rendered size monotonic across standard scales including 115 percent`() {
+        val scales = listOf(0.85f, 1.0f, 1.10f, 1.15f, 1.16f, 1.25f, 1.35f)
+        val samples = listOf(0L to false, 657_780L to true, 1_298_097L to false, -1_520_316L to false, -12_345_678L to false)
+        for ((cents, plus) in samples) {
+            var prevEffective = 0f
+            for (scale in scales) {
+                val sp = Money.boardMetricFontSizeSp(cents, plus, scale)
+                val effective = sp * scale
+                assertTrue(effective + 1e-4f >= prevEffective, "Non-monotonic at cents=$cents scale=$scale: $effective < $prevEffective")
+                prevEffective = effective
+            }
+        }
+    }
 }

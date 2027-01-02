@@ -1,7 +1,7 @@
 {
   "version": 1,
   "today": "2026-12-20",
-  "nlpCount": 219,
+  "nlpCount": 235,
   "nlpCases": [
     {
       "group": "基本",
@@ -14,19 +14,22 @@
           "type": "expense",
           "amountCents": 2600,
           "category": "餐饮",
-          "account": null
+          "account": null,
+          "hasCheck": false,
+          "amountOptionCents": []
         }
       ],
       "expectedJournalCount": 0,
+      "expectedNoticeCount": 0,
       "tsActual": {
         "kind": "entry",
         "source": "local",
         "rawText": "午餐 26 元",
         "transactions": [
           {
-            "id": "tx-890babc4-80a1-469e-aad8-1a12a94e4746",
+            "id": "tx-f13bf287-f2d5-4cc4-aaa1-9b64591625f6",
             "date": "2026-12-20",
-            "time": "22:58",
+            "time": "00:18",
             "type": "expense",
             "amountCents": 2600,
             "category": "餐饮",
@@ -52,19 +55,22 @@
           "type": "expense",
           "amountCents": 1500,
           "category": "餐饮",
-          "account": null
+          "account": null,
+          "hasCheck": false,
+          "amountOptionCents": []
         }
       ],
       "expectedJournalCount": 0,
+      "expectedNoticeCount": 0,
       "tsActual": {
         "kind": "entry",
         "source": "local",
         "rawText": "午饭15",
         "transactions": [
           {
-            "id": "tx-74640af6-e44a-48bb-a6b8-7e6807e03b9f",
+            "id": "tx-9b71636f-f5d5-40c3-97ef-e1fd18f020c7",
             "date": "2026-12-20",
-            "time": "22:58",
+            "time": "00:18",
             "type": "expense",
             "amountCents": 1500,
             "category": "餐饮",
@@ -90,19 +96,22 @@
           "type": "expense",
           "amountCents": 2250,
           "category": "交通出行",
-          "account": null
+          "account": null,
+          "hasCheck": false,
+          "amountOptionCents": []
         }
       ],
       "expectedJournalCount": 0,
+      "expectedNoticeCount": 0,
       "tsActual": {
         "kind": "entry",
         "source": "local",
         "rawText": "打车 22.5 元",
         "transactions": [
           {
-            "id": "tx-87304317-d93d-48bd-b69d-02ffde3eff72",
+            "id": "tx-902480bb-025a-4ae8-8d64-a119a23907d6",
             "date": "2026-12-20",
-            "time": "22:58",
+            "time": "00:18",
             "type": "expense",
             "amountCents": 2250,
             "category": "交通出行",
@@ -128,19 +137,22 @@
           "type": "expense",
           "amountCents": 3000,
           "category": "餐饮",
-          "account": null
+          "account": null,
+          "hasCheck": false,
+          "amountOptionCents": []
         }
       ],
       "expectedJournalCount": 0,
+      "expectedNoticeCount": 0,
       "tsActual": {
         "kind": "entry",
         "source": "local",
         "rawText": "花了三十块买水果",
         "transactions": [
           {
-            "id": "tx-ba31caee-4acc-44d9-a478-25b3a1aaddc9",
+            "id": "tx-f3eb266e-8505-4c4c-a6d3-4fe53363f430",
             "date": "2026-12-20",
-            "time": "22:58",
+            "time": "00:18",
             "type": "expense",
             "amountCents": 3000,
             "category": "餐饮",
@@ -166,19 +178,22 @@
           "type": "expense",
           "amountCents": 120000,
           "category": "居住",
-          "account": null
+          "account": null,
+          "hasCheck": false,
+          "amountOptionCents": []
         }
       ],
       "expectedJournalCount": 0,
+      "expectedNoticeCount": 0,
       "tsActual": {
         "kind": "entry",
         "source": "local",
         "rawText": "交房租一千二百元",
         "transactions": [
           {
-            "id": "tx-86a1bd89-d5da-4bd0-b16e-09fecc5e57ca",
+            "id": "tx-804539ff-7553-47a7-a10e-888371b9356a",
             "date": "2026-12-20",
-            "time": "22:58",
+            "time": "00:18",
             "type": "expense",
             "amountCents": 120000,
             "category": "居住",
@@ -204,25 +219,30 @@
           "type": "expense",
           "amountCents": 2600,
           "category": "餐饮",
-          "account": null
+          "account": null,
+          "hasCheck": false,
+          "amountOptionCents": []
         },
         {
           "type": "expense",
           "amountCents": 3000,
           "category": "餐饮",
-          "account": null
+          "account": null,
+          "hasCheck": false,
+          "amountOptionCents": []
         }
       ],
       "expectedJournalCount": 0,
+      "expectedNoticeCount": 0,
       "tsActual": {
         "kind": "entry",
         "source": "local",
         "rawText": "午餐26，晚餐30",
         "transactions": [
           {
-            "id": "tx-c9a24a49-6d37-440c-967b-ad9559ae0e82",
+            "id": "tx-3044166e-3c2a-48fc-bf44-ba5f7fa152ee",
             "date": "2026-12-20",
-            "time": "22:58",
+            "time": "00:18",
             "type": "expense",
             "amountCents": 2600,
             "category": "餐饮",
@@ -233,9 +253,9 @@
             "source": "local"
           },
           {
-            "id": "tx-5104896b-389d-458a-9b72-ee6d63fb9187",
+            "id": "tx-50812889-36e9-43f3-92fc-b6e9994e4647",
             "date": "2026-12-20",
-            "time": "22:58",
+            "time": "00:18",
             "type": "expense",
             "amountCents": 3000,
             "category": "餐饮",
@@ -261,37 +281,46 @@
           "type": "expense",
           "amountCents": 800,
           "category": "餐饮",
-          "account": null
+          "account": null,
+          "hasCheck": false,
+          "amountOptionCents": []
         },
         {
           "type": "expense",
           "amountCents": 6500,
           "category": null,
-          "account": null
+          "account": null,
+          "hasCheck": false,
+          "amountOptionCents": []
         },
         {
           "type": "income",
           "amountCents": 20000,
           "category": null,
-          "account": null
+          "account": null,
+          "hasCheck": false,
+          "amountOptionCents": []
         },
         {
           "type": "expense",
           "amountCents": 3990,
           "category": "学习成长",
-          "account": null
+          "account": null,
+          "hasCheck": false,
+          "amountOptionCents": []
         }
       ],
       "expectedJournalCount": 1,
+      "expectedNoticeCount": 0,
       "tsActual": {
         "kind": "entry",
         "source": "local",
         "rawText": "早饭8块，午饭和室友吃火锅人均65，下午家教赚了200，晚上买了本书39.9，今天考完试很开心",
         "transactions": [
           {
-            "id": "tx-231b1856-5086-4e89-a91a-a1dabe1fef7c",
+            "id": "tx-42557faf-fa8e-4373-b1ae-09158025f49e",
             "date": "2026-12-20",
-            "time": "22:58",
+            "time": "00:18",
             "type": "expense",
             "amountCents": 800,
             "category": "餐饮",
@@ -302,9 +331,9 @@
             "source": "local"
           },
           {
-            "id": "tx-4a805709-15b2-4550-8a63-977a1af85f7a",
+            "id": "tx-507fcdb9-0388-4363-8a62-049db587161b",
             "date": "2026-12-20",
-            "time": "22:58",
+            "time": "00:18",
             "type": "expense",
             "amountCents": 6500,
             "category": "社交聚餐",
@@ -315,9 +344,9 @@
             "source": "local"
           },
           {
-            "id": "tx-100ff012-94d1-426e-a504-e158e2a58ef3",
+            "id": "tx-e34ad84d-39f2-4da6-a9aa-8ddb35c37127",
             "date": "2026-12-20",
-            "time": "22:58",
+            "time": "00:18",
             "type": "income",
             "amountCents": 20000,
             "category": "工资",
@@ -328,9 +357,9 @@
             "source": "local"
           },
           {
-            "id": "tx-13c048e6-51f8-4bc4-8973-1f8fcbb124e3",
+            "id": "tx-60c4b4a2-8bd8-4f3f-abeb-142fbac54f8c",
             "date": "2026-12-20",
-            "time": "22:58",
+            "time": "00:18",
             "type": "expense",
             "amountCents": 3990,
             "category": "学习成长",
@@ -344,7 +373,7 @@
         ],
         "journals": [
           {
-            "id": "journal-e3a1d4b1-0b26-4ff1-a671-07c636c65638",
+            "id": "journal-27fc9e69-bb99-46b0-9b08-d962f9c949f5",
             "date": "2026-12-20",
             "title": "考完试很开心",
             "body": "考完试很开心",
@@ -370,6 +399,7 @@
       "expectedDate": "2026-12-20",
       "expectedTx": [],
       "expectedJournalCount": 1,
+      "expectedNoticeCount": 0,
       "tsActual": {
         "kind": "entry",
         "source": "local",
@@ -377,7 +407,7 @@
         "transactions": [],
         "journals": [
           {
-            "id": "journal-8f79ca39-01c6-440d-936e-a7392062ea84",
+            "id": "journal-581a0b27-448c-42fd-bd62-919dd8782a63",
             "date": "2026-12-20",
             "title": "考完试很开心",
             "body": "考完试很开心",
@@ -401,6 +431,7 @@
       "expectedDate": "2026-12-20",
       "expectedTx": [],
       "expectedJournalCount": 1,
+      "expectedNoticeCount": 0,
       "tsActual": {
         "kind": "entry",
         "source": "local",
@@ -408,7 +439,7 @@
         "transactions": [],
         "journals": [
           {
-            "id": "journal-28146d1d-e6e5-4921-b915-c7c17718f7c1",
+            "id": "journal-e55edeff-b9c8-4369-8ccc-e2da98c741cf",
             "date": "2026-12-20",
             "title": "下午在图书馆看书，效率还行",
             "body": "下午在图书馆看书，效率还行",
@@ -429,6 +460,7 @@
       "expectedDate": "2026-12-20",
       "expectedTx": [],
       "expectedJournalCount": 1,
+      "expectedNoticeCount": 0,
       "tsActual": {
         "kind": "entry",
         "source": "local",
@@ -436,7 +468,7 @@
         "transactions": [],
         "journals": [
           {
-            "id": "journal-ae12e1cd-6ea2-47af-8dbd-20f9edcc5688",
+            "id": "journal-5db57689-d726-46d4-878c-b80c51befa47",
             "date": "2026-12-20",
             "title": "第一次自己做饭",
             "body": "第一次自己做饭",
@@ -457,6 +489,7 @@
       "expectedDate": "2026-12-20",
       "expectedTx": [],
       "expectedJournalCount": 1,
+      "expectedNoticeCount": 0,
       "tsActual": {
         "kind": "entry",
         "source": "local",
@@ -464,7 +497,7 @@
         "transactions": [],
         "journals": [
           {
-            "id": "journal-77c7dd18-ba91-4eab-bb7a-717e27d16785",
+            "id": "journal-6613677e-7c5b-4230-bf74-6619b0789a7f",
             "date": "2026-12-20",
             "title": "和室友一起去散步",
             "body": "和室友一起去散步",
@@ -485,6 +518,7 @@
       "expectedDate": "2026-12-20",
       "expectedTx": [],
       "expectedJournalCount": 1,
+      "expectedNoticeCount": 0,
       "tsActual": {
         "kind": "entry",
         "source": "local",
@@ -492,7 +526,7 @@
         "transactions": [],
         "journals": [
           {
-            "id": "journal-487d0021-96f0-4706-ac2c-7db98d53d2fc",
+            "id": "journal-c6d79044-6877-474c-b3b7-ce5fdd3a2f91",
             "date": "2026-12-20",
             "title": "一个人看了场电影",
             "body": "一个人看了场电影",
@@ -513,6 +547,7 @@
       "expectedDate": "2026-12-20",
       "expectedTx": [],
       "expectedJournalCount": 1,
+      "expectedNoticeCount": 0,
       "tsActual": {
         "kind": "entry",
         "source": "local",
@@ -520,7 +555,7 @@
         "transactions": [],
         "journals": [
           {
-            "id": "journal-bed01503-d417-43d0-ab82-158a29c74035",
+            "id": "journal-f19cff7d-1a50-434e-9e42-666a59cde6f9",
             "date": "2026-12-20",
             "title": "复习了一下午高数",
             "body": "复习了一下午高数",
@@ -541,6 +576,7 @@
       "expectedDate": "2026-12-20",
       "expectedTx": [],
       "expectedJournalCount": 1,
+      "expectedNoticeCount": 0,
       "tsActual": {
         "kind": "entry",
         "source": "local",
@@ -548,7 +584,7 @@
         "transactions": [],
         "journals": [
           {
-            "id": "journal-656a7806-e9ba-4aaf-9ecc-79c6e0914e28",
+            "id": "journal-d9b4e7c3-9a0b-4d6e-bd1f-94d2595ca510",
             "date": "2026-12-20",
             "title": "周三下雨，一天没出门",
             "body": "周三下雨，一天没出门",
@@ -569,6 +605,7 @@
       "expectedDate": "2026-12-20",
       "expectedTx": [],
       "expectedJournalCount": 1,
+      "expectedNoticeCount": 0,
       "tsActual": {
         "kind": "entry",
         "source": "local",
@@ -576,7 +613,7 @@
         "transactions": [],
         "journals": [
           {
-            "id": "journal-ef88c3c4-4b59-4110-b915-6120b6672573",
+            "id": "journal-4a893cb0-3ccb-4b2c-8c77-8f1af4f83c7c",
             "date": "2026-12-20",
             "title": "下周二要交作业",
             "body": "下周二要交作业",
@@ -597,6 +634,7 @@
       "expectedDate": "2026-12-20",
       "expectedTx": [],
       "expectedJournalCount": 1,
+      "expectedNoticeCount": 0,
       "tsActual": {
         "kind": "entry",
         "source": "local",
@@ -604,7 +642,7 @@
         "transactions": [],
         "journals": [
           {
-            "id": "journal-3aa8d3a3-c14f-4721-83ed-c01eaf9c59dc",
+            "id": "journal-8bd18ff3-ef4b-4e68-9017-9fea13ac92e5",
             "date": "2026-12-20",
             "title": "十分开心",
             "body": "十分开心",
@@ -628,6 +666,7 @@
       "expectedDate": "2026-12-20",
       "expectedTx": [],
       "expectedJournalCount": 1,
+      "expectedNoticeCount": 0,
       "tsActual": {
         "kind": "entry",
         "source": "local",
@@ -635,7 +674,7 @@
         "transactions": [],
         "journals": [
           {
-            "id": "journal-a60c1c3d-b627-4bee-92e2-9dd2065d1595",
+            "id": "journal-0cff9d11-1edf-4093-a550-f022e09c3d32",
             "date": "2026-12-20",
             "title": "和两个朋友见面聊天",
             "body": "和两个朋友见面聊天",
@@ -658,6 +697,7 @@
       "expectedDate": "2026-12-20",
       "expectedTx": [],
       "expectedJournalCount": 1,
+      "expectedNoticeCount": 0,
       "tsActual": {
         "kind": "entry",
         "source": "local",
@@ -665,7 +705,7 @@
         "transactions": [],
         "journals": [
           {
-            "id": "journal-c59f83cd-95a9-45c0-83c4-609e5ba4d141",
+            "id": "journal-183a67b1-de44-4f89-87bf-27a03ef6ad4d",
             "date": "2026-12-20",
             "title": "四级考试报名完成",
             "body": "四级考试报名完成",
@@ -688,6 +728,7 @@
       "expectedDate": "2026-12-20",
       "expectedTx": [],
       "expectedJournalCount": 1,
+      "expectedNoticeCount": 0,
       "tsActual": {
         "kind": "entry",
         "source": "local",
@@ -695,7 +736,7 @@
         "transactions": [],
         "journals": [
           {
-            "id": "journal-415a53ff-bc45-492c-bf57-2df276c76dc9",
+            "id": "journal-349ecbd8-86f1-43fb-bb10-1555f2f08bba",
             "date": "2026-12-20",
             "title": "千万别忘了带伞",
             "body": "千万别忘了带伞",
@@ -719,19 +760,22 @@
           "type": "expense",
           "amountCents": 800,
           "category": "餐饮",
-          "account": null
+          "account": null,
+          "hasCheck": false,
+          "amountOptionCents": []
         }
       ],
       "expectedJournalCount": 0,
+      "expectedNoticeCount": 0,
       "tsActual": {
         "kind": "entry",
         "source": "local",
         "rawText": "星期一早饭8块",
         "transactions": [
           {
-            "id": "tx-a73c542d-3280-40a8-81e4-75ac6fb19706",
+            "id": "tx-f0ffa00e-fe5c-4b11-808c-a8125106735a",
             "date": "2026-12-20",
-            "time": "22:58",
+            "time": "00:18",
             "type": "expense",
             "amountCents": 800,
             "category": "餐饮",
@@ -757,19 +801,22 @@
           "type": "expense",
           "amountCents": 1500,
           "category": "餐饮",
-          "account": null
+          "account": null,
+          "hasCheck": false,
+          "amountOptionCents": []
         }
       ],
       "expectedJournalCount": 0,
+      "expectedNoticeCount": 0,
       "tsActual": {
         "kind": "entry",
         "source": "local",
         "rawText": "一杯奶茶15元",
         "transactions": [
           {
-            "id": "tx-54bb73aa-1709-4b73-b8ad-4370b411b7d0",
+            "id": "tx-63dfb032-3747-4cb8-bc1d-5ce4e4585092",
             "date": "2026-12-20",
-            "time": "22:58",
+            "time": "00:18",
             "type": "expense",
             "amountCents": 1500,
             "category": "餐饮",
@@ -795,19 +842,22 @@
           "type": "expense",
           "amountCents": 21000,
           "category": null,
-          "account": null
+          "account": null,
+          "hasCheck": false,
+          "amountOptionCents": []
         }
       ],
       "expectedJournalCount": 0,
+      "expectedNoticeCount": 0,
       "tsActual": {
         "kind": "entry",
         "source": "local",
         "rawText": "三个人吃火锅花了210",
         "transactions": [
           {
-            "id": "tx-dbeefd81-4bf5-4b09-a9c7-0d0d8d2d3fd9",
+            "id": "tx-789e6e82-c319-405b-9480-10fd7c72e9ab",
             "date": "2026-12-20",
-            "time": "22:58",
+            "time": "00:18",
             "type": "expense",
             "amountCents": 21000,
             "category": "餐饮",
@@ -833,19 +883,22 @@
           "type": "expense",
           "amountCents": 4500,
           "category": "学习成长",
-          "account": null
+          "account": null,
+          "hasCheck": false,
+          "amountOptionCents": []
         }
       ],
       "expectedJournalCount": 0,
+      "expectedNoticeCount": 0,
       "tsActual": {
         "kind": "entry",
         "source": "local",
         "rawText": "买了两本书45元",
         "transactions": [
           {
-            "id": "tx-31fa6536-561c-4c82-80d0-a8245ec9359f",
+            "id": "tx-4b4f9a65-4b0f-4d8a-a6dd-2d6a699a679b",
             "date": "2026-12-20",
-            "time": "22:58",
+            "time": "00:18",
             "type": "expense",
             "amountCents": 4500,
             "category": "学习成长",
@@ -871,19 +924,22 @@
           "type": "expense",
           "amountCents": 1200,
           "category": "餐饮",
-          "account": null
+          "account": null,
+          "hasCheck": false,
+          "amountOptionCents": []
         }
       ],
       "expectedJournalCount": 0,
+      "expectedNoticeCount": 0,
       "tsActual": {
         "kind": "entry",
         "source": "local",
         "rawText": "第二杯半价的咖啡12元",
         "transactions": [
           {
-            "id": "tx-367e6550-a009-4809-b12d-6f58c9e0db79",
+            "id": "tx-c2396edc-5099-4cf1-b61b-5cad8cf74784",
             "date": "2026-12-20",
-            "time": "22:58",
+            "time": "00:18",
             "type": "expense",
             "amountCents": 1200,
             "category": "餐饮",
@@ -906,6 +962,7 @@
       "expectedDate": "2026-12-20",
       "expectedTx": [],
       "expectedJournalCount": 1,
+      "expectedNoticeCount": 0,
       "tsActual": {
         "kind": "entry",
         "source": "local",
@@ -913,7 +970,7 @@
         "transactions": [],
         "journals": [
           {
-            "id": "journal-fac3395f-ed4d-4305-9f7b-315cc0e51845",
+            "id": "journal-338c9ca8-3ce9-43a6-a553-624bcba691e7",
             "date": "2026-12-20",
             "title": "跑了5公里",
             "body": "跑了5公里",
@@ -934,6 +991,7 @@
       "expectedDate": "2026-12-20",
       "expectedTx": [],
       "expectedJournalCount": 1,
+      "expectedNoticeCount": 0,
       "tsActual": {
         "kind": "entry",
         "source": "local",
@@ -941,7 +999,7 @@
         "transactions": [],
         "journals": [
           {
-            "id": "journal-692f8ae2-133b-4dd1-94a8-74cd0448ee38",
+            "id": "journal-a4d15577-fd82-46a4-b21b-d0898bcfdbd8",
             "date": "2026-12-20",
             "title": "学了3小时英语",
             "body": "学了3小时英语",
@@ -962,6 +1020,7 @@
       "expectedDate": "2026-12-20",
       "expectedTx": [],
       "expectedJournalCount": 1,
+      "expectedNoticeCount": 0,
       "tsActual": {
         "kind": "entry",
         "source": "local",
@@ -969,7 +1028,7 @@
         "transactions": [],
         "journals": [
           {
-            "id": "journal-a9e1e93c-ca13-46e0-872b-01edb137607f",
+            "id": "journal-972b7a25-dece-4068-94dd-12327b3939b4",
             "date": "2026-12-20",
             "title": "早上7点起床",
             "body": "早上7点起床",
@@ -990,6 +1049,7 @@
       "expectedDate": "2026-12-20",
       "expectedTx": [],
       "expectedJournalCount": 1,
+      "expectedNoticeCount": 0,
       "tsActual": {
         "kind": "entry",
         "source": "local",
@@ -997,7 +1057,7 @@
         "transactions": [],
         "journals": [
           {
-            "id": "journal-c3d1db64-6967-49a2-9901-5af8efcf704a",
+            "id": "journal-241cfebd-45bf-432b-bd81-db760bbeb4b6",
             "date": "2026-12-20",
             "title": "背了50个单词",
             "body": "背了50个单词",
@@ -1018,6 +1078,7 @@
       "expectedDate": "2026-12-20",
       "expectedTx": [],
       "expectedJournalCount": 1,
+      "expectedNoticeCount": 0,
       "tsActual": {
         "kind": "entry",
         "source": "local",
@@ -1025,7 +1086,7 @@
         "transactions": [],
         "journals": [
           {
-            "id": "journal-6779d806-310b-4139-908a-f3a1b9360666",
+            "id": "journal-9a591869-c011-47a2-a24e-cceddb2963d7",
             "date": "2026-12-20",
             "title": "考了92分，很高兴",
             "body": "考了92分，很高兴",
@@ -1047,6 +1108,7 @@
       "expectedDate": "2026-12-20",
       "expectedTx": [],
       "expectedJournalCount": 1,
+      "expectedNoticeCount": 0,
       "tsActual": {
         "kind": "entry",
         "source": "local",
@@ -1054,7 +1116,7 @@
         "transactions": [],
         "journals": [
           {
-            "id": "journal-5f8381d8-9f76-42c5-9e44-204bb8057a45",
+            "id": "journal-fe9f1754-e217-41f4-a16a-364a16f83e4c",
             "date": "2026-12-25",
             "title": "要考试",
             "body": "要考试",
@@ -1077,6 +1139,7 @@
       "expectedDate": "2026-12-20",
       "expectedTx": [],
       "expectedJournalCount": 1,
+      "expectedNoticeCount": 0,
       "tsActual": {
         "kind": "entry",
         "source": "local",
@@ -1084,7 +1147,7 @@
         "transactions": [],
         "journals": [
           {
-            "id": "journal-5efffa59-b5d5-4281-9f67-fccb16b652f9",
+            "id": "journal-a073fb34-fe54-4e9a-a2f7-3364f0fcce6c",
             "date": "2026-12-20",
             "title": "读到第128页",
             "body": "读到第128页",
@@ -1108,19 +1171,22 @@
           "type": "expense",
           "amountCents": 3500,
           "category": "娱乐",
-          "account": null
+          "account": null,
+          "hasCheck": false,
+          "amountOptionCents": []
         }
       ],
       "expectedJournalCount": 0,
+      "expectedNoticeCount": 0,
       "tsActual": {
         "kind": "entry",
         "source": "local",
         "rawText": "晚上8点看电影35元",
         "transactions": [
           {
-            "id": "tx-b79b936b-6a25-4e6f-8374-852bbff2d68e",
+            "id": "tx-743a12fb-64e1-424f-a4b5-fa91dd5d0ec6",
             "date": "2026-12-20",
-            "time": "22:58",
+            "time": "00:18",
             "type": "expense",
             "amountCents": 3500,
             "category": "娱乐",
@@ -1146,19 +1212,22 @@
           "type": "expense",
           "amountCents": 3990,
           "category": "学习成长",
-          "account": null
+          "account": null,
+          "hasCheck": false,
+          "amountOptionCents": []
         }
       ],
       "expectedJournalCount": 0,
+      "expectedNoticeCount": 0,
       "tsActual": {
         "kind": "entry",
         "source": "local",
         "rawText": "12月18日买书39.9元",
         "transactions": [
           {
-            "id": "tx-af38ae4f-be83-43e8-90e8-9873b71cdb8b",
+            "id": "tx-8a985c47-13fb-4a88-a945-e87a7abf89d4",
             "date": "2026-12-18",
-            "time": "22:58",
+            "time": "00:18",
             "type": "expense",
             "amountCents": 3990,
             "category": "学习成长",
@@ -1184,19 +1253,22 @@
           "type": "expense",
           "amountCents": 3000,
           "category": "餐饮",
-          "account": null
+          "account": null,
+          "hasCheck": false,
+          "amountOptionCents": []
         }
       ],
       "expectedJournalCount": 0,
+      "expectedNoticeCount": 0,
       "tsActual": {
         "kind": "entry",
         "source": "local",
         "rawText": "买了2杯奶茶30元",
         "transactions": [
           {
-            "id": "tx-44f5bc97-da12-41ee-874e-142736d82bdf",
+            "id": "tx-51d1f3a7-ab33-4837-84ac-a700154e2e34",
             "date": "2026-12-20",
-            "time": "22:58",
+            "time": "00:18",
             "type": "expense",
             "amountCents": 3000,
             "category": "餐饮",
@@ -1222,19 +1294,22 @@
           "type": "expense",
           "amountCents": 18000,
           "category": "社交聚餐",
-          "account": null
+          "account": null,
+          "hasCheck": false,
+          "amountOptionCents": []
         }
       ],
       "expectedJournalCount": 0,
+      "expectedNoticeCount": 0,
       "tsActual": {
         "kind": "entry",
         "source": "local",
         "rawText": "3个人聚餐一共180元",
         "transactions": [
           {
-            "id": "tx-96f20dfe-893a-423e-9e41-a904cd4ed21b",
+            "id": "tx-cc91b99e-05fd-4938-acaa-596d47ff5fbf",
             "date": "2026-12-20",
-            "time": "22:58",
+            "time": "00:18",
             "type": "expense",
             "amountCents": 18000,
             "category": "社交聚餐",
@@ -1260,19 +1335,22 @@
           "type": "expense",
           "amountCents": 850,
           "category": "餐饮",
-          "account": null
+          "account": null,
+          "hasCheck": false,
+          "amountOptionCents": []
         }
       ],
       "expectedJournalCount": 0,
+      "expectedNoticeCount": 0,
       "tsActual": {
         "kind": "entry",
         "source": "local",
         "rawText": "面包八块五",
         "transactions": [
           {
-            "id": "tx-365fb248-0c3e-49fe-b471-64e69bc0d585",
+            "id": "tx-a3051266-a48f-44f1-ba73-48001a7419f7",
             "date": "2026-12-20",
-            "time": "22:58",
+            "time": "00:18",
             "type": "expense",
             "amountCents": 850,
             "category": "餐饮",
@@ -1298,19 +1376,22 @@
           "type": "expense",
           "amountCents": 1250,
           "category": "餐饮",
-          "account": null
+          "account": null,
+          "hasCheck": false,
+          "amountOptionCents": []
         }
       ],
       "expectedJournalCount": 0,
+      "expectedNoticeCount": 0,
       "tsActual": {
         "kind": "entry",
         "source": "local",
         "rawText": "奶茶12块5",
         "transactions": [
           {
-            "id": "tx-55c1638a-06fd-4eb7-8a09-0af8d889c472",
+            "id": "tx-b8bbfacf-7234-461a-b82f-e535eaa9fb4a",
             "date": "2026-12-20",
-            "time": "22:58",
+            "time": "00:18",
             "type": "expense",
             "amountCents": 1250,
             "category": "餐饮",
@@ -1336,19 +1417,22 @@
           "type": "expense",
           "amountCents": 12000,
           "category": null,
-          "account": null
+          "account": null,
+          "hasCheck": false,
+          "amountOptionCents": []
         }
       ],
       "expectedJournalCount": 0,
+      "expectedNoticeCount": 0,
       "tsActual": {
         "kind": "entry",
         "source": "local",
         "rawText": "鞋子一百二",
         "transactions": [
           {
-            "id": "tx-df9b5f0c-435a-498b-9cec-8247c3af4977",
+            "id": "tx-bf5af55a-79c4-4ebf-9a2a-3238f00f34c7",
             "date": "2026-12-20",
-            "time": "22:58",
+            "time": "00:18",
             "type": "expense",
             "amountCents": 12000,
             "category": "日用数码",
@@ -1374,19 +1458,22 @@
           "type": "expense",
           "amountCents": 250000,
           "category": "学习成长",
-          "account": null
+          "account": null,
+          "hasCheck": false,
+          "amountOptionCents": []
         }
       ],
       "expectedJournalCount": 0,
+      "expectedNoticeCount": 0,
       "tsActual": {
         "kind": "entry",
         "source": "local",
         "rawText": "学费两千五",
         "transactions": [
           {
-            "id": "tx-c74f5aaa-928f-4e94-903a-3e4a54b44d38",
+            "id": "tx-39999195-fa1c-4788-917d-244e650ae0b1",
             "date": "2026-12-20",
-            "time": "22:58",
+            "time": "00:18",
             "type": "expense",
             "amountCents": 250000,
             "category": "学习成长",
@@ -1412,19 +1499,22 @@
           "type": "expense",
           "amountCents": 120000,
           "category": "居住",
-          "account": null
+          "account": null,
+          "hasCheck": false,
+          "amountOptionCents": []
         }
       ],
       "expectedJournalCount": 0,
+      "expectedNoticeCount": 0,
       "tsActual": {
         "kind": "entry",
         "source": "local",
         "rawText": "房租1.2k",
         "transactions": [
           {
-            "id": "tx-e7c2e937-8a8b-4625-980d-5b78e78ca495",
+            "id": "tx-a336d2ac-d650-40a5-aefb-39756e6fcb58",
             "date": "2026-12-20",
-            "time": "22:58",
+            "time": "00:18",
             "type": "expense",
             "amountCents": 120000,
             "category": "居住",
@@ -1450,19 +1540,22 @@
           "type": "income",
           "amountCents": 1000000,
           "category": null,
-          "account": null
+          "account": null,
+          "hasCheck": false,
+          "amountOptionCents": []
         }
       ],
       "expectedJournalCount": 0,
+      "expectedNoticeCount": 0,
       "tsActual": {
         "kind": "entry",
         "source": "local",
         "rawText": "奖学金1万元",
         "transactions": [
           {
-            "id": "tx-2b7191de-3292-4945-99a1-93615d48bfe0",
+            "id": "tx-5d77ac7b-a966-481a-82ea-32c86b852749",
             "date": "2026-12-20",
-            "time": "22:58",
+            "time": "00:18",
             "type": "income",
             "amountCents": 1000000,
             "category": "奖学金",
@@ -1488,19 +1581,22 @@
           "type": "income",
           "amountCents": 1500000,
           "category": "工资",
-          "account": null
+          "account": null,
+          "hasCheck": false,
+          "amountOptionCents": []
         }
       ],
       "expectedJournalCount": 0,
+      "expectedNoticeCount": 0,
       "tsActual": {
         "kind": "entry",
         "source": "local",
         "rawText": "收到工资1.5万",
         "transactions": [
           {
-            "id": "tx-464d2cdd-2712-41f3-9a1d-a36dff6a3699",
+            "id": "tx-7bb449cc-c6ec-48f5-a29d-95174d9c2adf",
             "date": "2026-12-20",
-            "time": "22:58",
+            "time": "00:18",
             "type": "income",
             "amountCents": 1500000,
             "category": "工资",
@@ -1526,19 +1622,22 @@
           "type": "expense",
           "amountCents": 499900,
           "category": "日用数码",
-          "account": null
+          "account": null,
+          "hasCheck": false,
+          "amountOptionCents": []
         }
       ],
       "expectedJournalCount": 0,
+      "expectedNoticeCount": 0,
       "tsActual": {
         "kind": "entry",
         "source": "local",
         "rawText": "买电脑4,999元",
         "transactions": [
           {
-            "id": "tx-35c64cf0-9b93-4783-93b4-fb33e6864442",
+            "id": "tx-f5cf56ff-90b4-482b-bc24-6f8c95a79942",
             "date": "2026-12-20",
-            "time": "22:58",
+            "time": "00:18",
             "type": "expense",
             "amountCents": 499900,
             "category": "日用数码",
@@ -1564,19 +1663,22 @@
           "type": "expense",
           "amountCents": 499900,
           "category": "日用数码",
-          "account": null
+          "account": null,
+          "hasCheck": false,
+          "amountOptionCents": []
         }
       ],
       "expectedJournalCount": 0,
+      "expectedNoticeCount": 0,
       "tsActual": {
         "kind": "entry",
         "source": "local",
         "rawText": "买电脑4，999元",
         "transactions": [
           {
-            "id": "tx-980ac17f-d499-41c7-bd37-0e8ff2266858",
+            "id": "tx-e1dc5d6f-42b1-4f66-b8e6-4d6d08b4249c",
             "date": "2026-12-20",
-            "time": "22:58",
+            "time": "00:18",
             "type": "expense",
             "amountCents": 499900,
             "category": "日用数码",
@@ -1602,19 +1704,22 @@
           "type": "expense",
           "amountCents": 2600,
           "category": "餐饮",
-          "account": null
+          "account": null,
+          "hasCheck": false,
+          "amountOptionCents": []
         }
       ],
       "expectedJournalCount": 0,
+      "expectedNoticeCount": 0,
       "tsActual": {
         "kind": "entry",
         "source": "local",
         "rawText": "午餐２６元",
         "transactions": [
           {
-            "id": "tx-65e0cec0-720a-4215-b75a-8d19c601d797",
+            "id": "tx-30907687-c8b2-4d6b-b63e-cee89fd214e5",
             "date": "2026-12-20",
-            "time": "22:58",
+            "time": "00:18",
             "type": "expense",
             "amountCents": 2600,
             "category": "餐饮",
@@ -1640,19 +1745,22 @@
           "type": "expense",
           "amountCents": 50,
           "category": "交通出行",
-          "account": null
+          "account": null,
+          "hasCheck": false,
+          "amountOptionCents": []
         }
       ],
       "expectedJournalCount": 0,
+      "expectedNoticeCount": 0,
       "tsActual": {
         "kind": "entry",
         "source": "local",
         "rawText": "坐公交五毛",
         "transactions": [
           {
-            "id": "tx-20ed0927-c2ed-4f9a-838d-f852d0896e52",
+            "id": "tx-e896d4fe-8bb6-4bb6-9adc-d316ff5f2963",
             "date": "2026-12-20",
-            "time": "22:58",
+            "time": "00:18",
             "type": "expense",
             "amountCents": 50,
             "category": "交通出行",
@@ -1678,19 +1786,22 @@
           "type": "expense",
           "amountCents": 1880,
           "category": "餐饮",
-          "account": null
+          "account": null,
+          "hasCheck": false,
+          "amountOptionCents": []
         }
       ],
       "expectedJournalCount": 0,
+      "expectedNoticeCount": 0,
       "tsActual": {
         "kind": "entry",
         "source": "local",
         "rawText": "¥18.8 咖啡",
         "transactions": [
           {
-            "id": "tx-dc15c964-199c-4263-b0fb-f5375f3d41f0",
+            "id": "tx-53e69736-d41e-4386-80f7-5fd5b2cc86b8",
             "date": "2026-12-20",
-            "time": "22:58",
+            "time": "00:18",
             "type": "expense",
             "amountCents": 1880,
             "category": "餐饮",
@@ -1716,19 +1827,22 @@
           "type": "expense",
           "amountCents": 1050,
           "category": "餐饮",
-          "account": null
+          "account": null,
+          "hasCheck": false,
+          "amountOptionCents": []
         }
       ],
       "expectedJournalCount": 0,
+      "expectedNoticeCount": 0,
       "tsActual": {
         "kind": "entry",
         "source": "local",
         "rawText": "水果10元5角",
         "transactions": [
           {
-            "id": "tx-5afd37bc-f00c-42b2-938f-3d057e0b9235",
+            "id": "tx-80a2d494-bde0-402b-89d8-fc3191766561",
             "date": "2026-12-20",
-            "time": "22:58",
+            "time": "00:18",
             "type": "expense",
             "amountCents": 1050,
             "category": "餐饮",
@@ -1754,19 +1868,22 @@
           "type": "expense",
           "amountCents": 1200000,
           "category": "日用数码",
-          "account": null
+          "account": null,
+          "hasCheck": false,
+          "amountOptionCents": []
         }
       ],
       "expectedJournalCount": 0,
+      "expectedNoticeCount": 0,
       "tsActual": {
         "kind": "entry",
         "source": "local",
         "rawText": "一万二千块的电脑",
         "transactions": [
           {
-            "id": "tx-6595d5cb-978e-46e7-adb1-370780c54821",
+            "id": "tx-1b401f0c-b5bc-423a-b514-110800228d93",
             "date": "2026-12-20",
-            "time": "22:58",
+            "time": "00:18",
             "type": "expense",
             "amountCents": 1200000,
             "category": "日用数码",
@@ -1792,25 +1909,30 @@
           "type": "expense",
           "amountCents": 1500,
           "category": "餐饮",
-          "account": null
+          "account": null,
+          "hasCheck": false,
+          "amountOptionCents": []
         },
         {
           "type": "expense",
           "amountCents": 800,
           "category": "餐饮",
-          "account": null
+          "account": null,
+          "hasCheck": false,
+          "amountOptionCents": []
         }
       ],
       "expectedJournalCount": 0,
+      "expectedNoticeCount": 0,
       "tsActual": {
         "kind": "entry",
         "source": "local",
         "rawText": "奶茶15和面包8元",
         "transactions": [
           {
-            "id": "tx-6b7d089b-d828-4e78-8cb3-cdfea73ebecc",
+            "id": "tx-0f70ebfa-5944-4243-8a59-a5af766711a2",
             "date": "2026-12-20",
-            "time": "22:58",
+            "time": "00:18",
             "type": "expense",
             "amountCents": 1500,
             "category": "餐饮",
@@ -1821,9 +1943,9 @@
             "source": "local"
           },
           {
-            "id": "tx-b40dad01-c4a3-4d73-bc0f-0eb353f0706b",
+            "id": "tx-327ad0eb-a2c3-4c5b-a585-6993303f5c30",
             "date": "2026-12-20",
-            "time": "22:58",
+            "time": "00:18",
             "type": "expense",
             "amountCents": 800,
             "category": "餐饮",
@@ -1849,31 +1971,38 @@
           "type": "expense",
           "amountCents": 800,
           "category": null,
-          "account": null
+          "account": null,
+          "hasCheck": false,
+          "amountOptionCents": []
         },
         {
           "type": "expense",
           "amountCents": 1500,
           "category": null,
-          "account": null
+          "account": null,
+          "hasCheck": false,
+          "amountOptionCents": []
         },
         {
           "type": "expense",
           "amountCents": 2000,
           "category": null,
-          "account": null
+          "account": null,
+          "hasCheck": false,
+          "amountOptionCents": []
         }
       ],
       "expectedJournalCount": 0,
+      "expectedNoticeCount": 0,
       "tsActual": {
         "kind": "entry",
         "source": "local",
         "rawText": "早餐8元、午餐15元、晚餐20元",
         "transactions": [
           {
-            "id": "tx-f061b282-90cd-4a15-875b-376c74b939b3",
+            "id": "tx-a920e8d1-fedf-44b8-a1eb-3961af19b0a7",
             "date": "2026-12-20",
-            "time": "22:58",
+            "time": "00:18",
             "type": "expense",
             "amountCents": 800,
             "category": "餐饮",
@@ -1884,9 +2013,9 @@
             "source": "local"
           },
           {
-            "id": "tx-f879c939-787d-4951-be8d-a79f2057f54c",
+            "id": "tx-8ce29a07-284f-45db-bde5-8fcb89654541",
             "date": "2026-12-20",
-            "time": "22:58",
+            "time": "00:18",
             "type": "expense",
             "amountCents": 1500,
             "category": "餐饮",
@@ -1897,9 +2026,9 @@
             "source": "local"
           },
           {
-            "id": "tx-4ee7ac19-ce08-4f3d-9cd0-85527fc64caf",
+            "id": "tx-bd353c52-d2d1-4b17-82c2-aaea491412b7",
             "date": "2026-12-20",
-            "time": "22:58",
+            "time": "00:18",
             "type": "expense",
             "amountCents": 2000,
             "category": "餐饮",
@@ -1925,25 +2054,30 @@
           "type": "expense",
           "amountCents": 800,
           "category": null,
-          "account": null
+          "account": null,
+          "hasCheck": false,
+          "amountOptionCents": []
         },
         {
           "type": "expense",
           "amountCents": 1500,
           "category": null,
-          "account": null
+          "account": null,
+          "hasCheck": false,
+          "amountOptionCents": []
         }
       ],
       "expectedJournalCount": 0,
+      "expectedNoticeCount": 0,
       "tsActual": {
         "kind": "entry",
         "source": "local",
         "rawText": "早餐8元 午餐15元",
         "transactions": [
           {
-            "id": "tx-b454f934-30ba-4d89-8141-7254dff8cbcc",
+            "id": "tx-d86bd9d5-5f79-4b91-8be5-5254096208fc",
             "date": "2026-12-20",
-            "time": "22:58",
+            "time": "00:18",
             "type": "expense",
             "amountCents": 800,
             "category": "餐饮",
@@ -1954,9 +2088,9 @@
             "source": "local"
           },
           {
-            "id": "tx-f61757eb-0ded-4b3c-96b4-c277da48b11e",
+            "id": "tx-41fb6144-55ab-468d-b250-2d3dd7f64188",
             "date": "2026-12-20",
-            "time": "22:58",
+            "time": "00:18",
             "type": "expense",
             "amountCents": 1500,
             "category": "餐饮",
@@ -1982,25 +2116,30 @@
           "type": "expense",
           "amountCents": 2000,
           "category": "交通出行",
-          "account": null
+          "account": null,
+          "hasCheck": false,
+          "amountOptionCents": []
         },
         {
           "type": "expense",
           "amountCents": 3500,
           "category": "餐饮",
-          "account": null
+          "account": null,
+          "hasCheck": false,
+          "amountOptionCents": []
         }
       ],
       "expectedJournalCount": 0,
+      "expectedNoticeCount": 0,
       "tsActual": {
         "kind": "entry",
         "source": "local",
         "rawText": "打车20元然后吃饭35元",
         "transactions": [
           {
-            "id": "tx-ba9c93a9-0f63-40a0-91bb-4bb6ef5f666c",
+            "id": "tx-4b3b9320-5022-4de7-ab87-e8776492a7d9",
             "date": "2026-12-20",
-            "time": "22:58",
+            "time": "00:18",
             "type": "expense",
             "amountCents": 2000,
             "category": "交通出行",
@@ -2011,9 +2150,9 @@
             "source": "local"
           },
           {
-            "id": "tx-41632fe3-5780-4915-ac0f-bef722ba6f1a",
+            "id": "tx-0a1638ca-37b9-4704-baf7-c9de18292168",
             "date": "2026-12-20",
-            "time": "22:58",
+            "time": "00:18",
             "type": "expense",
             "amountCents": 3500,
             "category": "餐饮",
@@ -2039,19 +2178,22 @@
           "type": "expense",
           "amountCents": 2600,
           "category": "餐饮",
-          "account": null
+          "account": null,
+          "hasCheck": false,
+          "amountOptionCents": []
         }
       ],
       "expectedJournalCount": 1,
+      "expectedNoticeCount": 0,
       "tsActual": {
         "kind": "entry",
         "source": "local",
         "rawText": "午餐26元，买书",
         "transactions": [
           {
-            "id": "tx-e3a160cf-d4f1-4885-b72a-811541542176",
+            "id": "tx-3cccc8ef-9c3e-4968-9bfc-61801fb9c1eb",
             "date": "2026-12-20",
-            "time": "22:58",
+            "time": "00:18",
             "type": "expense",
             "amountCents": 2600,
             "category": "餐饮",
@@ -2064,7 +2206,7 @@
         ],
         "journals": [
           {
-            "id": "journal-cd792d7f-ec24-4dad-8872-55a4fc91535b",
+            "id": "journal-51bade08-b6a7-4dc8-bc32-fd4326ba2da9",
             "date": "2026-12-20",
             "title": "买书",
             "body": "买书",
@@ -2088,25 +2230,30 @@
           "type": "expense",
           "amountCents": 2600,
           "category": null,
-          "account": null
+          "account": null,
+          "hasCheck": false,
+          "amountOptionCents": []
         },
         {
           "type": "expense",
           "amountCents": 3000,
           "category": null,
-          "account": null
+          "account": null,
+          "hasCheck": false,
+          "amountOptionCents": []
         }
       ],
       "expectedJournalCount": 0,
+      "expectedNoticeCount": 0,
       "tsActual": {
         "kind": "entry",
         "source": "local",
         "rawText": "午餐26元！晚餐30元",
         "transactions": [
           {
-            "id": "tx-6f999319-fd35-490e-9441-19cba0fb886b",
+            "id": "tx-47240b2a-e92b-4f28-abed-fa0e79a2de98",
             "date": "2026-12-20",
-            "time": "22:58",
+            "time": "00:18",
             "type": "expense",
             "amountCents": 2600,
             "category": "餐饮",
@@ -2117,9 +2264,9 @@
             "source": "local"
           },
           {
-            "id": "tx-9db8936f-8e5c-40f0-9d32-8db7782504b8",
+            "id": "tx-a97af6db-431e-447b-b478-cedb7dabbf3f",
             "date": "2026-12-20",
-            "time": "22:58",
+            "time": "00:18",
             "type": "expense",
             "amountCents": 3000,
             "category": "餐饮",
@@ -2145,19 +2292,22 @@
           "type": "expense",
           "amountCents": 2600,
           "category": "餐饮",
-          "account": null
+          "account": null,
+          "hasCheck": false,
+          "amountOptionCents": []
         }
       ],
       "expectedJournalCount": 1,
+      "expectedNoticeCount": 0,
       "tsActual": {
         "kind": "entry",
         "source": "local",
         "rawText": "午餐26元，下午去图书馆看书",
         "transactions": [
           {
-            "id": "tx-390d0e57-f887-4842-8715-d7ad7402f503",
+            "id": "tx-15a4337a-92de-47f3-ae74-0b07fb7ec96a",
             "date": "2026-12-20",
-            "time": "22:58",
+            "time": "00:18",
             "type": "expense",
             "amountCents": 2600,
             "category": "餐饮",
@@ -2170,7 +2320,7 @@
         ],
         "journals": [
           {
-            "id": "journal-1df53e90-de9c-4607-9cc3-24df2fd95989",
+            "id": "journal-e4275d6a-43d5-410a-85ab-2a738e9a3ae2",
             "date": "2026-12-20",
             "title": "下午去图书馆看书",
             "body": "下午去图书馆看书",
@@ -2194,19 +2344,22 @@
           "type": "expense",
           "amountCents": 300,
           "category": "交通出行",
-          "account": null
+          "account": null,
+          "hasCheck": false,
+          "amountOptionCents": []
         }
       ],
       "expectedJournalCount": 1,
+      "expectedNoticeCount": 0,
       "tsActual": {
         "kind": "entry",
         "source": "local",
         "rawText": "地铁3元，第一次去看海",
         "transactions": [
           {
-            "id": "tx-fa2354e4-72b5-4089-9787-b848c10f9e4c",
+            "id": "tx-db8b88ea-e4b4-4eba-979c-868840fdd6fa",
             "date": "2026-12-20",
-            "time": "22:58",
+            "time": "00:18",
             "type": "expense",
             "amountCents": 300,
             "category": "交通出行",
@@ -2219,7 +2372,7 @@
         ],
         "journals": [
           {
-            "id": "journal-402209ae-8413-4e94-831c-f813d36deac2",
+            "id": "journal-e496ec85-d047-44e1-8595-9e207f87715f",
             "date": "2026-12-20",
             "title": "第一次去看海",
             "body": "第一次去看海",
@@ -2245,19 +2398,22 @@
           "type": "expense",
           "amountCents": 3000,
           "category": "餐饮",
-          "account": null
+          "account": null,
+          "hasCheck": false,
+          "amountOptionCents": []
         }
       ],
       "expectedJournalCount": 1,
+      "expectedNoticeCount": 0,
       "tsActual": {
         "kind": "entry",
         "source": "local",
         "rawText": "今天考完试很开心，晚饭30元",
         "transactions": [
           {
-            "id": "tx-c6642d0d-aa5b-4ad0-8df6-d225cafb0265",
+            "id": "tx-f0513897-1e88-44ae-a108-310f8d17a848",
             "date": "2026-12-20",
-            "time": "22:58",
+            "time": "00:18",
             "type": "expense",
             "amountCents": 3000,
             "category": "餐饮",
@@ -2270,7 +2426,7 @@
         ],
         "journals": [
           {
-            "id": "journal-005f509a-698d-4fb2-8175-5c2c28504441",
+            "id": "journal-e84fbee1-b24f-4088-a49c-06f79cc254ab",
             "date": "2026-12-20",
             "title": "考完试很开心",
             "body": "考完试很开心",
@@ -2297,19 +2453,22 @@
           "type": "expense",
           "amountCents": 2600,
           "category": "餐饮",
-          "account": "微信"
+          "account": "微信",
+          "hasCheck": false,
+          "amountOptionCents": []
         }
       ],
       "expectedJournalCount": 0,
+      "expectedNoticeCount": 0,
       "tsActual": {
         "kind": "entry",
         "source": "local",
         "rawText": "午餐 26 元，用微信付的",
         "transactions": [
           {
-            "id": "tx-c11650b5-6ac8-4657-aba2-2e887714d199",
+            "id": "tx-c516e6fe-f426-46af-855c-c003d024276b",
             "date": "2026-12-20",
-            "time": "22:58",
+            "time": "00:18",
             "type": "expense",
             "amountCents": 2600,
             "category": "餐饮",
@@ -2335,19 +2494,22 @@
           "type": "expense",
           "amountCents": 6800,
           "category": "社交聚餐",
-          "account": null
+          "account": null,
+          "hasCheck": false,
+          "amountOptionCents": []
         }
       ],
       "expectedJournalCount": 1,
+      "expectedNoticeCount": 0,
       "tsActual": {
         "kind": "entry",
         "source": "local",
         "rawText": "晚上和朋友吃砂锅68元，聊到很开心",
         "transactions": [
           {
-            "id": "tx-fbe22050-048e-45ad-a761-c33f4275f400",
+            "id": "tx-46a8ddac-d1f4-4797-ac2f-82db54be25cf",
             "date": "2026-12-20",
-            "time": "22:58",
+            "time": "00:18",
             "type": "expense",
             "amountCents": 6800,
             "category": "社交聚餐",
@@ -2363,7 +2525,7 @@
         ],
         "journals": [
           {
-            "id": "journal-17f2c48b-1d79-4410-9fea-e334bb676ea0",
+            "id": "journal-6db25a63-1509-44ed-aea5-94f4cfb37a09",
             "date": "2026-12-20",
             "title": "聊到很开心",
             "body": "聊到很开心",
@@ -2392,19 +2554,22 @@
           "type": "income",
           "amountCents": 20000,
           "category": null,
-          "account": null
+          "account": null,
+          "hasCheck": false,
+          "amountOptionCents": []
         }
       ],
       "expectedJournalCount": 0,
+      "expectedNoticeCount": 0,
       "tsActual": {
         "kind": "entry",
         "source": "local",
         "rawText": "下午家教赚了200",
         "transactions": [
           {
-            "id": "tx-e2e2a5b6-bd3c-41f1-9a33-0ec6208f5640",
+            "id": "tx-fd08724f-f5ba-4105-a9ce-b15ee99257f7",
             "date": "2026-12-20",
-            "time": "22:58",
+            "time": "00:18",
             "type": "income",
             "amountCents": 20000,
             "category": "工资",
@@ -2430,19 +2595,22 @@
           "type": "income",
           "amountCents": 20000,
           "category": null,
-          "account": null
+          "account": null,
+          "hasCheck": false,
+          "amountOptionCents": []
         }
       ],
       "expectedJournalCount": 0,
+      "expectedNoticeCount": 0,
       "tsActual": {
         "kind": "entry",
         "source": "local",
         "rawText": "家教到账200元",
         "transactions": [
           {
-            "id": "tx-61c20700-d70f-4c34-bc38-9b34b32bc31a",
+            "id": "tx-685b722d-1d09-496c-8e35-7ec5f421b00b",
             "date": "2026-12-20",
-            "time": "22:58",
+            "time": "00:18",
             "type": "income",
             "amountCents": 20000,
             "category": "工资",
@@ -2468,19 +2636,22 @@
           "type": "income",
           "amountCents": 50000,
           "category": "生活费",
-          "account": null
+          "account": null,
+          "hasCheck": false,
+          "amountOptionCents": []
         }
       ],
       "expectedJournalCount": 0,
+      "expectedNoticeCount": 0,
       "tsActual": {
         "kind": "entry",
         "source": "local",
         "rawText": "妈妈给了我500块生活费",
         "transactions": [
           {
-            "id": "tx-cbd28e7f-b8ec-4f7b-bfdd-f15d51f352c2",
+            "id": "tx-6d065b3e-f419-46b7-8c95-71509601fa0d",
             "date": "2026-12-20",
-            "time": "22:58",
+            "time": "00:18",
             "type": "income",
             "amountCents": 50000,
             "category": "生活费",
@@ -2506,19 +2677,22 @@
           "type": "income",
           "amountCents": 180000,
           "category": "生活费",
-          "account": null
+          "account": null,
+          "hasCheck": false,
+          "amountOptionCents": []
         }
       ],
       "expectedJournalCount": 0,
+      "expectedNoticeCount": 0,
       "tsActual": {
         "kind": "entry",
         "source": "local",
         "rawText": "生活费1800",
         "transactions": [
           {
-            "id": "tx-f45dd49b-6b3b-42c6-8368-fd313ab8e710",
+            "id": "tx-fab23755-a85c-43a7-98cb-f7781d546dcd",
             "date": "2026-12-20",
-            "time": "22:58",
+            "time": "00:18",
             "type": "income",
             "amountCents": 180000,
             "category": "生活费",
@@ -2544,19 +2718,22 @@
           "type": "income",
           "amountCents": 3000,
           "category": null,
-          "account": null
+          "account": null,
+          "hasCheck": false,
+          "amountOptionCents": []
         }
       ],
       "expectedJournalCount": 0,
+      "expectedNoticeCount": 0,
       "tsActual": {
         "kind": "entry",
         "source": "local",
         "rawText": "二手书卖了30元",
         "transactions": [
           {
-            "id": "tx-a6a81a28-e997-49e9-9880-081fc0b9de2c",
+            "id": "tx-d290e758-938a-471e-a2e8-eceda42b9411",
             "date": "2026-12-20",
-            "time": "22:58",
+            "time": "00:18",
             "type": "income",
             "amountCents": 3000,
             "category": "其他收入",
@@ -2582,19 +2759,22 @@
           "type": "income",
           "amountCents": 30000,
           "category": null,
-          "account": null
+          "account": null,
+          "hasCheck": false,
+          "amountOptionCents": []
         }
       ],
       "expectedJournalCount": 0,
+      "expectedNoticeCount": 0,
       "tsActual": {
         "kind": "entry",
         "source": "local",
         "rawText": "稿费300元",
         "transactions": [
           {
-            "id": "tx-0d303e27-c762-4511-9b01-20332cd86306",
+            "id": "tx-484360d6-2d68-495a-b3a2-e536df9e0d3c",
             "date": "2026-12-20",
-            "time": "22:58",
+            "time": "00:18",
             "type": "income",
             "amountCents": 30000,
             "category": "其他收入",
@@ -2620,19 +2800,22 @@
           "type": "income",
           "amountCents": 50000,
           "category": null,
-          "account": null
+          "account": null,
+          "hasCheck": false,
+          "amountOptionCents": []
         }
       ],
       "expectedJournalCount": 0,
+      "expectedNoticeCount": 0,
       "tsActual": {
         "kind": "entry",
         "source": "local",
         "rawText": "比赛奖金500元",
         "transactions": [
           {
-            "id": "tx-21e86c7e-7546-4fb1-9ab9-0bb412ef748f",
+            "id": "tx-e3ce8ac3-23e0-4e63-ba1d-aa776d9fa43d",
             "date": "2026-12-20",
-            "time": "22:58",
+            "time": "00:18",
             "type": "income",
             "amountCents": 50000,
             "category": "其他收入",
@@ -2658,19 +2841,22 @@
           "type": "expense",
           "amountCents": 2000,
           "category": null,
-          "account": null
+          "account": null,
+          "hasCheck": false,
+          "amountOptionCents": []
         }
       ],
       "expectedJournalCount": 0,
+      "expectedNoticeCount": 0,
       "tsActual": {
         "kind": "entry",
         "source": "local",
         "rawText": "给同学发红包20元",
         "transactions": [
           {
-            "id": "tx-ddd7580a-b4a9-435b-9c5c-8693befa3a97",
+            "id": "tx-e81d7a2b-8dcf-43a6-abab-37e148b524ab",
             "date": "2026-12-20",
-            "time": "22:58",
+            "time": "00:18",
             "type": "expense",
             "amountCents": 2000,
             "category": "社交聚餐",
@@ -2698,19 +2884,22 @@
           "type": "income",
           "amountCents": 880,
           "category": null,
-          "account": null
+          "account": null,
+          "hasCheck": false,
+          "amountOptionCents": []
         }
       ],
       "expectedJournalCount": 0,
+      "expectedNoticeCount": 0,
       "tsActual": {
         "kind": "entry",
         "source": "local",
         "rawText": "抢到红包8.8元",
         "transactions": [
           {
-            "id": "tx-875c10ff-ec36-4187-9941-07e11240c24d",
+            "id": "tx-62e6950a-e513-4d7a-accb-9a269050cd1d",
             "date": "2026-12-20",
-            "time": "22:58",
+            "time": "00:18",
             "type": "income",
             "amountCents": 880,
             "category": "红包",
@@ -2736,19 +2925,22 @@
           "type": "income",
           "amountCents": 5900,
           "category": null,
-          "account": null
+          "account": null,
+          "hasCheck": false,
+          "amountOptionCents": []
         }
       ],
       "expectedJournalCount": 0,
+      "expectedNoticeCount": 0,
       "tsActual": {
         "kind": "entry",
         "source": "local",
         "rawText": "淘宝退款59元",
         "transactions": [
           {
-            "id": "tx-2f9bfbf7-ac94-4797-af18-93ac917633f4",
+            "id": "tx-03b8df34-5ca9-47db-80a8-636e3c802259",
             "date": "2026-12-20",
-            "time": "22:58",
+            "time": "00:18",
             "type": "income",
             "amountCents": 5900,
             "category": "退款",
@@ -2774,19 +2966,22 @@
           "type": "income",
           "amountCents": 12900,
           "category": null,
-          "account": null
+          "account": null,
+          "hasCheck": false,
+          "amountOptionCents": []
         }
       ],
       "expectedJournalCount": 0,
+      "expectedNoticeCount": 0,
       "tsActual": {
         "kind": "entry",
         "source": "local",
         "rawText": "衣服退了，到账129元",
         "transactions": [
           {
-            "id": "tx-f8eb5aaf-8567-470e-a615-572039d6be08",
+            "id": "tx-68b2d01d-79ed-4987-93d9-69f0ad2600eb",
             "date": "2026-12-20",
-            "time": "22:58",
+            "time": "00:18",
             "type": "income",
             "amountCents": 12900,
             "category": "退款",
@@ -2812,19 +3007,22 @@
           "type": "expense",
           "amountCents": 1000,
           "category": null,
-          "account": null
+          "account": null,
+          "hasCheck": false,
+          "amountOptionCents": []
         }
       ],
       "expectedJournalCount": 0,
+      "expectedNoticeCount": 0,
       "tsActual": {
         "kind": "entry",
         "source": "local",
         "rawText": "工资卡年费10元",
         "transactions": [
           {
-            "id": "tx-8e392e89-b12d-4f5d-9ecc-f7f6a318cc59",
+            "id": "tx-bb678166-62a9-4f31-8e19-b0f1a52c6e4c",
             "date": "2026-12-20",
-            "time": "22:58",
+            "time": "00:18",
             "type": "expense",
             "amountCents": 1000,
             "category": "其他",
@@ -2850,19 +3048,22 @@
           "type": "expense",
           "amountCents": 20000,
           "category": null,
-          "account": null
+          "account": null,
+          "hasCheck": false,
+          "amountOptionCents": []
         }
       ],
       "expectedJournalCount": 0,
+      "expectedNoticeCount": 0,
       "tsActual": {
         "kind": "entry",
         "source": "local",
         "rawText": "请家教花了200元",
         "transactions": [
           {
-            "id": "tx-ea05eea5-6465-488e-8834-0dcfe32b3d81",
+            "id": "tx-0019ebd8-9f32-48de-893d-f55c3c4d8552",
             "date": "2026-12-20",
-            "time": "22:58",
+            "time": "00:18",
             "type": "expense",
             "amountCents": 20000,
             "category": "其他",
@@ -2888,19 +3089,22 @@
           "type": "income",
           "amountCents": 60000,
           "category": null,
-          "account": null
+          "account": null,
+          "hasCheck": false,
+          "amountOptionCents": []
         }
       ],
       "expectedJournalCount": 0,
+      "expectedNoticeCount": 0,
       "tsActual": {
         "kind": "entry",
         "source": "local",
         "rawText": "兼职发了600",
         "transactions": [
           {
-            "id": "tx-8dd1bc5d-13e0-4620-9707-490e2f63c266",
+            "id": "tx-90770491-4077-42d6-8644-52134400f1e7",
             "date": "2026-12-20",
-            "time": "22:58",
+            "time": "00:18",
             "type": "income",
             "amountCents": 60000,
             "category": "工资",
@@ -2926,19 +3130,22 @@
           "type": "expense",
           "amountCents": 1500,
           "category": "餐饮",
-          "account": null
+          "account": null,
+          "hasCheck": false,
+          "amountOptionCents": []
         }
       ],
       "expectedJournalCount": 0,
+      "expectedNoticeCount": 0,
       "tsActual": {
         "kind": "entry",
         "source": "local",
         "rawText": "奶茶15元",
         "transactions": [
           {
-            "id": "tx-67dc0bb7-c1dd-46ce-93f5-3cfcd6adf795",
+            "id": "tx-1c058a3d-f8f4-445e-8d24-01061f7404c3",
             "date": "2026-12-20",
-            "time": "22:58",
+            "time": "00:18",
             "type": "expense",
             "amountCents": 1500,
             "category": "餐饮",
@@ -2964,19 +3171,22 @@
           "type": "expense",
           "amountCents": 55300,
           "category": "交通出行",
-          "account": null
+          "account": null,
+          "hasCheck": false,
+          "amountOptionCents": []
         }
       ],
       "expectedJournalCount": 0,
+      "expectedNoticeCount": 0,
       "tsActual": {
         "kind": "entry",
         "source": "local",
         "rawText": "高铁票553元",
         "transactions": [
           {
-            "id": "tx-1b1def7e-8121-4e16-81dc-b167ea5373aa",
+            "id": "tx-38f423ef-29ee-469f-b633-b26486decb55",
             "date": "2026-12-20",
-            "time": "22:58",
+            "time": "00:18",
             "type": "expense",
             "amountCents": 55300,
             "category": "交通出行",
@@ -3002,19 +3212,22 @@
           "type": "expense",
           "amountCents": 1500,
           "category": "交通出行",
-          "account": null
+          "account": null,
+          "hasCheck": false,
+          "amountOptionCents": []
         }
       ],
       "expectedJournalCount": 0,
+      "expectedNoticeCount": 0,
       "tsActual": {
         "kind": "entry",
         "source": "local",
         "rawText": "单车月卡15元",
         "transactions": [
           {
-            "id": "tx-7764dfb0-cb14-42c7-8fff-d4cb71a0acaa",
+            "id": "tx-13b675df-3e8b-4cd8-91e3-d237b46e6489",
             "date": "2026-12-20",
-            "time": "22:58",
+            "time": "00:18",
             "type": "expense",
             "amountCents": 1500,
             "category": "交通出行",
@@ -3040,19 +3253,22 @@
           "type": "expense",
           "amountCents": 4500,
           "category": "娱乐",
-          "account": null
+          "account": null,
+          "hasCheck": false,
+          "amountOptionCents": []
         }
       ],
       "expectedJournalCount": 0,
+      "expectedNoticeCount": 0,
       "tsActual": {
         "kind": "entry",
         "source": "local",
         "rawText": "看电影45元",
         "transactions": [
           {
-            "id": "tx-0a3fc6fd-0c1b-46da-a977-a7ab28a999b2",
+            "id": "tx-1936b758-bffc-4c9f-a485-b8deb231cc01",
             "date": "2026-12-20",
-            "time": "22:58",
+            "time": "00:18",
             "type": "expense",
             "amountCents": 4500,
             "category": "娱乐",
@@ -3078,19 +3294,22 @@
           "type": "expense",
           "amountCents": 5000,
           "category": "居住",
-          "account": null
+          "account": null,
+          "hasCheck": false,
+          "amountOptionCents": []
         }
       ],
       "expectedJournalCount": 0,
+      "expectedNoticeCount": 0,
       "tsActual": {
         "kind": "entry",
         "source": "local",
         "rawText": "话费50元",
         "transactions": [
           {
-            "id": "tx-a88f6a80-426d-44a4-8f14-dd67244ba0dd",
+            "id": "tx-c5f7adf9-e1ad-4391-8cf9-9118390fd1a2",
             "date": "2026-12-20",
-            "time": "22:58",
+            "time": "00:18",
             "type": "expense",
             "amountCents": 5000,
             "category": "居住",
@@ -3116,19 +3335,22 @@
           "type": "expense",
           "amountCents": 3000,
           "category": "居住",
-          "account": null
+          "account": null,
+          "hasCheck": false,
+          "amountOptionCents": []
         }
       ],
       "expectedJournalCount": 0,
+      "expectedNoticeCount": 0,
       "tsActual": {
         "kind": "entry",
         "source": "local",
         "rawText": "校园网30元",
         "transactions": [
           {
-            "id": "tx-7786620f-1e06-4f7b-b9ee-5e7cbd4aeec1",
+            "id": "tx-a9e99eef-c2d3-41aa-ac8e-9558e24d1980",
             "date": "2026-12-20",
-            "time": "22:58",
+            "time": "00:18",
             "type": "expense",
             "amountCents": 3000,
             "category": "居住",
@@ -3154,19 +3376,22 @@
           "type": "expense",
           "amountCents": 2500,
           "category": "日用数码",
-          "account": null
+          "account": null,
+          "hasCheck": false,
+          "amountOptionCents": []
         }
       ],
       "expectedJournalCount": 0,
+      "expectedNoticeCount": 0,
       "tsActual": {
         "kind": "entry",
         "source": "local",
         "rawText": "超市买洗衣液25元",
         "transactions": [
           {
-            "id": "tx-2a091a56-2647-4a3d-aa4f-61251a69d5aa",
+            "id": "tx-75e0358b-2250-4bef-8fd3-6440cb7a9e39",
             "date": "2026-12-20",
-            "time": "22:58",
+            "time": "00:18",
             "type": "expense",
             "amountCents": 2500,
             "category": "日用数码",
@@ -3192,19 +3417,22 @@
           "type": "expense",
           "amountCents": 1800,
           "category": "餐饮",
-          "account": null
+          "account": null,
+          "hasCheck": false,
+          "amountOptionCents": []
         }
       ],
       "expectedJournalCount": 0,
+      "expectedNoticeCount": 0,
       "tsActual": {
         "kind": "entry",
         "source": "local",
         "rawText": "面条18元",
         "transactions": [
           {
-            "id": "tx-c549deba-7de7-4ad6-b995-2be99dd6ccdf",
+            "id": "tx-c570b6b6-a00e-4d84-b63b-8c10fd84193b",
             "date": "2026-12-20",
-            "time": "22:58",
+            "time": "00:18",
             "type": "expense",
             "amountCents": 1800,
             "category": "餐饮",
@@ -3230,19 +3458,22 @@
           "type": "expense",
           "amountCents": 1200,
           "category": "餐饮",
-          "account": null
+          "account": null,
+          "hasCheck": false,
+          "amountOptionCents": []
         }
       ],
       "expectedJournalCount": 0,
+      "expectedNoticeCount": 0,
       "tsActual": {
         "kind": "entry",
         "source": "local",
         "rawText": "零食12元",
         "transactions": [
           {
-            "id": "tx-d9e038ed-3a56-45a7-95ab-ca73f33cd43a",
+            "id": "tx-a413cf84-807e-4797-8ffa-cbc59523059f",
             "date": "2026-12-20",
-            "time": "22:58",
+            "time": "00:18",
             "type": "expense",
             "amountCents": 1200,
             "category": "餐饮",
@@ -3268,19 +3499,22 @@
           "type": "expense",
           "amountCents": 3000,
           "category": "交通出行",
-          "account": null
+          "account": null,
+          "hasCheck": false,
+          "amountOptionCents": []
         }
       ],
       "expectedJournalCount": 0,
+      "expectedNoticeCount": 0,
       "tsActual": {
         "kind": "entry",
         "source": "local",
         "rawText": "和朋友打车30元",
         "transactions": [
           {
-            "id": "tx-cfb2a389-143f-4d3f-bf6e-737b138fc400",
+            "id": "tx-29b11211-dd8d-4289-8d31-82010c8f59cc",
             "date": "2026-12-20",
-            "time": "22:58",
+            "time": "00:18",
             "type": "expense",
             "amountCents": 3000,
             "category": "交通出行",
@@ -3308,19 +3542,22 @@
           "type": "expense",
           "amountCents": 1800,
           "category": "交通出行",
-          "account": null
+          "account": null,
+          "hasCheck": false,
+          "amountOptionCents": []
         }
       ],
       "expectedJournalCount": 0,
+      "expectedNoticeCount": 0,
       "tsActual": {
         "kind": "entry",
         "source": "local",
         "rawText": "早上打车18元",
         "transactions": [
           {
-            "id": "tx-393923ca-5969-4f54-aab8-13e12454551b",
+            "id": "tx-c5673cc0-8ba0-4541-83e1-6ec9331ef1b8",
             "date": "2026-12-20",
-            "time": "22:58",
+            "time": "00:18",
             "type": "expense",
             "amountCents": 1800,
             "category": "交通出行",
@@ -3346,19 +3583,22 @@
           "type": "expense",
           "amountCents": 1200,
           "category": "学习成长",
-          "account": null
+          "account": null,
+          "hasCheck": false,
+          "amountOptionCents": []
         }
       ],
       "expectedJournalCount": 0,
+      "expectedNoticeCount": 0,
       "tsActual": {
         "kind": "entry",
         "source": "local",
         "rawText": "文具12元",
         "transactions": [
           {
-            "id": "tx-7c139300-2fbe-499b-9961-8555a2fc4634",
+            "id": "tx-4526a8d9-9433-4956-b9a5-97573f75ff65",
             "date": "2026-12-20",
-            "time": "22:58",
+            "time": "00:18",
             "type": "expense",
             "amountCents": 1200,
             "category": "学习成长",
@@ -3384,19 +3624,22 @@
           "type": "expense",
           "amountCents": 3600,
           "category": "其他",
-          "account": null
+          "account": null,
+          "hasCheck": false,
+          "amountOptionCents": []
         }
       ],
       "expectedJournalCount": 0,
+      "expectedNoticeCount": 0,
       "tsActual": {
         "kind": "entry",
         "source": "local",
         "rawText": "买药36元",
         "transactions": [
           {
-            "id": "tx-22d4c3c9-2b46-4b01-be97-13d011c3a69b",
+            "id": "tx-aea75ceb-60bb-4e24-9ec1-84ba2c9d1d61",
             "date": "2026-12-20",
-            "time": "22:58",
+            "time": "00:18",
             "type": "expense",
             "amountCents": 3600,
             "category": "其他",
@@ -3422,19 +3665,22 @@
           "type": "expense",
           "amountCents": 12000,
           "category": "社交聚餐",
-          "account": null
+          "account": null,
+          "hasCheck": false,
+          "amountOptionCents": []
         }
       ],
       "expectedJournalCount": 0,
+      "expectedNoticeCount": 0,
       "tsActual": {
         "kind": "entry",
         "source": "local",
         "rawText": "请同学吃饭120元",
         "transactions": [
           {
-            "id": "tx-ecccc0b3-a6a3-482a-91d9-977fd91a2491",
+            "id": "tx-a57803c2-368e-4589-b7fe-d26c56d0f285",
             "date": "2026-12-20",
-            "time": "22:58",
+            "time": "00:18",
             "type": "expense",
             "amountCents": 12000,
             "category": "社交聚餐",
@@ -3462,19 +3708,22 @@
           "type": "expense",
           "amountCents": 8800,
           "category": "社交聚餐",
-          "account": null
+          "account": null,
+          "hasCheck": false,
+          "amountOptionCents": []
         }
       ],
       "expectedJournalCount": 0,
+      "expectedNoticeCount": 0,
       "tsActual": {
         "kind": "entry",
         "source": "local",
         "rawText": "给室友买生日礼物88元",
         "transactions": [
           {
-            "id": "tx-1b3db1f8-6d94-4324-9d5d-110cc0223a3a",
+            "id": "tx-b43c15df-77c6-45e5-825b-ce089c000126",
             "date": "2026-12-20",
-            "time": "22:58",
+            "time": "00:18",
             "type": "expense",
             "amountCents": 8800,
             "category": "社交聚餐",
@@ -3500,19 +3749,22 @@
           "type": "expense",
           "amountCents": 3000,
           "category": null,
-          "account": null
+          "account": null,
+          "hasCheck": false,
+          "amountOptionCents": []
         }
       ],
       "expectedJournalCount": 0,
+      "expectedNoticeCount": 0,
       "tsActual": {
         "kind": "entry",
         "source": "local",
         "rawText": "理发30元",
         "transactions": [
           {
-            "id": "tx-a1b2ec52-213c-4d44-99c8-af85558d8c2f",
+            "id": "tx-b3177036-04db-4ee5-811b-967254d3278b",
             "date": "2026-12-20",
-            "time": "22:58",
+            "time": "00:18",
             "type": "expense",
             "amountCents": 3000,
             "category": "其他",
@@ -3538,19 +3790,22 @@
           "type": "expense",
           "amountCents": 1800,
           "category": "餐饮",
-          "account": "支付宝"
+          "account": "支付宝",
+          "hasCheck": false,
+          "amountOptionCents": []
         }
       ],
       "expectedJournalCount": 0,
+      "expectedNoticeCount": 0,
       "tsActual": {
         "kind": "entry",
         "source": "local",
         "rawText": "用支付宝买咖啡18元",
         "transactions": [
           {
-            "id": "tx-a74febd6-b9a0-4d11-afd8-995b58dace34",
+            "id": "tx-85b4797e-99a5-4ab0-8545-a4d9187df4ee",
             "date": "2026-12-20",
-            "time": "22:58",
+            "time": "00:18",
             "type": "expense",
             "amountCents": 1800,
             "category": "餐饮",
@@ -3576,19 +3831,22 @@
           "type": "expense",
           "amountCents": 19900,
           "category": "日用数码",
-          "account": "支付宝"
+          "account": "支付宝",
+          "hasCheck": false,
+          "amountOptionCents": []
         }
       ],
       "expectedJournalCount": 0,
+      "expectedNoticeCount": 0,
       "tsActual": {
         "kind": "entry",
         "source": "local",
         "rawText": "花呗买耳机199元",
         "transactions": [
           {
-            "id": "tx-fb28336c-5f0a-4627-9677-c55aa4a50485",
+            "id": "tx-f0429961-3e99-4582-9d73-c42e2654b9ef",
             "date": "2026-12-20",
-            "time": "22:58",
+            "time": "00:18",
             "type": "expense",
             "amountCents": 19900,
             "category": "日用数码",
@@ -3614,19 +3872,22 @@
           "type": "expense",
           "amountCents": 20000,
           "category": null,
-          "account": "银行卡"
+          "account": "银行卡",
+          "hasCheck": false,
+          "amountOptionCents": []
         }
       ],
       "expectedJournalCount": 0,
+      "expectedNoticeCount": 0,
       "tsActual": {
         "kind": "entry",
         "source": "local",
         "rawText": "刷卡买衣服200元",
         "transactions": [
           {
-            "id": "tx-fc375e15-9341-4eef-a1e4-0db66bcdda83",
+            "id": "tx-a68372ca-f91a-4396-bacb-12e1e41eb790",
             "date": "2026-12-20",
-            "time": "22:58",
+            "time": "00:18",
             "type": "expense",
             "amountCents": 20000,
             "category": "日用数码",
@@ -3652,19 +3913,22 @@
           "type": "expense",
           "amountCents": 2000,
           "category": "餐饮",
-          "account": "微信"
+          "account": "微信",
+          "hasCheck": false,
+          "amountOptionCents": []
         }
       ],
       "expectedJournalCount": 0,
+      "expectedNoticeCount": 0,
       "tsActual": {
         "kind": "entry",
         "source": "local",
         "rawText": "微信午饭20元",
         "transactions": [
           {
-            "id": "tx-8eb051c1-63bf-4ecc-99da-b86e5a06d0f1",
+            "id": "tx-2b4708d5-a0b6-4463-b129-7c6d15a8e0a2",
             "date": "2026-12-20",
-            "time": "22:58",
+            "time": "00:18",
             "type": "expense",
             "amountCents": 2000,
             "category": "餐饮",
@@ -3690,19 +3954,22 @@
           "type": "expense",
           "amountCents": 2000,
           "category": "餐饮",
-          "account": "现金"
+          "account": "现金",
+          "hasCheck": false,
+          "amountOptionCents": []
         }
       ],
       "expectedJournalCount": 0,
+      "expectedNoticeCount": 0,
       "tsActual": {
         "kind": "entry",
         "source": "local",
         "rawText": "午饭付现金20元",
         "transactions": [
           {
-            "id": "tx-9464b605-e5e9-46d7-9fe9-09caa311a25c",
+            "id": "tx-546d3615-8822-48f3-9a2d-6f17c1e0cda2",
             "date": "2026-12-20",
-            "time": "22:58",
+            "time": "00:18",
             "type": "expense",
             "amountCents": 2000,
             "category": "餐饮",
@@ -3728,25 +3995,30 @@
           "type": "expense",
           "amountCents": 800,
           "category": "餐饮",
-          "account": "支付宝"
+          "account": "支付宝",
+          "hasCheck": false,
+          "amountOptionCents": []
         },
         {
           "type": "expense",
           "amountCents": 1500,
           "category": "餐饮",
-          "account": "支付宝"
+          "account": "支付宝",
+          "hasCheck": false,
+          "amountOptionCents": []
         }
       ],
       "expectedJournalCount": 0,
+      "expectedNoticeCount": 0,
       "tsActual": {
         "kind": "entry",
         "source": "local",
         "rawText": "早餐8元，午餐15元，都用支付宝付",
         "transactions": [
           {
-            "id": "tx-215fcbef-5f28-4631-8d0a-e9dad3abc20d",
+            "id": "tx-44b318fd-97d8-47ed-a7ee-2ea354c91ec3",
             "date": "2026-12-20",
-            "time": "22:58",
+            "time": "00:18",
             "type": "expense",
             "amountCents": 800,
             "category": "餐饮",
@@ -3757,9 +4029,9 @@
             "source": "local"
           },
           {
-            "id": "tx-156fd1c3-8884-4df8-a13d-d2129e7aebd1",
+            "id": "tx-7508c349-7e69-47d4-bd97-22006716cbfb",
             "date": "2026-12-20",
-            "time": "22:58",
+            "time": "00:18",
             "type": "expense",
             "amountCents": 1500,
             "category": "餐饮",
@@ -3785,19 +4057,22 @@
           "type": "transfer",
           "amountCents": 30000,
           "category": null,
-          "account": "银行卡"
+          "account": "银行卡",
+          "hasCheck": false,
+          "amountOptionCents": []
         }
       ],
       "expectedJournalCount": 0,
+      "expectedNoticeCount": 0,
       "tsActual": {
         "kind": "entry",
         "source": "local",
         "rawText": "银行卡转到支付宝300元",
         "transactions": [
           {
-            "id": "tx-9c4e6108-d352-4690-ab5b-9039c64a6239",
+            "id": "tx-6491feb5-348d-4425-8f5e-38ab501321bf",
             "date": "2026-12-20",
-            "time": "22:58",
+            "time": "00:18",
             "type": "transfer",
             "amountCents": 30000,
             "category": "内部转账",
@@ -3826,19 +4101,22 @@
           "type": "transfer",
           "amountCents": 50000,
           "category": null,
-          "account": "支付宝"
+          "account": "支付宝",
+          "hasCheck": false,
+          "amountOptionCents": []
         }
       ],
       "expectedJournalCount": 0,
+      "expectedNoticeCount": 0,
       "tsActual": {
         "kind": "entry",
         "source": "local",
         "rawText": "从支付宝提现500到银行卡",
         "transactions": [
           {
-            "id": "tx-6ab2f60d-df17-44b2-ae1c-4bdf657d87ee",
+            "id": "tx-83f68f8e-0aa6-421b-8bfa-e36fa7b1f6ce",
             "date": "2026-12-20",
-            "time": "22:58",
+            "time": "00:18",
             "type": "transfer",
             "amountCents": 50000,
             "category": "内部转账",
@@ -3867,19 +4145,22 @@
           "type": "expense",
           "amountCents": 10000,
           "category": "餐饮",
-          "account": null
+          "account": null,
+          "hasCheck": false,
+          "amountOptionCents": []
         }
       ],
       "expectedJournalCount": 0,
+      "expectedNoticeCount": 0,
       "tsActual": {
         "kind": "entry",
         "source": "local",
         "rawText": "饭卡充值100元",
         "transactions": [
           {
-            "id": "tx-bf259165-80b9-4e20-b082-dde291765c82",
+            "id": "tx-cf058595-9fcb-4f1d-a62f-cc5e0952ee51",
             "date": "2026-12-20",
-            "time": "22:58",
+            "time": "00:18",
             "type": "expense",
             "amountCents": 10000,
             "category": "餐饮",
@@ -3905,19 +4186,22 @@
           "type": "expense",
           "amountCents": 5000,
           "category": "居住",
-          "account": null
+          "account": null,
+          "hasCheck": false,
+          "amountOptionCents": []
         }
       ],
       "expectedJournalCount": 0,
+      "expectedNoticeCount": 0,
       "tsActual": {
         "kind": "entry",
         "source": "local",
         "rawText": "话费充值50元",
         "transactions": [
           {
-            "id": "tx-eff89f60-b981-4979-a0b1-0d7527a49643",
+            "id": "tx-46dcb616-3a8f-47cf-92b1-5076557681c0",
             "date": "2026-12-20",
-            "time": "22:58",
+            "time": "00:18",
             "type": "expense",
             "amountCents": 5000,
             "category": "居住",
@@ -3943,19 +4227,22 @@
           "type": "expense",
           "amountCents": 3000,
           "category": "娱乐",
-          "account": null
+          "account": null,
+          "hasCheck": false,
+          "amountOptionCents": []
         }
       ],
       "expectedJournalCount": 0,
+      "expectedNoticeCount": 0,
       "tsActual": {
         "kind": "entry",
         "source": "local",
         "rawText": "游戏充值30元",
         "transactions": [
           {
-            "id": "tx-a16231f6-1c04-481c-92fd-768ea14c9aa2",
+            "id": "tx-7c823a05-40f9-4ef9-80c7-3fc705c195a4",
             "date": "2026-12-20",
-            "time": "22:58",
+            "time": "00:18",
             "type": "expense",
             "amountCents": 3000,
             "category": "娱乐",
@@ -3981,19 +4268,22 @@
           "type": "expense",
           "amountCents": 5000,
           "category": null,
-          "account": null
+          "account": null,
+          "hasCheck": false,
+          "amountOptionCents": []
         }
       ],
       "expectedJournalCount": 0,
+      "expectedNoticeCount": 0,
       "tsActual": {
         "kind": "entry",
         "source": "local",
         "rawText": "转给室友50元饭钱",
         "transactions": [
           {
-            "id": "tx-dcc7c538-5105-4521-9d42-c4b995f3b894",
+            "id": "tx-83ceac2a-6469-4ba3-967d-7baff665951b",
             "date": "2026-12-20",
-            "time": "22:58",
+            "time": "00:18",
             "type": "expense",
             "amountCents": 5000,
             "category": "社交聚餐",
@@ -4019,19 +4309,22 @@
           "type": "income",
           "amountCents": 100000,
           "category": null,
-          "account": null
+          "account": null,
+          "hasCheck": false,
+          "amountOptionCents": []
         }
       ],
       "expectedJournalCount": 0,
+      "expectedNoticeCount": 0,
       "tsActual": {
         "kind": "entry",
         "source": "local",
         "rawText": "妈妈转账给我1000元",
         "transactions": [
           {
-            "id": "tx-aa832e37-2a76-4131-915d-42f50d217fb7",
+            "id": "tx-c6b5ba44-0201-4d89-9300-02705f3b6012",
             "date": "2026-12-20",
-            "time": "22:58",
+            "time": "00:18",
             "type": "income",
             "amountCents": 100000,
             "category": "其他收入",
@@ -4057,19 +4350,22 @@
           "type": "income",
           "amountCents": 120,
           "category": null,
-          "account": null
+          "account": null,
+          "hasCheck": false,
+          "amountOptionCents": []
         }
       ],
       "expectedJournalCount": 0,
+      "expectedNoticeCount": 0,
       "tsActual": {
         "kind": "entry",
         "source": "local",
         "rawText": "余额宝收益1.2元",
         "transactions": [
           {
-            "id": "tx-17084770-c600-4086-9e73-a178bc83b740",
+            "id": "tx-0ca8a31f-3825-46f4-8f5e-e3f81b959f52",
             "date": "2026-12-20",
-            "time": "22:58",
+            "time": "00:18",
             "type": "income",
             "amountCents": 120,
             "category": "其他收入",
@@ -4095,19 +4391,22 @@
           "type": "expense",
           "amountCents": 2800,
           "category": "交通出行",
-          "account": null
+          "account": null,
+          "hasCheck": false,
+          "amountOptionCents": []
         }
       ],
       "expectedJournalCount": 0,
+      "expectedNoticeCount": 0,
       "tsActual": {
         "kind": "entry",
         "source": "local",
         "rawText": "昨天打车28元",
         "transactions": [
           {
-            "id": "tx-c1a39da5-e222-4432-ada0-19de1e941f0a",
+            "id": "tx-640d21a0-9bf8-4795-a03e-039e77589e88",
             "date": "2026-12-19",
-            "time": "22:58",
+            "time": "00:18",
             "type": "expense",
             "amountCents": 2800,
             "category": "交通出行",
@@ -4133,19 +4432,22 @@
           "type": "expense",
           "amountCents": 3200,
           "category": "餐饮",
-          "account": null
+          "account": null,
+          "hasCheck": false,
+          "amountOptionCents": []
         }
       ],
       "expectedJournalCount": 0,
+      "expectedNoticeCount": 0,
       "tsActual": {
         "kind": "entry",
         "source": "local",
         "rawText": "前天晚饭32元",
         "transactions": [
           {
-            "id": "tx-252bb004-457a-42cb-bccd-010b902452ba",
+            "id": "tx-4a1272ca-0f09-4c85-8c1b-b8e7ef3665d9",
             "date": "2026-12-18",
-            "time": "22:58",
+            "time": "00:18",
             "type": "expense",
             "amountCents": 3200,
             "category": "餐饮",
@@ -4168,6 +4470,7 @@
       "expectedDate": "2026-12-19",
       "expectedTx": [],
       "expectedJournalCount": 1,
+      "expectedNoticeCount": 0,
       "tsActual": {
         "kind": "entry",
         "source": "local",
@@ -4175,7 +4478,7 @@
         "transactions": [],
         "journals": [
           {
-            "id": "journal-25d6bb36-c406-4032-8aa1-068497db92d4",
+            "id": "journal-c9f0ac50-52a8-487a-bec7-de919044390a",
             "date": "2026-12-19",
             "title": "和室友去江边散步",
             "body": "和室友去江边散步",
@@ -4199,19 +4502,22 @@
           "type": "expense",
           "amountCents": 8800,
           "category": "社交聚餐",
-          "account": null
+          "account": null,
+          "hasCheck": false,
+          "amountOptionCents": []
         }
       ],
       "expectedJournalCount": 0,
+      "expectedNoticeCount": 0,
       "tsActual": {
         "kind": "entry",
         "source": "local",
         "rawText": "上周五聚餐88元",
         "transactions": [
           {
-            "id": "tx-341842db-a2d5-4c87-ae90-8426d9ad6940",
+            "id": "tx-02722762-cfd0-4247-b164-861eedef2559",
             "date": "2026-12-11",
-            "time": "22:58",
+            "time": "00:18",
             "type": "expense",
             "amountCents": 8800,
             "category": "社交聚餐",
@@ -4237,19 +4543,22 @@
           "type": "expense",
           "amountCents": 5000,
           "category": null,
-          "account": null
+          "account": null,
+          "hasCheck": false,
+          "amountOptionCents": []
         }
       ],
       "expectedJournalCount": 0,
+      "expectedNoticeCount": 0,
       "tsActual": {
         "kind": "entry",
         "source": "local",
         "rawText": "借给室友50元",
         "transactions": [
           {
-            "id": "tx-9215df8c-0088-4b01-bcc6-e83ea5c033c7",
+            "id": "tx-c67c87f1-af50-4124-a623-c4c9467b208c",
             "date": "2026-12-20",
-            "time": "22:58",
+            "time": "00:18",
             "type": "expense",
             "amountCents": 5000,
             "category": "其他",
@@ -4272,6 +4581,7 @@
       "expectedDate": "2026-12-20",
       "expectedTx": [],
       "expectedJournalCount": 1,
+      "expectedNoticeCount": 0,
       "tsActual": {
         "kind": "entry",
         "source": "local",
@@ -4279,7 +4589,7 @@
         "transactions": [],
         "journals": [
           {
-            "id": "journal-4fc0b0ed-b7d1-4465-98c5-281dbe95e478",
+            "id": "journal-e0e57abf-65aa-4b87-bf4d-536d66c8af9b",
             "date": "2026-12-20",
             "title": "没花钱，在宿舍躺了一天",
             "body": "没花钱，在宿舍躺了一天",
@@ -4300,6 +4610,7 @@
       "expectedDate": "2026-12-20",
       "expectedTx": [],
       "expectedJournalCount": null,
+      "expectedNoticeCount": 0,
       "tsActual": {
         "kind": "query",
         "source": "local",
@@ -4309,7 +4620,7 @@
         "query": {
           "dateRange": {
             "from": "2026-12-01",
-            "to": "2026-12-28"
+            "to": "2026-12-31"
           },
           "flow": "expense",
           "categoryNames": [
@@ -4327,6 +4638,7 @@
       "expectedDate": "2026-12-20",
       "expectedTx": [],
       "expectedJournalCount": null,
+      "expectedNoticeCount": 0,
       "tsActual": {
         "kind": "query",
         "source": "local",
@@ -4336,7 +4648,7 @@
         "query": {
           "dateRange": {
             "from": "2026-12-01",
-            "to": "2026-12-28"
+            "to": "2026-12-31"
           },
           "flow": "expense",
           "categoryNames": [
@@ -4354,6 +4666,7 @@
       "expectedDate": "2026-12-20",
       "expectedTx": [],
       "expectedJournalCount": null,
+      "expectedNoticeCount": 0,
       "tsActual": {
         "kind": "query",
         "source": "local",
@@ -4362,8 +4675,8 @@
         "journals": [],
         "query": {
           "dateRange": {
-            "from": "2026-12-28",
-            "to": "2026-12-28"
+            "from": "2026-12-31",
+            "to": "2026-12-31"
           },
           "flow": "expense",
           "aggregation": "sum"
@@ -4378,6 +4691,7 @@
       "expectedDate": "2026-12-20",
       "expectedTx": [],
       "expectedJournalCount": null,
+      "expectedNoticeCount": 0,
       "tsActual": {
         "kind": "query",
         "source": "local",
@@ -4386,8 +4700,8 @@
         "journals": [],
         "query": {
           "dateRange": {
-            "from": "2026-12-27",
-            "to": "2026-12-27"
+            "from": "2026-12-30",
+            "to": "2026-12-30"
           },
           "flow": "expense",
           "aggregation": "sum"
@@ -4402,6 +4716,7 @@
       "expectedDate": "2026-12-20",
       "expectedTx": [],
       "expectedJournalCount": null,
+      "expectedNoticeCount": 0,
       "tsActual": {
         "kind": "query",
         "source": "local",
@@ -4411,7 +4726,7 @@
         "query": {
           "dateRange": {
             "from": "2026-12-01",
-            "to": "2026-12-28"
+            "to": "2026-12-31"
           },
           "flow": "expense",
           "aggregation": "sum"
@@ -4426,6 +4741,7 @@
       "expectedDate": "2026-12-20",
       "expectedTx": [],
       "expectedJournalCount": null,
+      "expectedNoticeCount": 0,
       "tsActual": {
         "kind": "query",
         "source": "local",
@@ -4434,8 +4750,8 @@
         "journals": [],
         "query": {
           "dateRange": {
-            "from": "2026-12-22",
-            "to": "2026-12-28"
+            "from": "2026-12-25",
+            "to": "2026-12-31"
           },
           "flow": "expense",
           "aggregation": "sum"
@@ -4450,6 +4766,7 @@
       "expectedDate": "2026-12-20",
       "expectedTx": [],
       "expectedJournalCount": null,
+      "expectedNoticeCount": 0,
       "tsActual": {
         "kind": "query",
         "source": "local",
@@ -4458,8 +4775,8 @@
         "journals": [],
         "query": {
           "dateRange": {
-            "from": "2026-12-22",
-            "to": "2026-12-28"
+            "from": "2026-12-25",
+            "to": "2026-12-31"
           },
           "flow": "expense",
           "aggregation": "sum"
@@ -4474,6 +4791,7 @@
       "expectedDate": "2026-12-20",
       "expectedTx": [],
       "expectedJournalCount": null,
+      "expectedNoticeCount": 0,
       "tsActual": {
         "kind": "query",
         "source": "local",
@@ -4498,6 +4816,7 @@
       "expectedDate": "2026-12-20",
       "expectedTx": [],
       "expectedJournalCount": null,
+      "expectedNoticeCount": 0,
       "tsActual": {
         "kind": "query",
         "source": "local",
@@ -4507,7 +4826,7 @@
         "query": {
           "dateRange": {
             "from": "2026-12-01",
-            "to": "2026-12-28"
+            "to": "2026-12-31"
           },
           "flow": "expense",
           "aggregation": "sum"
@@ -4522,6 +4841,7 @@
       "expectedDate": "2026-12-20",
       "expectedTx": [],
       "expectedJournalCount": null,
+      "expectedNoticeCount": 0,
       "tsActual": {
         "kind": "query",
         "source": "local",
@@ -4531,7 +4851,7 @@
         "query": {
           "dateRange": {
             "from": "2026-12-28",
-            "to": "2026-12-28"
+            "to": "2026-12-31"
           },
           "flow": "expense",
           "aggregation": "sum"
@@ -4546,6 +4866,7 @@
       "expectedDate": "2026-12-20",
       "expectedTx": [],
       "expectedJournalCount": null,
+      "expectedNoticeCount": 0,
       "tsActual": {
         "kind": "query",
         "source": "local",
@@ -4555,7 +4876,7 @@
         "query": {
           "dateRange": {
             "from": "2026-12-01",
-            "to": "2026-12-28"
+            "to": "2026-12-31"
           },
           "flow": "expense",
           "accountNames": [
@@ -4573,6 +4894,7 @@
       "expectedDate": "2026-12-20",
       "expectedTx": [],
       "expectedJournalCount": null,
+      "expectedNoticeCount": 0,
       "tsActual": {
         "kind": "query",
         "source": "local",
@@ -4582,7 +4904,7 @@
         "query": {
           "dateRange": {
             "from": "2026-12-01",
-            "to": "2026-12-28"
+            "to": "2026-12-31"
           },
           "flow": "expense",
           "categoryNames": [
@@ -4600,6 +4922,7 @@
       "expectedDate": "2026-12-20",
       "expectedTx": [],
       "expectedJournalCount": 1,
+      "expectedNoticeCount": 0,
       "tsActual": {
         "kind": "entry",
         "source": "local",
@@ -4607,7 +4930,7 @@
         "transactions": [],
         "journals": [
           {
-            "id": "journal-ab889635-8e0e-48ab-97f5-bd73f0be532c",
+            "id": "journal-a0892bba-a41d-4a4b-b212-45922dca3d47",
             "date": "2026-12-20",
             "title": "消费有点高，要省着点",
             "body": "消费有点高，要省着点",
@@ -4628,6 +4951,7 @@
       "expectedDate": "2026-12-20",
       "expectedTx": [],
       "expectedJournalCount": 1,
+      "expectedNoticeCount": 0,
       "tsActual": {
         "kind": "entry",
         "source": "local",
@@ -4635,7 +4959,7 @@
         "transactions": [],
         "journals": [
           {
-            "id": "journal-9c0757b2-a619-4610-a6d5-f9ea6ed84ca1",
+            "id": "journal-7716e782-1d50-4eae-b71a-4cac509ada92",
             "date": "2026-12-20",
             "title": "总共写了好多代码，很充实",
             "body": "总共写了好多代码，很充实",
@@ -4657,6 +4981,7 @@
       "expectedDate": "2026-12-20",
       "expectedTx": [],
       "expectedJournalCount": 1,
+      "expectedNoticeCount": 0,
       "tsActual": {
         "kind": "entry",
         "source": "local",
@@ -4664,7 +4989,7 @@
         "transactions": [],
         "journals": [
           {
-            "id": "journal-6c6584cd-0e99-43df-861a-8c7f7c9180a8",
+            "id": "journal-eaec3452-9e99-4fe1-8bf9-066ef552b791",
             "date": "2026-12-20",
             "title": "没吃多少东西，胃不舒服",
             "body": "没吃多少东西，胃不舒服",
@@ -4686,6 +5011,7 @@
       "expectedDate": "2026-12-20",
       "expectedTx": [],
       "expectedJournalCount": 1,
+      "expectedNoticeCount": 0,
       "tsActual": {
         "kind": "entry",
         "source": "local",
@@ -4693,7 +5019,7 @@
         "transactions": [],
         "journals": [
           {
-            "id": "journal-2fd8b584-dea0-4849-88af-395e40233f9b",
+            "id": "journal-ee7ef368-54b8-41fc-a426-08f30f765555",
             "date": "2026-12-20",
             "title": "平均每天都能早起，开心",
             "body": "平均每天都能早起，开心",
@@ -4720,37 +5046,46 @@
           "type": "expense",
           "amountCents": 800,
           "category": "餐饮",
-          "account": null
+          "account": null,
+          "hasCheck": false,
+          "amountOptionCents": []
         },
         {
           "type": "expense",
           "amountCents": 6500,
           "category": null,
-          "account": null
+          "account": null,
+          "hasCheck": false,
+          "amountOptionCents": []
         },
         {
           "type": "income",
           "amountCents": 20000,
           "category": null,
-          "account": null
+          "account": null,
+          "hasCheck": false,
+          "amountOptionCents": []
         },
         {
           "type": "expense",
           "amountCents": 3990,
           "category": "学习成长",
-          "account": null
+          "account": null,
+          "hasCheck": false,
+          "amountOptionCents": []
         }
       ],
       "expectedJournalCount": 1,
+      "expectedNoticeCount": 0,
       "tsActual": {
         "kind": "entry",
         "source": "local",
         "rawText": "早饭8块，午饭和室友吃火锅人均65，下午做家教赚了200，晚上买了本书39.9，今天考完试很开心",
         "transactions": [
           {
-            "id": "tx-9b1a9a99-3b53-460f-a461-8af71d9a703e",
+            "id": "tx-2dfdd2c1-ada5-4a7b-abe8-6b23c92f5e04",
             "date": "2026-12-20",
-            "time": "22:58",
+            "time": "00:18",
             "type": "expense",
             "amountCents": 800,
             "category": "餐饮",
@@ -4761,9 +5096,9 @@
             "source": "local"
           },
           {
-            "id": "tx-cb184621-2a39-4f0c-9996-bc3f2696de7a",
+            "id": "tx-ad335f50-6bbc-4b3b-941b-4b583b9dfb24",
             "date": "2026-12-20",
-            "time": "22:58",
+            "time": "00:18",
             "type": "expense",
             "amountCents": 6500,
             "category": "社交聚餐",
@@ -4774,9 +5109,9 @@
             "source": "local"
           },
           {
-            "id": "tx-28814892-c1cb-4a18-af34-b4172eb6122e",
+            "id": "tx-ea14e0ba-85ca-4771-9461-4d0e75fa37f8",
             "date": "2026-12-20",
-            "time": "22:58",
+            "time": "00:18",
             "type": "income",
             "amountCents": 20000,
             "category": "工资",
@@ -4787,9 +5122,9 @@
             "source": "local"
           },
           {
-            "id": "tx-5aae62ec-5337-462f-b1a7-37bc73d5aa05",
+            "id": "tx-100ac9bf-6830-4698-8b02-25070bb9a7a3",
             "date": "2026-12-20",
-            "time": "22:58",
+            "time": "00:18",
             "type": "expense",
             "amountCents": 3990,
             "category": "学习成长",
@@ -4803,7 +5138,7 @@
         ],
         "journals": [
           {
-            "id": "journal-6cc77a50-792d-43bd-91e6-1564b6f3061f",
+            "id": "journal-0099578d-330c-40fa-99cc-e199a4d86b34",
             "date": "2026-12-20",
             "title": "考完试很开心",
             "body": "考完试很开心",
@@ -4832,31 +5167,38 @@
           "type": "expense",
           "amountCents": 2800,
           "category": "交通出行",
-          "account": null
+          "account": null,
+          "hasCheck": false,
+          "amountOptionCents": []
         },
         {
           "type": "expense",
           "amountCents": 1500,
           "category": "餐饮",
-          "account": null
+          "account": null,
+          "hasCheck": false,
+          "amountOptionCents": []
         },
         {
           "type": "expense",
           "amountCents": 850,
           "category": "餐饮",
-          "account": null
+          "account": null,
+          "hasCheck": false,
+          "amountOptionCents": []
         }
       ],
       "expectedJournalCount": 1,
+      "expectedNoticeCount": 0,
       "tsActual": {
         "kind": "entry",
         "source": "local",
         "rawText": "昨天打车回学校28，奶茶15和面包八块五，有点累",
         "transactions": [
           {
-            "id": "tx-395fc57a-a611-4d28-90c2-a70f9e9b1d1f",
+            "id": "tx-15a152e2-008c-4281-a718-ae0bb3ba1ce4",
             "date": "2026-12-19",
-            "time": "22:58",
+            "time": "00:18",
             "type": "expense",
             "amountCents": 2800,
             "category": "交通出行",
@@ -4867,9 +5209,9 @@
             "source": "local"
           },
           {
-            "id": "tx-5be5470c-82d6-44f3-83af-849e694f2865",
+            "id": "tx-e07104e6-66cb-4d10-884e-0bf7c7735509",
             "date": "2026-12-19",
-            "time": "22:58",
+            "time": "00:18",
             "type": "expense",
             "amountCents": 1500,
             "category": "餐饮",
@@ -4880,9 +5222,9 @@
             "source": "local"
           },
           {
-            "id": "tx-a1cafc7a-6168-4cf2-875c-04831cfa1f21",
+            "id": "tx-b0543105-bb7b-4aab-8952-cd9900e81e9e",
             "date": "2026-12-19",
-            "time": "22:58",
+            "time": "00:18",
             "type": "expense",
             "amountCents": 850,
             "category": "餐饮",
@@ -4896,7 +5238,7 @@
         ],
         "journals": [
           {
-            "id": "journal-558fbb43-560e-4acc-82a1-0d62e64e04de",
+            "id": "journal-b559d3d8-ff4a-4932-a8f3-ac6c79a2218e",
             "date": "2026-12-19",
             "title": "有点累",
             "body": "有点累",
@@ -4923,19 +5265,22 @@
           "type": "income",
           "amountCents": 180000,
           "category": "生活费",
-          "account": null
+          "account": null,
+          "hasCheck": false,
+          "amountOptionCents": []
         }
       ],
       "expectedJournalCount": 1,
+      "expectedNoticeCount": 0,
       "tsActual": {
         "kind": "entry",
         "source": "local",
         "rawText": "收到这个月生活费1800，第一次自己做了一顿完整的饭 #生活",
         "transactions": [
           {
-            "id": "tx-59b22db9-bd4e-4fd9-9de2-4ef91c783a12",
+            "id": "tx-c4b22f1f-5a85-4f38-8466-d9e150e8f2e2",
             "date": "2026-12-20",
-            "time": "22:58",
+            "time": "00:18",
             "type": "income",
             "amountCents": 180000,
             "category": "生活费",
@@ -4948,7 +5293,7 @@
         ],
         "journals": [
           {
-            "id": "journal-8af7dae6-95e1-4dc1-a78d-b4bc51fc7598",
+            "id": "journal-7975261e-36fa-4385-8b30-85cde1176ae4",
             "date": "2026-12-20",
             "title": "第一次自己做了一顿完整的饭 #生活",
             "body": "第一次自己做了一顿完整的饭 #生活",
@@ -4972,19 +5317,22 @@
           "type": "expense",
           "amountCents": 4200,
           "category": "社交聚餐",
-          "account": null
+          "account": null,
+          "hasCheck": false,
+          "amountOptionCents": []
         }
       ],
       "expectedJournalCount": 1,
+      "expectedNoticeCount": 0,
       "tsActual": {
         "kind": "entry",
         "source": "local",
         "rawText": "请室友喝奶茶42，下午图书馆复习了一下午 #学习",
         "transactions": [
           {
-            "id": "tx-0af93bb7-7e29-481f-9549-0a8c62e0b61e",
+            "id": "tx-b97a349f-da11-4b87-aea5-fe940c36f20e",
             "date": "2026-12-20",
-            "time": "22:58",
+            "time": "00:18",
             "type": "expense",
             "amountCents": 4200,
             "category": "社交聚餐",
@@ -4997,7 +5345,7 @@
         ],
         "journals": [
           {
-            "id": "journal-d863e2d0-56e4-45b9-b68e-052eddf3fe1e",
+            "id": "journal-6442d522-bd14-465d-a1f2-6366da486d6e",
             "date": "2026-12-20",
             "title": "下午图书馆复习了一下午 #学习",
             "body": "下午图书馆复习了一下午 #学习",
@@ -5023,19 +5371,22 @@
           "type": "expense",
           "amountCents": 4500,
           "category": null,
-          "account": null
+          "account": null,
+          "hasCheck": false,
+          "amountOptionCents": []
         }
       ],
       "expectedJournalCount": null,
+      "expectedNoticeCount": 0,
       "tsActual": {
         "kind": "entry",
         "source": "local",
         "rawText": "看了电影 45",
         "transactions": [
           {
-            "id": "tx-29977408-dc7e-42e4-bc7f-c9bdbf6e2dd1",
+            "id": "tx-3faf2505-7e0a-4548-8be0-4f56f5451017",
             "date": "2026-12-20",
-            "time": "22:58",
+            "time": "00:18",
             "type": "expense",
             "amountCents": 4500,
             "category": "娱乐",
@@ -5061,19 +5412,22 @@
           "type": "expense",
           "amountCents": 38000,
           "category": null,
-          "account": null
+          "account": null,
+          "hasCheck": false,
+          "amountOptionCents": []
         }
       ],
       "expectedJournalCount": null,
+      "expectedNoticeCount": 0,
       "tsActual": {
         "kind": "entry",
         "source": "local",
         "rawText": "看了演唱会 380",
         "transactions": [
           {
-            "id": "tx-e3ffe5c6-d04c-4328-b26a-8b99400bb678",
+            "id": "tx-c2f8e530-9839-4f36-b2c6-cbf3f0b34280",
             "date": "2026-12-20",
-            "time": "22:58",
+            "time": "00:18",
             "type": "expense",
             "amountCents": 38000,
             "category": "娱乐",
@@ -5099,19 +5453,22 @@
           "type": "expense",
           "amountCents": 20000,
           "category": null,
-          "account": null
+          "account": null,
+          "hasCheck": false,
+          "amountOptionCents": []
         }
       ],
       "expectedJournalCount": null,
+      "expectedNoticeCount": 0,
       "tsActual": {
         "kind": "entry",
         "source": "local",
         "rawText": "看了牙 200",
         "transactions": [
           {
-            "id": "tx-48be3ad7-2c3c-4854-a2fe-719aca8ab37d",
+            "id": "tx-d118362e-7715-4444-a48c-9832eec1b4e3",
             "date": "2026-12-20",
-            "time": "22:58",
+            "time": "00:18",
             "type": "expense",
             "amountCents": 20000,
             "category": "其他",
@@ -5137,19 +5494,22 @@
           "type": "expense",
           "amountCents": 20000,
           "category": null,
-          "account": null
+          "account": null,
+          "hasCheck": false,
+          "amountOptionCents": []
         }
       ],
       "expectedJournalCount": null,
+      "expectedNoticeCount": 0,
       "tsActual": {
         "kind": "entry",
         "source": "local",
         "rawText": "补英语 200",
         "transactions": [
           {
-            "id": "tx-9a0e7194-a556-4f86-968e-415ff10208d3",
+            "id": "tx-ea19bb32-c637-4d8d-9e58-c30d0f8d93e1",
             "date": "2026-12-20",
-            "time": "22:58",
+            "time": "00:18",
             "type": "expense",
             "amountCents": 20000,
             "category": "其他",
@@ -5175,19 +5535,22 @@
           "type": "expense",
           "amountCents": 4500,
           "category": null,
-          "account": null
+          "account": null,
+          "hasCheck": false,
+          "amountOptionCents": []
         }
       ],
       "expectedJournalCount": null,
+      "expectedNoticeCount": 0,
       "tsActual": {
         "kind": "entry",
         "source": "local",
         "rawText": "买高数 45",
         "transactions": [
           {
-            "id": "tx-c24bfacb-c69e-4e32-a4df-6050954054a1",
+            "id": "tx-7b127587-e38c-4a99-8b7a-7d56ccd1fe23",
             "date": "2026-12-20",
-            "time": "22:58",
+            "time": "00:18",
             "type": "expense",
             "amountCents": 4500,
             "category": "其他",
@@ -5213,19 +5576,22 @@
           "type": "expense",
           "amountCents": 200,
           "category": null,
-          "account": null
+          "account": null,
+          "hasCheck": true,
+          "amountOptionCents": []
         }
       ],
       "expectedJournalCount": null,
+      "expectedNoticeCount": 0,
       "tsActual": {
         "kind": "entry",
         "source": "local",
         "rawText": "看了三体 2",
         "transactions": [
           {
-            "id": "tx-e695a236-8f90-49ed-a61f-28382ef5ee79",
+            "id": "tx-bde2beff-060c-41aa-979b-bc34b30d0507",
             "date": "2026-12-20",
-            "time": "22:58",
+            "time": "00:18",
             "type": "expense",
             "amountCents": 200,
             "category": "其他",
@@ -5252,19 +5618,22 @@
           "type": "expense",
           "amountCents": 9000,
           "category": null,
-          "account": null
+          "account": null,
+          "hasCheck": true,
+          "amountOptionCents": []
         }
       ],
       "expectedJournalCount": null,
+      "expectedNoticeCount": 0,
       "tsActual": {
         "kind": "entry",
         "source": "local",
         "rawText": "高数 90",
         "transactions": [
           {
-            "id": "tx-c85bb468-d7c9-405c-8c59-51ebdb72588d",
+            "id": "tx-24fdc5ae-027b-468b-86f6-6c22a48c68e3",
             "date": "2026-12-20",
-            "time": "22:58",
+            "time": "00:18",
             "type": "expense",
             "amountCents": 9000,
             "category": "其他",
@@ -5291,19 +5660,22 @@
           "type": "expense",
           "amountCents": 1200,
           "category": null,
-          "account": null
+          "account": null,
+          "hasCheck": true,
+          "amountOptionCents": []
         }
       ],
       "expectedJournalCount": null,
+      "expectedNoticeCount": 0,
       "tsActual": {
         "kind": "entry",
         "source": "local",
         "rawText": "追完迷城 12",
         "transactions": [
           {
-            "id": "tx-33a31fa9-a2f4-49e3-9904-d63495239f81",
+            "id": "tx-2e0ec525-f0d9-4b6f-a38b-f6bbadeffc33",
             "date": "2026-12-20",
-            "time": "22:58",
+            "time": "00:18",
             "type": "expense",
             "amountCents": 1200,
             "category": "其他",
@@ -5330,19 +5702,22 @@
           "type": "expense",
           "amountCents": 1300,
           "category": null,
-          "account": null
+          "account": null,
+          "hasCheck": false,
+          "amountOptionCents": []
         }
       ],
       "expectedJournalCount": null,
+      "expectedNoticeCount": 0,
       "tsActual": {
         "kind": "entry",
         "source": "local",
         "rawText": "读了迷城 13",
         "transactions": [
           {
-            "id": "tx-b6e749e1-c7f1-40e8-9aa7-53bd79c29b67",
+            "id": "tx-1aec758d-ef14-438c-a772-35ce5cc78cb8",
             "date": "2026-12-20",
-            "time": "22:58",
+            "time": "00:18",
             "type": "expense",
             "amountCents": 1300,
             "category": "其他",
@@ -5368,19 +5743,22 @@
           "type": "expense",
           "amountCents": 1200,
           "category": null,
-          "account": null
+          "account": null,
+          "hasCheck": false,
+          "amountOptionCents": []
         }
       ],
       "expectedJournalCount": null,
+      "expectedNoticeCount": 0,
       "tsActual": {
         "kind": "entry",
         "source": "local",
         "rawText": "读了迷城 12 元",
         "transactions": [
           {
-            "id": "tx-993b0d49-0302-4a55-a198-86e3f545dd8c",
+            "id": "tx-33133186-096f-4685-a53d-a6cff28cdd05",
             "date": "2026-12-20",
-            "time": "22:58",
+            "time": "00:18",
             "type": "expense",
             "amountCents": 1200,
             "category": "其他",
@@ -5406,19 +5784,22 @@
           "type": "expense",
           "amountCents": 15000,
           "category": null,
-          "account": null
+          "account": null,
+          "hasCheck": true,
+          "amountOptionCents": []
         }
       ],
       "expectedJournalCount": null,
+      "expectedNoticeCount": 0,
       "tsActual": {
         "kind": "entry",
         "source": "local",
         "rawText": "英语 150",
         "transactions": [
           {
-            "id": "tx-67b59737-32c1-4e53-b6be-88921be48748",
+            "id": "tx-deccf87e-4bf6-41c5-9fe1-851210d0f8b1",
             "date": "2026-12-20",
-            "time": "22:58",
+            "time": "00:18",
             "type": "expense",
             "amountCents": 15000,
             "category": "其他",
@@ -5445,19 +5826,22 @@
           "type": "expense",
           "amountCents": 15100,
           "category": null,
-          "account": null
+          "account": null,
+          "hasCheck": false,
+          "amountOptionCents": []
         }
       ],
       "expectedJournalCount": null,
+      "expectedNoticeCount": 0,
       "tsActual": {
         "kind": "entry",
         "source": "local",
         "rawText": "高数 151",
         "transactions": [
           {
-            "id": "tx-19641c1f-f115-439a-8b41-3737c8275416",
+            "id": "tx-9fcc41dc-b68d-40db-a175-28bcd56ecf5b",
             "date": "2026-12-20",
-            "time": "22:58",
+            "time": "00:18",
             "type": "expense",
             "amountCents": 15100,
             "category": "其他",
@@ -5483,19 +5867,22 @@
           "type": "expense",
           "amountCents": 10000,
           "category": null,
-          "account": null
+          "account": null,
+          "hasCheck": false,
+          "amountOptionCents": []
         }
       ],
       "expectedJournalCount": null,
+      "expectedNoticeCount": 0,
       "tsActual": {
         "kind": "entry",
         "source": "local",
         "rawText": "报英语 100",
         "transactions": [
           {
-            "id": "tx-7f0bb28a-eb8d-453d-8764-ff8291bcc05d",
+            "id": "tx-ca71d80e-ca34-436f-8972-807c4b573f98",
             "date": "2026-12-20",
-            "time": "22:58",
+            "time": "00:18",
             "type": "expense",
             "amountCents": 10000,
             "category": "其他",
@@ -5521,19 +5908,22 @@
           "type": "expense",
           "amountCents": 8000,
           "category": null,
-          "account": null
+          "account": null,
+          "hasCheck": false,
+          "amountOptionCents": []
         }
       ],
       "expectedJournalCount": null,
+      "expectedNoticeCount": 0,
       "tsActual": {
         "kind": "entry",
         "source": "local",
         "rawText": "补英语 80",
         "transactions": [
           {
-            "id": "tx-b17cf188-0004-454d-a8bc-bd2faa61529a",
+            "id": "tx-70f1baf6-87c2-4474-959d-2c1d78b211a2",
             "date": "2026-12-20",
-            "time": "22:58",
+            "time": "00:18",
             "type": "expense",
             "amountCents": 8000,
             "category": "其他",
@@ -5559,19 +5949,22 @@
           "type": "expense",
           "amountCents": 9000,
           "category": null,
-          "account": null
+          "account": null,
+          "hasCheck": false,
+          "amountOptionCents": []
         }
       ],
       "expectedJournalCount": null,
+      "expectedNoticeCount": 0,
       "tsActual": {
         "kind": "entry",
         "source": "local",
         "rawText": "高数 90 元",
         "transactions": [
           {
-            "id": "tx-399f81a6-7b21-4094-a6f6-4a5bae457b99",
+            "id": "tx-29af91ef-594b-4d5d-b71a-8128ac68754e",
             "date": "2026-12-20",
-            "time": "22:58",
+            "time": "00:18",
             "type": "expense",
             "amountCents": 9000,
             "category": "其他",
@@ -5597,19 +5990,22 @@
           "type": "expense",
           "amountCents": 990,
           "category": null,
-          "account": null
+          "account": null,
+          "hasCheck": false,
+          "amountOptionCents": []
         }
       ],
       "expectedJournalCount": null,
+      "expectedNoticeCount": 0,
       "tsActual": {
         "kind": "entry",
         "source": "local",
         "rawText": "看了电影 9.9",
         "transactions": [
           {
-            "id": "tx-0ff7d785-9262-4f07-9013-fd2e44cd11d8",
+            "id": "tx-d240f623-665d-44f8-a91a-8cef029cc7c1",
             "date": "2026-12-20",
-            "time": "22:58",
+            "time": "00:18",
             "type": "expense",
             "amountCents": 990,
             "category": "娱乐",
@@ -5632,6 +6028,7 @@
       "expectedDate": "2026-12-20",
       "expectedTx": [],
       "expectedJournalCount": 1,
+      "expectedNoticeCount": 0,
       "tsActual": {
         "kind": "entry",
         "source": "local",
@@ -5639,7 +6036,7 @@
         "transactions": [],
         "journals": [
           {
-            "id": "journal-5c431603-27c3-4bab-aa08-8f379620415a",
+            "id": "journal-4937ad30-6299-47e6-88de-5ed6c6871c81",
             "date": "2026-12-20",
             "title": "千里迢迢回家",
             "body": "千里迢迢回家",
@@ -5660,6 +6057,7 @@
       "expectedDate": "2026-12-20",
       "expectedTx": [],
       "expectedJournalCount": 1,
+      "expectedNoticeCount": 0,
       "tsActual": {
         "kind": "entry",
         "source": "local",
@@ -5667,7 +6065,7 @@
         "transactions": [],
         "journals": [
           {
-            "id": "journal-5fba5ae5-bb50-4ac4-9e44-f09e7d43378e",
+            "id": "journal-a5f33d9d-7e22-48a7-9824-fe43f3e5c9f3",
             "date": "2026-12-20",
             "title": "百度了一下",
             "body": "百度了一下",
@@ -5688,6 +6086,7 @@
       "expectedDate": "2026-12-20",
       "expectedTx": [],
       "expectedJournalCount": 1,
+      "expectedNoticeCount": 0,
       "tsActual": {
         "kind": "entry",
         "source": "local",
@@ -5695,7 +6094,7 @@
         "transactions": [],
         "journals": [
           {
-            "id": "journal-2b632e9d-fef3-4075-843b-dc48039434b3",
+            "id": "journal-2fef8487-79e4-42bd-9537-7e52e3d89af8",
             "date": "2026-12-20",
             "title": "下午3:30开会",
             "body": "下午3:30开会",
@@ -5716,6 +6115,7 @@
       "expectedDate": "2026-12-20",
       "expectedTx": [],
       "expectedJournalCount": 1,
+      "expectedNoticeCount": 0,
       "tsActual": {
         "kind": "entry",
         "source": "local",
@@ -5723,7 +6123,7 @@
         "transactions": [],
         "journals": [
           {
-            "id": "journal-5934e83e-6587-4e42-9104-e29c4149a72e",
+            "id": "journal-1762df48-3a88-4be5-a9eb-8460446488dd",
             "date": "2026-12-20",
             "title": "喝了2升水",
             "body": "喝了2升水",
@@ -5744,6 +6144,7 @@
       "expectedDate": "2026-12-20",
       "expectedTx": [],
       "expectedJournalCount": 1,
+      "expectedNoticeCount": 0,
       "tsActual": {
         "kind": "entry",
         "source": "local",
@@ -5751,7 +6152,7 @@
         "transactions": [],
         "journals": [
           {
-            "id": "journal-360cded8-03ee-4971-ba2b-99ff4f8b5157",
+            "id": "journal-b57e1ae3-1608-416a-bec6-a3e60b021a2b",
             "date": "2026-12-20",
             "title": "气温20度",
             "body": "气温20度",
@@ -5772,6 +6173,7 @@
       "expectedDate": "2026-12-20",
       "expectedTx": [],
       "expectedJournalCount": 1,
+      "expectedNoticeCount": 0,
       "tsActual": {
         "kind": "entry",
         "source": "local",
@@ -5779,7 +6181,7 @@
         "transactions": [],
         "journals": [
           {
-            "id": "journal-8b5758ff-f943-46bd-90db-5df62e7f4c84",
+            "id": "journal-e3042efc-e8cf-4934-887a-3aca78da8bec",
             "date": "2026-12-20",
             "title": "体重60kg",
             "body": "体重60kg",
@@ -5800,6 +6202,7 @@
       "expectedDate": "2026-12-20",
       "expectedTx": [],
       "expectedJournalCount": 1,
+      "expectedNoticeCount": 0,
       "tsActual": {
         "kind": "entry",
         "source": "local",
@@ -5807,7 +6210,7 @@
         "transactions": [],
         "journals": [
           {
-            "id": "journal-bb781ee0-009d-4be4-b637-f736493ff772",
+            "id": "journal-83480d50-a7ac-4740-bacf-5f9b8fe05f4c",
             "date": "2026-12-20",
             "title": "3月5日到8日去旅行",
             "body": "3月5日到8日去旅行",
@@ -5830,6 +6233,7 @@
       "expectedDate": "2026-12-20",
       "expectedTx": [],
       "expectedJournalCount": 1,
+      "expectedNoticeCount": 0,
       "tsActual": {
         "kind": "entry",
         "source": "local",
@@ -5837,7 +6241,7 @@
         "transactions": [],
         "journals": [
           {
-            "id": "journal-2db8dbbd-e665-4324-ac1b-643793639cfd",
+            "id": "journal-5ee7e308-4b0d-4bf8-a48b-0118dcf2f481",
             "date": "2026-12-20",
             "title": "2026年目标是攒钱",
             "body": "2026年目标是攒钱",
@@ -5858,6 +6262,7 @@
       "expectedDate": "2026-12-20",
       "expectedTx": [],
       "expectedJournalCount": 1,
+      "expectedNoticeCount": 0,
       "tsActual": {
         "kind": "entry",
         "source": "local",
@@ -5865,7 +6270,7 @@
         "transactions": [],
         "journals": [
           {
-            "id": "journal-284076e1-6c0d-485d-9719-68b91c902170",
+            "id": "journal-723d182d-db41-4ea0-9218-afe2d4710fa1",
             "date": "2026-12-20",
             "title": "快递单号 SF1234567890",
             "body": "快递单号 SF1234567890",
@@ -5886,6 +6291,7 @@
       "expectedDate": "2026-12-20",
       "expectedTx": [],
       "expectedJournalCount": 1,
+      "expectedNoticeCount": 0,
       "tsActual": {
         "kind": "entry",
         "source": "local",
@@ -5893,7 +6299,7 @@
         "transactions": [],
         "journals": [
           {
-            "id": "journal-cec2378c-1a39-40bf-b306-5feeb30b3532",
+            "id": "journal-629b0c86-ccd8-4c9f-921f-c61cc7f2a78d",
             "date": "2026-12-20",
             "title": "手机号13800138000",
             "body": "手机号13800138000",
@@ -5914,6 +6320,7 @@
       "expectedDate": "2026-12-20",
       "expectedTx": [],
       "expectedJournalCount": 1,
+      "expectedNoticeCount": 0,
       "tsActual": {
         "kind": "entry",
         "source": "local",
@@ -5921,7 +6328,7 @@
         "transactions": [],
         "journals": [
           {
-            "id": "journal-7e83cbd5-56e1-4ed7-a3d5-284e9310a6fa",
+            "id": "journal-7ed44c11-bd98-4aaf-bd1c-2a57908b8000",
             "date": "2026-12-20",
             "title": "iPhone15到手了",
             "body": "iPhone15到手了",
@@ -5942,6 +6349,7 @@
       "expectedDate": "2026-12-20",
       "expectedTx": [],
       "expectedJournalCount": 1,
+      "expectedNoticeCount": 0,
       "tsActual": {
         "kind": "entry",
         "source": "local",
@@ -5949,7 +6357,7 @@
         "transactions": [],
         "journals": [
           {
-            "id": "journal-a5e59b72-09cd-4a86-acea-46d9806e8537",
+            "id": "journal-4131e220-5c6e-430f-95bf-2e4e62405afa",
             "date": "2026-12-20",
             "title": "花了一下午复习",
             "body": "花了一下午复习",
@@ -5970,6 +6378,7 @@
       "expectedDate": "2026-12-20",
       "expectedTx": [],
       "expectedJournalCount": 1,
+      "expectedNoticeCount": 0,
       "tsActual": {
         "kind": "entry",
         "source": "local",
@@ -5977,7 +6386,7 @@
         "transactions": [],
         "journals": [
           {
-            "id": "journal-8dbfe43b-c7f3-4ef4-a112-e0bcd6db62e6",
+            "id": "journal-0fa33828-b3e7-4197-b503-0587fd8e7b29",
             "date": "2026-12-20",
             "title": "走了1.2万步",
             "body": "走了1.2万步",
@@ -5998,6 +6407,7 @@
       "expectedDate": "2026-12-20",
       "expectedTx": [],
       "expectedJournalCount": 1,
+      "expectedNoticeCount": 0,
       "tsActual": {
         "kind": "entry",
         "source": "local",
@@ -6005,7 +6415,7 @@
         "transactions": [],
         "journals": [
           {
-            "id": "journal-f4ded189-5c01-40a8-9a69-14d9ac331558",
+            "id": "journal-0231a80b-b1ee-4e2d-bff9-6c816251a998",
             "date": "2026-12-20",
             "title": "买了5块面包",
             "body": "买了5块面包",
@@ -6026,6 +6436,7 @@
       "expectedDate": "2026-12-20",
       "expectedTx": [],
       "expectedJournalCount": 1,
+      "expectedNoticeCount": 0,
       "tsActual": {
         "kind": "entry",
         "source": "local",
@@ -6033,7 +6444,7 @@
         "transactions": [],
         "journals": [
           {
-            "id": "journal-6414ea79-af6d-4bf7-880c-314614ff340e",
+            "id": "journal-0a937b59-8f4a-45f3-8a53-3f651edc293d",
             "date": "2026-12-20",
             "title": "地铁3号线坐到底",
             "body": "地铁3号线坐到底",
@@ -6054,6 +6465,7 @@
       "expectedDate": "2026-12-20",
       "expectedTx": [],
       "expectedJournalCount": 1,
+      "expectedNoticeCount": 0,
       "tsActual": {
         "kind": "entry",
         "source": "local",
@@ -6061,7 +6473,7 @@
         "transactions": [],
         "journals": [
           {
-            "id": "journal-39e71ce9-e6b5-4ff2-b92d-4e30c0716a91",
+            "id": "journal-4e638553-e808-49c9-80f2-ae52853e6498",
             "date": "2026-12-20",
             "title": "是正月十五",
             "body": "是正月十五",
@@ -6082,6 +6494,7 @@
       "expectedDate": "2026-12-20",
       "expectedTx": [],
       "expectedJournalCount": 1,
+      "expectedNoticeCount": 0,
       "tsActual": {
         "kind": "entry",
         "source": "local",
@@ -6089,7 +6502,7 @@
         "transactions": [],
         "journals": [
           {
-            "id": "journal-b5711002-1340-4a1b-95cc-2cf475139fa1",
+            "id": "journal-9e4c368e-89d6-49ad-b170-44da6f993728",
             "date": "2026-12-20",
             "title": "0元购",
             "body": "0元购",
@@ -6113,19 +6526,22 @@
           "type": "expense",
           "amountCents": 500000,
           "category": "日用数码",
-          "account": null
+          "account": null,
+          "hasCheck": false,
+          "amountOptionCents": []
         }
       ],
       "expectedJournalCount": 0,
+      "expectedNoticeCount": 0,
       "tsActual": {
         "kind": "entry",
         "source": "local",
         "rawText": "买iPhone15花了5000元",
         "transactions": [
           {
-            "id": "tx-15fbdaff-dd14-439c-a05d-58128a693cce",
+            "id": "tx-af551b8c-2e8e-4447-881f-1f80be66994b",
             "date": "2026-12-20",
-            "time": "22:58",
+            "time": "00:18",
             "type": "expense",
             "amountCents": 500000,
             "category": "日用数码",
@@ -6151,19 +6567,22 @@
           "type": "expense",
           "amountCents": 15000,
           "category": null,
-          "account": null
+          "account": null,
+          "hasCheck": false,
+          "amountOptionCents": []
         }
       ],
       "expectedJournalCount": 0,
+      "expectedNoticeCount": 0,
       "tsActual": {
         "kind": "entry",
         "source": "local",
         "rawText": "5折买的外套150元",
         "transactions": [
           {
-            "id": "tx-95164e4e-8194-4e14-af31-9653707d6a23",
+            "id": "tx-b9d78e85-194e-4af9-84dd-2ecd70ef1d14",
             "date": "2026-12-20",
-            "time": "22:58",
+            "time": "00:18",
             "type": "expense",
             "amountCents": 15000,
             "category": "日用数码",
@@ -6189,19 +6608,22 @@
           "type": "expense",
           "amountCents": 4500,
           "category": null,
-          "account": null
+          "account": null,
+          "hasCheck": false,
+          "amountOptionCents": []
         }
       ],
       "expectedJournalCount": 0,
+      "expectedNoticeCount": 0,
       "tsActual": {
         "kind": "entry",
         "source": "local",
         "rawText": "看了复联4，花了45元",
         "transactions": [
           {
-            "id": "tx-465d55e7-149f-49a6-a856-0acaad272d09",
+            "id": "tx-f78ebacb-78a9-4739-99dd-5c537319587a",
             "date": "2026-12-20",
-            "time": "22:58",
+            "time": "00:18",
             "type": "expense",
             "amountCents": 4500,
             "category": "其他",
@@ -6227,19 +6649,22 @@
           "type": "expense",
           "amountCents": 8000,
           "category": "餐饮",
-          "account": null
+          "account": null,
+          "hasCheck": false,
+          "amountOptionCents": []
         }
       ],
       "expectedJournalCount": 0,
+      "expectedNoticeCount": 0,
       "tsActual": {
         "kind": "entry",
         "source": "local",
         "rawText": "一块去吃饭花了80",
         "transactions": [
           {
-            "id": "tx-0e99a4eb-a946-4d33-9fb1-0ddcc13d86cf",
+            "id": "tx-a02c21ce-5863-4012-b25a-1321b11416fa",
             "date": "2026-12-20",
-            "time": "22:58",
+            "time": "00:18",
             "type": "expense",
             "amountCents": 8000,
             "category": "餐饮",
@@ -6265,19 +6690,22 @@
           "type": "expense",
           "amountCents": 1200,
           "category": "餐饮",
-          "account": null
+          "account": null,
+          "hasCheck": false,
+          "amountOptionCents": []
         }
       ],
       "expectedJournalCount": 0,
+      "expectedNoticeCount": 0,
       "tsActual": {
         "kind": "entry",
         "source": "local",
         "rawText": "买了一块蛋糕12元",
         "transactions": [
           {
-            "id": "tx-b168c782-d6c6-4cc9-9a5e-7325625ca055",
+            "id": "tx-42581e72-f645-48f3-bc5c-c5260efef9a1",
             "date": "2026-12-20",
-            "time": "22:58",
+            "time": "00:18",
             "type": "expense",
             "amountCents": 1200,
             "category": "餐饮",
@@ -6303,19 +6731,22 @@
           "type": "expense",
           "amountCents": 2800,
           "category": "交通出行",
-          "account": null
+          "account": null,
+          "hasCheck": false,
+          "amountOptionCents": []
         }
       ],
       "expectedJournalCount": 0,
+      "expectedNoticeCount": 0,
       "tsActual": {
         "kind": "entry",
         "source": "local",
         "rawText": "下午3点20打车28",
         "transactions": [
           {
-            "id": "tx-ef51d1e3-ade2-4ae7-867c-360a2accdc8f",
+            "id": "tx-6211b670-1369-4d86-9398-f55ea45f880a",
             "date": "2026-12-20",
-            "time": "22:58",
+            "time": "00:18",
             "type": "expense",
             "amountCents": 2800,
             "category": "交通出行",
@@ -6341,19 +6772,22 @@
           "type": "expense",
           "amountCents": 1500,
           "category": "餐饮",
-          "account": "微信"
+          "account": "微信",
+          "hasCheck": false,
+          "amountOptionCents": []
         }
       ],
       "expectedJournalCount": 0,
+      "expectedNoticeCount": 0,
       "tsActual": {
         "kind": "entry",
         "source": "local",
         "rawText": "零钱通付奶茶15元",
         "transactions": [
           {
-            "id": "tx-24857d91-2a27-4355-91f2-0d32b820ee1f",
+            "id": "tx-bdb41228-edd3-43d7-8298-cc74e9e96262",
             "date": "2026-12-20",
-            "time": "22:58",
+            "time": "00:18",
             "type": "expense",
             "amountCents": 1500,
             "category": "餐饮",
@@ -6379,19 +6813,22 @@
           "type": "expense",
           "amountCents": 350,
           "category": "餐饮",
-          "account": null
+          "account": null,
+          "hasCheck": false,
+          "amountOptionCents": []
         }
       ],
       "expectedJournalCount": 0,
+      "expectedNoticeCount": 0,
       "tsActual": {
         "kind": "entry",
         "source": "local",
         "rawText": "三点五元的豆浆",
         "transactions": [
           {
-            "id": "tx-c2846798-91dc-494f-8cb5-d7e6cb10d5ca",
+            "id": "tx-daffdea0-6684-46f2-9065-4c445b14ee43",
             "date": "2026-12-20",
-            "time": "22:58",
+            "time": "00:18",
             "type": "expense",
             "amountCents": 350,
             "category": "餐饮",
@@ -6417,19 +6854,22 @@
           "type": "expense",
           "amountCents": 2600,
           "category": "餐饮",
-          "account": null
+          "account": null,
+          "hasCheck": false,
+          "amountOptionCents": []
         }
       ],
       "expectedJournalCount": 0,
+      "expectedNoticeCount": 0,
       "tsActual": {
         "kind": "entry",
         "source": "local",
         "rawText": "午餐26元整",
         "transactions": [
           {
-            "id": "tx-676330ed-8cc8-4e8c-b8cd-cdfd07bf10b3",
+            "id": "tx-8849ffcb-91b4-40ec-b01e-f0d15cde6626",
             "date": "2026-12-20",
-            "time": "22:58",
+            "time": "00:18",
             "type": "expense",
             "amountCents": 2600,
             "category": "餐饮",
@@ -6455,19 +6895,22 @@
           "type": "expense",
           "amountCents": 2000,
           "category": "餐饮",
-          "account": null
+          "account": null,
+          "hasCheck": true,
+          "amountOptionCents": []
         }
       ],
       "expectedJournalCount": 0,
+      "expectedNoticeCount": 0,
       "tsActual": {
         "kind": "entry",
         "source": "local",
         "rawText": "午饭二十来块",
         "transactions": [
           {
-            "id": "tx-e8b9f74a-9e80-455e-9ac7-9519b06cb03d",
+            "id": "tx-a2b3a2cd-c96f-439c-9da0-60886b544bc3",
             "date": "2026-12-20",
-            "time": "22:58",
+            "time": "00:18",
             "type": "expense",
             "amountCents": 2000,
             "category": "餐饮",
@@ -6494,25 +6937,30 @@
           "type": "expense",
           "amountCents": 800,
           "category": null,
-          "account": null
+          "account": null,
+          "hasCheck": false,
+          "amountOptionCents": []
         },
         {
           "type": "expense",
           "amountCents": 1500,
           "category": null,
-          "account": null
+          "account": null,
+          "hasCheck": false,
+          "amountOptionCents": []
         }
       ],
       "expectedJournalCount": 0,
+      "expectedNoticeCount": 0,
       "tsActual": {
         "kind": "entry",
         "source": "local",
         "rawText": "早餐8 午餐15",
         "transactions": [
           {
-            "id": "tx-76e62bb3-0b61-469a-b973-57b6e1f1cf4b",
+            "id": "tx-cc6c97cf-bbe9-4e2f-b910-250eff80e6e4",
             "date": "2026-12-20",
-            "time": "22:58",
+            "time": "00:18",
             "type": "expense",
             "amountCents": 800,
             "category": "餐饮",
@@ -6523,9 +6971,9 @@
             "source": "local"
           },
           {
-            "id": "tx-65ed286f-752b-4a62-a710-e9fa5fdaf2ad",
+            "id": "tx-4a5766bd-94c7-4e32-b101-4df37cc5552b",
             "date": "2026-12-20",
-            "time": "22:58",
+            "time": "00:18",
             "type": "expense",
             "amountCents": 1500,
             "category": "餐饮",
@@ -6551,25 +6999,30 @@
           "type": "expense",
           "amountCents": 2000,
           "category": "交通出行",
-          "account": null
+          "account": null,
+          "hasCheck": false,
+          "amountOptionCents": []
         },
         {
           "type": "expense",
           "amountCents": 3500,
           "category": "餐饮",
-          "account": null
+          "account": null,
+          "hasCheck": false,
+          "amountOptionCents": []
         }
       ],
       "expectedJournalCount": 0,
+      "expectedNoticeCount": 0,
       "tsActual": {
         "kind": "entry",
         "source": "local",
         "rawText": "花了20元打车花了35元吃饭",
         "transactions": [
           {
-            "id": "tx-ce5e4064-7838-4b0b-9b46-e1ce77eae02f",
+            "id": "tx-04486aef-d25b-45a3-a969-d6cb7df418dc",
             "date": "2026-12-20",
-            "time": "22:58",
+            "time": "00:18",
             "type": "expense",
             "amountCents": 2000,
             "category": "交通出行",
@@ -6580,9 +7033,9 @@
             "source": "local"
           },
           {
-            "id": "tx-147574d3-6718-4a99-863e-72c4634a79ba",
+            "id": "tx-6fc203e3-cedf-4e44-bce4-5ad29e84e547",
             "date": "2026-12-20",
-            "time": "22:58",
+            "time": "00:18",
             "type": "expense",
             "amountCents": 3500,
             "category": "餐饮",
@@ -6608,25 +7061,30 @@
           "type": "expense",
           "amountCents": 2600,
           "category": "餐饮",
-          "account": "微信"
+          "account": "微信",
+          "hasCheck": false,
+          "amountOptionCents": []
         },
         {
           "type": "expense",
           "amountCents": 3000,
           "category": "餐饮",
-          "account": "支付宝"
+          "account": "支付宝",
+          "hasCheck": false,
+          "amountOptionCents": []
         }
       ],
       "expectedJournalCount": 0,
+      "expectedNoticeCount": 0,
       "tsActual": {
         "kind": "entry",
         "source": "local",
         "rawText": "午餐26元用微信付晚餐30元用支付宝付",
         "transactions": [
           {
-            "id": "tx-fc6e7c17-ca33-480d-b15b-cf62713e6ea8",
+            "id": "tx-28e7aa80-60e0-4396-9d28-d0ba697238e6",
             "date": "2026-12-20",
-            "time": "22:58",
+            "time": "00:18",
             "type": "expense",
             "amountCents": 2600,
             "category": "餐饮",
@@ -6637,9 +7095,9 @@
             "source": "local"
           },
           {
-            "id": "tx-1b8b0eb9-03c7-4848-a0e3-0892e3ce535b",
+            "id": "tx-97589490-a7be-46e8-8fce-4d92a1703c35",
             "date": "2026-12-20",
-            "time": "22:58",
+            "time": "00:18",
             "type": "expense",
             "amountCents": 3000,
             "category": "餐饮",
@@ -6665,25 +7123,30 @@
           "type": "expense",
           "amountCents": 800,
           "category": null,
-          "account": null
+          "account": null,
+          "hasCheck": false,
+          "amountOptionCents": []
         },
         {
           "type": "expense",
           "amountCents": 1500,
           "category": null,
-          "account": null
+          "account": null,
+          "hasCheck": false,
+          "amountOptionCents": []
         }
       ],
       "expectedJournalCount": 0,
+      "expectedNoticeCount": 0,
       "tsActual": {
         "kind": "entry",
         "source": "local",
         "rawText": "早餐8元，奶茶15，一共23元",
         "transactions": [
           {
-            "id": "tx-0d024804-4e7c-4ce4-91b2-5b1f8c5a7411",
+            "id": "tx-9d1e0329-6ace-4bd2-9cd7-5bf129fd3264",
             "date": "2026-12-20",
-            "time": "22:58",
+            "time": "00:18",
             "type": "expense",
             "amountCents": 800,
             "category": "餐饮",
@@ -6694,9 +7157,9 @@
             "source": "local"
           },
           {
-            "id": "tx-ab9d09fb-9892-4475-bf7f-b0bc98fe2413",
+            "id": "tx-1cf78b93-b918-43c9-b18d-247679887aab",
             "date": "2026-12-20",
-            "time": "22:58",
+            "time": "00:18",
             "type": "expense",
             "amountCents": 1500,
             "category": "餐饮",
@@ -6722,19 +7185,22 @@
           "type": "expense",
           "amountCents": 2000,
           "category": "餐饮",
-          "account": null
+          "account": null,
+          "hasCheck": false,
+          "amountOptionCents": []
         }
       ],
       "expectedJournalCount": 0,
+      "expectedNoticeCount": 0,
       "tsActual": {
         "kind": "entry",
         "source": "local",
         "rawText": "买了苹果、香蕉20元",
         "transactions": [
           {
-            "id": "tx-fb838aa4-882b-4d9f-b846-a42d7a8d49ab",
+            "id": "tx-79dd5f13-a45a-45f2-b589-40e58c8f91b0",
             "date": "2026-12-20",
-            "time": "22:58",
+            "time": "00:18",
             "type": "expense",
             "amountCents": 2000,
             "category": "餐饮",
@@ -6760,19 +7226,22 @@
           "type": "expense",
           "amountCents": 1000,
           "category": null,
-          "account": null
+          "account": null,
+          "hasCheck": false,
+          "amountOptionCents": []
         }
       ],
       "expectedJournalCount": 0,
+      "expectedNoticeCount": 0,
       "tsActual": {
         "kind": "entry",
         "source": "local",
         "rawText": "朋友圈广告费10元",
         "transactions": [
           {
-            "id": "tx-8d14b333-4364-48f8-bbda-6aa7596f6a94",
+            "id": "tx-6a1465bc-bd04-452e-a26f-5b50c3bf6287",
             "date": "2026-12-20",
-            "time": "22:58",
+            "time": "00:18",
             "type": "expense",
             "amountCents": 1000,
             "category": "其他",
@@ -6798,19 +7267,22 @@
           "type": "expense",
           "amountCents": 2600,
           "category": "餐饮",
-          "account": null
+          "account": null,
+          "hasCheck": false,
+          "amountOptionCents": []
         }
       ],
       "expectedJournalCount": 1,
+      "expectedNoticeCount": 0,
       "tsActual": {
         "kind": "entry",
         "source": "local",
         "rawText": "午餐26元 下午去图书馆看书",
         "transactions": [
           {
-            "id": "tx-82cd1db7-dba0-4507-ba4e-ef56b35ad81e",
+            "id": "tx-dfb49ead-1d81-48d2-8468-1e3e6917eb66",
             "date": "2026-12-20",
-            "time": "22:58",
+            "time": "00:18",
             "type": "expense",
             "amountCents": 2600,
             "category": "餐饮",
@@ -6823,7 +7295,7 @@
         ],
         "journals": [
           {
-            "id": "journal-0f066c44-7c84-47db-813f-eb4efd005d5a",
+            "id": "journal-f2361207-a211-42a7-9e6f-c5cb4828ebb4",
             "date": "2026-12-20",
             "title": "下午去图书馆看书",
             "body": "下午去图书馆看书",
@@ -6847,19 +7319,22 @@
           "type": "expense",
           "amountCents": 300,
           "category": null,
-          "account": null
+          "account": null,
+          "hasCheck": false,
+          "amountOptionCents": []
         }
       ],
       "expectedJournalCount": 0,
+      "expectedNoticeCount": 0,
       "tsActual": {
         "kind": "entry",
         "source": "local",
         "rawText": "红包封皮3元",
         "transactions": [
           {
-            "id": "tx-d267e269-ce8f-4b1b-9631-78e0fa7b167f",
+            "id": "tx-debf68e8-73b6-4f6f-b13f-fc732b1d1e9c",
             "date": "2026-12-20",
-            "time": "22:58",
+            "time": "00:18",
             "type": "expense",
             "amountCents": 300,
             "category": "社交聚餐",
@@ -6885,19 +7360,22 @@
           "type": "expense",
           "amountCents": 2000,
           "category": "学习成长",
-          "account": null
+          "account": null,
+          "hasCheck": false,
+          "amountOptionCents": []
         }
       ],
       "expectedJournalCount": 0,
+      "expectedNoticeCount": 0,
       "tsActual": {
         "kind": "entry",
         "source": "local",
         "rawText": "报销前先垫付打印费20元",
         "transactions": [
           {
-            "id": "tx-0c8b2d17-7268-441b-86c2-45734ca2c6ab",
+            "id": "tx-00af6cf6-94d5-464d-bbaa-d3063d2c0e46",
             "date": "2026-12-20",
-            "time": "22:58",
+            "time": "00:18",
             "type": "expense",
             "amountCents": 2000,
             "category": "学习成长",
@@ -6923,19 +7401,22 @@
           "type": "income",
           "amountCents": 180000,
           "category": "生活费",
-          "account": null
+          "account": null,
+          "hasCheck": false,
+          "amountOptionCents": []
         }
       ],
       "expectedJournalCount": 0,
+      "expectedNoticeCount": 0,
       "tsActual": {
         "kind": "entry",
         "source": "local",
         "rawText": "生活费1800转给我了",
         "transactions": [
           {
-            "id": "tx-d1ee3fc6-8ca6-4ea0-8245-3c4bfbbb1f6d",
+            "id": "tx-441a7e6a-fac4-4c03-8178-3f6f4aa043ba",
             "date": "2026-12-20",
-            "time": "22:58",
+            "time": "00:18",
             "type": "income",
             "amountCents": 180000,
             "category": "生活费",
@@ -6961,19 +7442,22 @@
           "type": "expense",
           "amountCents": 499900,
           "category": "日用数码",
-          "account": null
+          "account": null,
+          "hasCheck": false,
+          "amountOptionCents": []
         }
       ],
       "expectedJournalCount": 0,
+      "expectedNoticeCount": 0,
       "tsActual": {
         "kind": "entry",
         "source": "local",
         "rawText": "用奖学金买电脑4999",
         "transactions": [
           {
-            "id": "tx-84f6b195-69f8-4017-ae2d-cc5236d2b67c",
+            "id": "tx-b75840a1-7446-4467-88d8-e199189c4347",
             "date": "2026-12-20",
-            "time": "22:58",
+            "time": "00:18",
             "type": "expense",
             "amountCents": 499900,
             "category": "日用数码",
@@ -6999,19 +7483,22 @@
           "type": "income",
           "amountCents": 2000,
           "category": null,
-          "account": "支付宝"
+          "account": "支付宝",
+          "hasCheck": false,
+          "amountOptionCents": []
         }
       ],
       "expectedJournalCount": 0,
+      "expectedNoticeCount": 0,
       "tsActual": {
         "kind": "entry",
         "source": "local",
         "rawText": "支付宝收到退款20元",
         "transactions": [
           {
-            "id": "tx-04a2efd0-9c4c-4374-9460-90c5d5058177",
+            "id": "tx-2508320c-61b9-4527-a8fe-474ce16959fe",
             "date": "2026-12-20",
-            "time": "22:58",
+            "time": "00:18",
             "type": "income",
             "amountCents": 2000,
             "category": "退款",
@@ -7037,19 +7524,22 @@
           "type": "transfer",
           "amountCents": 30000,
           "category": null,
-          "account": "现金"
+          "account": "现金",
+          "hasCheck": false,
+          "amountOptionCents": []
         }
       ],
       "expectedJournalCount": 0,
+      "expectedNoticeCount": 0,
       "tsActual": {
         "kind": "entry",
         "source": "local",
         "rawText": "把现金存进银行卡300元",
         "transactions": [
           {
-            "id": "tx-15262199-eed3-4936-9bed-cf3631d412d6",
+            "id": "tx-53ce0197-2e99-4707-859e-474cbe40add6",
             "date": "2026-12-20",
-            "time": "22:58",
+            "time": "00:18",
             "type": "transfer",
             "amountCents": 30000,
             "category": "内部转账",
@@ -7078,19 +7568,22 @@
           "type": "transfer",
           "amountCents": 20000,
           "category": null,
-          "account": "微信"
+          "account": "微信",
+          "hasCheck": false,
+          "amountOptionCents": []
         }
       ],
       "expectedJournalCount": 0,
+      "expectedNoticeCount": 0,
       "tsActual": {
         "kind": "entry",
         "source": "local",
         "rawText": "微信转到银行卡200元",
         "transactions": [
           {
-            "id": "tx-4dd6d404-5e8c-429a-b4b2-a69d26705841",
+            "id": "tx-36cafc02-4a7e-4e4d-b8aa-9a1035072072",
             "date": "2026-12-20",
-            "time": "22:58",
+            "time": "00:18",
             "type": "transfer",
             "amountCents": 20000,
             "category": "内部转账",
@@ -7119,19 +7612,22 @@
           "type": "transfer",
           "amountCents": 10000,
           "category": null,
-          "account": "微信"
+          "account": "微信",
+          "hasCheck": false,
+          "amountOptionCents": []
         }
       ],
       "expectedJournalCount": 0,
+      "expectedNoticeCount": 0,
       "tsActual": {
         "kind": "entry",
         "source": "local",
         "rawText": "提现到银行卡100元",
         "transactions": [
           {
-            "id": "tx-2ec40823-27b6-4480-b679-d88863087792",
+            "id": "tx-1f7047cf-9d9b-4631-a597-4de8535ec9ac",
             "date": "2026-12-20",
-            "time": "22:58",
+            "time": "00:18",
             "type": "transfer",
             "amountCents": 10000,
             "category": "内部转账",
@@ -7160,19 +7656,22 @@
           "type": "expense",
           "amountCents": 5000,
           "category": null,
-          "account": "微信"
+          "account": "微信",
+          "hasCheck": false,
+          "amountOptionCents": []
         }
       ],
       "expectedJournalCount": 0,
+      "expectedNoticeCount": 0,
       "tsActual": {
         "kind": "entry",
         "source": "local",
         "rawText": "微信转账给室友50元",
         "transactions": [
           {
-            "id": "tx-fd63f805-18b0-460f-9c7e-b0326690f62c",
+            "id": "tx-8d54ec54-33eb-4b1b-bfe7-1f7c12d66bf0",
             "date": "2026-12-20",
-            "time": "22:58",
+            "time": "00:18",
             "type": "expense",
             "amountCents": 5000,
             "category": "其他",
@@ -7195,6 +7694,7 @@
       "expectedDate": "2026-12-20",
       "expectedTx": [],
       "expectedJournalCount": 1,
+      "expectedNoticeCount": 0,
       "tsActual": {
         "kind": "entry",
         "source": "local",
@@ -7202,7 +7702,7 @@
         "transactions": [],
         "journals": [
           {
-            "id": "journal-ab11a132-184a-4494-9832-49d29eec5402",
+            "id": "journal-5f39e65f-fe86-4a38-a62b-d3f2d90e3d73",
             "date": "2026-12-20",
             "title": "比较喜欢这家店",
             "body": "比较喜欢这家店",
@@ -7223,6 +7723,7 @@
       "expectedDate": "2026-12-20",
       "expectedTx": [],
       "expectedJournalCount": 1,
+      "expectedNoticeCount": 0,
       "tsActual": {
         "kind": "entry",
         "source": "local",
@@ -7230,7 +7731,7 @@
         "transactions": [],
         "journals": [
           {
-            "id": "journal-a5cbb7a4-0eae-49da-8e5e-57987988d947",
+            "id": "journal-89220887-dc0c-44e3-a27b-c19bb9476bf0",
             "date": "2026-12-20",
             "title": "多少有点累",
             "body": "多少有点累",
@@ -7252,6 +7753,7 @@
       "expectedDate": "2026-12-20",
       "expectedTx": [],
       "expectedJournalCount": 1,
+      "expectedNoticeCount": 0,
       "tsActual": {
         "kind": "entry",
         "source": "local",
@@ -7259,7 +7761,7 @@
         "transactions": [],
         "journals": [
           {
-            "id": "journal-ea558784-7e06-442d-ab33-3d2538980d83",
+            "id": "journal-39922917-73b7-425f-914e-e799fc3c057c",
             "date": "2026-12-20",
             "title": "消费降级的一天",
             "body": "消费降级的一天",
@@ -7280,6 +7782,7 @@
       "expectedDate": "2026-12-20",
       "expectedTx": [],
       "expectedJournalCount": 1,
+      "expectedNoticeCount": 0,
       "tsActual": {
         "kind": "entry",
         "source": "local",
@@ -7287,7 +7790,7 @@
         "transactions": [],
         "journals": [
           {
-            "id": "journal-b33e8db9-928c-412d-b16c-3a5b933ca643",
+            "id": "journal-53242ad4-a0e0-4cdb-9a7e-f7c956151875",
             "date": "2026-12-20",
             "title": "没花多少钱，挺好",
             "body": "没花多少钱，挺好",
@@ -7308,6 +7811,7 @@
       "expectedDate": "2026-12-20",
       "expectedTx": [],
       "expectedJournalCount": null,
+      "expectedNoticeCount": 0,
       "tsActual": {
         "kind": "query",
         "source": "local",
@@ -7317,7 +7821,7 @@
         "query": {
           "dateRange": {
             "from": "2026-12-01",
-            "to": "2026-12-28"
+            "to": "2026-12-31"
           },
           "flow": "expense",
           "aggregation": "avg",
@@ -7333,6 +7837,7 @@
       "expectedDate": "2026-12-20",
       "expectedTx": [],
       "expectedJournalCount": null,
+      "expectedNoticeCount": 0,
       "tsActual": {
         "kind": "query",
         "source": "local",
@@ -7342,7 +7847,7 @@
         "query": {
           "dateRange": {
             "from": "2026-12-01",
-            "to": "2026-12-28"
+            "to": "2026-12-31"
           },
           "flow": "net",
           "aggregation": "sum"
@@ -7357,6 +7862,7 @@
       "expectedDate": "2026-12-20",
       "expectedTx": [],
       "expectedJournalCount": null,
+      "expectedNoticeCount": 0,
       "tsActual": {
         "kind": "query",
         "source": "local",
@@ -7366,7 +7872,7 @@
         "query": {
           "dateRange": {
             "from": "2026-12-01",
-            "to": "2026-12-28"
+            "to": "2026-12-31"
           },
           "flow": "expense",
           "aggregation": "compare",
@@ -7388,19 +7894,22 @@
           "type": "expense",
           "amountCents": 2800,
           "category": "交通出行",
-          "account": null
+          "account": null,
+          "hasCheck": false,
+          "amountOptionCents": []
         }
       ],
       "expectedJournalCount": 0,
+      "expectedNoticeCount": 0,
       "tsActual": {
         "kind": "entry",
         "source": "local",
         "rawText": "昨天，打车28元",
         "transactions": [
           {
-            "id": "tx-f71d454a-d5e1-496c-b66b-b9797ab73edb",
+            "id": "tx-f64a2d2d-6e88-4913-bdfa-ebc36e35a500",
             "date": "2026-12-19",
-            "time": "22:58",
+            "time": "00:18",
             "type": "expense",
             "amountCents": 2800,
             "category": "交通出行",
@@ -7426,19 +7935,22 @@
           "type": "expense",
           "amountCents": 1200,
           "category": "学习成长",
-          "account": null
+          "account": null,
+          "hasCheck": false,
+          "amountOptionCents": []
         }
       ],
       "expectedJournalCount": 0,
+      "expectedNoticeCount": 0,
       "tsActual": {
         "kind": "entry",
         "source": "local",
         "rawText": "早上买笔记本12元",
         "transactions": [
           {
-            "id": "tx-4d1b36e6-9085-47bd-8e9b-74ac76ba316c",
+            "id": "tx-f2d770ba-2b55-4583-9807-ede285da788a",
             "date": "2026-12-20",
-            "time": "22:58",
+            "time": "00:18",
             "type": "expense",
             "amountCents": 1200,
             "category": "学习成长",
@@ -7464,19 +7976,22 @@
           "type": "expense",
           "amountCents": 3600,
           "category": "其他",
-          "account": null
+          "account": null,
+          "hasCheck": false,
+          "amountOptionCents": []
         }
       ],
       "expectedJournalCount": 0,
+      "expectedNoticeCount": 0,
       "tsActual": {
         "kind": "entry",
         "source": "local",
         "rawText": "吃药36元",
         "transactions": [
           {
-            "id": "tx-dfac62a7-c36d-4429-b16b-bb0cfba6ff8a",
+            "id": "tx-2cd3f312-ce96-44e0-bfe9-451fb7b51239",
             "date": "2026-12-20",
-            "time": "22:58",
+            "time": "00:18",
             "type": "expense",
             "amountCents": 3600,
             "category": "其他",
@@ -7502,19 +8017,22 @@
           "type": "expense",
           "amountCents": 12000,
           "category": "日用数码",
-          "account": null
+          "account": null,
+          "hasCheck": false,
+          "amountOptionCents": []
         }
       ],
       "expectedJournalCount": 0,
+      "expectedNoticeCount": 0,
       "tsActual": {
         "kind": "entry",
         "source": "local",
         "rawText": "买书包120元",
         "transactions": [
           {
-            "id": "tx-5d43e791-ab90-4e5b-ab0b-0b8fa0e54cac",
+            "id": "tx-7efbd907-2c4b-45d9-8bb4-88bf81b1e2f8",
             "date": "2026-12-20",
-            "time": "22:58",
+            "time": "00:18",
             "type": "expense",
             "amountCents": 12000,
             "category": "日用数码",
@@ -7540,19 +8058,22 @@
           "type": "expense",
           "amountCents": 6000,
           "category": "日用数码",
-          "account": null
+          "account": null,
+          "hasCheck": false,
+          "amountOptionCents": []
         }
       ],
       "expectedJournalCount": 0,
+      "expectedNoticeCount": 0,
       "tsActual": {
         "kind": "entry",
         "source": "local",
         "rawText": "书架60元",
         "transactions": [
           {
-            "id": "tx-5425d791-49dd-46c7-bbd0-01dc6acd495d",
+            "id": "tx-f9507714-6e5e-490e-b7c5-b22f4152d46c",
             "date": "2026-12-20",
-            "time": "22:58",
+            "time": "00:18",
             "type": "expense",
             "amountCents": 6000,
             "category": "日用数码",
@@ -7578,19 +8099,22 @@
           "type": "expense",
           "amountCents": 3500,
           "category": "交通出行",
-          "account": null
+          "account": null,
+          "hasCheck": true,
+          "amountOptionCents": []
         }
       ],
       "expectedJournalCount": 0,
+      "expectedNoticeCount": 0,
       "tsActual": {
         "kind": "entry",
         "source": "local",
         "rawText": "跟室友拼车去机场，每人35",
         "transactions": [
           {
-            "id": "tx-de5553fa-3335-4f84-9f62-a25b09eeeefb",
+            "id": "tx-bb972a67-565b-42f5-9734-71c655c70c0c",
             "date": "2026-12-20",
-            "time": "22:58",
+            "time": "00:18",
             "type": "expense",
             "amountCents": 3500,
             "category": "交通出行",
@@ -7617,19 +8141,22 @@
           "type": "expense",
           "amountCents": 15000,
           "category": "娱乐",
-          "account": null
+          "account": null,
+          "hasCheck": false,
+          "amountOptionCents": []
         }
       ],
       "expectedJournalCount": 1,
+      "expectedNoticeCount": 0,
       "tsActual": {
         "kind": "entry",
         "source": "local",
         "rawText": "上周六和高中同学唱K花了150，好开心",
         "transactions": [
           {
-            "id": "tx-58157e25-72f1-44cc-91b8-add2d117da7e",
+            "id": "tx-98ad2236-2486-4011-8be2-391959d82144",
             "date": "2026-12-12",
-            "time": "22:58",
+            "time": "00:18",
             "type": "expense",
             "amountCents": 15000,
             "category": "娱乐",
@@ -7645,7 +8172,7 @@
         ],
         "journals": [
           {
-            "id": "journal-a4fc6239-04cf-419c-8777-a1db330abcdc",
+            "id": "journal-1c48a29c-6444-45aa-a525-85b0d3455c22",
             "date": "2026-12-12",
             "title": "好开心",
             "body": "好开心",
@@ -7674,19 +8201,22 @@
           "type": "expense",
           "amountCents": 2900,
           "category": null,
-          "account": null
+          "account": null,
+          "hasCheck": false,
+          "amountOptionCents": []
         }
       ],
       "expectedJournalCount": 1,
+      "expectedNoticeCount": 0,
       "tsActual": {
         "kind": "entry",
         "source": "local",
         "rawText": "前天丢了把伞，又买了一把29",
         "transactions": [
           {
-            "id": "tx-f48cbfec-9989-4d35-bdfd-59dc43125660",
+            "id": "tx-bc616d39-27af-4385-a31e-865206be2a52",
             "date": "2026-12-18",
-            "time": "22:58",
+            "time": "00:18",
             "type": "expense",
             "amountCents": 2900,
             "category": "其他",
@@ -7699,7 +8229,7 @@
         ],
         "journals": [
           {
-            "id": "journal-df7883f1-8765-4f72-8cb6-dc5c6bcdab8a",
+            "id": "journal-4704ef4b-168d-4715-95bc-93dbd965e3eb",
             "date": "2026-12-18",
             "title": "丢了把伞",
             "body": "丢了把伞",
@@ -7723,19 +8253,22 @@
           "type": "income",
           "amountCents": 80000,
           "category": "生活费",
-          "account": null
+          "account": null,
+          "hasCheck": false,
+          "amountOptionCents": []
         }
       ],
       "expectedJournalCount": 0,
+      "expectedNoticeCount": 0,
       "tsActual": {
         "kind": "entry",
         "source": "local",
         "rawText": "爸爸转了我800生活费",
         "transactions": [
           {
-            "id": "tx-10cabf5d-600d-4eba-adbb-8a7bcf71244c",
+            "id": "tx-21e1a4c8-628a-43f4-ab25-9bcd43223f26",
             "date": "2026-12-20",
-            "time": "22:58",
+            "time": "00:18",
             "type": "income",
             "amountCents": 80000,
             "category": "生活费",
@@ -7761,25 +8294,30 @@
           "type": "expense",
           "amountCents": 350,
           "category": null,
-          "account": null
+          "account": null,
+          "hasCheck": false,
+          "amountOptionCents": []
         },
         {
           "type": "expense",
           "amountCents": 400,
           "category": null,
-          "account": null
+          "account": null,
+          "hasCheck": false,
+          "amountOptionCents": []
         }
       ],
       "expectedJournalCount": 0,
+      "expectedNoticeCount": 0,
       "tsActual": {
         "kind": "entry",
         "source": "local",
         "rawText": "洗衣服3块5，烘干4块",
         "transactions": [
           {
-            "id": "tx-348281b8-a5a5-4edd-b300-95ed03ee79b9",
+            "id": "tx-bea23f79-6271-49c0-9ac3-b5bb3879b1ca",
             "date": "2026-12-20",
-            "time": "22:58",
+            "time": "00:18",
             "type": "expense",
             "amountCents": 350,
             "category": "日用数码",
@@ -7790,9 +8328,9 @@
             "source": "local"
           },
           {
-            "id": "tx-dbab2542-06e1-461b-a970-2e8f7c2aa11f",
+            "id": "tx-851a0e4a-c721-4e57-aaa4-e89f1e430a32",
             "date": "2026-12-20",
-            "time": "22:58",
+            "time": "00:18",
             "type": "expense",
             "amountCents": 400,
             "category": "其他",
@@ -7818,19 +8356,22 @@
           "type": "expense",
           "amountCents": 150,
           "category": "交通出行",
-          "account": null
+          "account": null,
+          "hasCheck": false,
+          "amountOptionCents": []
         }
       ],
       "expectedJournalCount": 0,
+      "expectedNoticeCount": 0,
       "tsActual": {
         "kind": "entry",
         "source": "local",
         "rawText": "共享单车1.5元",
         "transactions": [
           {
-            "id": "tx-e0df49c3-d38f-4240-b5fb-19bb80516c1a",
+            "id": "tx-de581119-45f6-4756-8b54-1999671be522",
             "date": "2026-12-20",
-            "time": "22:58",
+            "time": "00:18",
             "type": "expense",
             "amountCents": 150,
             "category": "交通出行",
@@ -7856,19 +8397,22 @@
           "type": "expense",
           "amountCents": 3800,
           "category": "餐饮",
-          "account": null
+          "account": null,
+          "hasCheck": false,
+          "amountOptionCents": []
         }
       ],
       "expectedJournalCount": 0,
+      "expectedNoticeCount": 0,
       "tsActual": {
         "kind": "entry",
         "source": "local",
         "rawText": "下午茶花了三十八",
         "transactions": [
           {
-            "id": "tx-2e138011-4bb3-4a16-8e96-270ac3f69e68",
+            "id": "tx-307bd565-a0f5-49c1-9d22-2f2973735fd9",
             "date": "2026-12-20",
-            "time": "22:58",
+            "time": "00:18",
             "type": "expense",
             "amountCents": 3800,
             "category": "餐饮",
@@ -7894,25 +8438,30 @@
           "type": "expense",
           "amountCents": 3990,
           "category": null,
-          "account": null
+          "account": null,
+          "hasCheck": false,
+          "amountOptionCents": []
         },
         {
           "type": "expense",
           "amountCents": 1280,
           "category": null,
-          "account": null
+          "account": null,
+          "hasCheck": false,
+          "amountOptionCents": []
         }
       ],
       "expectedJournalCount": 0,
+      "expectedNoticeCount": 0,
       "tsActual": {
         "kind": "entry",
         "source": "local",
         "rawText": "超市买了洗发水39.9和牙膏12.8",
         "transactions": [
           {
-            "id": "tx-0e8b1c1b-27e8-4dad-9761-9c13e1f55632",
+            "id": "tx-9050f72d-6222-49f7-8366-cdbf2b2ff3e8",
             "date": "2026-12-20",
-            "time": "22:58",
+            "time": "00:18",
             "type": "expense",
             "amountCents": 3990,
             "category": "日用数码",
@@ -7923,9 +8472,9 @@
             "source": "local"
           },
           {
-            "id": "tx-1b514e52-864d-4045-afa2-a16eab69bb12",
+            "id": "tx-99e09f0a-ca44-48c3-a885-b25f3ea25236",
             "date": "2026-12-20",
-            "time": "22:58",
+            "time": "00:18",
             "type": "expense",
             "amountCents": 1280,
             "category": "日用数码",
@@ -7951,19 +8500,22 @@
           "type": "income",
           "amountCents": 2000,
           "category": null,
-          "account": null
+          "account": null,
+          "hasCheck": false,
+          "amountOptionCents": []
         }
       ],
       "expectedJournalCount": 0,
+      "expectedNoticeCount": 0,
       "tsActual": {
         "kind": "entry",
         "source": "local",
         "rawText": "买彩票中了20",
         "transactions": [
           {
-            "id": "tx-69c8fc92-f7b6-4ab7-86ab-cbb8c9ae7107",
+            "id": "tx-4f6af500-c9f7-4d4c-aae9-9d7d867dfefe",
             "date": "2026-12-20",
-            "time": "22:58",
+            "time": "00:18",
             "type": "income",
             "amountCents": 2000,
             "category": "其他收入",
@@ -7989,22 +8541,25 @@
           "type": "income",
           "amountCents": 100000,
           "category": null,
-          "account": null
+          "account": null,
+          "hasCheck": false,
+          "amountOptionCents": []
         }
       ],
       "expectedJournalCount": 0,
+      "expectedNoticeCount": 0,
       "tsActual": {
         "kind": "entry",
         "source": "local",
         "rawText": "房东退押金1000",
         "transactions": [
           {
-            "id": "tx-e31c1f5f-9684-4237-ae14-9d7797c94e7c",
+            "id": "tx-fe3b34de-469b-420d-949b-0f66d35ecd1d",
             "date": "2026-12-20",
-            "time": "22:58",
+            "time": "00:18",
             "type": "income",
             "amountCents": 100000,
-            "category": "其他收入",
+            "category": "退款",
             "account": "微信",
             "note": "房东退押金",
             "tags": [],
@@ -8027,19 +8582,22 @@
           "type": "income",
           "amountCents": 8900,
           "category": null,
-          "account": null
+          "account": null,
+          "hasCheck": false,
+          "amountOptionCents": []
         }
       ],
       "expectedJournalCount": 0,
+      "expectedNoticeCount": 0,
       "tsActual": {
         "kind": "entry",
         "source": "local",
         "rawText": "淘宝退了件衣服，退款89",
         "transactions": [
           {
-            "id": "tx-a12a97cf-50d7-48de-858d-51d5e5d399f6",
+            "id": "tx-3e08042b-503f-4153-9289-f1eef83a6aea",
             "date": "2026-12-20",
-            "time": "22:58",
+            "time": "00:18",
             "type": "income",
             "amountCents": 8900,
             "category": "退款",
@@ -8062,6 +8620,7 @@
       "expectedDate": "2026-12-20",
       "expectedTx": [],
       "expectedJournalCount": 1,
+      "expectedNoticeCount": 0,
       "tsActual": {
         "kind": "entry",
         "source": "local",
@@ -8069,7 +8628,7 @@
         "transactions": [],
         "journals": [
           {
-            "id": "journal-95e385f8-0977-460c-8316-fb2527bc185f",
+            "id": "journal-dc25c005-1f20-4920-93dc-187eccfb4605",
             "date": "2026-12-20",
             "title": "考研倒计时365天",
             "body": "考研倒计时365天",
@@ -8093,19 +8652,22 @@
           "type": "income",
           "amountCents": 35000,
           "category": null,
-          "account": null
+          "account": null,
+          "hasCheck": false,
+          "amountOptionCents": []
         }
       ],
       "expectedJournalCount": 0,
+      "expectedNoticeCount": 0,
       "tsActual": {
         "kind": "entry",
         "source": "local",
         "rawText": "卖旧显示器收了350",
         "transactions": [
           {
-            "id": "tx-dd6e8988-f468-4863-95cf-2905281eeed8",
+            "id": "tx-3e766775-ba2e-4fcc-9829-5163a879d2a5",
             "date": "2026-12-20",
-            "time": "22:58",
+            "time": "00:18",
             "type": "income",
             "amountCents": 35000,
             "category": "其他收入",
@@ -8131,19 +8693,22 @@
           "type": "income",
           "amountCents": 200000,
           "category": null,
-          "account": null
+          "account": null,
+          "hasCheck": false,
+          "amountOptionCents": []
         }
       ],
       "expectedJournalCount": 0,
+      "expectedNoticeCount": 0,
       "tsActual": {
         "kind": "entry",
         "source": "local",
         "rawText": "爸爸打来两千",
         "transactions": [
           {
-            "id": "tx-8aea4c28-48c6-4967-be95-90d1d9a334c8",
+            "id": "tx-0a7f1f5c-0b74-4b7e-8375-a9213ee44ade",
             "date": "2026-12-20",
-            "time": "22:58",
+            "time": "00:18",
             "type": "income",
             "amountCents": 200000,
             "category": "其他收入",
@@ -8169,19 +8734,22 @@
           "type": "expense",
           "amountCents": 500,
           "category": null,
-          "account": null
+          "account": null,
+          "hasCheck": false,
+          "amountOptionCents": []
         }
       ],
       "expectedJournalCount": 0,
+      "expectedNoticeCount": 0,
       "tsActual": {
         "kind": "entry",
         "source": "local",
         "rawText": "外卖收了5元配送费",
         "transactions": [
           {
-            "id": "tx-97284976-61f7-411b-9409-9ceb9fc62520",
+            "id": "tx-9d1f369e-65e2-44bb-ad63-95bc1c17514c",
             "date": "2026-12-20",
-            "time": "22:58",
+            "time": "00:18",
             "type": "expense",
             "amountCents": 500,
             "category": "餐饮",
@@ -8207,19 +8775,22 @@
           "type": "expense",
           "amountCents": 1200,
           "category": null,
-          "account": null
+          "account": null,
+          "hasCheck": false,
+          "amountOptionCents": []
         }
       ],
       "expectedJournalCount": 0,
+      "expectedNoticeCount": 0,
       "tsActual": {
         "kind": "entry",
         "source": "local",
         "rawText": "卖家收了12元运费",
         "transactions": [
           {
-            "id": "tx-75e26ce8-b310-435e-8f6b-b93e698c5605",
+            "id": "tx-33e871b0-35a5-440c-80d3-cccc05cf1c79",
             "date": "2026-12-20",
-            "time": "22:58",
+            "time": "00:18",
             "type": "expense",
             "amountCents": 1200,
             "category": "其他",
@@ -8245,19 +8816,22 @@
           "type": "expense",
           "amountCents": 800,
           "category": null,
-          "account": null
+          "account": null,
+          "hasCheck": false,
+          "amountOptionCents": []
         }
       ],
       "expectedJournalCount": 0,
+      "expectedNoticeCount": 0,
       "tsActual": {
         "kind": "entry",
         "source": "local",
         "rawText": "卖菜的阿姨收了8元",
         "transactions": [
           {
-            "id": "tx-964b57be-1966-4fa4-8cd6-472c8dfd886c",
+            "id": "tx-7d50c35d-75a9-4c52-9e50-88e6c2b1088a",
             "date": "2026-12-20",
-            "time": "22:58",
+            "time": "00:18",
             "type": "expense",
             "amountCents": 800,
             "category": "餐饮",
@@ -8283,19 +8857,22 @@
           "type": "expense",
           "amountCents": 1500,
           "category": null,
-          "account": null
+          "account": null,
+          "hasCheck": false,
+          "amountOptionCents": []
         }
       ],
       "expectedJournalCount": 0,
+      "expectedNoticeCount": 0,
       "tsActual": {
         "kind": "entry",
         "source": "local",
         "rawText": "妈妈打来电话时买奶茶15元",
         "transactions": [
           {
-            "id": "tx-c1b6962c-ae52-4e40-8347-89322b3cca28",
+            "id": "tx-28d8f2e0-aa29-496f-ba23-1c94d79a40a6",
             "date": "2026-12-20",
-            "time": "22:58",
+            "time": "00:18",
             "type": "expense",
             "amountCents": 1500,
             "category": "餐饮",
@@ -8308,6 +8885,722 @@
         ],
         "journals": [],
         "hint": "金额已识别，确认后才会写入账本"
+      }
+    },
+    {
+      "group": "单价护栏",
+      "input": "买了3杯瑞幸每杯19.5",
+      "date": "2026-12-20",
+      "expectedKind": "entry",
+      "expectedDate": "2026-12-20",
+      "expectedTx": [
+        {
+          "type": "expense",
+          "amountCents": 5850,
+          "category": "餐饮",
+          "account": null,
+          "hasCheck": true,
+          "amountOptionCents": [
+            5850,
+            1950
+          ]
+        }
+      ],
+      "expectedJournalCount": 0,
+      "expectedNoticeCount": 0,
+      "tsActual": {
+        "kind": "entry",
+        "source": "local",
+        "rawText": "买了3杯瑞幸每杯19.5",
+        "transactions": [
+          {
+            "id": "tx-12f06d37-4fe1-419a-80dc-261d2c12beb1",
+            "date": "2026-12-20",
+            "time": "00:18",
+            "type": "expense",
+            "amountCents": 5850,
+            "category": "餐饮",
+            "account": "微信",
+            "note": "3杯瑞幸每杯",
+            "tags": [],
+            "worthy": false,
+            "source": "local",
+            "check": "已按单价×3杯计算合计，入账前请核对",
+            "amountOptions": [
+              {
+                "label": "按总价(3杯)",
+                "amountCents": 5850
+              },
+              {
+                "label": "仅记单价",
+                "amountCents": 1950
+              }
+            ]
+          }
+        ],
+        "journals": [],
+        "hint": "有金额拿不准，入账前请核对"
+      }
+    },
+    {
+      "group": "单价护栏",
+      "input": "2斤草莓单价28",
+      "date": "2026-12-20",
+      "expectedKind": "entry",
+      "expectedDate": "2026-12-20",
+      "expectedTx": [
+        {
+          "type": "expense",
+          "amountCents": 5600,
+          "category": "餐饮",
+          "account": null,
+          "hasCheck": true,
+          "amountOptionCents": [
+            5600,
+            2800
+          ]
+        }
+      ],
+      "expectedJournalCount": 0,
+      "expectedNoticeCount": 0,
+      "tsActual": {
+        "kind": "entry",
+        "source": "local",
+        "rawText": "2斤草莓单价28",
+        "transactions": [
+          {
+            "id": "tx-3c07edbe-2337-46a1-85d2-a94c3d2f5ca6",
+            "date": "2026-12-20",
+            "time": "00:18",
+            "type": "expense",
+            "amountCents": 5600,
+            "category": "餐饮",
+            "account": "微信",
+            "note": "2斤草莓单价",
+            "tags": [],
+            "worthy": false,
+            "source": "local",
+            "check": "已按单价×2斤计算合计，入账前请核对",
+            "amountOptions": [
+              {
+                "label": "按总价(2斤)",
+                "amountCents": 5600
+              },
+              {
+                "label": "仅记单价",
+                "amountCents": 2800
+              }
+            ]
+          }
+        ],
+        "journals": [],
+        "hint": "有金额拿不准，入账前请核对"
+      }
+    },
+    {
+      "group": "单价护栏",
+      "input": "打车来回各18块",
+      "date": "2026-12-20",
+      "expectedKind": "entry",
+      "expectedDate": "2026-12-20",
+      "expectedTx": [
+        {
+          "type": "expense",
+          "amountCents": 3600,
+          "category": "交通出行",
+          "account": null,
+          "hasCheck": true,
+          "amountOptionCents": [
+            3600,
+            1800
+          ]
+        }
+      ],
+      "expectedJournalCount": 0,
+      "expectedNoticeCount": 0,
+      "tsActual": {
+        "kind": "entry",
+        "source": "local",
+        "rawText": "打车来回各18块",
+        "transactions": [
+          {
+            "id": "tx-138f63ae-75dd-4d91-ac25-f0e50216908e",
+            "date": "2026-12-20",
+            "time": "00:18",
+            "type": "expense",
+            "amountCents": 3600,
+            "category": "交通出行",
+            "account": "微信",
+            "note": "打车来回各",
+            "tags": [],
+            "worthy": false,
+            "source": "local",
+            "check": "检测到「来回/往返各」，已按两程合计，入账前请核对",
+            "amountOptions": [
+              {
+                "label": "两程合计",
+                "amountCents": 3600
+              },
+              {
+                "label": "仅记单程",
+                "amountCents": 1800
+              }
+            ]
+          }
+        ],
+        "journals": [],
+        "hint": "有金额拿不准，入账前请核对"
+      }
+    },
+    {
+      "group": "单价护栏",
+      "input": "咖啡18元买了2杯",
+      "date": "2026-12-20",
+      "expectedKind": "entry",
+      "expectedDate": "2026-12-20",
+      "expectedTx": [
+        {
+          "type": "expense",
+          "amountCents": 3600,
+          "category": "餐饮",
+          "account": null,
+          "hasCheck": true,
+          "amountOptionCents": [
+            3600,
+            1800
+          ]
+        }
+      ],
+      "expectedJournalCount": 0,
+      "expectedNoticeCount": 0,
+      "tsActual": {
+        "kind": "entry",
+        "source": "local",
+        "rawText": "咖啡18元买了2杯",
+        "transactions": [
+          {
+            "id": "tx-3742e2a3-c64e-4735-a072-dcad1daee7dc",
+            "date": "2026-12-20",
+            "time": "00:18",
+            "type": "expense",
+            "amountCents": 3600,
+            "category": "餐饮",
+            "account": "微信",
+            "note": "咖啡买了2杯",
+            "tags": [],
+            "worthy": false,
+            "source": "local",
+            "check": "已按单价×2杯计算合计，入账前请核对",
+            "amountOptions": [
+              {
+                "label": "按总价(2杯)",
+                "amountCents": 3600
+              },
+              {
+                "label": "仅记单价",
+                "amountCents": 1800
+              }
+            ]
+          }
+        ],
+        "journals": [],
+        "hint": "有金额拿不准，入账前请核对"
+      }
+    },
+    {
+      "group": "单价护栏",
+      "input": "聚餐每人65共4人",
+      "date": "2026-12-20",
+      "expectedKind": "entry",
+      "expectedDate": "2026-12-20",
+      "expectedTx": [
+        {
+          "type": "expense",
+          "amountCents": 6500,
+          "category": "社交聚餐",
+          "account": null,
+          "hasCheck": true,
+          "amountOptionCents": [
+            6500,
+            26000
+          ]
+        }
+      ],
+      "expectedJournalCount": 0,
+      "expectedNoticeCount": 0,
+      "tsActual": {
+        "kind": "entry",
+        "source": "local",
+        "rawText": "聚餐每人65共4人",
+        "transactions": [
+          {
+            "id": "tx-28a6c677-cff8-4336-89bc-636caac8b721",
+            "date": "2026-12-20",
+            "time": "00:18",
+            "type": "expense",
+            "amountCents": 6500,
+            "category": "社交聚餐",
+            "account": "微信",
+            "note": "聚餐每人共4人",
+            "tags": [],
+            "worthy": false,
+            "source": "local",
+            "check": "每人/人均存在 AA 与整单代付歧义，请确认入账金额",
+            "amountOptions": [
+              {
+                "label": "AA仅记自己",
+                "amountCents": 6500
+              },
+              {
+                "label": "整单代付(4人)",
+                "amountCents": 26000
+              }
+            ]
+          }
+        ],
+        "journals": [],
+        "hint": "有金额拿不准，入账前请核对"
+      }
+    },
+    {
+      "group": "单价护栏",
+      "input": "咖啡买二送一共38",
+      "date": "2026-12-20",
+      "expectedKind": "entry",
+      "expectedDate": "2026-12-20",
+      "expectedTx": [
+        {
+          "type": "expense",
+          "amountCents": 3800,
+          "category": "餐饮",
+          "account": null,
+          "hasCheck": false,
+          "amountOptionCents": []
+        }
+      ],
+      "expectedJournalCount": 0,
+      "expectedNoticeCount": 0,
+      "tsActual": {
+        "kind": "entry",
+        "source": "local",
+        "rawText": "咖啡买二送一共38",
+        "transactions": [
+          {
+            "id": "tx-beb84c78-efcd-48fe-b559-abe7401efa0b",
+            "date": "2026-12-20",
+            "time": "00:18",
+            "type": "expense",
+            "amountCents": 3800,
+            "category": "餐饮",
+            "account": "微信",
+            "note": "咖啡买二送",
+            "tags": [],
+            "worthy": false,
+            "source": "local"
+          }
+        ],
+        "journals": [],
+        "hint": "金额已识别，确认后才会写入账本"
+      }
+    },
+    {
+      "group": "退款方向",
+      "input": "外卖少送了菜退我12.5",
+      "date": "2026-12-20",
+      "expectedKind": "entry",
+      "expectedDate": "2026-12-20",
+      "expectedTx": [
+        {
+          "type": "income",
+          "amountCents": 1250,
+          "category": null,
+          "account": null,
+          "hasCheck": false,
+          "amountOptionCents": []
+        }
+      ],
+      "expectedJournalCount": 0,
+      "expectedNoticeCount": 0,
+      "tsActual": {
+        "kind": "entry",
+        "source": "local",
+        "rawText": "外卖少送了菜退我12.5",
+        "transactions": [
+          {
+            "id": "tx-24636501-46f5-439e-b75a-dd05642b8fb1",
+            "date": "2026-12-20",
+            "time": "00:18",
+            "type": "income",
+            "amountCents": 1250,
+            "category": "退款",
+            "account": "微信",
+            "note": "外卖少送了菜退我",
+            "tags": [],
+            "worthy": false,
+            "source": "local"
+          }
+        ],
+        "journals": [],
+        "hint": "金额已识别，确认后才会写入账本"
+      }
+    },
+    {
+      "group": "退款方向",
+      "input": "退掉一张65的电影票",
+      "date": "2026-12-20",
+      "expectedKind": "entry",
+      "expectedDate": "2026-12-20",
+      "expectedTx": [
+        {
+          "type": "income",
+          "amountCents": 6500,
+          "category": null,
+          "account": null,
+          "hasCheck": true,
+          "amountOptionCents": []
+        }
+      ],
+      "expectedJournalCount": 0,
+      "expectedNoticeCount": 0,
+      "tsActual": {
+        "kind": "entry",
+        "source": "local",
+        "rawText": "退掉一张65的电影票",
+        "transactions": [
+          {
+            "id": "tx-add4d293-dbcc-4408-a976-9c6d3b4e952e",
+            "date": "2026-12-20",
+            "time": "00:18",
+            "type": "income",
+            "amountCents": 6500,
+            "category": "退款",
+            "account": "微信",
+            "note": "退掉一张的电影票",
+            "tags": [],
+            "worthy": false,
+            "source": "local",
+            "check": "这个数字不确定是不是金额"
+          }
+        ],
+        "journals": [],
+        "hint": "有金额拿不准，入账前请核对"
+      }
+    },
+    {
+      "group": "退款方向",
+      "input": "淘宝外套退货到账189",
+      "date": "2026-12-20",
+      "expectedKind": "entry",
+      "expectedDate": "2026-12-20",
+      "expectedTx": [
+        {
+          "type": "income",
+          "amountCents": 18900,
+          "category": null,
+          "account": null,
+          "hasCheck": false,
+          "amountOptionCents": []
+        }
+      ],
+      "expectedJournalCount": 0,
+      "expectedNoticeCount": 0,
+      "tsActual": {
+        "kind": "entry",
+        "source": "local",
+        "rawText": "淘宝外套退货到账189",
+        "transactions": [
+          {
+            "id": "tx-8f1bc9f5-2842-49c0-928f-d2522e5a946d",
+            "date": "2026-12-20",
+            "time": "00:18",
+            "type": "income",
+            "amountCents": 18900,
+            "category": "退款",
+            "account": "微信",
+            "note": "淘宝外套退货到账",
+            "tags": [],
+            "worthy": false,
+            "source": "local"
+          }
+        ],
+        "journals": [],
+        "hint": "金额已识别，确认后才会写入账本"
+      }
+    },
+    {
+      "group": "退款方向",
+      "input": "退货快递费12元",
+      "date": "2026-12-20",
+      "expectedKind": "entry",
+      "expectedDate": "2026-12-20",
+      "expectedTx": [
+        {
+          "type": "expense",
+          "amountCents": 1200,
+          "category": null,
+          "account": null,
+          "hasCheck": false,
+          "amountOptionCents": []
+        }
+      ],
+      "expectedJournalCount": 0,
+      "expectedNoticeCount": 0,
+      "tsActual": {
+        "kind": "entry",
+        "source": "local",
+        "rawText": "退货快递费12元",
+        "transactions": [
+          {
+            "id": "tx-45918e5e-19fb-4ba1-bf94-caae32548767",
+            "date": "2026-12-20",
+            "time": "00:18",
+            "type": "expense",
+            "amountCents": 1200,
+            "category": "日用数码",
+            "account": "微信",
+            "note": "退货快递费",
+            "tags": [],
+            "worthy": false,
+            "source": "local"
+          }
+        ],
+        "journals": [],
+        "hint": "金额已识别，确认后才会写入账本"
+      }
+    },
+    {
+      "group": "未到账拦截",
+      "input": "申请退款88元还没到账",
+      "date": "2026-12-20",
+      "expectedKind": "entry",
+      "expectedDate": "2026-12-20",
+      "expectedTx": [],
+      "expectedJournalCount": 1,
+      "expectedNoticeCount": 1,
+      "tsActual": {
+        "kind": "entry",
+        "source": "local",
+        "rawText": "申请退款88元还没到账",
+        "transactions": [],
+        "journals": [
+          {
+            "id": "journal-5bfbfc38-463b-499a-bc21-f0ad957a81e0",
+            "date": "2026-12-20",
+            "title": "申请退款88元还没到账",
+            "body": "申请退款88元还没到账",
+            "tags": [],
+            "highlight": false,
+            "linkedTransactionIndexes": [],
+            "source": "local"
+          }
+        ],
+        "hint": "这段话会作为一条记事保存",
+        "notices": [
+          "「申请退款88元还没到账」尚未到账，已拦截不计入收支，到账后再入账"
+        ]
+      }
+    },
+    {
+      "group": "未到账拦截",
+      "input": "申请退款88元，预计明天到账",
+      "date": "2026-12-20",
+      "expectedKind": "entry",
+      "expectedDate": "2026-12-20",
+      "expectedTx": [],
+      "expectedJournalCount": 1,
+      "expectedNoticeCount": 1,
+      "tsActual": {
+        "kind": "entry",
+        "source": "local",
+        "rawText": "申请退款88元，预计明天到账",
+        "transactions": [],
+        "journals": [
+          {
+            "id": "journal-97264a81-6dd7-46e5-9cdf-d3ec971e9099",
+            "date": "2026-12-20",
+            "title": "申请退款88元，预计明天到账",
+            "body": "申请退款88元，预计明天到账",
+            "tags": [],
+            "highlight": false,
+            "linkedTransactionIndexes": [],
+            "source": "local"
+          }
+        ],
+        "hint": "这段话会作为一条记事保存",
+        "notices": [
+          "「申请退款88元，预计明天到账」尚未到账，已拦截不计入收支，到账后再入账"
+        ]
+      }
+    },
+    {
+      "group": "未到账拦截",
+      "input": "退款88元，还没到账",
+      "date": "2026-12-20",
+      "expectedKind": "entry",
+      "expectedDate": "2026-12-20",
+      "expectedTx": [],
+      "expectedJournalCount": 1,
+      "expectedNoticeCount": 1,
+      "tsActual": {
+        "kind": "entry",
+        "source": "local",
+        "rawText": "退款88元，还没到账",
+        "transactions": [],
+        "journals": [
+          {
+            "id": "journal-48984d17-2bf4-472a-903f-ec81b3790399",
+            "date": "2026-12-20",
+            "title": "退款88元，还没到账",
+            "body": "退款88元，还没到账",
+            "tags": [],
+            "highlight": false,
+            "linkedTransactionIndexes": [],
+            "source": "local"
+          }
+        ],
+        "hint": "这段话会作为一条记事保存",
+        "notices": [
+          "「退款88元，还没到账」尚未到账，已拦截不计入收支，到账后再入账"
+        ]
+      }
+    },
+    {
+      "group": "退款方向",
+      "input": "申请退款88元，已经到账",
+      "date": "2026-12-20",
+      "expectedKind": "entry",
+      "expectedDate": "2026-12-20",
+      "expectedTx": [
+        {
+          "type": "income",
+          "amountCents": 8800,
+          "category": null,
+          "account": null,
+          "hasCheck": false,
+          "amountOptionCents": []
+        }
+      ],
+      "expectedJournalCount": 0,
+      "expectedNoticeCount": 0,
+      "tsActual": {
+        "kind": "entry",
+        "source": "local",
+        "rawText": "申请退款88元，已经到账",
+        "transactions": [
+          {
+            "id": "tx-ff5c4278-ce5d-4ec0-94dc-7f1064141e99",
+            "date": "2026-12-20",
+            "time": "00:18",
+            "type": "income",
+            "amountCents": 8800,
+            "category": "退款",
+            "account": "微信",
+            "note": "申请退款",
+            "tags": [],
+            "worthy": false,
+            "source": "local"
+          }
+        ],
+        "journals": [],
+        "hint": "金额已识别，确认后才会写入账本"
+      }
+    },
+    {
+      "group": "估算核对",
+      "input": "午饭28大概吧，晚点再说",
+      "date": "2026-12-20",
+      "expectedKind": "entry",
+      "expectedDate": "2026-12-20",
+      "expectedTx": [
+        {
+          "type": "expense",
+          "amountCents": 2800,
+          "category": "餐饮",
+          "account": null,
+          "hasCheck": true,
+          "amountOptionCents": []
+        }
+      ],
+      "expectedJournalCount": 1,
+      "expectedNoticeCount": 0,
+      "tsActual": {
+        "kind": "entry",
+        "source": "local",
+        "rawText": "午饭28大概吧，晚点再说",
+        "transactions": [
+          {
+            "id": "tx-93a4fe6c-de2a-4e2c-a1d1-fab722949e71",
+            "date": "2026-12-20",
+            "time": "00:18",
+            "type": "expense",
+            "amountCents": 2800,
+            "category": "餐饮",
+            "account": "微信",
+            "note": "午饭大概吧",
+            "tags": [],
+            "worthy": false,
+            "source": "local",
+            "check": "这个数字不确定是不是金额"
+          }
+        ],
+        "journals": [
+          {
+            "id": "journal-10b85b1a-1590-450a-b035-dc3c350a6fb5",
+            "date": "2026-12-20",
+            "title": "晚点再说",
+            "body": "晚点再说",
+            "tags": [],
+            "highlight": false,
+            "linkedTransactionIndexes": [],
+            "source": "local"
+          }
+        ],
+        "hint": "有金额拿不准，入账前请核对"
+      }
+    },
+    {
+      "group": "转账核对",
+      "input": "还信用卡2000",
+      "date": "2026-12-20",
+      "expectedKind": "entry",
+      "expectedDate": "2026-12-20",
+      "expectedTx": [
+        {
+          "type": "transfer",
+          "amountCents": 200000,
+          "category": "内部转账",
+          "account": null,
+          "hasCheck": true,
+          "amountOptionCents": []
+        }
+      ],
+      "expectedJournalCount": 0,
+      "expectedNoticeCount": 0,
+      "tsActual": {
+        "kind": "entry",
+        "source": "local",
+        "rawText": "还信用卡2000",
+        "transactions": [
+          {
+            "id": "tx-471075f0-d170-4e42-b48d-0323f4ddeef1",
+            "date": "2026-12-20",
+            "time": "00:18",
+            "type": "transfer",
+            "amountCents": 200000,
+            "category": "内部转账",
+            "account": "微信",
+            "note": "还",
+            "tags": [
+              "账户整理"
+            ],
+            "worthy": false,
+            "source": "local",
+            "check": "没说清从哪个账户转到哪个",
+            "targetAccount": "银行卡"
+          }
+        ],
+        "journals": [],
+        "hint": "有金额拿不准，入账前请核对"
       }
     }
   ],

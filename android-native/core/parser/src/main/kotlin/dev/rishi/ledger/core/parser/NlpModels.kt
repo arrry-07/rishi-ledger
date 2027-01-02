@@ -12,6 +12,11 @@ data class NLPContext(
     val categoryRows: List<Category>? = null,
 )
 
+data class AmountOption(
+    val label: String,
+    val amountCents: Long,
+)
+
 data class TransactionDraft(
     val id: String,
     val date: String,
@@ -27,6 +32,7 @@ data class TransactionDraft(
     val linkedJournalIndex: Int? = null,
     val source: String = "local",
     val check: String? = null,
+    val amountOptions: List<AmountOption> = emptyList(),
 )
 
 data class JournalDraft(

@@ -5,13 +5,22 @@ import android.graphics.BitmapFactory
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -27,6 +36,7 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -46,9 +56,11 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -59,33 +71,44 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import dev.rishi.ledger.core.designsystem.components.CategoryBadge
+import dev.rishi.ledger.core.designsystem.components.RishiActionButton
+import dev.rishi.ledger.core.designsystem.components.RishiActionState
 import dev.rishi.ledger.core.designsystem.components.RishiBannerTone
-import dev.rishi.ledger.core.designsystem.components.RishiCard
 import dev.rishi.ledger.core.designsystem.components.RishiGroupedCard
 import dev.rishi.ledger.core.designsystem.components.RishiHairlineDivider
+import dev.rishi.ledger.core.designsystem.components.RishiIconButton
 import dev.rishi.ledger.core.designsystem.components.RishiPill
 import dev.rishi.ledger.core.designsystem.components.RishiSegmentedControl
 import dev.rishi.ledger.core.designsystem.components.RishiStateBanner
 import dev.rishi.ledger.core.designsystem.components.RishiTextField
+import dev.rishi.ledger.core.designsystem.components.SyncDialogSystemBars
 import dev.rishi.ledger.core.designsystem.components.fullBleedHorizontal
 import dev.rishi.ledger.core.designsystem.components.horizontalFadingEdge
 import dev.rishi.ledger.core.designsystem.icons.RishiIcons
+import dev.rishi.ledger.core.designsystem.motion.LocalReducedMotion
 import dev.rishi.ledger.core.designsystem.motion.LocalRishiHaptics
 import dev.rishi.ledger.core.designsystem.motion.RishiHapticTier
+import dev.rishi.ledger.core.designsystem.motion.RishiMotion
 import dev.rishi.ledger.core.designsystem.motion.rishiPressScale
 import dev.rishi.ledger.core.designsystem.theme.RishiRadius
 import dev.rishi.ledger.core.designsystem.theme.RishiStroke
@@ -137,6 +160,10 @@ data class QuickAddDraft(
     val worthy: Boolean = false,
     val expr: String = "",
     val nlpInput: String = "",
+    val nlpPreview: ParseResult? = null,
+    val keepOpenForContinuous: Boolean = false,
+    val hasReceiptImage: Boolean = false,
+    val hasJournalImage: Boolean = false,
     val receiptHint: String = "",
     val journalDate: String? = null,
     val journalTitle: String = "",
@@ -146,7 +173,26 @@ data class QuickAddDraft(
 ) {
     val hasContent: Boolean
         get() = expr.isNotBlank() || note.isNotBlank() || nlpInput.isNotBlank() ||
+            (nlpPreview != null && (nlpPreview.transactions.isNotEmpty() || nlpPreview.journals.isNotEmpty())) ||
+            hasReceiptImage || hasJournalImage ||
             receiptHint.isNotBlank() || journalTitle.isNotBlank() || journalBody.isNotBlank()
+
+    val previewSummary: String
+        get() {
+            val raw = when {
+                nlpInput.isNotBlank() -> nlpInput.trim()
+                note.isNotBlank() -> note.trim()
+                expr.isNotBlank() -> "速记 ¥${expr.trim()}"
+                journalTitle.isNotBlank() -> journalTitle.trim()
+                journalBody.isNotBlank() -> journalBody.trim()
+                receiptHint.isNotBlank() -> receiptHint.trim()
+                hasReceiptImage -> "待识别小票图片"
+                hasJournalImage -> "待保存记事图片"
+                nlpPreview?.transactions?.isNotEmpty() == true -> nlpPreview.transactions.first().note
+                else -> ""
+            }
+            return if (raw.length > 18) "${raw.take(18)}…" else raw
+        }
 }
 
 data class LocalQueryAnswer(
@@ -191,9 +237,11 @@ fun QuickAddSheetContent(
 ) {
     val colors = RishiTheme.colors
     val haptics = LocalRishiHaptics.current
+    val reducedMotion = LocalReducedMotion.current
+    val hostDensity = LocalDensity.current
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
-    val largeFont = LocalDensity.current.fontScale >= 1.2f
+    val largeFont = hostDensity.fontScale >= 1.2f
 
     val isEditingTx = editingTransaction != null
     val isEditingJournal = editingJournal != null
@@ -254,6 +302,8 @@ fun QuickAddSheetContent(
         )
     }
     var quickError by remember { mutableStateOf<String?>(null) }
+    var keepOpenForContinuous by remember { mutableStateOf(draft.keepOpenForContinuous) }
+    var continuousNotice by remember { mutableStateOf<String?>(null) }
     var isSubmitting by remember { mutableStateOf(false) }
     var isSheetActive by remember { mutableStateOf(true) }
     var submitEpoch by remember { mutableIntStateOf(0) }
@@ -261,23 +311,33 @@ fun QuickAddSheetContent(
     DisposableEffect(Unit) {
         onDispose { isSheetActive = false }
     }
+    LaunchedEffect(continuousNotice) {
+        if (continuousNotice != null) {
+            delay(2200L)
+            continuousNotice = null
+        }
+    }
     var showDatePickerForTx by remember { mutableStateOf(false) }
     var showDatePickerForJournal by remember { mutableStateOf(false) }
     var previewFullImage by remember { mutableStateOf<Bitmap?>(null) }
     val nlpFocusRequester = remember { FocusRequester() }
     val journalFocusRequester = remember { FocusRequester() }
 
-    // --- 一段话独立状态 ---
+    // --- 一段话独立状态（优先恢复草稿中已手工微调过的预览结果） ---
     val seedNlp = remember(initialNlpText) { initialNlpText.ifBlank { draft.nlpInput } }
     var nlpInput by remember(initialNlpText) { mutableStateOf(seedNlp) }
     var nlpPreview by remember(initialNlpText) {
         mutableStateOf(
-            if (seedNlp.isNotBlank()) {
-                LocalNlpParser.parseNaturalLanguage(
-                    seedNlp,
-                    NLPContext(date = selectedDate, accounts = accounts.map { it.name }, categoryRows = categories),
-                )
-            } else null
+            when {
+                initialNlpText.isBlank() && draft.nlpPreview != null && draft.nlpPreview.rawText.trim() == seedNlp.trim() ->
+                    draft.nlpPreview
+                seedNlp.isNotBlank() ->
+                    LocalNlpParser.parseNaturalLanguage(
+                        seedNlp,
+                        NLPContext(date = selectedDate, accounts = accounts.map { it.name }, categoryRows = categories),
+                    )
+                else -> null
+            }
         )
     }
     var nlpAiBusy by remember { mutableStateOf(false) }
@@ -315,6 +375,7 @@ fun QuickAddSheetContent(
     var journalBody by remember(editingJournal?.id) { mutableStateOf(editingJournal?.body ?: draft.journalBody) }
     var journalMood by remember(editingJournal?.id) { mutableStateOf(editingJournal?.mood ?: draft.journalMood) }
     var journalHighlight by remember(editingJournal?.id) { mutableStateOf(editingJournal?.highlight ?: draft.journalHighlight) }
+    var journalError by remember { mutableStateOf<String?>(null) }
     var journalImageBytes by remember(editingJournal?.id) {
         mutableStateOf(if (editingJournal == null) draftJournalImageBytes else null)
     }
@@ -337,7 +398,7 @@ fun QuickAddSheetContent(
     LaunchedEffect(
         isEditingTx, isEditingJournal, activeTab, flow, txDate, selectedCatId,
         selectedAccountId, targetAccountId, note, worthy, expr, nlpInput,
-        nlpPreview, receiptHint, receiptBytes, receiptPreview, journalDate,
+        nlpPreview, keepOpenForContinuous, receiptHint, receiptBytes, receiptPreview, journalDate,
         journalTitle, journalBody, journalMood, journalHighlight, journalImageBytes,
     ) {
         draftRevision += 1
@@ -353,6 +414,10 @@ fun QuickAddSheetContent(
                 worthy = worthy,
                 expr = expr,
                 nlpInput = nlpInput,
+                nlpPreview = nlpPreview?.takeIf { it.kind == "entry" },
+                keepOpenForContinuous = keepOpenForContinuous,
+                hasReceiptImage = receiptBytes != null,
+                hasJournalImage = journalImageBytes != null,
                 receiptHint = receiptHint,
                 journalDate = journalDate,
                 journalTitle = journalTitle,
@@ -401,7 +466,7 @@ fun QuickAddSheetContent(
             ) {
                 Text(
                     text = if (isEditingTx) "编辑账目" else "编辑记事",
-                    style = RishiTheme.typography.pageTitle,
+                    style = RishiTheme.typography.dialogTitle,
                     color = colors.inkPrimary,
                 )
                 TextButton(
@@ -424,9 +489,29 @@ fun QuickAddSheetContent(
                 height = 36.dp,
             )
             Spacer(Modifier.height(10.dp))
+            continuousNotice?.let { msg ->
+                RishiStateBanner(tone = RishiBannerTone.INCOME, title = msg)
+                Spacer(Modifier.height(8.dp))
+            }
         }
 
-        when (activeTab) {
+        AnimatedContent(
+            targetState = activeTab,
+            modifier = Modifier
+                .fillMaxWidth()
+                .animateContentSize(RishiMotion.gentle(reducedMotion)),
+            transitionSpec = {
+                if (reducedMotion) {
+                    EnterTransition.None togetherWith ExitTransition.None
+                } else {
+                    fadeIn(tween(RishiMotion.FAST_MS, easing = RishiMotion.StandardPaper)) togetherWith
+                        fadeOut(tween(RishiMotion.EXIT_MS, easing = RishiMotion.ExitAccel))
+                }
+            },
+            label = "QuickAddTabSwitch",
+        ) { currentTab ->
+            Column(modifier = Modifier.fillMaxWidth()) {
+                when (currentTab) {
             QuickAddTab.QUICK -> {
                 val hasOperator = expr.contains('+') || expr.contains('-')
                 val signedCents = evaluateSimpleExpressionSignedCents(expr)
@@ -439,56 +524,49 @@ fun QuickAddSheetContent(
                     else -> Money.formatPlain(signedCents)
                 }
 
-                // 去表单框金额主角行：左侧轻量文字式三态（支出 / 收入 / 转账），右侧大号 Newsreader 金额
+                // 胶囊流向切换 + 36sp 雕塑级实时双权金额
                 Row(
-                    modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.Bottom,
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Row(
-                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.padding(bottom = 4.dp),
                     ) {
                         listOf(FlowType.EXPENSE to "支出", FlowType.INCOME to "收入", FlowType.TRANSFER to "转账").forEach { (f, label) ->
                             val isSel = flow == f
-                            Column(
-                                horizontalAlignment = Alignment.CenterHorizontally,
+                            val bgColor = when {
+                                isSel && f == FlowType.INCOME -> colors.semanticIncomeWash
+                                isSel -> colors.brandPrimary
+                                else -> Color.Transparent
+                            }
+                            val fgColor = when {
+                                isSel && f == FlowType.INCOME -> colors.semanticIncome
+                                isSel -> colors.brandOnPrimary
+                                else -> colors.inkSecondary
+                            }
+                            Box(
+                                contentAlignment = Alignment.Center,
                                 modifier = Modifier
-                                    .clip(RoundedCornerShape(6.dp))
+                                    .heightIn(min = 34.dp)
+                                    .clip(CircleShape)
+                                    .background(bgColor)
                                     .clickable {
                                         haptics.perform(RishiHapticTier.KEY_TAP)
                                         flow = f
                                         quickError = null
                                     }
-                                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                                    .padding(horizontal = 11.dp, vertical = 6.dp),
                             ) {
                                 Text(
                                     text = label,
                                     style = RishiTheme.typography.bodyMeta.copy(
                                         fontSize = 13.sp,
-                                        fontWeight = if (isSel) FontWeight.SemiBold else FontWeight.Normal,
+                                        fontWeight = if (isSel) FontWeight.Medium else FontWeight.Normal,
                                     ),
-                                    color = when {
-                                        isSel && f == FlowType.INCOME -> colors.semanticIncome
-                                        isSel -> colors.brandInk
-                                        else -> colors.inkSecondary
-                                    },
+                                    color = fgColor,
                                     maxLines = 1,
-                                )
-                                Spacer(Modifier.height(2.dp))
-                                Box(
-                                    modifier = Modifier
-                                        .width(16.dp)
-                                        .height(2.dp)
-                                        .clip(CircleShape)
-                                        .background(
-                                            when {
-                                                isSel && f == FlowType.INCOME -> colors.semanticIncome
-                                                isSel -> colors.brandInk
-                                                else -> Color.Transparent
-                                            }
-                                        ),
                                 )
                             }
                         }
@@ -504,20 +582,63 @@ fun QuickAddSheetContent(
                                 overflow = TextOverflow.Ellipsis,
                             )
                         }
-                        val amountDensity = LocalDensity.current
-                        val amountHeroFontSize = with(amountDensity) {
-                            val fs = amountDensity.fontScale
-                            if (fs > 1.15f) (32.dp * (1f + (fs - 1f) * 0.55f)).toSp() else 32.sp
+                        val amountHeroFontSize = with(hostDensity) {
+                            val fs = hostDensity.fontScale
+                            if (fs > 1.15f) (34.dp * (1f + (fs - 1f) * 0.45f)).toSp() else 36.sp
+                        }
+                        val heroColor = when {
+                            isNegativeResult -> colors.semanticDanger
+                            expr.isEmpty() -> colors.inkTertiary
+                            flow == FlowType.INCOME -> colors.semanticIncome
+                            else -> colors.inkPrimary
+                        }
+                        val minorSp = (amountHeroFontSize.value * 0.62f).sp
+                        val heroAnnotated = remember(displayAmountText, heroColor, amountHeroFontSize) {
+                            buildAnnotatedString {
+                                val dotIdx = displayAmountText.indexOf('.')
+                                val currencyIdx = displayAmountText.indexOf('¥')
+                                if (currencyIdx >= 0) {
+                                    if (currencyIdx > 0) {
+                                        withStyle(SpanStyle(fontSize = minorSp, fontWeight = FontWeight.Medium, color = heroColor)) {
+                                            append(displayAmountText.substring(0, currencyIdx))
+                                        }
+                                    }
+                                    withStyle(SpanStyle(fontSize = minorSp, fontWeight = FontWeight.Medium, color = heroColor.copy(alpha = 0.72f))) {
+                                        append("¥")
+                                    }
+                                    val rest = displayAmountText.substring(currencyIdx + 1)
+                                    val restDot = rest.indexOf('.')
+                                    if (restDot >= 0) {
+                                        withStyle(SpanStyle(fontSize = amountHeroFontSize, fontWeight = FontWeight.Medium, color = heroColor)) {
+                                            append(rest.substring(0, restDot))
+                                        }
+                                        withStyle(SpanStyle(fontSize = minorSp, fontWeight = FontWeight.Normal, color = heroColor.copy(alpha = 0.72f))) {
+                                            append(rest.substring(restDot))
+                                        }
+                                    } else {
+                                        withStyle(SpanStyle(fontSize = amountHeroFontSize, fontWeight = FontWeight.Medium, color = heroColor)) {
+                                            append(rest)
+                                        }
+                                    }
+                                } else if (dotIdx >= 0) {
+                                    withStyle(SpanStyle(fontSize = amountHeroFontSize, fontWeight = FontWeight.Medium, color = heroColor)) {
+                                        append(displayAmountText.substring(0, dotIdx))
+                                    }
+                                    withStyle(SpanStyle(fontSize = minorSp, fontWeight = FontWeight.Normal, color = heroColor.copy(alpha = 0.72f))) {
+                                        append(displayAmountText.substring(dotIdx))
+                                    }
+                                } else {
+                                    append(displayAmountText)
+                                }
+                            }
                         }
                         Text(
-                            text = displayAmountText,
-                            style = RishiTheme.typography.displayAmount.copy(fontSize = amountHeroFontSize),
-                            color = when {
-                                isNegativeResult -> colors.semanticDanger
-                                expr.isEmpty() -> colors.inkTertiary
-                                flow == FlowType.INCOME -> colors.semanticIncome
-                                else -> colors.inkPrimary
-                            },
+                            text = heroAnnotated,
+                            style = RishiTheme.typography.heroFigure.copy(
+                                fontSize = amountHeroFontSize,
+                                lineHeight = (amountHeroFontSize.value * 1.18f).sp,
+                            ),
+                            color = heroColor,
                             maxLines = 1,
                             softWrap = false,
                             overflow = TextOverflow.Ellipsis,
@@ -527,51 +648,51 @@ fun QuickAddSheetContent(
                 RishiHairlineDivider()
                 Spacer(Modifier.height(10.dp))
 
-                // 分类 4×2 高对比网格（浅/深均清晰可辨，选中态带 1.5dp brandInk 描边）
+                // 分类 4×2 空气感无框圆形微标网格（彻底告别 2016 灰框格子）
                 if (flow != FlowType.TRANSFER) {
-                    val tileBgDefault = if (colors.isDark) Color(0xFF2F2B26) else Color(0xFFF5F0E7)
-                    val tileBorderDefault = if (colors.isDark) colors.outlineStrong.copy(alpha = 0.55f) else colors.outlineSubtle
                     val rows = visibleCats.chunked(4)
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Column(
+                        modifier = Modifier.animateContentSize(RishiMotion.gentle(reducedMotion)),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
                         rows.forEach { rowCats ->
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(7.dp),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
                             ) {
                                 rowCats.forEach { cat ->
                                     val isSel = cat.id == selectedCatId
                                     val shape = RoundedCornerShape(RishiRadius.control)
+                                    val catInteraction = remember(cat.id) { MutableInteractionSource() }
                                     Column(
                                         modifier = Modifier
                                             .weight(1f)
+                                            .rishiPressScale(catInteraction, pressedScale = 0.94f)
                                             .clip(shape)
-                                            .background(if (isSel) colors.brandWash else tileBgDefault)
-                                            .border(
-                                                width = if (isSel) RishiStroke.focus else RishiStroke.hairline,
-                                                color = if (isSel) colors.brandInk else tileBorderDefault,
-                                                shape = shape,
-                                            )
-                                            .clickable {
+                                            .clickable(
+                                                interactionSource = catInteraction,
+                                                indication = null,
+                                            ) {
                                                 haptics.perform(RishiHapticTier.KEY_TAP)
                                                 selectedCatId = cat.id
                                             }
-                                            .padding(vertical = if (largeFont) 5.dp else 7.dp, horizontal = 2.dp),
+                                            .padding(vertical = if (largeFont) 4.dp else 6.dp, horizontal = 2.dp),
                                         horizontalAlignment = Alignment.CenterHorizontally,
                                     ) {
                                         CategoryBadge(
                                             iconKey = cat.icon,
                                             colorToken = cat.colorToken,
-                                            size = if (largeFont) 28.dp else 30.dp,
-                                            iconSize = if (largeFont) 15.dp else 16.dp,
+                                            size = if (largeFont) 38.dp else 42.dp,
+                                            iconSize = if (largeFont) 18.dp else 20.dp,
                                             selected = isSel,
                                         )
-                                        Spacer(Modifier.height(3.dp))
+                                        Spacer(Modifier.height(5.dp))
                                         Text(
                                             text = cat.name,
                                             style = RishiTheme.typography.caption.copy(
-                                                fontWeight = if (isSel) FontWeight.SemiBold else FontWeight.Normal,
+                                                fontWeight = if (isSel) FontWeight.Medium else FontWeight.Normal,
                                             ),
-                                            color = if (isSel) colors.brandInk else colors.inkPrimary,
+                                            color = if (isSel) colors.brandInk else colors.inkSecondary,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
                                         )
@@ -584,6 +705,7 @@ fun QuickAddSheetContent(
                             Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                                 RishiPill(
                                     text = if (showAllCategories) "收起分类" else "展开全部 ${allFlowCats.size} 个分类",
+                                    trailingIcon = if (showAllCategories) RishiIcons.ChevronUp else RishiIcons.ChevronDown,
                                     onClick = { showAllCategories = !showAllCategories },
                                 )
                             }
@@ -613,7 +735,7 @@ fun QuickAddSheetContent(
 
                 Spacer(Modifier.height(9.dp))
 
-                // 日期 + 紧凑备注 + 值得 同行（彻底拆开日期与账户语义，且干掉 64dp 大空框）
+                // 日期（原生矢量图标）+ 紧凑备注 + 值得 同行
                 val todayIso = remember { DateUtils.todayIso() }
                 val yesterdayIso = remember { DateUtils.addDays(todayIso, -1) }
                 Row(
@@ -623,11 +745,13 @@ fun QuickAddSheetContent(
                 ) {
                     RishiPill(
                         text = when (txDate) {
-                            todayIso -> "今天 ▾"
-                            yesterdayIso -> "昨天 ▾"
-                            else -> "${txDate.takeLast(5)} ▾"
+                            todayIso -> "今天"
+                            yesterdayIso -> "昨天"
+                            else -> txDate.takeLast(5)
                         },
                         selected = txDate != todayIso,
+                        leadingIcon = RishiIcons.Calendar,
+                        trailingIcon = RishiIcons.ChevronDown,
                         onClick = {
                             haptics.perform(RishiHapticTier.KEY_TAP)
                             showDatePickerForTx = true
@@ -639,47 +763,27 @@ fun QuickAddSheetContent(
                         placeholder = "写备注…",
                         singleLine = true,
                         minHeight = 36.dp,
-                        containerColor = if (colors.isDark) Color(0xFF2F2B26) else Color(0xFFF5F0E7),
+                        containerColor = colors.surfaceControl,
                         modifier = Modifier.weight(1f),
                     )
-                    Surface(
+                    RishiPill(
+                        text = "值得",
+                        selected = worthy,
+                        leadingIcon = if (worthy) RishiIcons.StarFilled else RishiIcons.Star,
                         onClick = {
                             haptics.perform(RishiHapticTier.KEY_TAP)
                             worthy = !worthy
                         },
-                        shape = RoundedCornerShape(RishiRadius.pill),
-                        color = if (worthy) colors.brandWash else colors.surfaceTinted,
-                        border = if (worthy) BorderStroke(if (colors.isDark) RishiStroke.standard else RishiStroke.hairline, colors.brandInk.copy(alpha = 0.55f)) else null,
-                        modifier = Modifier.heightIn(min = 34.dp),
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(3.dp),
-                        ) {
-                            Icon(
-                                if (worthy) RishiIcons.StarFilled else RishiIcons.Star,
-                                contentDescription = "值得",
-                                tint = if (worthy) colors.brandInk else colors.inkSecondary,
-                                modifier = Modifier.size(13.dp),
-                            )
-                            Text(
-                                text = "值得",
-                                style = RishiTheme.typography.caption.copy(fontWeight = if (worthy) FontWeight.SemiBold else FontWeight.Normal),
-                                color = if (worthy) colors.brandInk else colors.inkSecondary,
-                                maxLines = 1,
-                            )
-                        }
-                    }
+                    )
                 }
 
                 Spacer(Modifier.height(8.dp))
 
-                // 账户独立一行 + 右缘渐隐遮罩（彻底修复右侧削半字 P0 缺陷）
+                // 账户独立一行 + 右侧竖分割线解耦「连记」模式开关（彻底避免误认第 5 个账户）
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     Text(
                         text = if (flow == FlowType.TRANSFER) "转出" else "账户",
@@ -687,15 +791,18 @@ fun QuickAddSheetContent(
                         color = colors.inkTertiary,
                         maxLines = 1,
                     )
+                    val compactChip = hostDensity.fontScale > 1.15f
                     LazyRow(
-                        modifier = Modifier.weight(1f).horizontalFadingEdge(endFade = 28.dp),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        contentPadding = PaddingValues(end = 28.dp),
+                        modifier = Modifier.weight(1f).horizontalFadingEdge(endFade = 24.dp),
+                        horizontalArrangement = Arrangement.spacedBy(if (compactChip) 5.dp else 6.dp),
+                        contentPadding = PaddingValues(end = 22.dp),
                     ) {
                         items(accounts, key = { it.id }) { acc ->
                             RishiPill(
                                 text = acc.name,
                                 selected = acc.id == selectedAccountId,
+                                horizontalPadding = if (compactChip) 8.dp else 10.dp,
+                                fontSize = if (compactChip) 11.sp else 12.sp,
                                 onClick = {
                                     haptics.perform(RishiHapticTier.KEY_TAP)
                                     selectedAccountId = acc.id
@@ -703,6 +810,18 @@ fun QuickAddSheetContent(
                                 },
                             )
                         }
+                    }
+                    if (!isEditingTx) {
+                        Box(modifier = Modifier.width(RishiStroke.hairline).height(18.dp).background(colors.outlineStrong))
+                        RishiPill(
+                            text = if (keepOpenForContinuous) "连记中" else "连记",
+                            selected = keepOpenForContinuous,
+                            leadingIcon = RishiIcons.Repeat,
+                            onClick = {
+                                haptics.perform(RishiHapticTier.KEY_TAP)
+                                keepOpenForContinuous = !keepOpenForContinuous
+                            },
+                        )
                     }
                 }
 
@@ -715,7 +834,11 @@ fun QuickAddSheetContent(
 
                 // 精调键盘：宽敞的「记一笔」主按钮 + 清晰的深浅色键位层次 + 无效金额禁用态
                 NativeCalcKeypad(
-                    confirmLabel = if (isEditingTx) "保存修改" else "记一笔",
+                    confirmLabel = when {
+                        isEditingTx -> "保存修改"
+                        keepOpenForContinuous -> "记并继续"
+                        else -> "记一笔"
+                    },
                     confirmEnabled = isValidAmount && !isSubmitting,
                     compact = largeFont,
                     onKey = { k ->
@@ -742,9 +865,9 @@ fun QuickAddSheetContent(
                             quickError = "请先输入大于 0 的金额"
                             return@NativeCalcKeypad
                         }
-                        if (flow == FlowType.TRANSFER && selectedAccountId == targetAccountId && accounts.size > 1) {
+                        if (flow == FlowType.TRANSFER && (accounts.size < 2 || selectedAccountId == targetAccountId || accounts.none { it.id == selectedAccountId } || accounts.none { it.id == targetAccountId })) {
                             haptics.perform(RishiHapticTier.WARNING)
-                            quickError = "转出账户与转入账户不能相同"
+                            quickError = "转账需选择两个不同的有效账户"
                             return@NativeCalcKeypad
                         }
                         isSubmitting = true
@@ -780,7 +903,16 @@ fun QuickAddSheetContent(
                         onSaveTransactions(listOf(tx), isEditingTx) { ok ->
                             if (!isSheetActive || token != submitEpoch) return@onSaveTransactions
                             if (ok) {
-                                if (draftRevision == submittedRev) {
+                                if (!isEditingTx && keepOpenForContinuous) {
+                                    if (draftRevision == submittedRev) {
+                                        expr = ""
+                                        note = ""
+                                        worthy = false
+                                        quickError = null
+                                        continuousNotice = "已记下 ${Money.formatPlain(signedResult)}，可继续下一笔"
+                                    }
+                                    isSubmitting = false
+                                } else if (draftRevision == submittedRev) {
                                     if (!isEditingTx) onClearDraft()
                                     onDismiss()
                                 } else {
@@ -810,7 +942,7 @@ fun QuickAddSheetContent(
                     singleLine = false,
                     minLines = 3,
                     minHeight = 92.dp,
-                    containerColor = if (colors.isDark) Color(0xFF2F2B26) else Color(0xFFF5F0E7),
+                    containerColor = colors.surfaceControl,
                     modifier = Modifier.fillMaxWidth().focusRequester(nlpFocusRequester),
                 )
                 Spacer(Modifier.height(10.dp))
@@ -822,6 +954,7 @@ fun QuickAddSheetContent(
                     RishiPill(
                         text = if (nlpAiBusy) "AI 识别中…" else "AI 精细识别",
                         selected = aiConfig.apiKey.isNotBlank(),
+                        leadingIcon = RishiIcons.Sparkle,
                         onClick = {
                             if (nlpAiBusy || nlpInput.isBlank()) return@RishiPill
                             haptics.perform(RishiHapticTier.KEY_TAP)
@@ -844,9 +977,23 @@ fun QuickAddSheetContent(
                             }
                         },
                     )
+                    RishiPill(
+                        text = if (keepOpenForContinuous) "连记中" else "连记",
+                        selected = keepOpenForContinuous,
+                        leadingIcon = RishiIcons.Repeat,
+                        onClick = {
+                            haptics.perform(RishiHapticTier.KEY_TAP)
+                            keepOpenForContinuous = !keepOpenForContinuous
+                        },
+                    )
                     Spacer(Modifier.weight(1f))
-                    Button(
+                    RishiActionButton(
+                        label = "立即解析",
+                        loadingLabel = "识别中",
+                        state = if (nlpAiBusy) RishiActionState.LOADING else RishiActionState.IDLE,
                         enabled = nlpInput.isNotBlank() && !nlpAiBusy,
+                        minWidth = 96.dp,
+                        minHeight = 36.dp,
                         onClick = {
                             haptics.perform(RishiHapticTier.KEY_TAP)
                             nlpPreview = LocalNlpParser.parseNaturalLanguage(
@@ -854,14 +1001,7 @@ fun QuickAddSheetContent(
                                 NLPContext(date = selectedDate, accounts = accounts.map { a -> a.name }, categoryRows = categories),
                             )
                         },
-                        shape = RoundedCornerShape(RishiRadius.pill),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = colors.brandPrimary,
-                            contentColor = colors.brandOnPrimary,
-                        ),
-                    ) {
-                        Text("立即解析", maxLines = 1, fontSize = 13.sp)
-                    }
+                    )
                 }
                 if (nlpInput.isBlank()) {
                     Spacer(Modifier.height(6.dp))
@@ -899,7 +1039,15 @@ fun QuickAddSheetContent(
                                 onFinished = { ok ->
                                     if (!isSheetActive || token != submitEpoch) return@commitParseResult
                                     if (ok) {
-                                        if (draftRevision == submittedRev) {
+                                        if (keepOpenForContinuous) {
+                                            if (draftRevision == submittedRev) {
+                                                nlpInput = ""
+                                                nlpPreview = null
+                                                nlpAiNotice = null
+                                                continuousNotice = "已入账，可继续输入下一句"
+                                            }
+                                            isSubmitting = false
+                                        } else if (draftRevision == submittedRev) {
                                             onClearDraft()
                                             onDismiss()
                                         } else {
@@ -916,7 +1064,8 @@ fun QuickAddSheetContent(
             }
 
             QuickAddTab.RECEIPT -> {
-                RishiCard(modifier = Modifier.fillMaxWidth()) {
+                // 直接铺于 Sheet 表面，彻底去除「Sheet 内套 RishiCard」的冗余边框层
+                Column(modifier = Modifier.fillMaxWidth()) {
                     Text("拍小票 / 支付截图读图", style = RishiTheme.typography.itemTitle, color = colors.inkPrimary)
                     Spacer(Modifier.height(4.dp))
                     Text(
@@ -924,51 +1073,103 @@ fun QuickAddSheetContent(
                         style = RishiTheme.typography.caption,
                         color = colors.inkSecondary,
                     )
+                    if (aiConfig.apiKey.isBlank()) {
+                        Spacer(Modifier.height(8.dp))
+                        RishiStateBanner(
+                            tone = RishiBannerTone.INFO,
+                            title = "尚未配置视觉模型 Key，可前往「我的 → AI 识别配置」开启免费智谱读图",
+                        )
+                    }
                     if (receiptThumb != null) {
                         Spacer(Modifier.height(10.dp))
-                        Box(modifier = Modifier.size(112.dp)) {
+                        Box(modifier = Modifier.size(116.dp)) {
                             Image(
                                 bitmap = receiptThumb.asImageBitmap(),
                                 contentDescription = "小票缩略图",
                                 contentScale = ContentScale.Crop,
                                 modifier = Modifier
                                     .fillMaxSize()
-                                    .clip(RoundedCornerShape(RishiRadius.control))
-                                    .border(RishiStroke.hairline, colors.outlineSubtle, RoundedCornerShape(RishiRadius.control))
+                                    .clip(RoundedCornerShape(RishiRadius.input))
+                                    .border(RishiStroke.hairline, colors.outlineSubtle, RoundedCornerShape(RishiRadius.input))
                                     .clickable { previewFullImage = receiptThumb },
                             )
-                            Box(
-                                modifier = Modifier
-                                    .align(Alignment.TopEnd)
-                                    .padding(4.dp)
-                                    .size(22.dp)
-                                    .clip(CircleShape)
-                                    .background(Color.Black.copy(alpha = 0.62f))
-                                    .clickable {
-                                        draftRevision += 1
-                                        receiptBytes = null
-                                        receiptPreview = null
-                                        receiptNotice = null
-                                        onDraftReceiptBytesChange(null)
-                                    },
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Icon(RishiIcons.Close, contentDescription = "移除图片", tint = Color.White, modifier = Modifier.size(13.dp))
-                            }
+                            RishiIconButton(
+                                icon = RishiIcons.Close,
+                                contentDescription = "移除图片",
+                                onClick = {
+                                    draftRevision += 1
+                                    receiptBytes = null
+                                    receiptPreview = null
+                                    receiptNotice = null
+                                    onDraftReceiptBytesChange(null)
+                                },
+                                tint = colors.onSolidLight,
+                                containerColor = colors.scrimDark.copy(alpha = 0.72f),
+                                iconSize = 13.dp,
+                                visualSize = 24.dp,
+                                minTouchSize = 36.dp,
+                                modifier = Modifier.align(Alignment.TopEnd),
+                            )
                         }
                     }
                     Spacer(Modifier.height(10.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        RishiPill(
-                            text = if (receiptBytes == null) "选择图片" else "重新选图",
-                            onClick = {
-                                onBeforeSystemPickerLaunch()
-                                receiptPhotoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-                            },
-                        )
-                        if (receiptBytes != null) {
+                    RishiTextField(
+                        value = receiptHint,
+                        onValueChange = {
+                            draftRevision += 1
+                            receiptHint = it
+                        },
+                        placeholder = "补充说明（选填，如：晚餐 AA 我付的一半）",
+                        singleLine = true,
+                        minHeight = 40.dp,
+                        containerColor = colors.surfaceControl,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        if (receiptBytes == null) {
                             Button(
+                                onClick = {
+                                    onBeforeSystemPickerLaunch()
+                                    receiptPhotoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                                },
+                                modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp),
+                                shape = RoundedCornerShape(RishiRadius.pill),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = colors.brandAccent,
+                                    contentColor = colors.brandOnAccent,
+                                ),
+                            ) {
+                                Icon(RishiIcons.Camera, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text(
+                                    text = "选择小票或账单截图",
+                                    style = RishiTheme.typography.itemTitle.copy(fontSize = 14.sp, fontWeight = FontWeight.SemiBold),
+                                    maxLines = 1,
+                                )
+                            }
+                        } else {
+                            RishiPill(
+                                text = "重新选图",
+                                leadingIcon = RishiIcons.Camera,
+                                onClick = {
+                                    onBeforeSystemPickerLaunch()
+                                    receiptPhotoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                                },
+                            )
+                        }
+                        if (receiptBytes != null) {
+                            RishiActionButton(
+                                label = "开始 AI 读图",
+                                loadingLabel = "读图中…",
+                                state = if (receiptBusy) RishiActionState.LOADING else RishiActionState.IDLE,
                                 enabled = !receiptBusy,
+                                minWidth = 112.dp,
+                                minHeight = 36.dp,
                                 onClick = {
                                     receiptBusy = true
                                     receiptNotice = null
@@ -992,28 +1193,9 @@ fun QuickAddSheetContent(
                                         receiptBusy = false
                                     }
                                 },
-                                shape = RoundedCornerShape(RishiRadius.pill),
-                                colors = ButtonDefaults.buttonColors(containerColor = colors.brandPrimary, contentColor = colors.brandOnPrimary),
-                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
-                                modifier = Modifier.heightIn(min = 34.dp),
-                            ) {
-                                Text(if (receiptBusy) "读图中…" else "开始 AI 读图", fontSize = 12.5.sp)
-                            }
+                            )
                         }
                     }
-                    Spacer(Modifier.height(8.dp))
-                    RishiTextField(
-                        value = receiptHint,
-                        onValueChange = {
-                            draftRevision += 1
-                            receiptHint = it
-                        },
-                        placeholder = "补充说明（选填，如：晚餐 AA 我付的一半）",
-                        singleLine = true,
-                        minHeight = 38.dp,
-                        containerColor = if (colors.isDark) Color(0xFF2F2B26) else Color(0xFFF5F0E7),
-                        modifier = Modifier.fillMaxWidth(),
-                    )
                     receiptNotice?.let {
                         Spacer(Modifier.height(8.dp))
                         RishiStateBanner(
@@ -1036,8 +1218,9 @@ fun QuickAddSheetContent(
                         onCommit = {
                             val current = receiptPreview ?: return@EditableParsePreviewCard
                             if (isSubmitting) return@EditableParsePreviewCard
-                            if (current.transactions.any { it.amountCents <= 0L }) {
-                                receiptNotice = "存在无效金额（须 > 0），请先修正"
+                            val commitError = validatePreviewCommit(current, accounts)
+                            if (commitError != null) {
+                                receiptNotice = commitError
                                 return@EditableParsePreviewCard
                             }
                             val snapshotNow = ProtocolConstants.clampTimestamp(System.currentTimeMillis())
@@ -1094,10 +1277,10 @@ fun QuickAddSheetContent(
             }
 
             QuickAddTab.JOURNAL -> {
-                val fieldBg = if (colors.isDark) Color(0xFF2F2B26) else Color(0xFFF5F0E7)
+                val fieldBg = colors.surfaceControl
                 RishiTextField(
                     value = journalTitle,
-                    onValueChange = { journalTitle = it },
+                    onValueChange = { journalTitle = it; journalError = null },
                     placeholder = "标题（选填）",
                     singleLine = true,
                     minHeight = 38.dp,
@@ -1107,7 +1290,7 @@ fun QuickAddSheetContent(
                 Spacer(Modifier.height(8.dp))
                 RishiTextField(
                     value = journalBody,
-                    onValueChange = { journalBody = it },
+                    onValueChange = { journalBody = it; journalError = null },
                     placeholder = "记下今天的一件小事、想法或值得记住的瞬间…",
                     singleLine = false,
                     minLines = 4,
@@ -1117,7 +1300,7 @@ fun QuickAddSheetContent(
                 )
                 if (journalThumb != null) {
                     Spacer(Modifier.height(8.dp))
-                    Box(modifier = Modifier.size(84.dp)) {
+                    Box(modifier = Modifier.size(88.dp)) {
                         Image(
                             bitmap = journalThumb.asImageBitmap(),
                             contentDescription = "记事附照",
@@ -1127,79 +1310,93 @@ fun QuickAddSheetContent(
                                 .clip(RoundedCornerShape(RishiRadius.control))
                                 .clickable { previewFullImage = journalThumb },
                         )
-                        Box(
-                            modifier = Modifier
-                                .align(Alignment.TopEnd)
-                                .padding(3.dp)
-                                .size(20.dp)
-                                .clip(CircleShape)
-                                .background(Color.Black.copy(alpha = 0.62f))
-                                .clickable {
-                                    journalImageBytes = null
-                                    if (!isEditingJournal) onDraftJournalImageBytesChange(null)
-                                },
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Icon(RishiIcons.Close, contentDescription = "移除照片", tint = Color.White, modifier = Modifier.size(12.dp))
-                        }
+                        RishiIconButton(
+                            icon = RishiIcons.Close,
+                            contentDescription = "移除照片",
+                            onClick = {
+                                journalImageBytes = null
+                                if (!isEditingJournal) onDraftJournalImageBytesChange(null)
+                            },
+                            tint = colors.onSolidLight,
+                            containerColor = colors.scrimDark.copy(alpha = 0.72f),
+                            iconSize = 12.dp,
+                            visualSize = 22.dp,
+                            minTouchSize = 36.dp,
+                            modifier = Modifier.align(Alignment.TopEnd),
+                        )
                     }
                 }
                 Spacer(Modifier.height(10.dp))
-                LazyRow(
-                    modifier = Modifier.horizontalFadingEdge(endFade = 24.dp),
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(7.dp),
-                    contentPadding = PaddingValues(end = 24.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    item {
-                        val todayIso = remember { DateUtils.todayIso() }
-                        val yesterdayIso = remember { DateUtils.addDays(todayIso, -1) }
-                        RishiPill(
-                            text = when (journalDate) {
-                                todayIso -> "今天 ▾"
-                                yesterdayIso -> "昨天 ▾"
-                                else -> "${journalDate.takeLast(5)} ▾"
-                            },
-                            selected = journalDate != todayIso,
-                            onClick = {
-                                haptics.perform(RishiHapticTier.KEY_TAP)
-                                showDatePickerForJournal = true
-                            },
-                        )
-                    }
+                    val todayIso = remember { DateUtils.todayIso() }
+                    val yesterdayIso = remember { DateUtils.addDays(todayIso, -1) }
+                    RishiPill(
+                        text = when (journalDate) {
+                            todayIso -> "今天"
+                            yesterdayIso -> "昨天"
+                            else -> journalDate.takeLast(5)
+                        },
+                        selected = journalDate != todayIso,
+                        leadingIcon = RishiIcons.Calendar,
+                        trailingIcon = RishiIcons.ChevronDown,
+                        onClick = {
+                            haptics.perform(RishiHapticTier.KEY_TAP)
+                            showDatePickerForJournal = true
+                        },
+                    )
+                    RishiPill(
+                        text = if (journalHighlight) "高光" else "标高光",
+                        selected = journalHighlight,
+                        leadingIcon = if (journalHighlight) RishiIcons.StarFilled else RishiIcons.Star,
+                        onClick = { journalHighlight = !journalHighlight },
+                    )
+                    RishiPill(
+                        text = if (journalImageBytes != null) "换照片" else "附照片",
+                        selected = journalImageBytes != null,
+                        leadingIcon = RishiIcons.Camera,
+                        onClick = {
+                            onBeforeSystemPickerLaunch()
+                            journalPhotoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                        },
+                    )
+                }
+                Spacer(Modifier.height(8.dp))
+                LazyRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
                     items(listOf("开心", "充实", "平静", "累", "低落", "焦虑")) { mood ->
                         RishiPill(
                             text = mood,
                             selected = journalMood == mood,
+                            horizontalPadding = 10.dp,
                             onClick = {
                                 haptics.perform(RishiHapticTier.KEY_TAP)
                                 journalMood = mood
                             },
                         )
                     }
-                    item {
-                        RishiPill(
-                            text = if (journalHighlight) "★ 高光" else "标高光",
-                            selected = journalHighlight,
-                            onClick = { journalHighlight = !journalHighlight },
-                        )
-                    }
-                    item {
-                        RishiPill(
-                            text = if (journalImageBytes != null) "换照片" else "+ 附照片",
-                            selected = journalImageBytes != null,
-                            onClick = {
-                                onBeforeSystemPickerLaunch()
-                                journalPhotoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-                            },
-                        )
-                    }
+                }
+                journalError?.let { err ->
+                    Spacer(Modifier.height(8.dp))
+                    RishiStateBanner(tone = RishiBannerTone.DANGER, title = err)
                 }
                 Spacer(Modifier.height(12.dp))
                 val canSaveJournal = !isSubmitting && (journalBody.isNotBlank() || journalTitle.isNotBlank())
-                Button(
+                RishiActionButton(
+                    label = if (isEditingJournal) "保存记事修改" else "保存记事",
+                    loadingLabel = "正在保存…",
+                    state = if (isSubmitting) RishiActionState.LOADING else RishiActionState.IDLE,
                     enabled = canSaveJournal,
+                    minHeight = 44.dp,
+                    modifier = Modifier.fillMaxWidth(),
                     onClick = {
-                        if (!canSaveJournal) return@Button
+                        if (!canSaveJournal) return@RishiActionButton
+                        journalError = null
                         isSubmitting = true
                         val token = ++submitEpoch
                         val submittedRev = draftRevision
@@ -1243,48 +1440,63 @@ fun QuickAddSheetContent(
                                         }
                                     } else {
                                         isSubmitting = false
+                                        journalError = "保存记事失败，请稍后重试"
                                     }
                                 }
                             } catch (err: Exception) {
                                 if (err is CancellationException) throw err
-                                if (isSheetActive && token == submitEpoch) isSubmitting = false
+                                if (isSheetActive && token == submitEpoch) {
+                                    isSubmitting = false
+                                    journalError = "保存附照或记事失败：${err.message ?: "请重试"}"
+                                }
                             }
                         }
                     },
-                    modifier = Modifier.fillMaxWidth().height(44.dp),
-                    shape = RoundedCornerShape(RishiRadius.pill),
-                    colors = ButtonDefaults.buttonColors(containerColor = colors.brandPrimary, contentColor = colors.brandOnPrimary),
-                ) {
-                    Text(
-                        when {
-                            isSubmitting -> "正在保存…"
-                            isEditingJournal -> "保存记事修改"
-                            else -> "保存记事"
-                        },
-                        fontWeight = FontWeight.SemiBold,
-                    )
+                )
+            }
                 }
             }
         }
     }
 
     previewFullImage?.let { bmp ->
+        var imgScale by remember(bmp) { mutableFloatStateOf(1f) }
         Dialog(
             onDismissRequest = { previewFullImage = null },
-            properties = DialogProperties(usePlatformDefaultWidth = false),
+            properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
         ) {
+            SyncDialogSystemBars(forceLightStatusIcons = true)
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(Color.Black.copy(alpha = 0.92f))
-                    .clickable { previewFullImage = null },
+                    .background(colors.scrimDark)
+                    .pointerInput(Unit) {
+                        detectTapGestures(
+                            onDoubleTap = { imgScale = if (imgScale > 1.2f) 1f else 2.2f },
+                            onTap = { if (imgScale <= 1.05f) previewFullImage = null },
+                        )
+                    },
                 contentAlignment = Alignment.Center,
             ) {
                 Image(
                     bitmap = bmp.asImageBitmap(),
                     contentDescription = "图片大图",
                     contentScale = ContentScale.Fit,
-                    modifier = Modifier.fillMaxWidth().padding(16.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(16.dp)
+                        .graphicsLayer(scaleX = imgScale, scaleY = imgScale),
+                )
+                RishiIconButton(
+                    icon = RishiIcons.Close,
+                    contentDescription = "关闭大图",
+                    onClick = { previewFullImage = null },
+                    tint = colors.onSolidLight,
+                    containerColor = Color.Black.copy(alpha = 0.55f),
+                    iconSize = 20.dp,
+                    visualSize = 40.dp,
+                    minTouchSize = 48.dp,
+                    modifier = Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(12.dp),
                 )
             }
         }
@@ -1326,7 +1538,10 @@ fun QuickAddSheetContent(
                 }
             },
         ) {
-            DatePicker(state = pickerState)
+            CompositionLocalProvider(LocalDensity provides hostDensity) {
+                SyncDialogSystemBars()
+                DatePicker(state = pickerState)
+            }
         }
     }
 }
@@ -1357,6 +1572,7 @@ private fun EditableParsePreviewCard(
     onCommit: () -> Unit,
 ) {
     val colors = RishiTheme.colors
+    val reducedMotion = LocalReducedMotion.current
     var expandedTxId by remember(result.rawText) { mutableStateOf<String?>(null) }
     val queryAnswer = remember(result, allTransactions, categories, accounts) {
         if (result.kind == "query" && result.query != null) {
@@ -1394,7 +1610,12 @@ private fun EditableParsePreviewCard(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text("${tx.category} · ${tx.note}", style = RishiTheme.typography.itemTitle, color = colors.inkPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text("${tx.account} · ${tx.date}${tx.check?.let { " · ⚠ $it" } ?: ""}", style = RishiTheme.typography.caption, color = colors.inkSecondary)
+                        val accDesc = if (tx.type == FlowType.TRANSFER && !tx.targetAccount.isNullOrBlank()) {
+                            "${tx.account} → ${tx.targetAccount}"
+                        } else {
+                            tx.account
+                        }
+                        Text("$accDesc · ${tx.date}", style = RishiTheme.typography.caption, color = colors.inkSecondary)
                     }
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(
@@ -1406,19 +1627,82 @@ private fun EditableParsePreviewCard(
                                 else -> colors.inkPrimary
                             },
                         )
-                        Icon(
-                            RishiIcons.Close,
+                        RishiIconButton(
+                            icon = RishiIcons.Close,
                             contentDescription = "删除此条",
+                            onClick = {
+                                onUpdateResult(result.copy(transactions = result.transactions.filterNot { it.id == tx.id }))
+                            },
                             tint = colors.inkTertiary,
-                            modifier = Modifier
-                                .size(18.dp)
-                                .clickable {
-                                    onUpdateResult(result.copy(transactions = result.transactions.filterNot { it.id == tx.id }))
-                                },
+                            iconSize = 16.dp,
+                            visualSize = 28.dp,
+                            minTouchSize = 38.dp,
                         )
                     }
                 }
-                AnimatedVisibility(visible = expanded) {
+                // 显性歧义护栏提醒与单价/AA 一键切换胶囊（原生矢量图标，绝不抢底端唯一实心主 CTA）
+                if (tx.check != null || tx.amountOptions.isNotEmpty()) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 14.dp, end = 14.dp, bottom = 9.dp)
+                            .clip(RoundedCornerShape(RishiRadius.control))
+                            .background(colors.semanticWarningWash)
+                            .padding(horizontal = 10.dp, vertical = 7.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        tx.check?.let { checkMsg ->
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            ) {
+                                Icon(RishiIcons.AlertTriangle, contentDescription = null, tint = colors.semanticWarning, modifier = Modifier.size(14.dp))
+                                Text(
+                                    text = checkMsg,
+                                    style = RishiTheme.typography.caption.copy(fontWeight = FontWeight.Medium),
+                                    color = colors.semanticWarning,
+                                )
+                            }
+                        }
+                        if (tx.amountOptions.isNotEmpty()) {
+                            LazyRow(
+                                modifier = Modifier.horizontalFadingEdge(endFade = 20.dp),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                contentPadding = PaddingValues(end = 20.dp),
+                            ) {
+                                items(tx.amountOptions, key = { "opt-${tx.id}-${it.label}-${it.amountCents}" }) { opt ->
+                                    val isSelected = tx.amountCents == opt.amountCents
+                                    RishiPill(
+                                        text = "${opt.label} ${Money.formatPlain(opt.amountCents)}",
+                                        selected = isSelected,
+                                        leadingIcon = if (isSelected) RishiIcons.Check else null,
+                                        onClick = {
+                                            val updated = tx.copy(amountCents = opt.amountCents, check = null)
+                                            onUpdateResult(
+                                                result.copy(
+                                                    transactions = result.transactions.map { if (it.id == tx.id) updated else it },
+                                                )
+                                            )
+                                        },
+                                    )
+                                }
+                            }
+                        } else if (tx.check != null) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                RishiPill(
+                                    text = "展开核对/修改",
+                                    selected = expanded,
+                                    onClick = { expandedTxId = if (expanded) null else tx.id },
+                                )
+                            }
+                        }
+                    }
+                }
+                AnimatedVisibility(
+                    visible = expanded,
+                    enter = RishiMotion.expandEnter(reducedMotion),
+                    exit = RishiMotion.expandExit(reducedMotion),
+                ) {
                     InlineDraftTxEditor(
                         tx = tx,
                         categories = categories,
@@ -1440,16 +1724,16 @@ private fun EditableParsePreviewCard(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text("记事：${j.body}", style = RishiTheme.typography.bodyMeta, color = colors.inkSecondary, modifier = Modifier.weight(1f))
-                Icon(
-                    RishiIcons.Close,
+                RishiIconButton(
+                    icon = RishiIcons.Close,
                     contentDescription = "移除记事",
+                    onClick = {
+                        onUpdateResult(result.copy(journals = result.journals.filterNot { it.id == j.id }))
+                    },
                     tint = colors.inkTertiary,
-                    modifier = Modifier
-                        .padding(start = 8.dp)
-                        .size(18.dp)
-                        .clickable {
-                            onUpdateResult(result.copy(journals = result.journals.filterNot { it.id == j.id }))
-                        },
+                    iconSize = 16.dp,
+                    visualSize = 28.dp,
+                    minTouchSize = 38.dp,
                 )
             }
         }
@@ -1467,16 +1751,23 @@ private fun EditableParsePreviewCard(
         }
         if (result.transactions.isNotEmpty() || result.journals.isNotEmpty()) {
             val hasInvalidTx = result.transactions.any { it.amountCents <= 0L }
+            val hasInvalidTransfer = result.transactions.any { tx -> isInvalidTransferDraft(tx, accounts) }
+            val hasCheckTx = result.transactions.any { it.check != null }
             Box(modifier = Modifier.fillMaxWidth().padding(12.dp)) {
                 Button(
-                    enabled = !hasInvalidTx,
+                    enabled = !hasInvalidTx && !hasInvalidTransfer,
                     onClick = onCommit,
                     modifier = Modifier.fillMaxWidth().height(42.dp),
                     shape = RoundedCornerShape(RishiRadius.pill),
                     colors = ButtonDefaults.buttonColors(containerColor = colors.brandPrimary, contentColor = colors.brandOnPrimary),
                 ) {
                     Text(
-                        if (hasInvalidTx) "请修正无效金额（须 > 0）" else "确认入账（${result.transactions.size} 账 / ${result.journals.size} 记）",
+                        when {
+                            hasInvalidTx -> "请修正无效金额（须 > 0）"
+                            hasInvalidTransfer -> "转账需选择两个不同的有效账户"
+                            hasCheckTx -> "已核对，确认入账（${result.transactions.size} 账 / ${result.journals.size} 记）"
+                            else -> "确认入账（${result.transactions.size} 账 / ${result.journals.size} 记）"
+                        },
                         fontWeight = FontWeight.SemiBold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -1496,9 +1787,15 @@ private fun InlineDraftTxEditor(
 ) {
     val colors = RishiTheme.colors
     var amountInput by remember(tx.id) { mutableStateOf(formatCentsAsEditableExpr(tx.amountCents)) }
+    LaunchedEffect(tx.amountCents) {
+        val currentParsed = Money.parseToCents(amountInput)
+        if (tx.amountCents > 0L && currentParsed != tx.amountCents) {
+            amountInput = formatCentsAsEditableExpr(tx.amountCents)
+        }
+    }
     val matchingCats = remember(categories, tx.type) {
         val f = if (tx.type == FlowType.INCOME) CategoryFlow.INCOME else CategoryFlow.EXPENSE
-        categories.filter { !it.isDeleted && it.flow == f }
+        categories.filter { !it.isDeleted && it.flow == f && it.id != "cat-transfer" }
     }
     Column(
         modifier = Modifier
@@ -1507,13 +1804,29 @@ private fun InlineDraftTxEditor(
             .padding(horizontal = 14.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            listOf(FlowType.EXPENSE to "支出", FlowType.INCOME to "收入", FlowType.TRANSFER to "转账").forEach { (flowType, label) ->
+                RishiPill(text = label, selected = tx.type == flowType) {
+                    if (tx.type == flowType) return@RishiPill
+                    val nextCat = when (flowType) {
+                        FlowType.TRANSFER -> "内部转账"
+                        FlowType.INCOME -> categories.firstOrNull { !it.isDeleted && it.flow == CategoryFlow.INCOME }?.name ?: "其他收入"
+                        FlowType.EXPENSE -> categories.firstOrNull { !it.isDeleted && it.flow == CategoryFlow.EXPENSE }?.name ?: "其他"
+                    }
+                    val nextTarget = if (flowType == FlowType.TRANSFER) {
+                        tx.targetAccount ?: accounts.firstOrNull { it.name != tx.account }?.name
+                    } else null
+                    onChange(tx.copy(type = flowType, category = nextCat, targetAccount = nextTarget, check = null))
+                }
+            }
+        }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             RishiTextField(
                 value = amountInput,
                 onValueChange = { raw ->
                     amountInput = raw
                     val parsed = Money.parseToCents(raw)?.takeIf { it > 0L } ?: 0L
-                    onChange(tx.copy(amountCents = parsed))
+                    onChange(tx.copy(amountCents = parsed, check = if (parsed > 0L) null else tx.check))
                 },
                 placeholder = "金额",
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
@@ -1528,17 +1841,41 @@ private fun InlineDraftTxEditor(
                 modifier = Modifier.weight(1.4f),
             )
         }
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            items(matchingCats, key = { "ed-cat-${it.id}" }) { cat ->
-                RishiPill(text = cat.name, selected = tx.category == cat.name) {
-                    onChange(tx.copy(category = cat.name))
+        if (tx.type != FlowType.TRANSFER) {
+            LazyRow(
+                modifier = Modifier.horizontalFadingEdge(endFade = 20.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                contentPadding = PaddingValues(end = 20.dp),
+            ) {
+                items(matchingCats, key = { "ed-cat-${it.id}" }) { cat ->
+                    RishiPill(text = cat.name, selected = tx.category == cat.name) {
+                        onChange(tx.copy(category = cat.name))
+                    }
                 }
             }
         }
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        LazyRow(
+            modifier = Modifier.horizontalFadingEdge(endFade = 20.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            contentPadding = PaddingValues(end = 20.dp),
+        ) {
             items(accounts, key = { "ed-acc-${it.id}" }) { acc ->
-                RishiPill(text = acc.name, selected = tx.account == acc.name) {
-                    onChange(tx.copy(account = acc.name))
+                val label = if (tx.type == FlowType.TRANSFER) "出:${acc.name}" else acc.name
+                RishiPill(text = label, selected = tx.account == acc.name) {
+                    onChange(tx.copy(account = acc.name, check = null))
+                }
+            }
+        }
+        if (tx.type == FlowType.TRANSFER && accounts.size > 1) {
+            LazyRow(
+                modifier = Modifier.horizontalFadingEdge(endFade = 20.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                contentPadding = PaddingValues(end = 20.dp),
+            ) {
+                items(accounts, key = { "ed-target-${it.id}" }) { acc ->
+                    RishiPill(text = "入:${acc.name}", selected = tx.targetAccount == acc.name) {
+                        onChange(tx.copy(targetAccount = acc.name, check = null))
+                    }
                 }
             }
         }
@@ -1638,6 +1975,25 @@ internal fun buildParseEntities(
     return txs to journals
 }
 
+internal fun isInvalidTransferDraft(tx: TransactionDraft, accounts: List<Account>): Boolean {
+    if (tx.type != FlowType.TRANSFER) return false
+    if (accounts.size < 2) return true
+    val src = accounts.firstOrNull { it.name == tx.account } ?: return true
+    val dstName = tx.targetAccount?.takeIf { it.isNotBlank() } ?: return true
+    val dst = accounts.firstOrNull { it.name == dstName } ?: return true
+    return src.id == dst.id
+}
+
+internal fun validatePreviewCommit(result: ParseResult, accounts: List<Account>): String? {
+    if (result.transactions.any { it.amountCents <= 0L }) {
+        return "存在无效金额（须 > 0），请先修正"
+    }
+    if (result.transactions.any { isInvalidTransferDraft(it, accounts) }) {
+        return if (accounts.size <= 1) "内部转账至少需要 2 个不同账户" else "请为内部转账选择两个不同的有效账户"
+    }
+    return null
+}
+
 internal fun commitParseResult(
     result: ParseResult,
     accounts: List<Account>,
@@ -1647,7 +2003,7 @@ internal fun commitParseResult(
     onSaveJournals: (List<JournalEntry>, Boolean, (Boolean) -> Unit) -> Unit,
     onFinished: (Boolean) -> Unit = {},
 ) {
-    if (result.transactions.any { it.amountCents <= 0L }) {
+    if (validatePreviewCommit(result, accounts) != null) {
         onFinished(false)
         return
     }
@@ -1678,34 +2034,33 @@ private fun NativeCalcKeypad(
     onConfirm: () -> Unit,
 ) {
     val colors = RishiTheme.colors
-    val numBg = if (colors.isDark) Color(0xFF2E2A25) else Color(0xFFFAF6F0)
-    val opBg = if (colors.isDark) Color(0xFF39342E) else Color(0xFFEDE6DA)
-    val borderCol = if (colors.isDark) colors.outlineStrong.copy(alpha = 0.55f) else colors.outlineSubtle
+    val reducedMotion = LocalReducedMotion.current
+    // Google Pixel / Material 3 Expressive 无边框柔面大圆角触感键盘（告别 2016 灰框格子）
+    val numBg = colors.surfaceKey
+    val opBg = colors.surfaceControlMuted
     val okBg by animateColorAsState(
-        targetValue = when {
-            confirmEnabled -> colors.brandPrimary
-            colors.isDark -> Color(0xFF2C2824)
-            else -> Color(0xFFEAE3D7)
-        },
+        targetValue = if (confirmEnabled) colors.brandAccent else colors.disabledContainer,
+        animationSpec = RishiMotion.tweenPaper(reducedMotion, RishiMotion.FAST_MS),
         label = "CalcOkBg",
     )
     val okFg by animateColorAsState(
-        targetValue = when {
-            confirmEnabled -> colors.brandOnPrimary
-            colors.isDark -> Color(0xFF9C9386)
-            else -> Color(0xFF595248)
-        },
+        targetValue = if (confirmEnabled) colors.brandOnAccent else colors.disabledContent,
+        animationSpec = RishiMotion.tweenPaper(reducedMotion, RishiMotion.FAST_MS),
         label = "CalcOkFg",
     )
 
-    val rowHeight = 46.dp
-    Column(verticalArrangement = Arrangement.spacedBy(if (compact) 6.dp else 7.dp)) {
+    val rowHeight = 48.dp
+    val keyShape = RoundedCornerShape(RishiRadius.input)
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(if (compact) 7.dp else 8.dp),
+    ) {
         listOf(
             listOf("7", "8", "9", "DEL"),
             listOf("4", "5", "6", "+"),
             listOf("1", "2", "3", "-"),
         ).forEach { row ->
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 row.forEach { key ->
                     val isOp = key == "+" || key == "-" || key == "DEL"
                     val keyInteraction = remember(key) { MutableInteractionSource() }
@@ -1713,23 +2068,22 @@ private fun NativeCalcKeypad(
                         onClick = { if (key == "DEL") onBackspace() else onKey(key) },
                         interactionSource = keyInteraction,
                         modifier = Modifier
-                            .weight(if (isOp) 1.22f else 1f)
+                            .weight(if (isOp) 1.20f else 1f)
                             .heightIn(min = rowHeight)
-                            .rishiPressScale(keyInteraction, pressedScale = 0.96f),
-                        shape = RoundedCornerShape(RishiRadius.control),
+                            .rishiPressScale(keyInteraction, pressedScale = 0.94f),
+                        shape = keyShape,
                         color = if (isOp) opBg else numBg,
-                        border = BorderStroke(RishiStroke.hairline, borderCol),
                         shadowElevation = 0.dp,
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             if (key == "DEL") {
-                                Icon(RishiIcons.Backspace, contentDescription = "退格", tint = colors.brandInk, modifier = Modifier.size(19.dp))
+                                Icon(RishiIcons.Backspace, contentDescription = "退格", tint = colors.inkPrimary, modifier = Modifier.size(20.dp))
                             } else {
                                 Text(
                                     text = key,
                                     style = RishiTheme.typography.numericItem.copy(
-                                        fontSize = if (isOp) 20.sp else 18.sp,
-                                        fontWeight = if (isOp && colors.isDark) FontWeight.Bold else FontWeight.SemiBold,
+                                        fontSize = if (isOp) 22.sp else 20.sp,
+                                        fontWeight = FontWeight.Medium,
                                     ),
                                     color = if (isOp) colors.brandInk else colors.inkPrimary,
                                     textAlign = TextAlign.Center,
@@ -1741,8 +2095,7 @@ private fun NativeCalcKeypad(
                 }
             }
         }
-        // 底部行：严格对齐上三列（前三列各 1f，第 4 列统一 1.22f），竖缝像素级工整
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf("00", "0", ".").forEach { key ->
                 val keyInteraction = remember(key) { MutableInteractionSource() }
                 Surface(
@@ -1751,16 +2104,18 @@ private fun NativeCalcKeypad(
                     modifier = Modifier
                         .weight(1f)
                         .heightIn(min = rowHeight)
-                        .rishiPressScale(keyInteraction, pressedScale = 0.96f),
-                    shape = RoundedCornerShape(RishiRadius.control),
+                        .rishiPressScale(keyInteraction, pressedScale = 0.94f),
+                    shape = keyShape,
                     color = numBg,
-                    border = BorderStroke(RishiStroke.hairline, borderCol),
                     shadowElevation = 0.dp,
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Text(
                             text = key,
-                            style = RishiTheme.typography.numericItem.copy(fontSize = 18.sp),
+                            style = RishiTheme.typography.numericItem.copy(
+                                fontSize = 20.sp,
+                                fontWeight = FontWeight.Medium,
+                            ),
                             color = colors.inkPrimary,
                             maxLines = 1,
                         )
@@ -1772,17 +2127,17 @@ private fun NativeCalcKeypad(
                 onClick = onConfirm,
                 interactionSource = okInteraction,
                 modifier = Modifier
-                    .weight(1.22f)
+                    .weight(1.20f)
                     .heightIn(min = rowHeight)
-                    .rishiPressScale(okInteraction, pressedScale = 0.97f),
-                shape = RoundedCornerShape(RishiRadius.control),
+                    .rishiPressScale(okInteraction, pressedScale = 0.95f),
+                shape = keyShape,
                 color = okBg,
                 shadowElevation = 0.dp,
             ) {
                 Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 4.dp)) {
                     Text(
                         text = confirmLabel,
-                        style = RishiTheme.typography.itemTitle.copy(fontSize = 14.sp, fontWeight = FontWeight.SemiBold),
+                        style = RishiTheme.typography.itemTitle.copy(fontSize = 14.5.sp, fontWeight = FontWeight.Medium),
                         color = okFg,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,

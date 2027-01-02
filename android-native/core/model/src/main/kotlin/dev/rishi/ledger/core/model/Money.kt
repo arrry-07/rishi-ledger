@@ -59,6 +59,31 @@ object Money {
     /** 溢出安全整数分求和（1025+ 笔 MAX_SAFE_INTEGER 也不会溢出变负）。 */
     fun safeSumCents(values: Iterable<Long>): Long = clampSafeBigInt(exactSumCents(values))
 
+    /** 精确整分比例阈值比较（spent / budget >= numerator / denominator），采用 BigInteger 交叉乘法杜绝 Float 大额舍入误判。 */
+    fun isAtLeastRatio(spentCents: Long, budgetCents: Long, numerator: Long, denominator: Long): Boolean {
+        if (spentCents <= 0L || budgetCents <= 0L || numerator <= 0L || denominator <= 0L) return false
+        return BigInteger.valueOf(spentCents).multiply(BigInteger.valueOf(denominator)) >=
+            BigInteger.valueOf(budgetCents).multiply(BigInteger.valueOf(numerator))
+    }
+
+    /**
+     * 三栏汇总看板连续单调自适应字号（单位 sp）：
+     * 确保等效渲染字号 `sp * fontScale` 在 `0.85x–1.35x`（含 115% 标准档）全程单调非减，同时按字符长度平滑封顶防撞线溢出。
+     */
+    fun boardMetricFontSizeSp(cents: Long, showPlusSign: Boolean, fontScale: Float): Float {
+        val parts = formatDualWeight(cents, showPlusSign = showPlusSign)
+        val formattedLen = parts.sign.length + parts.currency.length + parts.integerPart.length + parts.fractionPart.length
+        val (baseSp, maxEffectiveDp) = when {
+            formattedLen >= 12 -> 13.0f to 14.6f
+            formattedLen >= 11 -> 14.0f to 15.4f
+            formattedLen >= 9 -> 15.0f to 16.6f
+            else -> 15.0f to 18.0f
+        }
+        val safeScale = fontScale.coerceIn(0.85f, 1.35f)
+        val cappedSp = if (safeScale > 1f) minOf(baseSp, maxEffectiveDp / safeScale) else baseSp
+        return cappedSp.coerceAtLeast(10.5f)
+    }
+
     private val STRICT_BUDGET_REGEX = Regex("""^(?:[¥￥]\s*)?(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d{1,2})?$""")
 
     /** 预算输入严格校验（拒绝 -0.001、1,2、1¥2、三位小数或负号，避免非法值四舍五入为 0 误清预算）。 */

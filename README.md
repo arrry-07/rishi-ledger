@@ -18,7 +18,7 @@
 
 ## 核心设计理念与能力边界
 
-- **视觉美学（克制东方纸韵 · 彻底升级版）**：仅保留**宣纸浅色（`#F6F1E8`）+ 暖炭深色（`#141311`，跟随系统自动切换）**，砍掉「瑞士」第 3 主题与「拾宝」像素桌宠；采用内嵌 `Newsreader` 可变数字字体（SIL OFL 1.1）、系统 `FontFamily.Serif` 编辑标题、东方五相月色、精炼圆头线性/双色图标、柔和淡底分类圆标与 `tnum, lnum` 双权金额排版。详见 [界面规范](docs/DESIGN_SPEC.md)。
+- **视觉美学（v4 霜瓷松曜 · Alabaster & Carbon Spruce）**：对标 Apple / Google M3 Expressive / Telegram / Claude，彻底告别旧版泛黄米色调与冷蓝灰 B2B 模板感，仅保留**霜瓷浅色（`#F5F5F2` + 顶部矿雾光幕）+ 炭曜暗色（`#0C0C0E` 纯正 OLED 炭黑，跟随系统自动切换）**，砍掉「瑞士」第 3 主题与「拾宝」像素桌宠；以深岭松青/荧玉松绿为全站唯一主 CTA 点睛色，随包内嵌官方原版 **`HarmonyOS Sans SC`** 三静态字重中文体与 SIL OFL 1.1 **`Inter[opsz,wght]`** 可变光学字号数字字体（`tnum, lnum, cv05, ss01`），落地分离式双件悬浮底栏、今日开放式财务脉冲 + Bento、无格线浮块四阶矿青月历、柔和松雾焦点主卡、无边框 `16dp` 触感键盘、纯净线性图标设置分组与原生 4 档触觉反馈。详见 [界面规范](docs/DESIGN_SPEC.md) 与 [原生设计令牌](android-native/DESIGN.md)。
 - **3 秒记账闭环与智能输入**：
   - 底部 `4+1` 极简架构（`今日 · 账本 · [+记一笔] · 洞察 · 我的`）；
   - 短按 `+` 直达自带四则运算的数字键盘 + 高频分类速记 Sheet，2.5 秒完成一笔；
@@ -33,11 +33,11 @@
 
 | 路径 | 职责与当前状态 |
 | --- | --- |
-| `android-native/` | **（已落地 v1.0.0 · Stage 2 设计融合重构完成）** Android 原生独立 Gradle 14 模块工程（含原创 [`DESIGN.md`](android-native/DESIGN.md)、`app`、`core/*`、`feature/*`、`widget`，独立版本真源 `version.properties`） |
+| `android-native/` | **（已落地 v1.0.0 · 全界面视觉、交互与动效全面重构完成）** Android 原生独立 Gradle 14 模块工程（含原创 [`DESIGN.md`](android-native/DESIGN.md)、`app`、`core/*`、`feature/*`、`widget`，独立版本真源 `version.properties`） |
 | `contracts/golden/` | **（已建立并验通）** 跨端 JSON 黄金测试集（加密向量、合并冲突、NLP 语料、账单与固定收支），保障 TS 与 Kotlin 字节级互操作 |
 | `scripts/native-release-meta.mjs` | Android 原生发版标签与 `version.properties` 校验脚本（附 Vitest 回归） |
 | `worker/`、`migrations/` | Cloudflare Workers 后端与 D1 迁移（`/api/account/*`、`/api/ledger`、`/api/ai/chat`） |
-| `src/`、`tests/`、`e2e/` | 冻结态电脑端 Web 伴侣源码与测试（54 文件 / 1,339+ 单测，339+ E2E） |
+| `src/`、`tests/`、`e2e/` | 冻结态电脑端 Web 伴侣源码与测试（54 文件 / 1,355+ 单测，339+ E2E） |
 | `android/` | 冻结态旧 Capacitor 8 Android 壳（保留至 Phase 3 正式版切换 `dev.rishi.ledger` 后统一移除） |
 | `docs/` | 权威设计、架构、路线图、协议、部署与活体项目状态文档 |
 | `AGENTS.md`、`GEMINI.md` | 项目协作红线与「重大更新收尾必同步全部相关文档」强门禁 |
@@ -72,7 +72,7 @@ npm run test:e2e    # 运行 Playwright 浏览器回归
 cd android-native
 ./gradlew :core:model:test :core:crypto-sync:test :core:parser:test :core:native-sys:testDebugUnitTest :app:testNextDebugUnitTest :app:lintProdRelease
 ./gradlew :app:assembleNextDebug     # 构建双包共存调试版（dev.rishi.ledger.next）
-./gradlew :app:assembleNextRelease   # 构建 Next 预发 Release 包（R8 压缩 ~4.73 MB，含 Newsreader 字体；配置签名环境变量后自动签名）
+./gradlew :app:assembleNextRelease   # 构建 Next 预发 Release 包（开启 R8 压缩，内嵌 HarmonyOS Sans SC + Inter 字体；配置签名环境变量后自动签名）
 ./gradlew :app:assembleProdRelease   # 构建正式 Prod Release 包（dev.rishi.ledger）
 ```
 

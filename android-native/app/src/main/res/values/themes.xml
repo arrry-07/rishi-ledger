@@ -6,8 +6,8 @@
     </style>
 
     <style name="Theme.Rishi.Splash" parent="Theme.SplashScreen">
-        <item name="windowSplashScreenBackground">#F6F3EC</item>
-        <item name="windowSplashScreenAnimatedIcon">@drawable/ic_launcher_foreground</item>
+        <item name="windowSplashScreenBackground">#F5F5F2</item>
+        <item name="windowSplashScreenAnimatedIcon">@drawable/ic_splash_seal</item>
         <item name="postSplashScreenTheme">@style/Theme.Rishi</item>
     </style>
 </resources>

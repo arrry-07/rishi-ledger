@@ -15,27 +15,34 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.compose.animation.Crossfade
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -61,39 +68,44 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
-import androidx.compose.animation.core.tween
-import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
+import dev.rishi.ledger.core.designsystem.components.RishiAtmosphereBackdrop
 import dev.rishi.ledger.core.designsystem.components.RishiBannerTone
 import dev.rishi.ledger.core.designsystem.components.RishiDialogShell
 import dev.rishi.ledger.core.designsystem.components.RishiStateBanner
 import dev.rishi.ledger.core.designsystem.components.SyncDialogSystemBars
 import dev.rishi.ledger.core.designsystem.icons.RishiIcons
+import dev.rishi.ledger.core.designsystem.motion.LocalReducedMotion
 import dev.rishi.ledger.core.designsystem.motion.LocalRishiHaptics
 import dev.rishi.ledger.core.designsystem.motion.ProvideRishiHaptics
 import dev.rishi.ledger.core.designsystem.motion.RishiHapticTier
+import dev.rishi.ledger.core.designsystem.motion.RishiMotion
 import dev.rishi.ledger.core.designsystem.motion.rishiPressScale
 import dev.rishi.ledger.core.designsystem.theme.RishiAppTheme
 import dev.rishi.ledger.core.designsystem.theme.RishiRadius
+import dev.rishi.ledger.core.designsystem.theme.RishiSpacing
 import dev.rishi.ledger.core.designsystem.theme.RishiStroke
 import dev.rishi.ledger.core.designsystem.theme.RishiTheme
 import dev.rishi.ledger.core.model.JournalEntry
@@ -109,6 +121,7 @@ import dev.rishi.ledger.feature.review.ReviewAndSavingsScreen
 import dev.rishi.ledger.feature.review.ReviewTab
 import dev.rishi.ledger.feature.settings.SettingsScreen
 import dev.rishi.ledger.feature.today.TodayScreen
+import dev.rishi.ledger.feature.today.WeeklyZineSheetContent
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -352,6 +365,7 @@ private fun BiometricLockGate(
 ) {
     val colors = RishiTheme.colors
     var confirmDisable by remember { mutableStateOf(false) }
+    val unlockInteraction = remember { MutableInteractionSource() }
 
     // 拦截系统返回键，防止穿透触发底部挂载的 RishiMainShell BackHandler
     BackHandler(enabled = true) {
@@ -375,16 +389,17 @@ private fun BiometricLockGate(
         Column(
             modifier = Modifier.padding(horizontal = 32.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(RishiSpacing.sm),
         ) {
             Box(
                 modifier = Modifier
-                    .size(64.dp)
+                    .size(68.dp)
                     .clip(CircleShape)
-                    .background(colors.brandWash),
+                    .background(colors.brandWash)
+                    .border(RishiStroke.hairline, colors.brandInk.copy(alpha = 0.25f), CircleShape),
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(RishiIcons.Lock, contentDescription = null, tint = colors.brandPrimary, modifier = Modifier.size(30.dp))
+                Icon(RishiIcons.Lock, contentDescription = null, tint = colors.brandInk, modifier = Modifier.size(30.dp))
             }
             Text("日拾已锁定", style = RishiTheme.typography.pageTitle, color = colors.inkPrimary)
             Text(
@@ -399,28 +414,36 @@ private fun BiometricLockGate(
                     title = it,
                 )
             }
-            Spacer(Modifier.height(4.dp))
+            Spacer(Modifier.height(RishiSpacing.xxs))
             if (canAuthenticate) {
                 Button(
                     onClick = onUnlockClick,
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                    interactionSource = unlockInteraction,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = RishiSpacing.touchMin)
+                        .rishiPressScale(unlockInteraction, pressedScale = 0.97f),
                     colors = ButtonDefaults.buttonColors(containerColor = colors.brandPrimary, contentColor = colors.brandOnPrimary),
-                    shape = RoundedCornerShape(RishiRadius.input),
+                    shape = RoundedCornerShape(RishiRadius.pill),
                 ) {
                     Text("验证身份解锁", fontWeight = FontWeight.SemiBold)
                 }
             } else {
                 Button(
                     onClick = onOpenSecuritySettings,
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                    interactionSource = unlockInteraction,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = RishiSpacing.touchMin)
+                        .rishiPressScale(unlockInteraction, pressedScale = 0.97f),
                     colors = ButtonDefaults.buttonColors(containerColor = colors.brandPrimary, contentColor = colors.brandOnPrimary),
-                    shape = RoundedCornerShape(RishiRadius.input),
+                    shape = RoundedCornerShape(RishiRadius.pill),
                 ) {
                     Text("前往系统设置恢复锁屏", fontWeight = FontWeight.SemiBold)
                 }
                 TextButton(
                     onClick = { confirmDisable = true },
-                    modifier = Modifier.heightIn(min = 48.dp),
+                    modifier = Modifier.heightIn(min = RishiSpacing.touchMin),
                 ) {
                     Text("临时关闭锁屏保护", color = colors.inkSecondary)
                 }
@@ -440,10 +463,10 @@ private fun BiometricLockGate(
                         onDisableLockFallback()
                     },
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = if (colors.isDark) Color(0xFFBA3830) else colors.semanticDanger,
-                        contentColor = Color.White,
+                        containerColor = colors.semanticDangerSolid,
+                        contentColor = colors.onSolidLight,
                     ),
-                    shape = RoundedCornerShape(RishiRadius.control),
+                    shape = RoundedCornerShape(RishiRadius.pill),
                 ) {
                     Text("确认关闭")
                 }
@@ -477,14 +500,18 @@ private fun RishiMainShell(
 ) {
     val colors = RishiTheme.colors
     val haptics = LocalRishiHaptics.current
+    val reducedMotion = LocalReducedMotion.current
     val hostDensity = LocalDensity.current
     val snackbarHostState = remember { SnackbarHostState() }
+    val tabStateHolder = rememberSaveableStateHolder()
 
     val activeTab = remember(activeTabName) { TopTab.entries.firstOrNull { it.name == activeTabName } ?: TopTab.TODAY }
     var showReviewSubpage by rememberSaveable { mutableStateOf(false) }
+    var settingsSubpageOpen by rememberSaveable { mutableStateOf(false) }
     var reviewInitialTabName by rememberSaveable { mutableStateOf(ReviewTab.REVIEW.name) }
     val reviewInitialTab = remember(reviewInitialTabName) { ReviewTab.entries.firstOrNull { it.name == reviewInitialTabName } ?: ReviewTab.REVIEW }
     var showQuickAddSheet by remember { mutableStateOf(false) }
+    var showWeeklyZineSheet by remember { mutableStateOf(false) }
     var quickAddTab by remember { mutableStateOf(QuickAddTab.QUICK) }
     var quickAddSample by remember { mutableStateOf("") }
     var quickAddAutoFocus by remember { mutableStateOf(false) }
@@ -508,6 +535,10 @@ private fun RishiMainShell(
         } else {
             onActiveTabChange(TopTab.TODAY.name)
         }
+    }
+
+    LaunchedEffect(activeTab) {
+        if (activeTab != TopTab.SETTINGS) settingsSubpageOpen = false
     }
 
     LaunchedEffect(externalOpenQuickAdd, externalQuickAddTab, externalSharedImage) {
@@ -556,6 +587,7 @@ private fun RishiMainShell(
     val currentMonthExpenseCents by viewModel.currentMonthExpenseCents.collectAsStateWithLifecycle()
     val currentMonthIncomeCents by viewModel.currentMonthIncomeCents.collectAsStateWithLifecycle()
     val todayDayMeta by viewModel.todayDayMeta.collectAsStateWithLifecycle()
+    val allDayMeta by viewModel.allDayMeta.collectAsStateWithLifecycle()
     val syncStatus by viewModel.syncStatus.collectAsStateWithLifecycle()
     val themeMode by viewModel.themeMode.collectAsStateWithLifecycle()
     val hapticsEnabled by viewModel.hapticsEnabled.collectAsStateWithLifecycle()
@@ -588,35 +620,47 @@ private fun RishiMainShell(
         containerColor = colors.canvas,
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         snackbarHost = {
+            val snackbarBottom = if (!showReviewSubpage && !(activeTab == TopTab.SETTINGS && settingsSubpageOpen)) 86.dp else 16.dp
             SnackbarHost(
                 snackbarHostState,
-                modifier = Modifier.navigationBarsPadding().padding(bottom = 86.dp, start = 20.dp, end = 20.dp),
+                modifier = Modifier.navigationBarsPadding().padding(bottom = snackbarBottom, start = 20.dp, end = 20.dp),
             ) { data ->
                 Surface(
                     shape = RoundedCornerShape(RishiRadius.pill),
-                    color = if (colors.isDark) Color(0xFF332E29) else Color(0xFF231F1B),
-                    modifier = Modifier.shadow(6.dp, RoundedCornerShape(RishiRadius.pill), ambientColor = Color(0x28000000), spotColor = Color(0x32000000)),
+                    color = colors.snackbarContainer,
+                    border = if (colors.isDark) BorderStroke(RishiStroke.hairline, colors.outlineStrong) else null,
+                    modifier = if (!colors.isDark) {
+                        Modifier.shadow(6.dp, RoundedCornerShape(RishiRadius.pill), ambientColor = colors.shadowAmbient, spotColor = colors.shadowSpot)
+                    } else Modifier,
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                        modifier = Modifier.padding(start = 16.dp, end = 10.dp, top = 6.dp, bottom = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         Text(
                             text = data.visuals.message,
                             style = RishiTheme.typography.bodyMeta,
-                            color = Color(0xFFF6F1E8),
+                            color = colors.snackbarContent,
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f, fill = false),
+                            modifier = Modifier.weight(1f, fill = false).padding(vertical = 4.dp),
                         )
                         data.visuals.actionLabel?.let { act ->
-                            Text(
-                                text = act,
-                                style = RishiTheme.typography.bodyMeta.copy(fontWeight = FontWeight.SemiBold),
-                                color = Color(0xFFF28B79),
-                                modifier = Modifier.clickable { data.performAction() },
-                            )
+                            Box(
+                                modifier = Modifier
+                                    .heightIn(min = 36.dp)
+                                    .clip(RoundedCornerShape(RishiRadius.pill))
+                                    .clickable { data.performAction() }
+                                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    text = act,
+                                    style = RishiTheme.typography.bodyMeta.copy(fontWeight = FontWeight.SemiBold),
+                                    color = colors.snackbarAction,
+                                )
+                            }
                         }
                     }
                 }
@@ -627,9 +671,16 @@ private fun RishiMainShell(
             modifier = Modifier
                 .fillMaxSize()
                 .background(colors.canvas)
-                .padding(innerPadding)
-                .statusBarsPadding(),
+                .padding(innerPadding),
         ) {
+            RishiAtmosphereBackdrop(
+                scenic = !showReviewSubpage && activeTab == TopTab.TODAY,
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .statusBarsPadding(),
+            ) {
             if (showReviewSubpage) {
                 ReviewAndSavingsScreen(
                     initialTab = reviewInitialTab,
@@ -642,6 +693,7 @@ private fun RishiMainShell(
                     onAddDeposit = viewModel::addSavingsDeposit,
                     onMarkGoalBought = viewModel::markSavingsGoalBought,
                     onDeleteGoal = viewModel::deleteSavingsGoal,
+                    onEditTx = ::openEditTransaction,
                     onEditJournal = ::openEditJournal,
                     onDeleteJournal = viewModel::deleteJournalWithUndo,
                     onBack = { showReviewSubpage = false },
@@ -649,235 +701,272 @@ private fun RishiMainShell(
             } else {
                 Crossfade(
                     targetState = activeTab,
-                    animationSpec = tween(durationMillis = 180),
+                    animationSpec = RishiMotion.tweenPaper(reducedMotion, RishiMotion.FAST_MS),
                     label = "TopTabCrossfade",
                 ) { tab ->
-                    when (tab) {
-                        TopTab.TODAY -> TodayScreen(
-                            selectedDate = selectedDate,
-                            dayMood = todayDayMeta.first,
-                            dayLine = todayDayMeta.second,
-                            monthlyBudgetCents = monthlyBudgetCents,
-                            monthExpenseCents = currentMonthExpenseCents,
-                            monthIncomeCents = currentMonthIncomeCents,
-                            todayTransactions = todayTransactions,
-                            todayJournals = todayJournals,
-                            allTransactions = allTransactions,
-                            categoriesById = categoriesById,
-                            accountsById = accountsById,
-                            savingsGoals = savingsGoals,
-                            pendingAutoBook = pendingAutoBook,
-                            dueRecurring = dueRecurring,
-                            syncStatus = syncStatus,
-                            listState = todayListState,
-                            onPrevDay = { viewModel.shiftSelectedDay(-1) },
-                            onNextDay = { viewModel.shiftSelectedDay(1) },
-                            onResetToday = viewModel::resetToToday,
-                            onSelectDate = viewModel::selectDate,
-                            onSetDayMood = { viewModel.setDayMood(selectedDate, it) },
-                            onSetDayLine = { viewModel.setDayLine(selectedDate, it) },
-                            onToggleTheme = { viewModel.cycleThemeMode(colors.isDark) },
-                            onOpenSearch = { onActiveTabChange(TopTab.LEDGER.name) },
-                            onOpenSavings = {
-                                reviewInitialTabName = ReviewTab.SAVINGS.name
-                                showReviewSubpage = true
-                            },
-                            onOpenQuickAdd = {
-                                editingTx = null
-                                editingJournal = null
-                                quickAddSample = ""
-                                quickAddAutoFocus = false
-                                quickAddSharedImage = null
-                                quickAddTab = QuickAddTab.QUICK
-                                showQuickAddSheet = true
-                            },
-                            onOpenQuickAddWithSample = { sample ->
-                                editingTx = null
-                                editingJournal = null
-                                quickAddSample = sample
-                                quickAddAutoFocus = true
-                                quickAddTab = QuickAddTab.NLP
-                                showQuickAddSheet = true
-                            },
-                            onOpenQuickAddReceipt = {
-                                editingTx = null
-                                editingJournal = null
-                                quickAddSample = ""
-                                quickAddAutoFocus = false
-                                quickAddSharedImage = null
-                                quickAddTab = QuickAddTab.RECEIPT
-                                showQuickAddSheet = true
-                            },
-                            onOpenQuickAddJournal = {
-                                editingTx = null
-                                editingJournal = null
-                                quickAddSample = ""
-                                quickAddAutoFocus = true
-                                quickAddTab = QuickAddTab.JOURNAL
-                                showQuickAddSheet = true
-                            },
-                            onEditTx = ::openEditTransaction,
-                            onEditJournal = ::openEditJournal,
-                            onDeleteJournal = viewModel::deleteJournalWithUndo,
-                            onToggleWorthy = viewModel::toggleWorthy,
-                            onDeleteTx = viewModel::deleteTransactionWithUndo,
-                            onAcceptAutoBook = viewModel::acceptAutoBookItem,
-                            onDismissAutoBook = viewModel::dismissAutoBookItem,
-                            onPostRecurring = viewModel::postDueRecurring,
-                            onSkipRecurring = viewModel::skipDueRecurring,
-                        )
+                    tabStateHolder.SaveableStateProvider(tab.name) {
+                        when (tab) {
+                            TopTab.TODAY -> TodayScreen(
+                                selectedDate = selectedDate,
+                                dayMood = todayDayMeta.first,
+                                dayLine = todayDayMeta.second,
+                                monthlyBudgetCents = monthlyBudgetCents,
+                                monthExpenseCents = currentMonthExpenseCents,
+                                monthIncomeCents = currentMonthIncomeCents,
+                                todayTransactions = todayTransactions,
+                                todayJournals = todayJournals,
+                                allTransactions = allTransactions,
+                                allJournals = allJournals,
+                                draftSummary = if (quickAddDraft.hasContent) quickAddDraft.previewSummary else "",
+                                categoriesById = categoriesById,
+                                accountsById = accountsById,
+                                savingsGoals = savingsGoals,
+                                pendingAutoBook = pendingAutoBook,
+                                dueRecurring = dueRecurring,
+                                syncStatus = syncStatus,
+                                listState = todayListState,
+                                onPrevDay = { viewModel.shiftSelectedDay(-1) },
+                                onNextDay = { viewModel.shiftSelectedDay(1) },
+                                onResetToday = viewModel::resetToToday,
+                                onSelectDate = viewModel::selectDate,
+                                onSetDayMood = { viewModel.setDayMood(selectedDate, it) },
+                                onSetDayLine = { viewModel.setDayLine(selectedDate, it) },
+                                onToggleTheme = { viewModel.cycleThemeMode(colors.isDark) },
+                                onOpenSearch = { onActiveTabChange(TopTab.LEDGER.name) },
+                                onOpenSavings = {
+                                    reviewInitialTabName = ReviewTab.SAVINGS.name
+                                    showReviewSubpage = true
+                                },
+                                onOpenSettings = { onActiveTabChange(TopTab.SETTINGS.name) },
+                                onResumeDraft = {
+                                    editingTx = null
+                                    editingJournal = null
+                                    quickAddSample = ""
+                                    quickAddAutoFocus = false
+                                    quickAddSharedImage = null
+                                    quickAddTab = quickAddDraft.activeTab ?: QuickAddTab.QUICK
+                                    showQuickAddSheet = true
+                                },
+                                onOpenWeeklyZine = { showWeeklyZineSheet = true },
+                                onOpenQuickAdd = {
+                                    editingTx = null
+                                    editingJournal = null
+                                    quickAddSample = ""
+                                    quickAddAutoFocus = false
+                                    quickAddSharedImage = null
+                                    quickAddTab = QuickAddTab.QUICK
+                                    showQuickAddSheet = true
+                                },
+                                onOpenQuickAddWithSample = { sample ->
+                                    editingTx = null
+                                    editingJournal = null
+                                    quickAddSample = sample
+                                    quickAddAutoFocus = true
+                                    quickAddTab = QuickAddTab.NLP
+                                    showQuickAddSheet = true
+                                },
+                                onOpenQuickAddReceipt = {
+                                    editingTx = null
+                                    editingJournal = null
+                                    quickAddSample = ""
+                                    quickAddAutoFocus = false
+                                    quickAddSharedImage = null
+                                    quickAddTab = QuickAddTab.RECEIPT
+                                    showQuickAddSheet = true
+                                },
+                                onOpenQuickAddJournal = {
+                                    editingTx = null
+                                    editingJournal = null
+                                    quickAddSample = ""
+                                    quickAddAutoFocus = true
+                                    quickAddTab = QuickAddTab.JOURNAL
+                                    showQuickAddSheet = true
+                                },
+                                onEditTx = ::openEditTransaction,
+                                onEditJournal = ::openEditJournal,
+                                onDeleteJournal = viewModel::deleteJournalWithUndo,
+                                onToggleWorthy = viewModel::toggleWorthy,
+                                onDeleteTx = viewModel::deleteTransactionWithUndo,
+                                onAcceptAutoBook = viewModel::acceptAutoBookItem,
+                                onDismissAutoBook = viewModel::dismissAutoBookItem,
+                                onPostRecurring = viewModel::postDueRecurring,
+                                onSkipRecurring = viewModel::skipDueRecurring,
+                            )
 
-                        TopTab.LEDGER -> LedgerScreen(
-                            yearMonth = selectedMonth,
-                            monthTransactions = monthTransactions,
-                            allJournals = allJournals,
-                            searchQuery = searchQuery,
-                            searchResults = searchResults,
-                            categoriesById = categoriesById,
-                            accountsById = accountsById,
-                            listState = ledgerListState,
-                            onChangeMonth = viewModel::changeMonth,
-                            onSearchQueryChange = viewModel::updateSearchQuery,
-                            onEditTx = ::openEditTransaction,
-                            onToggleWorthy = viewModel::toggleWorthy,
-                            onDeleteTx = viewModel::deleteTransactionWithUndo,
-                        )
+                            TopTab.LEDGER -> LedgerScreen(
+                                yearMonth = selectedMonth,
+                                monthTransactions = monthTransactions,
+                                allJournals = allJournals,
+                                searchQuery = searchQuery,
+                                searchResults = searchResults,
+                                categoriesById = categoriesById,
+                                accountsById = accountsById,
+                                listState = ledgerListState,
+                                onChangeMonth = viewModel::changeMonth,
+                                onSearchQueryChange = viewModel::updateSearchQuery,
+                                onEditTx = ::openEditTransaction,
+                                onToggleWorthy = viewModel::toggleWorthy,
+                                onDeleteTx = viewModel::deleteTransactionWithUndo,
+                            )
 
-                        TopTab.INSIGHTS -> InsightsScreen(
-                            allTransactions = allTransactions,
-                            categoriesById = categoriesById,
-                            savingsGoals = savingsGoals,
-                            monthlyBudgetCents = monthlyBudgetCents,
-                            listState = insightsListState,
-                            onOpenSavings = {
-                                reviewInitialTabName = ReviewTab.SAVINGS.name
-                                showReviewSubpage = true
-                            },
-                            onPosterMessage = { msg -> viewModel.showMessage(msg) },
-                        )
+                            TopTab.INSIGHTS -> InsightsScreen(
+                                allTransactions = allTransactions,
+                                categoriesById = categoriesById,
+                                savingsGoals = savingsGoals,
+                                monthlyBudgetCents = monthlyBudgetCents,
+                                listState = insightsListState,
+                                onEditTx = ::openEditTransaction,
+                                onOpenSavings = {
+                                    reviewInitialTabName = ReviewTab.SAVINGS.name
+                                    showReviewSubpage = true
+                                },
+                                onPosterMessage = { msg -> viewModel.showMessage(msg) },
+                            )
 
-                        TopTab.SETTINGS -> SettingsScreen(
-                            appVersionName = BuildConfig.VERSION_NAME,
-                            appVersionLabel = "v${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
-                            flavorLabel = BuildConfig.CHANNEL_LABEL,
-                            apiOrigin = apiOrigin,
-                            syncStatus = syncStatus,
-                            themeMode = themeMode,
-                            hapticsEnabled = hapticsEnabled,
-                            biometricEnabled = biometricEnabled,
-                            monthlyBudgetCents = monthlyBudgetCents,
-                            deletedTransactions = deletedTransactions,
-                            accounts = accounts,
-                            categories = categories,
-                            recurringRules = recurringRules,
-                            aiConfig = aiConfig,
-                            journalCount = allJournals.size,
-                            savingsGoalCount = savingsGoals.count { it.boughtAt == null },
-                            listState = settingsListState,
-                            onOpenReview = {
-                                reviewInitialTabName = ReviewTab.REVIEW.name
-                                showReviewSubpage = true
-                            },
-                            onOpenSavings = {
-                                reviewInitialTabName = ReviewTab.SAVINGS.name
-                                showReviewSubpage = true
-                            },
-                            onSetThemeMode = viewModel::setThemeMode,
-                            onSetHaptics = viewModel::setHapticsEnabled,
-                            onSetBiometric = viewModel::setBiometricEnabled,
-                            onSetBudgetCents = viewModel::setMonthlyBudgetCents,
-                            onSetCategoryBudget = viewModel::updateCategoryBudget,
-                            onSaveAiConfig = viewModel::saveAiConfig,
-                            onSetApiOrigin = viewModel::setCustomApiOrigin,
-                            onGetCurrentSyncCode = viewModel::getCurrentSyncCode,
-                            onCloudLogin = viewModel::cloudLoginSuspend,
-                            onCloudRegister = viewModel::cloudRegisterSuspend,
-                            onCloudResetPassword = viewModel::cloudResetPasswordSuspend,
-                            onCloudLoginWithSyncCode = viewModel::cloudLoginWithSyncCodeSuspend,
-                            onCloudSyncNow = { viewModel.cloudSyncNow(silent = false) },
-                            onCloudLogout = viewModel::cloudLogout,
-                            onExportZip = viewModel::exportZipBytes,
-                            onImportZip = viewModel::importZipBytes,
-                            onExportCsv = viewModel::exportCsvBytes,
-                            onImportBillCsv = viewModel::importBillCsvBytes,
-                            onRestoreDeleted = viewModel::restoreDeleted,
-                            onPermanentlyDelete = viewModel::permanentlyDeleteTransaction,
-                            onEmptyTrash = viewModel::emptyTrash,
-                            onSaveRecurringRule = viewModel::saveRecurringRule,
-                            onToggleRecurring = viewModel::toggleRecurringEnabled,
-                            onDeleteRecurring = viewModel::deleteRecurringRule,
-                            onAddCategory = viewModel::addCustomCategory,
-                            onDeleteCategory = viewModel::deleteCategory,
-                            onAddAccount = viewModel::addCustomAccount,
-                            onDeleteAccount = viewModel::deleteAccount,
-                            onLoadBenchmark5000 = viewModel::loadBenchmark5000,
-                            onClearEmpty = viewModel::clearToEmptyLedger,
-                            showLabTools = viewModel.isLabToolsAllowed,
-                            onBeforeSystemPickerLaunch = onBeforeSystemPickerLaunch,
-                            onMessage = { msg -> viewModel.showMessage(msg) },
-                        )
+                            TopTab.SETTINGS -> SettingsScreen(
+                                appVersionName = BuildConfig.VERSION_NAME,
+                                appVersionLabel = "v${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
+                                flavorLabel = BuildConfig.CHANNEL_LABEL,
+                                apiOrigin = apiOrigin,
+                                syncStatus = syncStatus,
+                                themeMode = themeMode,
+                                hapticsEnabled = hapticsEnabled,
+                                biometricEnabled = biometricEnabled,
+                                monthlyBudgetCents = monthlyBudgetCents,
+                                deletedTransactions = deletedTransactions,
+                                accounts = accounts,
+                                categories = categories,
+                                recurringRules = recurringRules,
+                                aiConfig = aiConfig,
+                                journalCount = allJournals.size,
+                                savingsGoalCount = savingsGoals.count { it.boughtAt == null },
+                                listState = settingsListState,
+                                onOpenReview = {
+                                    reviewInitialTabName = ReviewTab.REVIEW.name
+                                    showReviewSubpage = true
+                                },
+                                onOpenSavings = {
+                                    reviewInitialTabName = ReviewTab.SAVINGS.name
+                                    showReviewSubpage = true
+                                },
+                                onSetThemeMode = viewModel::setThemeMode,
+                                onSetHaptics = viewModel::setHapticsEnabled,
+                                onSetBiometric = viewModel::setBiometricEnabled,
+                                onSetBudgetCents = viewModel::setMonthlyBudgetCents,
+                                onSetCategoryBudget = viewModel::updateCategoryBudget,
+                                onSaveAiConfig = viewModel::saveAiConfig,
+                                onSetApiOrigin = viewModel::setCustomApiOrigin,
+                                onGetCurrentSyncCode = viewModel::getCurrentSyncCode,
+                                onCloudLogin = viewModel::cloudLoginSuspend,
+                                onCloudRegister = viewModel::cloudRegisterSuspend,
+                                onCloudResetPassword = viewModel::cloudResetPasswordSuspend,
+                                onCloudLoginWithSyncCode = viewModel::cloudLoginWithSyncCodeSuspend,
+                                onCloudSyncNow = { viewModel.cloudSyncNow(silent = false) },
+                                onCloudLogout = viewModel::cloudLogout,
+                                onExportZip = viewModel::exportZipBytes,
+                                onImportZip = viewModel::importZipBytes,
+                                onExportCsv = viewModel::exportCsvBytes,
+                                onImportBillCsv = viewModel::importBillCsvBytes,
+                                onRestoreDeleted = viewModel::restoreDeleted,
+                                onPermanentlyDelete = viewModel::permanentlyDeleteTransaction,
+                                onEmptyTrash = viewModel::emptyTrash,
+                                onSaveRecurringRule = viewModel::saveRecurringRule,
+                                onToggleRecurring = viewModel::toggleRecurringEnabled,
+                                onDeleteRecurring = viewModel::deleteRecurringRule,
+                                onAddCategory = viewModel::addCustomCategory,
+                                onDeleteCategory = viewModel::deleteCategory,
+                                onAddAccount = viewModel::addCustomAccount,
+                                onDeleteAccount = viewModel::deleteAccount,
+                                onLoadBenchmark5000 = viewModel::loadBenchmark5000,
+                                onClearEmpty = viewModel::clearToEmptyLedger,
+                                showLabTools = viewModel.isLabToolsAllowed,
+                                onBeforeSystemPickerLaunch = onBeforeSystemPickerLaunch,
+                                onSubpageVisibleChange = { settingsSubpageOpen = it },
+                                onMessage = { msg -> viewModel.showMessage(msg) },
+                            )
+                        }
                     }
                 }
 
-                // 贴合悬浮胶囊底栏的精确两段封底蒙层（杜绝四角与底缝透出碎字残影，不向上溢散白雾）
-                Column(
+                // 设置二级子页（预算/分类账户/固定收支/AI/回收站）与「拾光集」保持一致，隐藏底栏专注表单
+                val hideBottomBar = activeTab == TopTab.SETTINGS && settingsSubpageOpen
+
+                // 状态栏下缘 14dp 柔雾渐隐过渡，消除列表上滑被状态栏一刀平切感
+                Box(
                     modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .fillMaxWidth(),
-                ) {
-                    Box(
+                        .align(Alignment.TopCenter)
+                        .fillMaxWidth()
+                        .height(14.dp)
+                        .background(
+                            Brush.verticalGradient(
+                                0.0f to colors.atmosphereTop.copy(alpha = if (colors.isDark) 0.65f else 0.72f),
+                                1.0f to Color.Transparent,
+                            )
+                        ),
+                )
+
+                if (!hideBottomBar) {
+                    // 覆盖分离式悬浮底栏与狭缝的 108dp 丝滑底部羽化遮罩，彻底消除底栏透字与狭缝切残字
+                    Column(
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .height(104.dp)
-                            .background(
-                                Brush.verticalGradient(
-                                    0.0f to Color.Transparent,
-                                    0.28f to colors.canvas.copy(alpha = 0.65f),
-                                    0.56f to colors.canvas,
-                                    1.0f to colors.canvas,
-                                )
-                            ),
-                    )
-                    Box(
+                            .align(Alignment.BottomCenter)
+                            .fillMaxWidth(),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(108.dp)
+                                .background(
+                                    Brush.verticalGradient(
+                                        0.0f to Color.Transparent,
+                                        0.34f to colors.canvas.copy(alpha = 0.86f),
+                                        0.62f to colors.canvas,
+                                        1.0f to colors.canvas,
+                                    )
+                                ),
+                        )
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(colors.canvas)
+                                .navigationBarsPadding(),
+                        )
+                    }
+
+                    // 分离式旗舰双件悬浮底栏（左侧 4 Tab 半透胶囊 + 右侧独立圆形松青 + FAB）
+                    FloatingNavBar(
+                        activeTab = activeTab,
+                        onSelectTab = { tab ->
+                            haptics.perform(RishiHapticTier.KEY_TAP)
+                            onActiveTabChange(tab.name)
+                        },
+                        onQuickAddClick = {
+                            haptics.perform(RishiHapticTier.KEY_TAP)
+                            editingTx = null
+                            editingJournal = null
+                            quickAddSample = ""
+                            quickAddAutoFocus = false
+                            quickAddSharedImage = null
+                            quickAddTab = quickAddDraft.activeTab ?: QuickAddTab.QUICK
+                            showQuickAddSheet = true
+                        },
+                        onQuickAddLongClick = {
+                            haptics.perform(RishiHapticTier.THRESHOLD)
+                            editingTx = null
+                            editingJournal = null
+                            quickAddSample = ""
+                            quickAddAutoFocus = true
+                            quickAddSharedImage = null
+                            quickAddTab = QuickAddTab.NLP
+                            showQuickAddSheet = true
+                        },
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .background(colors.canvas)
-                            .navigationBarsPadding(),
+                            .align(Alignment.BottomCenter)
+                            .navigationBarsPadding()
+                            .padding(start = 16.dp, end = 16.dp, bottom = 12.dp),
                     )
                 }
-
-                // 真胶囊悬浮 4+1 底部导航栏
-                FloatingNavBar(
-                    activeTab = activeTab,
-                    onSelectTab = { tab ->
-                        haptics.perform(RishiHapticTier.KEY_TAP)
-                        onActiveTabChange(tab.name)
-                    },
-                    onQuickAddClick = {
-                        haptics.perform(RishiHapticTier.KEY_TAP)
-                        editingTx = null
-                        editingJournal = null
-                        quickAddSample = ""
-                        quickAddAutoFocus = false
-                        quickAddSharedImage = null
-                        quickAddTab = quickAddDraft.activeTab ?: QuickAddTab.QUICK
-                        showQuickAddSheet = true
-                    },
-                    onQuickAddLongClick = {
-                        haptics.perform(RishiHapticTier.THRESHOLD)
-                        editingTx = null
-                        editingJournal = null
-                        quickAddSample = ""
-                        quickAddAutoFocus = true
-                        quickAddSharedImage = null
-                        quickAddTab = QuickAddTab.NLP
-                        showQuickAddSheet = true
-                    },
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .navigationBarsPadding()
-                        .padding(start = 16.dp, end = 16.dp, bottom = 12.dp),
-                )
+            }
             }
         }
     }
@@ -891,11 +980,13 @@ private fun RishiMainShell(
                 editingJournal = null
             },
             sheetState = sheetState,
-            shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+            shape = RoundedCornerShape(topStart = RishiRadius.sheet, topEnd = RishiRadius.sheet),
             containerColor = colors.surfaceElevated,
+            scrimColor = colors.scrim,
+            dragHandle = { RishiSheetDragHandle() },
         ) {
             CompositionLocalProvider(LocalDensity provides hostDensity) {
-            SyncDialogSystemBars(forceLightStatusIcons = true)
+            SyncDialogSystemBars(useCustomScrim = true, forceLightStatusIcons = false)
             QuickAddSheetContent(
                 initialTab = quickAddTab,
                 initialNlpText = quickAddSample,
@@ -931,8 +1022,74 @@ private fun RishiMainShell(
             }
         }
     }
+
+    if (showWeeklyZineSheet) {
+        val zineSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ModalBottomSheet(
+            onDismissRequest = { showWeeklyZineSheet = false },
+            sheetState = zineSheetState,
+            shape = RoundedCornerShape(topStart = RishiRadius.sheet, topEnd = RishiRadius.sheet),
+            containerColor = colors.canvas,
+            scrimColor = colors.scrim,
+            dragHandle = { RishiSheetDragHandle() },
+        ) {
+            CompositionLocalProvider(LocalDensity provides hostDensity) {
+                SyncDialogSystemBars(useCustomScrim = true, forceLightStatusIcons = false)
+                WeeklyZineSheetContent(
+                    anchorDate = selectedDate,
+                    allTransactions = allTransactions,
+                    allJournals = allJournals,
+                    allDayMeta = allDayMeta,
+                    categoriesById = categoriesById,
+                    accountsById = accountsById,
+                    onToggleWorthy = viewModel::toggleWorthy,
+                    onUpdateTransactionNote = viewModel::updateTransactionNote,
+                    onDeleteTx = viewModel::deleteTransactionWithUndo,
+                    onSetDayLineForDate = viewModel::setDayLine,
+                    onQuickAddForWeek = {
+                        showWeeklyZineSheet = false
+                        editingTx = null
+                        editingJournal = null
+                        quickAddSample = ""
+                        quickAddAutoFocus = true
+                        quickAddSharedImage = null
+                        quickAddTab = QuickAddTab.NLP
+                        showQuickAddSheet = true
+                    },
+                    onJumpToDate = { d ->
+                        viewModel.selectDate(d)
+                        showWeeklyZineSheet = false
+                    },
+                )
+            }
+        }
+    }
 }
 
+@Composable
+private fun RishiSheetDragHandle() {
+    val colors = RishiTheme.colors
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 10.dp, bottom = 6.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            modifier = Modifier
+                .width(36.dp)
+                .height(4.dp)
+                .clip(CircleShape)
+                .background(colors.outlineStrong.copy(alpha = 0.55f)),
+        )
+    }
+}
+
+/**
+ * 分离式旗舰双件悬浮底栏（对标 Google Material 3 Expressive + Apple iOS 26 Native）：
+ * - 左侧为半透磨砂感 4-Tab 真胶囊（内嵌弹簧滑动柔底选中滑块，彻底告别生硬中间插黑洞）；
+ * - 右侧为 12dp 分离的 58dp 独立圆形松青主 FAB（短按 3 秒速记，长按一段话识别）。
+ */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun FloatingNavBar(
@@ -943,6 +1100,7 @@ private fun FloatingNavBar(
     modifier: Modifier = Modifier,
 ) {
     val colors = RishiTheme.colors
+    val reducedMotion = LocalReducedMotion.current
     val plusInteraction = remember { MutableInteractionSource() }
     val navShape = RoundedCornerShape(RishiRadius.nav)
     val navBorder = if (colors.isDark) {
@@ -950,82 +1108,119 @@ private fun FloatingNavBar(
             RishiStroke.hairline,
             Brush.verticalGradient(listOf(colors.surfaceTopEdge, colors.outlineSubtle)),
         )
-    } else null
+    } else {
+        BorderStroke(
+            RishiStroke.hairline,
+            Brush.verticalGradient(listOf(colors.surfaceTopEdge, colors.outlineSubtle.copy(alpha = 0.72f))),
+        )
+    }
+    val tabs = TopTab.entries
+    val selectedIndex = tabs.indexOf(activeTab).coerceAtLeast(0)
 
-    Surface(
-        modifier = modifier
-            .fillMaxWidth()
-            .heightIn(min = 62.dp)
-            .shadow(
-                elevation = if (colors.isDark) 6.dp else 10.dp,
-                shape = navShape,
-                ambientColor = if (colors.isDark) Color(0x66000000) else Color(0x282A2118),
-                spotColor = if (colors.isDark) Color(0x66000000) else Color(0x322A2118),
-            ),
-        shape = navShape,
-        color = colors.surfaceElevated,
-        border = navBorder,
-        shadowElevation = 0.dp,
-        tonalElevation = 0.dp,
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceAround,
+        Surface(
+            modifier = Modifier
+                .weight(1f)
+                .heightIn(min = 60.dp)
+                .then(
+                    if (!colors.isDark) {
+                        Modifier.shadow(
+                            elevation = 14.dp,
+                            shape = navShape,
+                            ambientColor = colors.shadowAmbient,
+                            spotColor = colors.shadowSpot,
+                        )
+                    } else Modifier
+                ),
+            shape = navShape,
+            color = colors.navSurface,
+            border = navBorder,
+            shadowElevation = 0.dp,
+            tonalElevation = 0.dp,
         ) {
-            NavTabItem(
-                label = TopTab.TODAY.label,
-                selected = activeTab == TopTab.TODAY,
-                icon = RishiIcons.navToday(if (activeTab == TopTab.TODAY) colors.brandInk else null),
-                onClick = { onSelectTab(TopTab.TODAY) },
-                modifier = Modifier.weight(1f),
-            )
-            NavTabItem(
-                label = TopTab.LEDGER.label,
-                selected = activeTab == TopTab.LEDGER,
-                icon = RishiIcons.navLedger(if (activeTab == TopTab.LEDGER) colors.brandInk else null),
-                onClick = { onSelectTab(TopTab.LEDGER) },
-                modifier = Modifier.weight(1f),
-            )
-
-            // 中心朱印赤印章 + 按钮（带柔和暖红投影，轻盈浮出栏面）
-            Box(
+            BoxWithConstraints(
                 modifier = Modifier
-                    .padding(horizontal = 4.dp)
-                    .size(46.dp)
-                    .rishiPressScale(plusInteraction, pressedScale = 0.94f)
-                    .shadow(
-                        elevation = 7.dp,
-                        shape = CircleShape,
-                        ambientColor = Color(0x66B83B28),
-                        spotColor = Color(0x88B83B28),
-                    )
-                    .clip(CircleShape)
-                    .background(colors.brandPrimary)
-                    .combinedClickable(
-                        interactionSource = plusInteraction,
-                        indication = null,
-                        onClick = onQuickAddClick,
-                        onLongClick = onQuickAddLongClick,
-                    ),
-                contentAlignment = Alignment.Center,
+                    .fillMaxWidth()
+                    .height(60.dp)
+                    .padding(4.dp),
             ) {
-                Icon(RishiIcons.Plus, contentDescription = "速记", tint = colors.brandOnPrimary, modifier = Modifier.size(22.dp))
+                val segWidth = maxWidth / tabs.size
+                val pillOffset by animateDpAsState(
+                    targetValue = segWidth * selectedIndex,
+                    animationSpec = RishiMotion.snappy(reducedMotion),
+                    label = "FloatingDockThumbOffset",
+                )
+                Box(
+                    modifier = Modifier
+                        .offset { IntOffset(pillOffset.roundToPx(), 0) }
+                        .width(segWidth)
+                        .fillMaxHeight()
+                        .clip(CircleShape)
+                        .background(colors.navPillSelected),
+                )
+                Row(
+                    modifier = Modifier.fillMaxSize(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    tabs.forEach { tab ->
+                        val isSel = tab == activeTab
+                        val icon = when (tab) {
+                            TopTab.TODAY -> RishiIcons.navToday(if (isSel) colors.brandInk else null)
+                            TopTab.LEDGER -> RishiIcons.navLedger(if (isSel) colors.brandInk else null)
+                            TopTab.INSIGHTS -> RishiIcons.navInsights(if (isSel) colors.brandInk else null)
+                            TopTab.SETTINGS -> RishiIcons.navSettings(if (isSel) colors.brandInk else null)
+                        }
+                        NavTabItem(
+                            label = tab.label,
+                            selected = isSel,
+                            icon = icon,
+                            onClick = { onSelectTab(tab) },
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                }
             }
+        }
 
-            NavTabItem(
-                label = TopTab.INSIGHTS.label,
-                selected = activeTab == TopTab.INSIGHTS,
-                icon = RishiIcons.navInsights(if (activeTab == TopTab.INSIGHTS) colors.brandInk else null),
-                onClick = { onSelectTab(TopTab.INSIGHTS) },
-                modifier = Modifier.weight(1f),
-            )
-            NavTabItem(
-                label = TopTab.SETTINGS.label,
-                selected = activeTab == TopTab.SETTINGS,
-                icon = RishiIcons.navSettings(if (activeTab == TopTab.SETTINGS) colors.brandInk else null),
-                onClick = { onSelectTab(TopTab.SETTINGS) },
-                modifier = Modifier.weight(1f),
+        // 独立圆形深岭松青 / 荧玉松绿主 FAB（58dp 舒适热区，全屏唯一彩色行动球）
+        Box(
+            modifier = Modifier
+                .size(58.dp)
+                .rishiPressScale(plusInteraction, pressedScale = 0.92f)
+                .then(
+                    if (!colors.isDark) {
+                        Modifier.shadow(
+                            elevation = 14.dp,
+                            shape = CircleShape,
+                            ambientColor = colors.brandAccent.copy(alpha = 0.34f),
+                            spotColor = colors.brandAccent.copy(alpha = 0.44f),
+                        )
+                    } else Modifier
+                )
+                .clip(CircleShape)
+                .background(colors.brandAccent)
+                .then(
+                    if (colors.isDark) {
+                        Modifier.border(RishiStroke.hairline, Color.White.copy(alpha = 0.28f), CircleShape)
+                    } else Modifier
+                )
+                .combinedClickable(
+                    interactionSource = plusInteraction,
+                    indication = null,
+                    onClick = onQuickAddClick,
+                    onLongClick = onQuickAddLongClick,
+                ),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = RishiIcons.Plus,
+                contentDescription = "速记",
+                tint = colors.brandOnAccent,
+                modifier = Modifier.size(24.dp),
             )
         }
     }
@@ -1040,42 +1235,43 @@ private fun NavTabItem(
     modifier: Modifier = Modifier,
 ) {
     val colors = RishiTheme.colors
-    val pillBg = when {
-        selected && colors.isDark -> Color(0x30F28B79)
-        selected -> colors.brandWash
-        else -> Color.Transparent
-    }
+    val reducedMotion = LocalReducedMotion.current
+    val interaction = remember(label) { MutableInteractionSource() }
+    val contentTint by animateColorAsState(
+        targetValue = if (selected) colors.brandInk else colors.inkSecondary,
+        animationSpec = RishiMotion.tweenPaper(reducedMotion, RishiMotion.FAST_MS),
+        label = "NavTabTint",
+    )
     Column(
         modifier = modifier
-            .heightIn(min = 48.dp)
-            .clip(RoundedCornerShape(RishiRadius.pill))
-            .clickable(onClick = onClick)
-            .padding(vertical = 2.dp, horizontal = 2.dp),
+            .fillMaxHeight()
+            .heightIn(min = RishiSpacing.touchMin)
+            .rishiPressScale(interaction, pressedScale = 0.94f)
+            .clip(CircleShape)
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                role = Role.Tab,
+                onClick = onClick,
+            )
+            .semantics { this.selected = selected },
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
-        Box(
-            modifier = Modifier
-                .size(width = 44.dp, height = 26.dp)
-                .clip(RoundedCornerShape(RishiRadius.pill))
-                .background(pillBg),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = label,
-                tint = if (selected) colors.brandInk else colors.inkSecondary,
-                modifier = Modifier.size(20.dp),
-            )
-        }
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = contentTint,
+            modifier = Modifier.size(20.dp),
+        )
         Spacer(Modifier.height(2.dp))
         Text(
             text = label,
             style = RishiTheme.typography.caption.copy(
                 fontSize = 10.5.sp,
-                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
             ),
-            color = if (selected) colors.brandInk else colors.inkSecondary,
+            color = contentTint,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )

@@ -5,7 +5,7 @@
 ## 1. 当前主线定位与架构红线
 
 - **移动端主线（路线 B）**：Android 原生应用（Kotlin 2.x + Jetpack Compose + Room SQLite + FTS5），位于物理隔离的 `android-native/` 独立 Gradle 工程。现阶段**只做 Android，彻底不管 iOS**，不为未来跨端牺牲当前 Android 旗舰体验。
-- **设计方向（已拍板）**：方案 A「克制东方纸韵 · 彻底升级版」——仅保留**宣纸浅色 + 暖炭深色（默认跟随系统自动切换）**，彻底砍掉「瑞士」第 3 主题与「拾宝」像素桌宠，彻底废弃旧版笨重剪影图标与桌面报刊折行布局。详见 [`docs/DESIGN_SPEC.md`](docs/DESIGN_SPEC.md)。
+- **设计方向（2027-01-01 v4 旗舰重构定稿）**：「霜瓷松曜 · Alabaster & Carbon Spruce」大厂标杆视觉与信息架构体系（对标 Apple / Google M3 Expressive / Telegram / Claude）——彻底告别旧版泛黄米色调（`#F6F1E8`）与 v3 冷蓝灰模板感（`#F3F5F8`/`#3451E8`），仅保留**霜瓷浅色（`#F5F5F2`）+ 炭曜暗色（`#0C0C0E` 纯正 OLED 炭黑，默认跟随系统自动切换）**，以深岭松青/荧玉松绿为全站唯一主 CTA 点睛色，随包内嵌 `HarmonyOS Sans SC` 三静态字重与 `Inter` 可变光学字号数字字体；彻底砍掉「瑞士」第 3 主题与「拾宝」像素桌宠，彻底废弃旧版笨重剪影图标与桌面报刊折行布局。详见 [`docs/DESIGN_SPEC.md`](docs/DESIGN_SPEC.md) 与 [`android-native/DESIGN.md`](android-native/DESIGN.md)。
 - **电脑 Web 伴侣版（冻结维护）**：现有 `src/` + `tests/` + `e2e/`（React 19 + Vite + Dexie）冻结大改，仅保留为电脑浏览器伴侣入口与协议兼容性对照，不再投入移动端 UI 补丁。
 - **旧 Capacitor Android 壳（冻结待退场）**：现有 `android/` 目录在 Phase 0–2 冻结保留，待 Phase 3 原生正式版切换 `dev.rishi.ledger` 并验收通过后统一归档移除。
 - **云端后端（100% 复用，零破坏）**：`worker/` + `migrations/` 运行于 Cloudflare Workers + D1 免费版，作为 Android 原生端与电脑 Web 伴侣端共用的零知识端到端加密后端（`RSH1`/`RSV1`/`RSA1`）。

@@ -215,6 +215,98 @@ object RishiIcons {
         }
     }
 
+    val ChevronUp: ImageVector by lazy {
+        strokeIcon("ChevronUp") {
+            moveTo(6.5f, 14.5f); lineTo(12f, 9f); lineTo(17.5f, 14.5f)
+        }
+    }
+
+    val ArrowRight: ImageVector by lazy {
+        strokeIcon("ArrowRight") {
+            moveTo(5.5f, 12f); lineTo(18.5f, 12f)
+            moveTo(13.5f, 7f); lineTo(18.5f, 12f); lineTo(13.5f, 17f)
+        }
+    }
+
+    val Copy: ImageVector by lazy {
+        strokeIcon("Copy") {
+            moveTo(9.2f, 8.2f); lineTo(18f, 8.2f); quadTo(19.5f, 8.2f, 19.5f, 9.7f)
+            lineTo(19.5f, 18.5f); quadTo(19.5f, 20f, 18f, 20f); lineTo(9.2f, 20f)
+            quadTo(7.7f, 20f, 7.7f, 18.5f); lineTo(7.7f, 9.7f); quadTo(7.7f, 8.2f, 9.2f, 8.2f); close()
+            moveTo(16.2f, 8.2f); lineTo(16.2f, 5.7f); quadTo(16.2f, 4.2f, 14.7f, 4.2f)
+            lineTo(6f, 4.2f); quadTo(4.5f, 4.2f, 4.5f, 5.7f); lineTo(4.5f, 14.5f)
+            quadTo(4.5f, 16f, 6f, 16f); lineTo(7.7f, 16f)
+        }
+    }
+
+    val AlertTriangle: ImageVector by lazy {
+        strokeIcon("AlertTriangle") {
+            moveTo(10.6f, 5.2f); lineTo(4.1f, 16.8f); quadTo(3.4f, 18.1f, 4.9f, 19f)
+            lineTo(19.1f, 19f); quadTo(20.6f, 18.1f, 19.9f, 16.8f); lineTo(13.4f, 5.2f)
+            quadTo(12f, 3.6f, 10.6f, 5.2f); close()
+            moveTo(12f, 9.8f); lineTo(12f, 13.6f)
+            moveTo(12f, 16.4f); lineTo(12.05f, 16.4f)
+        }
+    }
+
+    val InfoCircle: ImageVector by lazy {
+        strokeIcon("InfoCircle") {
+            moveTo(12f, 4.2f); arcTo(7.8f, 7.8f, 0f, true, true, 11.99f, 4.2f); close()
+            moveTo(12f, 11f); lineTo(12f, 16f)
+            moveTo(12f, 8.2f); lineTo(12.05f, 8.2f)
+        }
+    }
+
+    val CheckCircle: ImageVector by lazy {
+        strokeIcon("CheckCircle") {
+            moveTo(12f, 4.2f); arcTo(7.8f, 7.8f, 0f, true, true, 11.99f, 4.2f); close()
+            moveTo(8.5f, 12.2f); lineTo(10.9f, 14.6f); lineTo(15.7f, 9.6f)
+        }
+    }
+
+    val Eye: ImageVector by lazy {
+        strokeIcon("Eye") {
+            moveTo(3.2f, 12f); quadTo(7.5f, 6.2f, 12f, 6.2f); quadTo(16.5f, 6.2f, 20.8f, 12f)
+            quadTo(16.5f, 17.8f, 12f, 17.8f); quadTo(7.5f, 17.8f, 3.2f, 12f); close()
+            moveTo(12f, 9.5f); arcTo(2.5f, 2.5f, 0f, true, true, 11.99f, 9.5f); close()
+        }
+    }
+
+    val EyeOff: ImageVector by lazy {
+        strokeIcon("EyeOff") {
+            moveTo(4.2f, 4.2f); lineTo(19.8f, 19.8f)
+            moveTo(9.8f, 6.5f); quadTo(10.9f, 6.2f, 12f, 6.2f); quadTo(16.5f, 6.2f, 20.8f, 12f)
+            quadTo(19.4f, 13.9f, 17.7f, 15.2f)
+            moveTo(14.5f, 17.2f); quadTo(13.3f, 17.8f, 12f, 17.8f); quadTo(7.5f, 17.8f, 3.2f, 12f)
+            quadTo(4.8f, 9.8f, 6.8f, 8.4f)
+        }
+    }
+
+    val Calendar: ImageVector by lazy {
+        strokeIcon("Calendar") {
+            moveTo(6f, 5.5f); lineTo(18f, 5.5f); quadTo(19.8f, 5.5f, 19.8f, 7.3f)
+            lineTo(19.8f, 18f); quadTo(19.8f, 19.8f, 18f, 19.8f); lineTo(6f, 19.8f)
+            quadTo(4.2f, 19.8f, 4.2f, 18f); lineTo(4.2f, 7.3f); quadTo(4.2f, 5.5f, 6f, 5.5f); close()
+            moveTo(8.5f, 3.6f); lineTo(8.5f, 6.8f)
+            moveTo(15.5f, 3.6f); lineTo(15.5f, 6.8f)
+            moveTo(4.2f, 9.8f); lineTo(19.8f, 9.8f)
+        }
+    }
+
+    val Refresh: ImageVector by lazy {
+        strokeIcon("Refresh") {
+            moveTo(19.2f, 12f); arcTo(7.2f, 7.2f, 0f, true, true, 16.9f, 6.7f)
+            moveTo(19.5f, 4.5f); lineTo(19.5f, 8.6f); lineTo(15.4f, 8.6f)
+        }
+    }
+
+    val DragHandle: ImageVector by lazy {
+        strokeIcon("DragHandle") {
+            moveTo(7f, 9.2f); lineTo(17f, 9.2f)
+            moveTo(7f, 14.8f); lineTo(17f, 14.8f)
+        }
+    }
+
     val Check: ImageVector by lazy {
         strokeIcon("Check", strokeWidth = 2.0f) {
             moveTo(5.2f, 12.6f); lineTo(9.6f, 17f); lineTo(18.8f, 7.2f)
@@ -335,12 +427,16 @@ object RishiIcons {
 
     val Savings: ImageVector by lazy {
         strokeIcon("Savings") {
-            moveTo(8f, 7.8f); lineTo(16f, 7.8f)
-            moveTo(9.5f, 5f); lineTo(14.5f, 5f); lineTo(15.2f, 7.8f); lineTo(8.8f, 7.8f); close()
-            moveTo(6f, 12.5f); quadTo(6f, 7.8f, 12f, 7.8f); quadTo(18f, 7.8f, 18f, 12.5f)
-            lineTo(18f, 16.8f); quadTo(18f, 19.6f, 15f, 19.6f); lineTo(9f, 19.6f)
-            quadTo(6f, 19.6f, 6f, 16.8f); close()
-            moveTo(10.2f, 13f); lineTo(13.8f, 13f)
+            // 清晰易辨的钱罐/储蓄匣轮廓 + 顶口投币纹
+            moveTo(9.5f, 4.6f); lineTo(14.5f, 4.6f)
+            moveTo(12f, 4.6f); lineTo(12f, 8.2f)
+            moveTo(7.4f, 8.6f); lineTo(16.6f, 8.6f)
+            quadTo(19.6f, 8.6f, 19.6f, 12.2f); lineTo(19.6f, 16.4f)
+            quadTo(19.6f, 19.6f, 16.4f, 19.6f); lineTo(7.6f, 19.6f)
+            quadTo(4.4f, 19.6f, 4.4f, 16.4f); lineTo(4.4f, 12.2f)
+            quadTo(4.4f, 8.6f, 7.4f, 8.6f); close()
+            moveTo(9.2f, 13.8f); lineTo(14.8f, 13.8f)
+            moveTo(12f, 11.4f); lineTo(12f, 16.2f)
         }
     }
 
